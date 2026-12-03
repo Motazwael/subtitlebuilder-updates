@@ -28,6 +28,7 @@
     var a = {
         compare: function(e, n, a) {
             var o, u, i = (a = a || {}).maxGap || 3,
+                L = a.lines || null,
                 c = e.map(r),
                 f = n.map(r),
                 l = c.length,
@@ -52,6 +53,19 @@
                         o = t - y - 1;
                     if (a > 0 && 0 === o && a <= i)
                         for (var u = x + 1; u < r; u++) v.push(u);
+                    else if (a > i && o <= 1 && L) {
+                        // فجوة طويلة ما انقال منها شي: منشيل منها بس الأسطر الكاملة (اسم مصدر، ملاحظة، اقتباس مقابلة)
+                        // عشان ما تنحشر بصوت المعلّق وتزيح توقيت اللي بعدها.
+                        for (var u2 = x + 1; u2 < r; u2++) {
+                            var ln = L[u2],
+                                whole = !0;
+                            for (var q = 0; q < L.length; q++)
+                                if (L[q] === ln && (q <= x || q >= r)) {
+                                    whole = !1;
+                                    break
+                                } whole && v.push(u2)
+                        }
+                    }
                     else a > 0 && o > 0 && a <= 3 && o <= 3 ? w.push({
                         script: e.slice(x + 1, r).join(" "),
                         asr: n.slice(y + 1, t).join(" ")

@@ -1400,7 +1400,14 @@
                                                     h.push(t), p.push(e)
                                                 }) : (h.push(t.t), p.push(e))
                                             });
-                                            var v = SubVerify.compare(h, m);
+                                            var lnOf = d.map(function(t) {
+                                                    return (c.text.slice(0, t.s).match(/\n/g) || []).length
+                                                }),
+                                                v = SubVerify.compare(h, m, {
+                                                    lines: p.map(function(t) {
+                                                        return lnOf[t]
+                                                    })
+                                                });
                                             f("كتبت ما يقوله المعلّق (" + m.length + " كلمة) وقارنته بالنص (" + d.length + " كلمة): تطابق " + v.matched + " من " + h.length + ".", "ok");
                                             // هاي الفحص الوحيد اللي يعتمد على نسخة مكتوبة فعلياً من الصوت (مش محاذاة قسرية
                                             // زي MMS اللي بتفرض توقيتاً لكل كلمة بغض النظر إذا انطُقت أصلاً) — لو التطابق منخفض
@@ -1729,7 +1736,8 @@
                         t: t[p].t,
                         s: c.times[p].s,
                         e: c.times[p].e,
-                        lb: p < t.length - 1 && /\n/.test(c.text.slice(t[p].e, t[p + 1].s))
+                        lb: p < t.length - 1 && /\n/.test(c.text.slice(t[p].e, t[p + 1].s)),
+                        pb: p < t.length - 1 && /\n\s*\n/.test(c.text.slice(t[p].e, t[p + 1].s))
                     });
                     SubSplit.byTiming(h, l).forEach(function(t) {
                         var e = t.map(function(t) {
@@ -2058,14 +2066,36 @@
             o = {
                 shape: i("o-shape").value,
                 kashida: i("o-kashida").checked
-            };
+            },
+            sbText = c.text || "";
         a.forEach(function(t) {
             var e = w(t.c.mark.mg),
                 n = t.c.mark.edit ? t.c.mark.edit.split(/\s+/).filter(Boolean) : t.c.words.map(function(t) {
                     return t.t
                 }),
                 a = C(e),
-                s = SubShape.shapeLines(n, {
+                // أسطر السكربت نفسها لو بتتسع بحقول الموقرت (المونتير بيكتب السطر متل ما بدّه يطلع)
+                srcL = t.c.mark.edit || null == t.c.mark.start ? null : sbText.slice(t.c.mark.start, t.c.mark.end).split(/\n+/).map(function(x) {
+                    return x.replace(/\s+/g, " ").trim()
+                }).filter(Boolean),
+                s = srcL && srcL.length > 1 && srcL.length <= Math.max(1, e.texts.length) && srcL.every(function(x) {
+                    return x.length <= (e.maxChars || 25)
+                }) ? function(L) {
+                    if (!o.kashida) return {
+                        lines: L,
+                        over: !1
+                    };
+                    var mx = Math.max.apply(null, L.map(function(x) {
+                        return x.length
+                    }));
+                    return {
+                        lines: L.map(function(x) {
+                            var k = Math.min(mx - x.length, Math.floor(.3 * x.length), (e.maxChars || 25) - x.length);
+                            return k > 0 ? SubShape.kashidize(x, k, 3) : x
+                        }),
+                        over: !1
+                    }
+                }(srcL) : SubShape.shapeLines(n, {
                     fields: Math.max(1, e.texts.length),
                     minLines: a ? 1 : parseInt(i("o-mglines").value, 10) || 1,
                     maxWords: a ? Math.max(1, Math.round(d("o-hlw", 2))) : 0,
@@ -2302,6 +2332,12 @@
             }
         }
     }
+    window.__sbErrHook || (window.__sbErrHook = 1, window.addEventListener("unhandledrejection", function(ev) {
+        try { f("خطأ غير متوقع: " + (ev.reason && ev.reason.message || ev.reason), "e") } catch (x) {}
+    }), window.addEventListener("error", function(ev) {
+        try { f("خطأ غير متوقع: " + (ev.message || ev.error), "e") } catch (x) {}
+    }));
+
     async function yt(t) {
         if (!c.busy) {
             c.busy = !0, ut();
@@ -3270,6 +3306,210 @@
         return r
     }
 
+    // توزيع الموقرتات حسب فقرات السكربت (نفس طريقة شغل المونتير):
+    // - فقرة بتبلّش بنسب الكلام (أعلن، قال، حذّر، بحسب…) أو بجملة ظرفية (وسط، بينما، في وقت، مع…) = سبتايتل.
+    //   ولو آخر سطر فيها اسم شخص بعد «باسم/المتحدث/وزير…» = هايلايت للاسم.
+    // - فقرة بتبلّش بحال أو سبب (محذراً، مؤكداً، بسبب، بأن) ومن 3 أسطر = سبتايتل + آخر سطر Word by Word.
+    // - سطر واحد قصير = هايلايت، و4 كلمات = هايلايتين فوق بعض.
+    // - أسطر كلها قصيرة (≤3 كلمات) = هايلايت لكل سطر.
+    // - سطرين = ستراب بنفس أسطر السكربت؛ أول سطر قصير وبعده سطرين = هايلايت + ستراب.
+    function Zt() {
+        var t = c.text || "";
+        if (!t.trim()) return 0;
+        var H1 = Wt(/highlight\s*0?1/i),
+            HS = Wt(/highlight\s*0?2\b/i) || H1,
+            H3 = Wt(/word\s*by\s*word|highlight\s*0?3/i) || HS,
+            ST = Wt(/text\s*strap/i) || Wt(/text\s*line/i);
+        if (H1 = H1 || HS, !H1 && !ST) return f("لا توجد موقرتات في المكتبة؛ أضف أو امسح مجلد القوالب أولاً.", "w"), 0;
+        H1 = H1 || ST, HS = HS || H1, H3 = H3 || HS, ST = ST || HS;
+        var u = g(t),
+            wc = function(x) {
+                return x.split(/\s+/).filter(Boolean).length
+            },
+            clean = function(x) {
+                return x.replace(/[ً-ْـ"«»“”]/g, "")
+            },
+            attrib = /^(و|ف)?(أعلن|أعلنت|قال|قالت|يقول|تقول|أكد|أكدت|ذكر|ذكرت|أفاد|أفادت|حذر|حذرت|أوضح|أوضحت|كشف|كشفت|أضاف|أضافت|بحسب|حسب|وفق|وفقا|نقلا|فيما|مكتب|منظمة|وزارة|وكالة|صحيفة)(\s|$)/,
+            attribVerb = /(\s|^)(أعلن|أعلنت|قال|قالت|أكد|أكدت|حذر|حذرت|أرجع|أرجعت|أوضح|أوضحت|كشف|كشفت|أفاد|أفادت)(\s|$)/,
+            circum = /^(و|ف)?(مع|في وقت|بينما|وبينما|وسط|إضافة إلى|بالإضافة|محاولين|محاولا|محاولة|تزامنا|بالتزامن)(\s|$)/,
+            cause = /^(و|ف)?(محذرا|محذرة|مؤكدا|مؤكدة|معتبرا|مشيرا|بسبب|بأن|لأن|إذ)(\s|$)/,
+            nameLead = /(باسم|المتحدث|الناطق|وزير|وزيرة|رئيس|رئيسة|مدير|مديرة|قائد|السفير|المبعوث)/,
+            marks = [],
+            span = function(a, b) {
+                for (var w0 = -1, w1 = -1, q = 0; q < u.length; q++) u[q].e > a && u[q].s < b && (w0 < 0 && (w0 = q), w1 = q);
+                return w0 < 0 ? null : {
+                    start: u[w0].s,
+                    end: u[w1].e
+                }
+            },
+            add = function(a, b, mg) {
+                var r = span(a, b);
+                r && mg && !c.marks.some(function(m) {
+                    return m.end > r.start && m.start < r.end
+                }) && marks.push({
+                    start: r.start,
+                    end: r.end,
+                    mg: mg.id
+                })
+            },
+            paras = [],
+            re = /[^\n]+(?:\n[^\n]+)*/g,
+            m;
+        for (; m = re.exec(t);) {
+            var ls = [],
+                lr = /[^\n]+/g,
+                mm;
+            for (; mm = lr.exec(m[0]);) mm[0].trim() && ls.push({
+                a: m.index + mm.index,
+                b: m.index + mm.index + mm[0].length,
+                t: mm[0].trim()
+            });
+            ls.length && paras.push(ls)
+        }
+        var numLine = /^[\d٠-٩][\d٠-٩,.٬٫]*[%٪]?$/,
+            follow = !1,
+            run = 0,
+            QM = Wt(/question/i),
+            wOf = function(pos) {
+                for (var q = 0; q < u.length; q++)
+                    if (u[q].e > pos) return q;
+                return u.length - 1
+            },
+            // فقرات إلها مصدر كامل جوّاها (هآرتس، تايمز…) — المحرر بيحط عليها ستراب/هايلايت مع Info Date
+            srcPara = paras.map(function(L) {
+                var a = wOf(L[0].a),
+                    b = wOf(L[L.length - 1].b - 1);
+                return (c.sources || []).some(function(x) {
+                    return x.w1 >= a && x.w1 <= b
+                })
+            }),
+            // تقرير فيه مصادر كثيرة (سياسي/صحف) = المحرر بيخلّي أغلبه سبتايتل وبيبرز بس المصادر والأسماء والأسئلة
+            light = paras.length >= 6 && srcPara.filter(Boolean).length >= .2 * paras.length,
+            noName = /^(ال|وال|بال|لل|فال|كال)|^(عن|عنه|عنها|على|في|من|إلى|مع|بعد|قبل|رغم|ضد|أو|ثم)$/,
+            leadW = /^(و)?(باسم|المتحدث|الناطق|وزير|وزيرة|رئيس|رئيسة|نائب|نائبه|نائبها|مدير|مديرة|قائد|السفير|المبعوث|زعيم)$/,
+            findName = function(L) {
+                // اسم شخص بآخر الفقرة: كلمتين بلا «ال»، وقبله لقب (رئيس/نائبه/باسم…) بنفس السطر أو بسطر قبله
+                var x = L[L.length - 1],
+                    ws = clean(x.t).split(/\s+/).filter(Boolean),
+                    raw = x.t.split(/\s+/).filter(Boolean);
+                if (ws.length < 2) return null;
+                var nm = ws.slice(-2);
+                if (nm.some(function(w) {
+                        return noName.test(w) || /[؟?!.،,]$/.test(w) || /^[\d٠-٩]/.test(w)
+                    })) return null;
+                var before = ws.slice(0, -2),
+                    hasLead = before.some(function(w) {
+                        return leadW.test(w)
+                    }) || ws.length === 2 && L.slice(0, -1).some(function(y) {
+                        return clean(y.t).split(/\s+/).some(function(w) {
+                            return leadW.test(w) || /^(و)?(رئيس|حزب|حزبهم|حزبه|حكومة)$/.test(w)
+                        })
+                    });
+                if (!hasLead || before.length && !leadW.test(before[before.length - 1]) && ws.length > 2) return null;
+                var a = x.a,
+                    k = raw.length - 2;
+                for (var q = 0; q < k; q++) a = t.indexOf(raw[q], a) + raw[q].length;
+                return {
+                    a: t.indexOf(raw[k], a),
+                    b: x.b
+                }
+            };
+        paras.forEach(function(L0, pi) {
+            // سطر فيه رقم لحاله بينضم للسطر اللي قبله («وأكثر من 2000»)
+            var L = [];
+            L0.forEach(function(x) {
+                numLine.test(x.t) && L.length ? (L[L.length - 1] = {
+                    a: L[L.length - 1].a,
+                    b: x.b,
+                    t: L[L.length - 1].t + " " + x.t
+                }) : L.push(x)
+            });
+            // الفقرة اللي بعد «بحسب/وفق…» هي تكملة الكلام المنسوب = سبتايتل
+            var cont = follow,
+                before = marks.length;
+            follow = L.some(function(x, q) {
+                return q > 0 && /^(و)?(بحسب|حسب|وفق|وفقا|نقلا عن)(\s|$)/.test(clean(x.t))
+            });
+            if (cont) return void(run = 0);
+            var lastAttrib = L.length > 1 && /^(و)?(بحسب|حسب|وفق|وفقا|نقلا عن)(\s|$)/.test(clean(L[L.length - 1].t));
+            lastAttrib && (L = L.slice(0, -1));
+            var first = clean(L[0].t),
+                n = L.length,
+                last = L[n - 1],
+                short = L.every(function(x) {
+                    return wc(x.t) <= 3 && x.t.replace(/[\u064B-\u0652\u0640]/g, "").length <= 16
+                }),
+                part = /^(و)?(مؤكدا|مؤكدة|محذرا|محذرة|مشيرا|معتبرا)(\s|$)/,
+                splitHL = function(x) {
+                    var k = wc(x.t);
+                    if (k >= 4) {
+                        var mid = t.indexOf(" ", t.indexOf(" ", x.a) + 1);
+                        add(x.a, mid, HS), add(mid + 1, x.b, HS)
+                    } else add(x.a, x.b, HS)
+                };
+            // سؤال = موقرت السؤال لكل سطر
+            if (QM && L.every(function(x) {
+                    return /[؟?]\s*$/.test(x.t)
+                })) return run = 0, void L.forEach(function(x) {
+                add(x.a, x.b, QM)
+            });
+            var nmR = n >= 2 && findName(L);
+            if (nmR) return run = 0, void add(nmR.a, nmR.b, HS);
+            if (light) {
+                if (0 === pi && short) return void L.slice(0, 2).forEach(function(x) {
+                    add(x.a, x.b, HS)
+                });
+                if (pi === paras.length - 1 && n <= 3) return void add(L[0].a, last.b, ST);
+                // قبل الخاتمة: سطرين = Word by Word لكل سطر (تمهيد للنهاية)
+                if (pi === paras.length - 2 && 2 === n && !srcPara[pi]) return void L.forEach(function(x) {
+                    add(x.a, x.b, H3)
+                });
+                // مصدر على سطرين قصار: لو أسماء/مصطلحات (بتبلّش بـ«ال») = هايلايتين، لو جملة فعلية = ستراب
+                if (srcPara[pi] && !attrib.test(first) && !attribVerb.test(first)) return void(short && n <= 2 && /^(و)?ال/.test(first) ? L.forEach(function(x) {
+                    add(x.a, x.b, HS)
+                }) : n <= 3 && add(L[0].a, last.b, ST));
+                return
+            }
+            if (attrib.test(first) || attribVerb.test(first) || circum.test(first)) {
+                run = 0;
+                n >= 2 && wc(last.t) <= 3 && !/^و/.test(last.t) && nameLead.test(L[n - 2].t) && add(last.a, last.b, HS);
+                return
+            }
+            // إيقاع: ما في أكتر من 3 فقرات موقرت كاملة ورا بعض (الرابعة سبتايتل إلا إذا سطر واحد قصير)
+            if (run >= 3 && !(1 === n && wc(L[0].t) <= 4) && !cause.test(first)) return void(run = 0);
+            if (cause.test(first)) {
+                run = 0;
+                n >= 3 && wc(last.t) <= 4 && add(last.a, last.b, H3);
+                return
+            }
+            if (run++, 1 === n) {
+                var k = wc(L[0].t);
+                if (k <= 3) add(L[0].a, L[0].b, H1);
+                else if (4 === k) {
+                    var mid = t.indexOf(" ", t.indexOf(" ", L[0].a) + 1);
+                    add(L[0].a, mid, HS), add(mid + 1, L[0].b, HS)
+                }
+                return
+            }
+            if (short && n <= 3) return void L.forEach(function(x) {
+                add(x.a, x.b, HS)
+            });
+            if (2 === n) return void add(L[0].a, last.b, ST);
+            if (3 === n && part.test(clean(last.t))) return add(L[0].a, L[1].b, ST), void splitHL(last);
+            if (n >= 3 && n <= 4 && 3 === wc(L[0].t)) return add(L[0].a, L[0].b, H1), void add(L[1].a, last.b, ST);
+            n <= 3 && add(L[0].a, last.b, ST)
+        });
+        return marks.forEach(function(x) {
+            c.marks.push(x)
+        }), c.marks.sort(function(a, b) {
+            return a.start - b.start
+        }), h("sb.marks", c.marks), R(), G(), it(), marks.length
+    }
+
+    function autoMarks() {
+        return /\n\s*\n/.test(c.text || "") ? Zt() : Yt()
+    }
+
     function Yt() {
         var t = c.text || "";
         if (!t.trim()) return 0;
@@ -3495,18 +3735,26 @@
             }
         }(), i("auto-marks").onclick = function() {
             if (c.text.trim()) {
-                var t = Yt();
+                var t = autoMarks();
                 f(t ? "أضفت " + t + " تعليماً تلقائياً (يمكنك تعديلها أو حذفها من القائمة)." : "لم أجد ما أضيفه (التعليمات الحالية تغطي النص).", t ? "ok" : "w")
             } else f("الصق النص أولاً.", "w")
         }, i("magic").onclick = async function() {
-            if (!c.busy && ((!c.times || i("o-novo") && i("o-novo").checked) && await rt(), c.times)) {
-                if (!lt().length) {
-                    var t = Yt();
+            if (c.busy) return void f("في عملية شغّالة، استنى تخلص.", "w");
+            try {
+                if ((!c.times || i("o-novo") && i("o-novo").checked) && await rt(), !c.times) return void f("ما في توقيت للكلمات بعد المطابقة، فما نزّلت شي. شوف الرسائل اللي فوق.", "e");
+                if (lt().length) f("في " + lt().length + " موقرت معلّمة من قبل، رح أستخدمها.", "ok");
+                else try {
+                    var t = autoMarks();
                     f("تحليل النص: " + t + " موقرت أضيفت تلقائياً.", t ? "ok" : "w")
+                } catch (err) {
+                    f("تعذّر تحليل النص تلقائياً: " + (err && err.message || err) + " — رح أنزّل السبتايتل بدون موقرتات.", "e"), console.error(err)
                 }
-                c.extrasDone = !1, yt(async function() {
-                    await dt(!1) && (lt().length || c.sources.length || c.guests.length) && await ht()
+                c.extrasDone = !1, f("جاري التنزيل على التايم لاين…", "ok"), await yt(async function() {
+                    if (!await dt(!1)) return void f("ما قدرت أنزّل السبتايتل (شوف الرسالة اللي فوق).", "e");
+                    (lt().length || c.sources.length || c.guests.length) && await ht()
                 })
+            } catch (err) {
+                f("خطأ أثناء التنفيذ التلقائي: " + (err && err.message || err), "e"), console.error(err)
             }
         }, i("full").onclick = async function() {
             c.busy || ((!c.times || i("o-novo") && i("o-novo").checked) && await rt(), c.extrasDone = !1, c.times && yt(async function() {

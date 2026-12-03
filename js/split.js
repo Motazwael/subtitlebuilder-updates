@@ -72,10 +72,7 @@
             return t.length
         })
     }
-    var o = {
-        fixPrepEnds: l,
-        prepWord: u,
-        byTiming: function(t, n) {
+    function byPause(t, n) {
             var r, e = /[.!?\u061F\u2026]$/,
                 a = /[.!?\u061F\u2026,;:\u060C\u061B]$/,
                 i = [],
@@ -139,6 +136,75 @@
                     p.push(r.w.slice(f, f + t)), f += t
                 })
             }), l(p, t, n)
+        }
+
+    // الكلام المقصود: سطر السكربت هو الكابشن. السطر ما بينقسم إلا إذا كان أطول من الحد،
+    // والسطر القصير كتير (كلمة وحدة، رقم لحاله، أو سطر منتهي بحرف جر) بينضم لجاره بنفس الفقرة.
+    function byLines(t, n) {
+        var r, a = [],
+            e = [],
+            num = /^[\d٠-٩][\d٠-٩,.٬٫]*[%٪]?$/,
+            len = function(w) {
+                return w.map(function(i) {
+                    return t[i].t
+                }).join(" ").length
+            },
+            fits = function(w) {
+                return w.length <= n.maxWords && len(w) <= n.maxChars
+            };
+        for (r = 0; r < t.length; r++) e.push(r), (t[r].lb || r === t.length - 1) && (a.push({
+            w: e,
+            pb: !!t[r].pb || r === t.length - 1
+        }), e = []);
+        var p = [];
+        a.forEach(function(l) {
+            if (fits(l.w)) return void p.push({
+                w: l.w,
+                pb: l.pb
+            });
+            var sub = l.w.map(function(i) {
+                    var q = Object.assign({}, t[i]);
+                    return q.lb = !1, q
+                }),
+                parts = byPause(sub, n);
+            parts.forEach(function(w, k) {
+                p.push({
+                    w: w.map(function(i) {
+                        return l.w[i]
+                    }),
+                    pb: l.pb && k === parts.length - 1
+                })
+            })
+        });
+        var join = function(k) {
+            p[k].w = p[k].w.concat(p[k + 1].w), p[k].pb = p[k + 1].pb, p.splice(k + 1, 1)
+        };
+        for (r = 0; r + 1 < p.length; r++) 1 === p[r].w.length && num.test(t[p[r].w[0]].t.replace(/[^\d٠-٩,.٬٫%٪]/g, "")) && !p[r].pb && fits(p[r].w.concat(p[r + 1].w)) && join(r);
+        for (r = 0; r < p.length;) {
+            if (1 === p[r].w.length) {
+                if (r > 0 && !p[r - 1].pb && fits(p[r - 1].w.concat(p[r].w))) {
+                    join(r - 1);
+                    continue
+                }
+                if (r + 1 < p.length && !p[r].pb && fits(p[r].w.concat(p[r + 1].w))) {
+                    join(r);
+                    continue
+                }
+            }
+            r++
+        }
+        for (r = 0; r + 1 < p.length; r++) !p[r].pb && u(t[p[r].w[p[r].w.length - 1]].t) && fits(p[r].w.concat(p[r + 1].w)) && (join(r), r--);
+        return l(p.map(function(x) {
+            return x.w
+        }), t, n)
+    }
+    var o = {
+        fixPrepEnds: l,
+        prepWord: u,
+        byTiming: function(t, n) {
+            return t.some(function(r) {
+                return r.lb
+            }) && !n.noLines ? byLines(t, n) : byPause(t, n)
         },
         phrases: n,
         splitLong: r,
