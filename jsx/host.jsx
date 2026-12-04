@@ -1550,37 +1550,3 @@ function sb_refReplace(path, defAt, gainDb) {
     return _sbJson(res);
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
-
-// ===== ثمبنيل: اللقطة تحت رأس التشغيل =====
-// بيرجّع ملف الفيديو الأصلي والثانية جوّاه (أعلى كليب فيديو حقيقي تحت الـ playhead — مش موقرت ولا إحالة)
-// حتى البانل يطلع منه فريم نظيف بدقة كاملة (بدون عناوين). لو ما لقى، بيصدّر فريم السيكونس كامل عبر QE.
-function sb_thumbFrame(fallbackPng) {
-  try {
-    var seq = app.project.activeSequence;
-    if (!seq) return _sbJson({ ok: false, error: 'افتح السيكونس أولاً' });
-    var ct = seq.getPlayerPosition(), t = ct.seconds;
-    var vidRe = /\.(mp4|mov|mxf|m4v|mkv|avi|webm|mts|m2ts|png|jpe?g|tiff?|heic|webp)$/i;
-    for (var vi = seq.videoTracks.numTracks - 1; vi >= 0; vi--) {
-      var tr = seq.videoTracks[vi];
-      if (tr.isMuted && tr.isMuted()) continue;
-      for (var ci = 0; ci < tr.clips.numItems; ci++) {
-        var it = tr.clips[ci];
-        if (it.start.seconds > t + 1e-4 || it.end.seconds <= t + 1e-4) continue;
-        var pi = it.projectItem, mp = '';
-        try { mp = pi ? String(pi.getMediaPath() || '') : ''; } catch (eM) {}
-        if (!mp || !vidRe.test(mp) || _sbIsRef(it.name, mp)) continue;
-        try { if (it.disabled) continue; } catch (eD) {}
-        var speed = 1; try { speed = it.getSpeed ? (it.getSpeed() || 1) : 1; } catch (eS) {}
-        var src = it.inPoint.seconds + (t - it.start.seconds) * Math.abs(speed);
-        return _sbJson({ ok: true, kind: 'media', path: mp, at: src, track: vi + 1, name: String(it.name), seq: String(seq.name), project: String(app.project.path || '') });
-      }
-    }
-    if (fallbackPng) {
-      app.enableQE();
-      var q = qe.project.getActiveSequence();
-      q.exportFramePNG(seq.CTI.timecode, fallbackPng);
-      return _sbJson({ ok: true, kind: 'png', path: fallbackPng, seq: String(seq.name), project: String(app.project.path || '') });
-    }
-    return _sbJson({ ok: false, error: 'ما في فيديو تحت رأس التشغيل' });
-  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
-}
