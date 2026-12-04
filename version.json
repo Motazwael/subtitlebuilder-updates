@@ -1,5 +1,5 @@
 {
-  "version": "1.7.70",
+  "version": "1.7.71",
   "notes": "تحسينات وإصلاحات",
   "files": [
     "js/cs.js",
@@ -16,6 +16,7 @@
     "js/main.js",
     "js/updater.js",
     "jsx/host.jsx",
+    "jsx/thumb_ps.jsx",
     "css/style.css"
   ],
   "optionalFiles": [
