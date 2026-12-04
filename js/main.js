@@ -2551,6 +2551,35 @@
     }
     setTimeout(refButton, 0);
 
+    // ===== ffmpeg: فحص + تنزيل بزر =====
+    function ffFind() {
+        if ("win32" === process.platform) {
+            if (wHas("ffmpeg")) return "ffmpeg";
+            // winget بيحطه هون، بس بريمير المفتوح ما بيشوف تحديث الـ PATH لحد ما يرجع يفتح
+            var la = process.env.LOCALAPPDATA || r.join(n.homedir(), "AppData", "Local");
+            return Q([r.join(la, "Microsoft", "WinGet", "Links", "ffmpeg.exe"), "C:\\ffmpeg\\bin\\ffmpeg.exe", "C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe"])
+        }
+        return Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"])
+    }
+    async function ffInstall(prog) {
+        prog = prog || function() {};
+        if ("win32" === process.platform) {
+            if (!wHas("winget")) throw new Error("ما في winget على هالجهاز. نزّل ffmpeg يدوي من gyan.dev/ffmpeg/builds وحط مجلد bin بالـ PATH.");
+            prog("بنزّل ffmpeg عبر winget (دقيقة أو دقيقتين)…");
+            await Z("winget", ["install", "-e", "--id", "Gyan.FFmpeg", "--silent", "--accept-package-agreements", "--accept-source-agreements"], prog)
+        } else if ("darwin" === process.platform) {
+            var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
+            if (!brew) throw new Error('لازم Homebrew أولاً (بيحتاج كلمة سر الجهاز فما بقدر أنزّله من هون). افتح Terminal والصق:\n/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"\nوبعدين ارجع اضغط الزر.');
+            prog("بنزّل ffmpeg عبر Homebrew (دقيقة أو دقيقتين)…");
+            await Z(brew, ["install", "ffmpeg"], prog)
+        } else throw new Error("التنزيل التلقائي على ماك وويندوز بس");
+        if (!ffFind()) throw new Error("خلص التنزيل بس ما لقيت ffmpeg — سكّر بريمير وافتحه من جديد.");
+        return ffFind()
+    }
+    setTimeout(function() {
+        try { ffFind() || f("⚠️ ffmpeg مش منزّل على هالجهاز — لقطة الثمبنيل رح تطلع مع العناوين. نزّله من زر «📸 ثمبنيل» ← «⬇️ تنزيل ffmpeg».", "w") } catch (t) {}
+    }, 1500);
+
     // ===== 📸 ثمبنيل الستوري: لقطة من البريمير ← قالب الفوتوشوب ← PSD + JPG =====
     var THUMB_TPL_DEF = "/Volumes/Crucial X9/الهوية الجديدة/ثمبنيل الفديوغراف + الخام/Thumbnail story + HD V03.psd";
     function thumbTpl(ask) {
@@ -2586,9 +2615,9 @@
         var info = "kind=" + fr.kind + (fr.path ? " · " + r.basename(fr.path) : "") + (null != fr.at ? " · t=" + (+fr.at).toFixed(2) : "") + (fr.track ? " · V" + fr.track : "");
         console.log("[thumb] frame", JSON.stringify(fr));
         if ("media" === fr.kind) {
-            var ff = Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]) || "ffmpeg", ffErr = "";
+            var ff = ffFind(), ffErr = ff ? "" : "ffmpeg مش منزّل";
             // لو الثانية بعد آخر الملف ffmpeg بيطلع بدون ما يكتب شي — بنجرّب قبلها بشوي وبعدين أول فريم
-            for (var tries = fr.still ? [0] : [Math.max(0, +fr.at || 0), Math.max(0, (+fr.at || 0) - 0.5)], ti = 0; ti < tries.length && !e.existsSync(frame); ti++)
+            for (var tries = !ff ? [] : fr.still ? [0] : [Math.max(0, +fr.at || 0), Math.max(0, (+fr.at || 0) - 0.5)], ti = 0; ti < tries.length && !e.existsSync(frame); ti++)
                 await thumbExec(ff, ["-v", "error", "-y", "-ss", tries[ti].toFixed(3), "-i", fr.path, "-frames:v", "1", "-update", "1", frame], 6e4).catch(function(er) { ffErr = er.message });
             if (!e.existsSync(frame)) {
                 // آخر حل: نصدّر فريم السيكونس من البريمير
@@ -2675,12 +2704,26 @@
         old && old.remove();
         var box = document.createElement("div");
         box.id = "thumb-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">حط رأس التشغيل على اللقطة اللي بدك ياها. كل سطر هون = شريط بالثمبنيل (لحد ٣ أسطر).</div><textarea id="th-lines" dir="rtl" rows="3" style="width:100%;box-sizing:border-box;font-size:15px;margin-bottom:8px"></textarea><label style="display:block;font-size:13px;margin-bottom:8px"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-go" class="pill primary">اعمل الثمبنيل</button><button id="th-swap" class="pill" title="بيبدّل اللقطة بآخر ثمبنيل عملته (نفس الـ PSD) بدون ما يعمل ملف جديد">🔄 تغيير الصورة</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">حط رأس التشغيل على اللقطة اللي بدك ياها. كل سطر هون = شريط بالثمبنيل (لحد ٣ أسطر).</div><textarea id="th-lines" dir="rtl" rows="3" style="width:100%;box-sizing:border-box;font-size:15px;margin-bottom:8px"></textarea><label style="display:block;font-size:13px;margin-bottom:8px"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-go" class="pill primary">اعمل الثمبنيل</button><button id="th-swap" class="pill" title="بيبدّل اللقطة بآخر ثمبنيل عملته (نفس الـ PSD) بدون ما يعمل ملف جديد">🔄 تغيير الصورة</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
         var $ = function(x) { return document.getElementById(x) },
             msg = function(t, bad) { $("th-msg").textContent = t, $("th-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
             showTpl = function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (مش موجود — اختاره)") };
         box.onclick = function(ev) { ev.target === box && box.remove() }, $("th-close").onclick = function() { box.remove() };
         $("th-tplc").onclick = function() { thumbTpl(!0), showTpl() }, showTpl();
+        var showFF = function() {
+            var box2 = $("th-ff"), ok = !!ffFind();
+            box2.innerHTML = ok ? '<span style="color:#7bd88f">✔ ffmpeg منزّل — اللقطة بتطلع نظيفة من الفيديو الأصلي</span>' : '<span style="color:#ffb347">⚠️ ffmpeg مش منزّل — اللقطة رح تطلع مع العناوين</span><button id="th-ffi" class="pill" style="background:#ffb347;color:#222">⬇️ تنزيل ffmpeg</button>';
+            ok || ($("th-ffi").onclick = async function() {
+                var bt = $("th-ffi");
+                bt.disabled = !0;
+                try {
+                    await ffInstall(function(t) { msg(String(t || "").split("\n").pop().slice(0, 120)) }), msg("✔ نزل ffmpeg"), f("✔ نزل ffmpeg", "ok")
+                } catch (err) {
+                    msg(String(err.message || err), !0), f("تنزيل ffmpeg: " + (err.message || err), "e")
+                } finally { showFF() }
+            })
+        };
+        showFF();
         thumbGuess().then(function(g) {
             $("th-lines").value || ($("th-lines").value = g.title ? me(g.title, d("raw-mxt", 22)).join("\n") : ""), $("th-now").checked = g.now;
             g.title || msg("ما لقيت عنوان بالكروت — اكتبه هون.", !0)
