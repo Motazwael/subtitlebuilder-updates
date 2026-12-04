@@ -2418,7 +2418,16 @@
         if (!ver) try { ver = JSON.parse(sbReadNoCache(r.join(extRoot, "version.json"))).version } catch (x) {}
         var kimo = !1;
         try { kimo = isKimo() } catch (x) {}
-        return { token: "sb-usage-v1", id: telState().id, name: n.hostname(), edition: kimo ? "كيمو" : "عادية", version: ver || "", os: process.platform + " " + n.release() }
+        return { token: "sb-usage-v1", id: telState().id, name: telName(), edition: kimo ? "كيمو" : "عادية", version: ver || "", os: process.platform + " " + n.release() }
+    }
+    // اسم الجهاز المقروء (متل ما مكتوب بإعدادات الجهاز) + اسم المستخدم، بدل hostname الطويل
+    function telName() {
+        if (sbTel.nm) return sbTel.nm;
+        var nm = "";
+        try { "darwin" === process.platform ? nm = String(require("child_process").execSync("scutil --get ComputerName", { timeout: 3e3 })).trim() : nm = process.env.COMPUTERNAME || "" } catch (x) {}
+        nm || (nm = n.hostname());
+        try { var us = n.userInfo().username; us && (nm += " — " + us) } catch (x) {}
+        return sbTel.nm = nm
     }
     async function telUrl() {
         var c0 = p("sb.telurl", ""), ts = +p("sb.telurl.t", "0");
@@ -5172,7 +5181,7 @@
         actionsDiv.appendChild(btn);
         btn.onclick = function() {
             var ta = i("raw-text");
-            ta && (ta.value = "");
+            ta && (ta.value = ""), sbRawTableHide();
             var u = i("raw-url");
             u && (u.value = "");
             ne.clips = [], re(), ke();
@@ -5860,9 +5869,53 @@
             ev.preventDefault();
             var ta = this, a0 = ta.selectionStart, a1 = ta.selectionEnd;
             ta.value = ta.value.slice(0, a0) + txt + ta.value.slice(a1), ta.selectionStart = ta.selectionEnd = a0 + txt.length;
-            ta.dispatchEvent(new Event("input", { bubbles: !0 }))
+            ta.dispatchEvent(new Event("input", { bubbles: !0 }));
+            /<table/i.test(h) && sbRawTableView(h)
         } catch (x) {}
     });
+    // نعرض الجدول الملصوق متل ما هو بالمتصفح (نسخة نظيفة: نص وروابط بس، بلا ستايلات أو سكربتات)،
+    // والنص اللي بيقرأه المحلل بيضل بالصندوق المخفي — «تعديل كنص» بيرجّعه.
+    function sbRawTableView(html) {
+        var ta = i("raw-text");
+        if (!ta) return;
+        var doc = new DOMParser().parseFromString(html, "text/html"),
+            OK = { TABLE: 1, TBODY: 1, THEAD: 1, TR: 1, TD: 1, TH: 1, P: 1, BR: 1, A: 1, B: 1, STRONG: 1, UL: 1, OL: 1, LI: 1 };
+        function clean(src, dst) {
+            [].forEach.call(src.childNodes, function(nd) {
+                if (nd.nodeType === 3) return void dst.appendChild(document.createTextNode(nd.nodeValue));
+                if (nd.nodeType !== 1 || /^(SCRIPT|STYLE|META|LINK|TITLE)$/.test(nd.tagName)) return;
+                var out = dst;
+                if (OK[nd.tagName]) {
+                    out = document.createElement(nd.tagName);
+                    if (nd.tagName === "A") {
+                        var hr = String(nd.getAttribute("href") || "");
+                        var m = /[?&]q=([^&]+)/.exec(hr);
+                        /google\.com\/url/i.test(hr) && m && (hr = decodeURIComponent(m[1]));
+                        /^https?:\/\//i.test(hr) && (out.href = hr, out.title = hr, out.onclick = function(ev) { ev.preventDefault(); try { window.cep.util.openURLInDefaultBrowser(this.href) } catch (x) {} })
+                    }
+                    (nd.tagName === "TD" || nd.tagName === "TH") && (out.style.cssText = "border:1px solid rgba(255,255,255,.18);padding:6px 8px;vertical-align:top");
+                    nd.tagName === "P" && (out.style.margin = "0 0 4px");
+                    dst.appendChild(out)
+                }
+                clean(nd, out)
+            })
+        }
+        var box = i("raw-tview");
+        box || (box = document.createElement("div"), box.id = "raw-tview", ta.parentNode.insertBefore(box, ta));
+        box.innerHTML = "", box.setAttribute("dir", "rtl"), box.style.cssText = "max-height:420px;overflow:auto;border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:8px;margin-bottom:6px;font-size:13px;line-height:1.5";
+        var bar = document.createElement("div");
+        bar.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;opacity:.85";
+        bar.innerHTML = '<span>📋 الجدول الملصوق</span>';
+        var ed = document.createElement("button");
+        ed.type = "button", ed.className = "link", ed.textContent = "✏️ تعديل كنص", ed.onclick = sbRawTableHide, bar.appendChild(ed), box.appendChild(bar);
+        var body = document.createElement("div");
+        clean(doc.body, body), [].forEach.call(body.querySelectorAll("table"), function(tb) { tb.style.cssText = "border-collapse:collapse;width:100%" }), box.appendChild(body);
+        ta.style.display = "none"
+    }
+    function sbRawTableHide() {
+        var b = i("raw-tview");
+        b && b.remove(), i("raw-text") && (i("raw-text").style.display = "")
+    }
     i("raw-parse") && (i("raw-parse").onclick = function() {
         try {
             ye()
