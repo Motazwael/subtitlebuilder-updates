@@ -5,6 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا، يحفظ PSD ويصدّر JPG للستوري بس.
+// SB_THUMB_V=2
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -76,6 +77,12 @@
     executeAction(cTID('Mk  '), md, DialogModes.NO);
     tmp.remove();
   }
+  function findPhotoSlot(ab) {
+    var L = findRe(ab, /^(photo|صور|image|img)/i);
+    if (L) return L;
+    for (var i = ab.layers.length - 1; i >= 0; i--) { var x = ab.layers[i]; if (x.typename === 'ArtLayer' && !x.isBackgroundLayer) return x; }
+    return null;
+  }
   function artboardRect(doc, ab) {
     try {
       select(doc, ab);
@@ -118,21 +125,31 @@
     var AB = artboardRect(doc, ab);
     // ===== الصورة =====
     var mine = P.photoOnly ? find(ab, 'photo') : null;
-    var oldPhoto = mine || findRe(ab, /^photo/i);
+    // طبقة الصورة بالقالب: بالاسم (photo/صورة) وإلا آخر طبقة عادية تحت بالأرتبورد — مكانها المخصص
+    var oldPhoto = mine || findPhotoSlot(ab);
     if (P.frame) {
-      if (oldPhoto) select(doc, oldPhoto); else select(doc, ab);
+      if (oldPhoto) select(doc, oldPhoto); else select(doc, ab.layers[ab.layers.length - 1]);
       var pd = new ActionDescriptor();
       pd.putPath(cTID('null'), new File(P.frame));
       pd.putEnumerated(cTID('FTcs'), cTID('QCSt'), cTID('Qcsa'));
       executeAction(cTID('Plc '), pd, DialogModes.NO);
       var ph = doc.activeLayer; ph.name = 'photo';
+
       var pb = bnd(ph), pw = pb.r - pb.l, phh = pb.b - pb.t;
       var aw = AB.r - AB.l, ah = AB.b - AB.t;
+      // المساحة المخصصة للصورة = الأرتبورد كامل (حدود طبقة الصورة المخفية بالقالب مش موثوقة)
+      var SL = AB;
+      aw = SL.r - SL.l; ah = SL.b - SL.t;
       var sc = Math.max(aw / pw, ah / phh) * 100 * (P.zoom || 1);
       ph.resize(sc, sc, AnchorPosition.MIDDLECENTER);
       pb = bnd(ph);
       var fx = (P.focusX == null ? 0.5 : P.focusX);
-      ph.translate((AB.l + aw / 2) - (pb.l + pb.r) / 2 + 0, (AB.t + ah / 2) - (pb.t + pb.b) / 2);
+      ph.translate((SL.l + aw / 2) - (pb.l + pb.r) / 2, (SL.t + ah / 2) - (pb.t + pb.b) / 2);
+      // آخر شي: نضمن إنها بنفس مكان صورة القالب بالترتيب (مش فوق العناوين)
+      try {
+        if (oldPhoto) ph.move(oldPhoto, ElementPlacement.PLACEBEFORE);
+        else ph.move(ab.layers[ab.layers.length - 1], ElementPlacement.PLACEAFTER);
+      } catch (eMv) { log.push('move: ' + eMv); }
       if (mine) mine.remove(); else if (oldPhoto) oldPhoto.visible = false;
       log.push('photo placed, scale ' + Math.round(sc) + '%');
     }
@@ -159,6 +176,9 @@
     if (g2) g2.visible = lg === g2;
     if (g3) g3.visible = lg === g3;
     // ===== النص =====
+    // نحفظ حالة الـ Clipping لكل طبقة قبل أي تعديل ونرجّعها متل ما كانت (ما منغيّر ألوان القالب)
+    var clipState = [];
+    for (var ci0 = 0; ci0 < lg.layers.length; ci0++) { var C0 = lg.layers[ci0]; if (C0.typename === 'ArtLayer') { try { clipState.push([C0, C0.grouped]); } catch (eC) {} } }
     var tl = null, strips = [], greens = [];
     for (var i = 0; i < lg.layers.length; i++) {
       var L = lg.layers[i];
@@ -194,11 +214,7 @@
       st.visible = true; used++;
       log.push('line ' + (i + 1) + ': text ' + Math.round(tb.l) + '-' + Math.round(tb.r) + ' strip ' + L2 + '-' + R2 + ' ' + how);
     }
-    // الـ Invert لازم يضل Clipping على النص (هو اللي بيقلب لون الخط فوق الشريط)
-    for (i = 0; i < lg.layers.length; i++) {
-      var A = lg.layers[i];
-      if (A.typename === 'ArtLayer' && (A.kind === LayerKind.INVERSION || /invert/i.test(A.name))) { try { A.grouped = true; } catch (eG) {} }
-    }
+    for (i = 0; i < clipState.length; i++) { try { if (clipState[i][0].grouped !== clipState[i][1]) clipState[i][0].grouped = clipState[i][1]; } catch (eR) {} }
     // القطع الخضرا: أدوات قياس بس — بتنخفى قبل التصدير
     for (i = 0; i < greens.length; i++) greens[i].visible = false;
     // ===== حفظ PSD =====

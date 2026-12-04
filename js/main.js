@@ -2609,7 +2609,8 @@
     // لو التحديث القديم ما نزّل سكربت الفوتوشوب (قائمة ملفاته كانت ثابتة)، بننزله هون أول مرة
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
-        if (e.existsSync(fp)) return fp;
+        // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
+        if (e.existsSync(fp) && /SB_THUMB_V=2\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
