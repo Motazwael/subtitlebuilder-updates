@@ -2478,6 +2478,13 @@
     }
     window.__sbTelErr = function(t) { telErr(t) };
     setTimeout(function() { telSend("use") }, 8e3);
+    // إشارة «شغّال هلق» كل 5 دقايق طول ما البانل مفتوح. تايمرات Node بتضل عايشة بعد إعادة التحميل،
+    // فمنخلي واحد بس ومنلغيه عند الإغلاق.
+    try { global.__sbTelPing && clearInterval(global.__sbTelPing) } catch (x) {}
+    try {
+        global.__sbTelPing = setInterval(function() { telSend("ping") }, 3e5);
+        window.addEventListener("unload", function() { try { clearInterval(global.__sbTelPing), global.__sbTelPing = null } catch (x) {} })
+    } catch (x) {}
 
     // ===== الإحالة (Floating Live) — نسخة كيمو بس =====
     function isKimo() {
