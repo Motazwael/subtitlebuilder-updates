@@ -210,6 +210,11 @@
                 var data;
                 try { data = JSON.parse(text); } catch (e) { say("ملف إصدار غير صالح على الخادم.", "w"); return; }
                 if (!data || !data.version) { say("ملف إصدار ناقص على الخادم.", "w"); return; }
+                // ملفات جديدة مذكورة بـ version.json (مثلاً jsx/thumb_ps.jsx) — بنضيفها للقائمة حتى تنزل كمان
+                if (data.files && data.files.length) data.files.forEach(function (f) {
+                    f = String(f || "");
+                    if (/^(js|jsx|css)\/[A-Za-z0-9_.\-]+$/.test(f) && FILES.indexOf(f) < 0) FILES.push(f);
+                });
                 var goBtn = el("upd-go"), dot = ensureDot();
                 if (cmpVer(data.version, localVer) > 0) {
                     dot.hidden = false;

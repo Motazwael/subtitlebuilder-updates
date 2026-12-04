@@ -2595,11 +2595,25 @@
         if (!e.existsSync(frame)) throw new Error("ما انحفظت اللقطة (" + info + ")");
         return { frame: frame, tmp: tmp, project: String(fr.project || "") }
     }
+    // لو التحديث القديم ما نزّل سكربت الفوتوشوب (قائمة ملفاته كانت ثابتة)، بننزله هون أول مرة
+    async function thumbEnsure() {
+        var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
+        if (e.existsSync(fp)) return fp;
+        var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
+        "/" !== base.charAt(base.length - 1) && (base += "/");
+        var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
+        if (!rs.ok) throw new Error("ما قدرت أنزّل سكربت الفوتوشوب (HTTP " + rs.status + ")");
+        var tx = await rs.text();
+        if (!/SB_THUMB_PARAMS/.test(tx)) throw new Error("سكربت الفوتوشوب اللي نزل ناقص");
+        e.mkdirSync(r.dirname(fp), { recursive: !0 }), e.writeFileSync(fp, tx, "utf8");
+        return fp
+    }
     async function thumbPS(params, tmp, msg) {
+        var psScript = await thumbEnsure();
         var pf = r.join(tmp, "params.json"), resf = r.join(tmp, "result.json"), run = r.join(tmp, "run.jsx");
         params.result = resf;
         e.writeFileSync(pf, JSON.stringify(params), "utf8");
-        e.writeFileSync(run, "var SB_THUMB_PARAMS=" + JSON.stringify(pf) + ";$.evalFile(new File(" + JSON.stringify(r.join(extRoot, "jsx", "thumb_ps.jsx")) + "));", "utf8");
+        e.writeFileSync(run, "var SB_THUMB_PARAMS=" + JSON.stringify(pf) + ";$.evalFile(new File(" + JSON.stringify(psScript) + "));", "utf8");
         msg("بفتح الفوتوشوب… (أول مرة ممكن ياخد دقيقة)");
         await thumbExec("osascript", ["-e", 'tell application id "com.adobe.Photoshop" to do javascript "$.evalFile(new File(\'' + run.replace(/'/g, "") + '\'))"'], 3e5).catch(function(err) {
             if (!e.existsSync(resf)) throw new Error("الفوتوشوب ما ردّ: " + err.message)
