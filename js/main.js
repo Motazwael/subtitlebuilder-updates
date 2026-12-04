@@ -47,7 +47,12 @@
 
     function f(t, e) {
         var n = document.createElement("div");
-        e && (n.className = e), n.textContent = t, i("log").appendChild(n), i("log").scrollTop = i("log").scrollHeight
+        e && (n.className = e), n.textContent = t, i("log").appendChild(n), i("log").scrollTop = i("log").scrollHeight;
+        try {
+            var L = window.__sbLog = window.__sbLog || [];
+            L.push(new Date().toTimeString().slice(0, 8) + (e ? " [" + e + "] " : " ") + t), L.length > 60 && L.shift();
+            "e" === e && window.__sbTelErr && window.__sbTelErr(t)
+        } catch (x) {}
     }
 
     function sbEsc(v) {
@@ -62,7 +67,10 @@
         return new Promise(function(resolve) {
             var finish = function(out) {
                 try {
-                    resolve(JSON.parse(out))
+                    var res0 = JSON.parse(out),
+                        kind0 = { sb_build: "sub", sb_placeAll: "sub", sb_placeRaw: "raw", sb_fillRaw: "raw", sb_fillQuote: "quote", sb_placeQuoteVideo: "quote" }[fn];
+                    kind0 && res0 && res0.ok && !window.__sbHit && (window.__sbHit = kind0);
+                    resolve(res0)
                 } catch (er) {
                     resolve({ ok: !1, error: "رد غير متوقع من بريمير: " + out })
                 }
@@ -2345,10 +2353,83 @@
         }
     }
     window.__sbErrHook || (window.__sbErrHook = 1, window.addEventListener("unhandledrejection", function(ev) {
-        try { f("خطأ غير متوقع: " + (ev.reason && ev.reason.message || ev.reason), "e") } catch (x) {}
+        try { telErr("خطأ غير متوقع: " + (ev.reason && ev.reason.message || ev.reason), ev.reason && ev.reason.stack), f("خطأ غير متوقع: " + (ev.reason && ev.reason.message || ev.reason), "e") } catch (x) {}
     }), window.addEventListener("error", function(ev) {
-        try { f("خطأ غير متوقع: " + (ev.message || ev.error), "e") } catch (x) {}
+        try { telErr("خطأ غير متوقع: " + (ev.message || ev.error), (ev.error && ev.error.stack || "") + (ev.filename ? "\n@ " + ev.filename + ":" + ev.lineno + ":" + ev.colno : "")), f("خطأ غير متوقع: " + (ev.message || ev.error), "e") } catch (x) {}
     }));
+
+    // ===== إحصائيات الاستخدام والأخطاء — بتوصل لشيت خاص بالمطوّر بس =====
+    // الرابط بينقرا من usage.json بالريبو (فاضي = ما في إرسال). العدّادات تراكمية بملف على الجهاز
+    // والشيت بياخد الأكبر، فلو انقطع النت ما بيضيع شي.
+    var sbTel = { sent: {}, n: 0, hour: 0, st: null };
+    function telFile() { return r.join(n.homedir(), ".subtitlebuilder", "usage.json") }
+    function telSave() { try { e.mkdirSync(r.dirname(telFile()), { recursive: !0 }), e.writeFileSync(telFile(), JSON.stringify(sbTel.st)) } catch (x) {} }
+    function telState() {
+        if (sbTel.st) return sbTel.st;
+        var st = {};
+        try { st = JSON.parse(e.readFileSync(telFile(), "utf8")) || {} } catch (x) {}
+        st.id || (st.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+        st.counts || (st.counts = { raw: 0, sub: 0, quote: 0, thumb: 0 });
+        sbTel.st = st, telSave();
+        return st
+    }
+    function telInfo() {
+        var ver = "";
+        try { ver = JSON.parse(e.readFileSync(r.join(extRoot, "update-state.json"), "utf8")).version } catch (x) {}
+        if (!ver) try { ver = JSON.parse(e.readFileSync(r.join(extRoot, "version.json"), "utf8")).version } catch (x) {}
+        var kimo = !1;
+        try { kimo = isKimo() } catch (x) {}
+        return { token: "sb-usage-v1", id: telState().id, name: n.hostname(), edition: kimo ? "كيمو" : "عادية", version: ver || "", os: process.platform + " " + n.release() }
+    }
+    async function telUrl() {
+        var c0 = p("sb.telurl", ""), ts = +p("sb.telurl.t", "0");
+        if (Date.now() - ts < 216e5) return c0;
+        try {
+            var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
+            "/" !== base.charAt(base.length - 1) && (base += "/");
+            var j = await (await fetch(base + "usage.json?t=" + Date.now(), { cache: "no-store" })).json(),
+                u = j && /^https:\/\/script\.google\.com\//.test(j.url || "") ? j.url : "";
+            return h("sb.telurl", u), h("sb.telurl.t", String(Date.now())), u
+        } catch (x) { return c0 }
+    }
+    function telPost(u, body) {
+        return new Promise(function(res) {
+            try {
+                var U = new URL(u), data = Buffer.from(JSON.stringify(body), "utf8"),
+                    rq = require("https").request({ hostname: U.hostname, path: U.pathname + U.search, method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8", "Content-Length": data.length }, timeout: 2e4 }, function(rs) { rs.resume(), res(rs.statusCode < 400) });
+                rq.on("error", function() { res(!1) }), rq.on("timeout", function() { rq.destroy(), res(!1) }), rq.end(data)
+            } catch (x) { res(!1) }
+        })
+    }
+    async function telSend(type, extra) {
+        try {
+            var u = await telUrl(), st = telState();
+            if (!u) { "error" === type && ((st.pend = st.pend || []).push(extra), st.pend = st.pend.slice(-20), telSave()); return }
+            var ok = await telPost(u, Object.assign(telInfo(), { type: type, counts: st.counts }, extra || {}));
+            if (!ok) { "error" === type && ((st.pend = st.pend || []).push(extra), st.pend = st.pend.slice(-20), telSave()); return }
+            if (st.pend && st.pend.length) {
+                var pend = st.pend;
+                st.pend = [], telSave();
+                for (var k = 0; k < pend.length; k++) await telPost(u, Object.assign(telInfo(), { type: "error", counts: st.counts }, pend[k]))
+            }
+        } catch (x) {}
+    }
+    function telCount(k) {
+        try { var st = telState(); st.counts[k] = (st.counts[k] || 0) + 1, telSave(), telSend("use") } catch (x) {}
+    }
+    function telErr(msg, stack) {
+        try {
+            msg = String(msg || "");
+            var key = msg.slice(0, 300), now = Date.now();
+            if (sbTel.sent[key] && now - sbTel.sent[key] < 6e4) return;
+            sbTel.sent[key] = now, now - sbTel.hour > 36e5 && (sbTel.hour = now, sbTel.n = 0);
+            if (++sbTel.n > 40) return;
+            var L = (window.__sbLog || []).slice(-30).join("\n");
+            telSend("error", { message: msg, detail: (stack ? "Stack:\n" + String(stack).slice(0, 4e3) + "\n\n" : "") + "آخر الرسائل بالبانل:\n" + L, at: new Date().toISOString() })
+        } catch (x) {}
+    }
+    window.__sbTelErr = function(t) { telErr(t) };
+    setTimeout(function() { telSend("use") }, 8e3);
 
     // ===== الإحالة (Floating Live) — نسخة كيمو بس =====
     function isKimo() {
@@ -2755,7 +2836,7 @@
             go.disabled = !0;
             try {
                 var res = await thumbRun(lines, $("th-now").checked, msg);
-                msg("✔ جاهز: " + r.basename(res.jpg) + " + PSD (فتحتلك الفولدر)"), f("📸 الثمبنيل جاهز: " + res.jpg, "ok")
+                msg("✔ جاهز: " + r.basename(res.jpg) + " + PSD (فتحتلك الفولدر)"), f("📸 الثمبنيل جاهز: " + res.jpg, "ok"), telCount("thumb")
             } catch (err) {
                 msg(String(err.message || err), !0), f("📸 الثمبنيل: " + (err.message || err), "e")
             } finally { go.disabled = !1 }
@@ -2778,7 +2859,8 @@
             } catch (t) {
                 f(t.message, "e")
             } finally {
-                c.busy = !1, ut()
+                c.busy = !1, ut();
+                if (window.__sbHit) { var hk = window.__sbHit; window.__sbHit = ""; telCount(hk) }
             }
         }
     }
