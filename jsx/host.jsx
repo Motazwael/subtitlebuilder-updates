@@ -1596,3 +1596,64 @@ function sb_thumbFrame(fallbackPng, forceSeq) {
     return _sbJson({ ok: false, error: 'ما في فيديو تحت رأس التشغيل' });
   } catch (e) { return _sbJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : '') }); }
 }
+
+// ===== مصدر لكل فيديو: نسخة من موقرت المصدر بعد بداية كل فيديو مصدره مختلف =====
+// spec: { seqId, end, items:[{ at, src, icon }] } — at = بداية الفيديو بالثواني (من صفر السيكونس)
+// النسخة بتاخد نفس مدة موقرت المصدر الأصلي ونفس بعده عن بداية الفيديو (وإذا كان ملزوق بالبداية: ثانية وحدة).
+function sb_rawSourceCopies(spec) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    var wrong = _sbWrongSeq(spec.seqId ? { seqId: spec.seqId } : null); if (wrong) return _sbJson({ ok: false, error: wrong });
+    var zero = _sbZero(seq), SRC = /(^|[\s-])source$/i, COPY = /source\s*#\d+$/i, base = null, bt = -1, t, c, k;
+    function T(sec) { var x = new Time(); x.seconds = zero + sec; return x; }
+    // نشيل نسخ قديمة من بناء سابق، ونلاقي موقرت المصدر الأصلي (الأبكر)
+    for (t = 0; t < seq.videoTracks.numTracks; t++) {
+      var tr = seq.videoTracks[t];
+      for (c = tr.clips.numItems - 1; c >= 0; c--) {
+        var it = tr.clips[c], nm = String(it.name);
+        if (COPY.test(nm)) { try { it.remove(false, false); } catch (er) {} continue; }
+        if (SRC.test(nm) && (!base || it.start.seconds < base.start.seconds)) { base = it; bt = t; }
+      }
+    }
+    if (!base) return _sbJson({ ok: false, error: 'ما لقيت موقرت المصدر (AJ - Source) بالسيكونس' });
+    var pi = base.projectItem, dur = base.end.seconds - base.start.seconds, off = base.start.seconds - zero;
+    if (!(off > 0.3)) off = 1;
+    var done = [], i;
+    for (i = 0; i < (spec.items || []).length; i++) {
+      var x = spec.items[i], s0 = x.at + off, s1 = s0 + dur, r = { src: x.src, at: s0 };
+      if (spec.end > 0 && s1 > spec.end) s1 = spec.end;
+      if (s1 - s0 < 0.5) { r.error = 'الفيديو قصير كتير'; done.push(r); continue; }
+      // نفس تراك المصدر إذا فاضي بهالمدة، وإلا أول تراك فوقه فاضي
+      var ti = -1;
+      for (t = bt; t < seq.videoTracks.numTracks && ti < 0; t++) {
+        var busy = false, trk = seq.videoTracks[t];
+        for (c = 0; c < trk.clips.numItems; c++) { var q = trk.clips[c]; if (q.start.seconds - zero < s1 - 0.01 && q.end.seconds - zero > s0 + 0.01) { busy = true; break; } }
+        if (!busy) ti = t;
+      }
+      if (ti < 0) {
+        try { app.enableQE(); qe.project.getActiveSequence().addTracks(1, seq.videoTracks.numTracks, 0); } catch (eq) {}
+        ti = seq.videoTracks.numTracks - 1;
+      }
+      var tk = seq.videoTracks[ti];
+      tk.overwriteClip(pi, T(s0));
+      var nw = null;
+      for (c = 0; c < tk.clips.numItems; c++) if (Math.abs(tk.clips[c].start.seconds - zero - s0) < 0.05) { nw = tk.clips[c]; break; }
+      if (!nw) { r.error = 'ما انحطّت النسخة'; done.push(r); continue; }
+      try { nw.end = T(s1); } catch (ee) {}
+      try { nw.name = String(base.name) + ' #' + (i + 2); } catch (en) {}
+      try { nw.disabled = false; } catch (ed) {}
+      if (x.icon != null && x.icon >= 0) { try { r.icon = _sbSetIcon(nw, x.icon); } catch (ei) { r.icon = 'icon: ' + ei; } }
+      var comp = nw.getMGTComponent(), got = '';
+      for (k = 0; comp && k < comp.properties.numItems; k++) {
+        var p = comp.properties[k], raw = '';
+        try { raw = String(p.getValue()); } catch (e0) { continue; }
+        if (!_sbIsText(raw)) continue;
+        for (var tries = 0; tries < 4; tries++) { try { got = _sbSetAny(p, x.src); } catch (e2) { got = 'ERROR: ' + e2; } if (got === x.src) break; try { $.sleep(120); } catch (es) {} }
+        break;
+      }
+      r.track = ti + 1; r.text = got; done.push(r);
+    }
+    return _sbJson({ ok: true, results: done, offset: off, dur: dur });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : '') }); }
+}

@@ -5651,7 +5651,20 @@
                     (G.results || []).forEach(function(t) {
                         f("الخام · " + t.name + ": " + (t.note || (t.log || []).join(" | ") || "تم"), t.ok ? "ok" : "e")
                     });
-                    O.length > 1 && f("ملاحظة: القالب الجاهز يُملأ بنصوص أول فيديو فقط؛ الفيديوهات الإضافية وُضعت بعده على V" + p + ".", "w");
+                    if (O.length > 1 && !(i("raw-dis-src") && i("raw-dis-src").checked)) {
+                        var srcItems = [], lastSrc = sbFixHandleAt(ae(P.source) || le(P.url));
+                        for (var sk = 1; sk < O.length; sk++) {
+                            var sc = w[I.results.indexOf(O[sk])].c, sv = sbFixHandleAt(ae(sc.source) || le(sc.url));
+                            if (!sv || sv === lastSrc) continue;
+                            lastSrc = sv;
+                            var sq = await xe(sc.url);
+                            srcItems.push({ at: O[sk].start, src: sv, icon: ve(sc.url) >= 0 ? ve(sc.url) : sq.icon });
+                        }
+                        var SR = await m("sb_rawSourceCopies", { seqId: e, end: B, items: srcItems });
+                        SR && SR.ok ? (SR.results || []).forEach(function(t) {
+                            f("مصدر إضافي · " + t.src + (t.error ? ": " + t.error : " (V" + t.track + ")"), t.error ? "e" : "ok")
+                        }) : SR && f("تعذّر إضافة المصدر الثاني: " + SR.error, "w")
+                    }
                     await placeReporterOverlays(I.results, w);
                     return i("raw-bstate") && (i("raw-bstate").textContent = ""), void f("الخام: ملأت القالب الموجود على التايم لاين (" + G.found + " عنصر) وقصصت الطبقات الطويلة على طول الفيديو.", "ok")
                 }
