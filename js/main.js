@@ -2539,6 +2539,160 @@
     }
     setTimeout(refButton, 0);
 
+    // ===== 📸 ثمبنيل الستوري: لقطة من البريمير ← قالب الفوتوشوب ← PSD + JPG =====
+    var THUMB_TPL_DEF = "/Volumes/Crucial X9/الهوية الجديدة/ثمبنيل الفديوغراف + الخام/Thumbnail story + HD V03.psd";
+    function thumbTpl(ask) {
+        var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF;
+        if (!ask && t && e.existsSync(t)) return t;
+        var pk = b(!1, "اختار قالب الثمبنيل (PSD)", ["psd", "psb"]);
+        return pk && pk[0] ? (h("sb.thumbtpl", pk[0]), pk[0]) : (t && e.existsSync(t) ? t : "")
+    }
+    async function thumbGuess() {
+        var cur = await m("sb_activeSeq"), nm = cur && cur.ok ? String(cur.name || "") : "",
+            now = /\s*الآن\s*$/.test(nm), base = ae(nm.replace(/\s*الآن\s*$/, "")), hit = null;
+        (ne.clips || []).forEach(function(c) {
+            var tt = ae(c.title);
+            !hit && tt && base && (tt === base || 0 === tt.indexOf(base) || 0 === base.indexOf(tt)) && (hit = c)
+        });
+        hit || (hit = (ne.clips || []).filter(function(c) { return c.title })[0] || null);
+        return { title: hit ? hit.title : "", now: now, seq: nm }
+    }
+    function thumbExec(bin, args, ms) {
+        return new Promise(function(res, rej) {
+            a.execFile(bin, args, { timeout: ms || 6e4, maxBuffer: 1 << 24 }, function(err, so, se) {
+                err ? rej(new Error(String(se || err.message || err).slice(0, 300))) : res(String(so || ""))
+            })
+        })
+    }
+    async function thumbGrab(msg) {
+        if ("darwin" !== process.platform) throw new Error("الثمبنيل التلقائي متاح على الماك بس حالياً");
+        var tmp = r.join(n.tmpdir(), "sb_thumb_" + Date.now());
+        e.mkdirSync(tmp, { recursive: !0 });
+        var frame = r.join(tmp, "frame.png");
+        msg("آخذ اللقطة من تحت رأس التشغيل…");
+        var fr = await m("sb_thumbFrame", frame);
+        if (!fr || !fr.ok) throw new Error("اللقطة: " + (fr && fr.error || "تعذّر"));
+        var info = "kind=" + fr.kind + (fr.path ? " · " + r.basename(fr.path) : "") + (null != fr.at ? " · t=" + (+fr.at).toFixed(2) : "") + (fr.track ? " · V" + fr.track : "");
+        console.log("[thumb] frame", JSON.stringify(fr));
+        if ("media" === fr.kind) {
+            var ff = Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]) || "ffmpeg", ffErr = "";
+            // لو الثانية بعد آخر الملف ffmpeg بيطلع بدون ما يكتب شي — بنجرّب قبلها بشوي وبعدين أول فريم
+            for (var tries = fr.still ? [0] : [Math.max(0, +fr.at || 0), Math.max(0, (+fr.at || 0) - 0.5)], ti = 0; ti < tries.length && !e.existsSync(frame); ti++)
+                await thumbExec(ff, ["-v", "error", "-y", "-ss", tries[ti].toFixed(3), "-i", fr.path, "-frames:v", "1", "-update", "1", frame], 6e4).catch(function(er) { ffErr = er.message });
+            if (!e.existsSync(frame)) {
+                // آخر حل: نصدّر فريم السيكونس من البريمير
+                var fr2 = await m("sb_thumbFrame", frame, !0);
+                info += " | ffmpeg: " + (ffErr || "ما طلع فريم") + (fr2 && fr2.ok ? "" : " | QE: " + (fr2 && fr2.error || "")), fr = fr2 && fr2.ok ? fr2 : fr
+            }
+        }
+        if ("png" === fr.kind)
+            for (var w = 0; w < 80 && !e.existsSync(frame); w++) {
+                if (e.existsSync(frame + ".png")) { frame += ".png"; break }
+                var any = (e.readdirSync(tmp) || []).filter(function(x) { return /\.png$/i.test(x) })[0];
+                if (any) { frame = r.join(tmp, any); break }
+                await new Promise(function(res) { setTimeout(res, 250) })
+            }
+        if (!e.existsSync(frame)) throw new Error("ما انحفظت اللقطة (" + info + ")");
+        return { frame: frame, tmp: tmp, project: String(fr.project || "") }
+    }
+    async function thumbPS(params, tmp, msg) {
+        var pf = r.join(tmp, "params.json"), resf = r.join(tmp, "result.json"), run = r.join(tmp, "run.jsx");
+        params.result = resf;
+        e.writeFileSync(pf, JSON.stringify(params), "utf8");
+        e.writeFileSync(run, "var SB_THUMB_PARAMS=" + JSON.stringify(pf) + ";$.evalFile(new File(" + JSON.stringify(r.join(extRoot, "jsx", "thumb_ps.jsx")) + "));", "utf8");
+        msg("بفتح الفوتوشوب… (أول مرة ممكن ياخد دقيقة)");
+        await thumbExec("osascript", ["-e", 'tell application id "com.adobe.Photoshop" to do javascript "$.evalFile(new File(\'' + run.replace(/'/g, "") + '\'))"'], 3e5).catch(function(err) {
+            if (!e.existsSync(resf)) throw new Error("الفوتوشوب ما ردّ: " + err.message)
+        });
+        if (!e.existsSync(resf)) throw new Error("الفوتوشوب ما رجّع نتيجة");
+        var res = JSON.parse(e.readFileSync(resf, "utf8"));
+        if (!res.ok) throw new Error(res.error || "فشل");
+        (res.log || []).forEach(function(x) { console.log("[thumb]", x) });
+        h("sb.thumblast", JSON.stringify({ psd: res.psd, jpg: res.jpg }));
+        try { a.execFile("open", ["-R", res.jpg]) } catch (t) {}
+        return res
+    }
+    async function thumbSwap(msg) {
+        if ("darwin" !== process.platform) throw new Error("الثمبنيل التلقائي متاح على الماك بس حالياً");
+        var last = {};
+        try { last = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
+        var psd = last.psd && e.existsSync(last.psd) ? last.psd : "";
+        if (!psd) {
+            var pk = b(!1, "اختار ملف الثمبنيل (PSD) اللي بدك تغيّر صورته", ["psd"]);
+            if (!pk || !pk[0]) throw new Error("ما اخترت ملف");
+            psd = pk[0]
+        }
+        var jpg = last.psd === psd && last.jpg ? last.jpg : psd.replace(/\.psd$/i, ".jpg");
+        var g = await thumbGrab(msg);
+        return thumbPS({ photoOnly: !0, outPsd: psd, outJpg: jpg, frame: g.frame }, g.tmp, msg)
+    }
+    async function thumbRun(lines, now, msg) {
+        if ("darwin" !== process.platform) throw new Error("الثمبنيل التلقائي متاح على الماك بس حالياً");
+        var tpl = thumbTpl(!1);
+        if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
+        var g = await thumbGrab(msg), fr = { project: g.project };
+        var proj = String(fr.project || ""),
+            outDir = proj ? r.join(r.dirname(proj), "Thumbnail") : r.join(n.homedir(), "Desktop", "Thumbnail");
+        e.mkdirSync(outDir, { recursive: !0 });
+        var base = (lines.join(" ").replace(/[\\\/:*?"<>|]/g, " ").replace(/[ـ]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "thumbnail") + (now ? " الآن" : ""),
+            outPsd = r.join(outDir, base + ".psd"), outJpg = r.join(outDir, base + ".jpg");
+        for (var k = 2; e.existsSync(outPsd) || e.existsSync(outJpg); k++) outPsd = r.join(outDir, base + " " + k + ".psd"), outJpg = r.join(outDir, base + " " + k + ".jpg");
+        return thumbPS({ template: tpl, outPsd: outPsd, outJpg: outJpg, frame: g.frame, lines: lines, now: !!now }, g.tmp, msg)
+    }
+    function thumbPopup() {
+        var old = document.getElementById("thumb-modal");
+        old && old.remove();
+        var box = document.createElement("div");
+        box.id = "thumb-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
+        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">حط رأس التشغيل على اللقطة اللي بدك ياها. كل سطر هون = شريط بالثمبنيل (لحد ٣ أسطر).</div><textarea id="th-lines" dir="rtl" rows="3" style="width:100%;box-sizing:border-box;font-size:15px;margin-bottom:8px"></textarea><label style="display:block;font-size:13px;margin-bottom:8px"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-go" class="pill primary">اعمل الثمبنيل</button><button id="th-swap" class="pill" title="بيبدّل اللقطة بآخر ثمبنيل عملته (نفس الـ PSD) بدون ما يعمل ملف جديد">🔄 تغيير الصورة</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        var $ = function(x) { return document.getElementById(x) },
+            msg = function(t, bad) { $("th-msg").textContent = t, $("th-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
+            showTpl = function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (مش موجود — اختاره)") };
+        box.onclick = function(ev) { ev.target === box && box.remove() }, $("th-close").onclick = function() { box.remove() };
+        $("th-tplc").onclick = function() { thumbTpl(!0), showTpl() }, showTpl();
+        thumbGuess().then(function(g) {
+            $("th-lines").value || ($("th-lines").value = g.title ? me(g.title, d("raw-mxt", 22)).join("\n") : ""), $("th-now").checked = g.now;
+            g.title || msg("ما لقيت عنوان بالكروت — اكتبه هون.", !0)
+        });
+        var lastInfo = function() {
+            var L = {};
+            try { L = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
+            $("th-swap").title = L.psd && e.existsSync(L.psd) ? "بيبدّل اللقطة بـ: " + r.basename(L.psd) : "ما في ثمبنيل سابق — رح يسألك تختار ملف PSD";
+        };
+        lastInfo();
+        $("th-swap").onclick = async function() {
+            var bt = $("th-swap");
+            bt.disabled = !0, $("th-go").disabled = !0;
+            try {
+                var res = await thumbSwap(msg);
+                msg("✔ بدّلت الصورة: " + r.basename(res.psd) + " + JPG"), f("📸 بدّلت صورة الثمبنيل: " + res.jpg, "ok")
+            } catch (err) {
+                msg(String(err.message || err), !0), f("📸 تغيير الصورة: " + (err.message || err), "e")
+            } finally { bt.disabled = !1, $("th-go").disabled = !1, lastInfo() }
+        };
+        $("th-go").onclick = async function() {
+            var lines = $("th-lines").value.split(/\n/).map(function(x) { return x.replace(/\s+/g, " ").trim() }).filter(Boolean);
+            if (!lines.length) return msg("اكتب العنوان أولاً", !0);
+            if (lines.length > 3) return msg("القالب بيستوعب ٣ أسطر بس", !0);
+            var go = $("th-go");
+            go.disabled = !0;
+            try {
+                var res = await thumbRun(lines, $("th-now").checked, msg);
+                msg("✔ جاهز: " + r.basename(res.jpg) + " + PSD (فتحتلك الفولدر)"), f("📸 الثمبنيل جاهز: " + res.jpg, "ok")
+            } catch (err) {
+                msg(String(err.message || err), !0), f("📸 الثمبنيل: " + (err.message || err), "e")
+            } finally { go.disabled = !1 }
+        }
+    }
+    function thumbButton() {
+        if (document.getElementById("thumb-open")) return;
+        var anchor = i("ref-open") || i("raw-now") || i("raw-build");
+        if (!anchor) return;
+        var bt = document.createElement("button");
+        bt.id = "thumb-open", bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#7cc4ff;color:#111", bt.textContent = "📸 ثمبنيل", bt.onclick = thumbPopup, anchor.parentNode.insertBefore(bt, anchor.nextSibling)
+    }
+    setTimeout(thumbButton, 0);
+
     async function yt(t) {
         if (!c.busy) {
             c.busy = !0, ut();

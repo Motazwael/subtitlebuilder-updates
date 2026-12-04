@@ -1550,3 +1550,49 @@ function sb_refReplace(path, defAt, gainDb) {
     return _sbJson(res);
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
+
+// ===== ثمبنيل: اللقطة تحت رأس التشغيل =====
+// بيرجّع ملف الفيديو الأصلي والثانية جوّاه (أعلى كليب فيديو حقيقي تحت الـ playhead — مش موقرت ولا إحالة)
+// حتى البانل يطلع منه فريم نظيف بدقة كاملة (بدون عناوين). لو ما لقى، بيصدّر فريم السيكونس كامل عبر QE.
+function sb_thumbFrame(fallbackPng, forceSeq) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'افتح السيكونس أولاً' });
+    var t = seq.getPlayerPosition().seconds;
+    var vidRe = /\.(mp4|mov|mxf|m4v|mkv|avi|webm|mts|m2ts|mpg|mpeg|wmv|3gp)$/i, imgRe = /\.(png|jpe?g|tiff?|heic|webp|psd)$/i;
+    // جولة ١: فيديو حقيقي (أعلى تراك). جولة ٢: صورة — بس لو مش خلفية سودا/بيضا/لون
+    for (var pass = 0; pass < 2 && !forceSeq; pass++) {
+      for (var vi = seq.videoTracks.numTracks - 1; vi >= 0; vi--) {
+        var tr = seq.videoTracks[vi];
+        try { if (tr.isMuted && tr.isMuted()) continue; } catch (eMu) {}
+        for (var ci = 0; ci < tr.clips.numItems; ci++) {
+          var it = tr.clips[ci];
+          if (it.start.seconds > t + 1e-4 || it.end.seconds <= t + 1e-4) continue;
+          try { if (it.disabled) continue; } catch (eD) {}
+          var pi = it.projectItem, mp = '';
+          try { mp = pi ? String(pi.getMediaPath() || '') : ''; } catch (eM) {}
+          if (!mp || _sbIsRef(it.name, mp)) continue;
+          if (pass === 0 && !vidRe.test(mp)) continue;
+          if (pass === 1 && (!imgRe.test(mp) || /(^|[\\\/_\- ])(black|white|solid|bg|background|matte|اسود|ابيض|خلفية)[^\\\/]*$/i.test(mp))) continue;
+          var speed = 1; try { speed = it.getSpeed ? (it.getSpeed() || 1) : 1; } catch (eS) {}
+          var src = pass === 1 ? 0 : it.inPoint.seconds + (t - it.start.seconds) * Math.abs(speed);
+          // ملفات عليها تايم كود بداية (مثلاً 01:00:00:00): الـ inPoint بيكون محسوب منه، وffmpeg بيبدأ من صفر
+          var ms = 0; try { ms = Number(pi.startTime().seconds) || 0; } catch (eT) {}
+          if (pass === 0 && ms > 0 && src >= ms - 0.01) src -= ms;
+          return _sbJson({ ok: true, kind: 'media', still: pass === 1, path: mp, at: src, track: vi + 1, name: String(it.name), seq: String(seq.name), project: String(app.project.path || '') });
+        }
+      }
+    }
+    if (fallbackPng) {
+      app.enableQE();
+      var q = qe.project.getActiveSequence(), tc = '';
+      try { tc = String(q.CTI.timecode); } catch (e1) {}
+      if (!tc) try { tc = String(seq.getPlayerPosition().getFormatted(seq.getSettings().videoFrameRate, seq.getSettings().videoDisplayFormat)); } catch (e2) {}
+      if (!tc) return _sbJson({ ok: false, error: 'ما قدرت أقرأ مكان رأس التشغيل' });
+      if (!q || typeof q.exportFramePNG !== 'function') return _sbJson({ ok: false, error: 'exportFramePNG مش متاح بهالنسخة' });
+      q.exportFramePNG(tc, fallbackPng);
+      return _sbJson({ ok: true, kind: 'png', path: fallbackPng, tc: tc, seq: String(seq.name), project: String(app.project.path || '') });
+    }
+    return _sbJson({ ok: false, error: 'ما في فيديو تحت رأس التشغيل' });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : '') }); }
+}
