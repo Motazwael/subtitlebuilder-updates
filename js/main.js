@@ -2679,6 +2679,28 @@
         hit || (hit = (ne.clips || []).filter(function(c) { return c.title })[0] || null);
         return { title: hit ? hit.title : "", now: now, seq: nm }
     }
+    // تقسيم عنوان الثمبنيل لأسطر متوازنة — بدون كشيدة نهائياً (الكشيدة بس إذا المستخدم كتبها بإيده بالمربع)
+    function thumbSplit(title) {
+        var t0 = String(title || "").replace(/\u0640/g, "");
+        if (/\n/.test(t0)) return t0.split(/\n/).map(function(x) { return x.replace(/\s+/g, " ").trim() }).filter(Boolean).slice(0, 3);
+        var w = t0.replace(/\s+/g, " ").trim().split(" ").filter(Boolean), L = w.join(" ").length, maxC = d("raw-mxt", 22);
+        if (!w.length) return [];
+        var k = Math.min(3, Math.max(1, Math.ceil(L / maxC)));
+        if (k > w.length) k = w.length;
+        var best = null, len = function(a, b) { return w.slice(a, b).join(" ").length };
+        if (1 === k) return [w.join(" ")];
+        for (var a = 1; a < w.length; a++)
+            if (2 === k) {
+                var m2 = Math.max(len(0, a), len(a, w.length));
+                (!best || m2 < best.m) && (best = { m: m2, c: [a] })
+            } else for (var b2 = a + 1; b2 < w.length; b2++) {
+                var m3 = Math.max(len(0, a), len(a, b2), len(b2, w.length));
+                (!best || m3 < best.m) && (best = { m: m3, c: [a, b2] })
+            }
+        var cuts = [0].concat(best.c, [w.length]), out = [];
+        for (var q = 0; q < cuts.length - 1; q++) out.push(w.slice(cuts[q], cuts[q + 1]).join(" "));
+        return out
+    }
     function thumbExec(bin, args, ms) {
         return new Promise(function(res, rej) {
             a.execFile(bin, args, { timeout: ms || 6e4, maxBuffer: 1 << 24 }, function(err, so, se) {
@@ -2720,7 +2742,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=2\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=3\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -2809,7 +2831,7 @@
         };
         showFF();
         thumbGuess().then(function(g) {
-            $("th-lines").value || ($("th-lines").value = g.title ? me(g.title, d("raw-mxt", 22)).join("\n") : ""), $("th-now").checked = g.now;
+            $("th-lines").value || ($("th-lines").value = g.title ? thumbSplit(g.title).join("\n") : ""), $("th-now").checked = g.now;
             g.title || msg("ما لقيت عنوان بالكروت — اكتبه هون.", !0)
         });
         var lastInfo = function() {

@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا، يحفظ PSD ويصدّر JPG للستوري بس.
-// SB_THUMB_V=2
+// SB_THUMB_V=3
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -188,13 +188,23 @@
     }
     if (!tl) throw new Error('ما لقيت طبقة نص العنوان');
     strips.sort(function (a, b) { return bnd(a).t - bnd(b).t; });
-    // صندوق النص بالقالب Paragraph بعرض ثابت — بنوسّعه حول نفس المركز حتى ما يكسر السطر لحاله (الأسطر منحددها إحنا)
-    try {
-      if (tl.textItem.kind === TextType.PARAGRAPHTEXT) {
-        var ti = tl.textItem, w0 = px(ti.width), cx0 = px(ti.position[0]) + w0 / 2, W = (AB.r - AB.l) - 40;
-        if (W > w0) { ti.width = UnitValue(W, 'px'); ti.position = [UnitValue(cx0 - W / 2, 'px'), ti.position[1]]; }
-      }
-    } catch (eW) { log.push('width: ' + eW); }
+    // ممنوع نغيّر أي شي بالهوية: لا حجم بوكس النص ولا حجم الخط ولا مكانه.
+    // لو سطر أطول من البوكس (فوتوشوب بيكسره لسطرين) منوقف وما منحفظ شي — المستخدم بيقصّره.
+    var refD = tl.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
+    refD.textItem.contents = 'آلإجيـقٍ'; var rb0 = bnd(refD); refD.remove();
+    var oneH = rb0.b - rb0.t, tooLong = [];
+    for (var ov = 0; ov < lines.length; ov++) {
+      var od = tl.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
+      od.textItem.contents = lines[ov];
+      var obb = bnd(od); od.remove();
+      if (obb.b - obb.t > oneH * 1.6) tooLong.push(ov + 1);
+    }
+    if (tooLong.length) {
+      doc.close(SaveOptions.DONOTSAVECHANGES);
+      app.preferences.rulerUnits = prevUnits;
+      done({ ok: false, tooLong: tooLong, error: 'السطر ' + tooLong.join(' و ') + ' أطول من بوكس النص بالقالب — قصّره أو انقل كلمة للسطر اللي بعده (ما غيّرت شي بالقالب).' });
+      return;
+    }
     tl.textItem.contents = lines.join('\r');
     // ===== قياس كل سطر: نسخة من طبقة النص فيها السطر لحاله (وقبله أسطر فاضية حتى يضل بنفس مكانه) =====
     var G = 0;
