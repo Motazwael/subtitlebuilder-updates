@@ -5023,7 +5023,8 @@
             var setTitles = function(field, val) {
                 grp.run.all.forEach(function(n) { ne.clips[n][field] = val }), re()
             };
-            grp.tFirst || (q(".rc-titles").style.display = "none");
+            // المكان والتاريخ بينملوا من أول فيديو بس (موقرت وحدة)، فما منعرضهم إلا بأول كرت
+            grp.tFirst || (q(".rc-titles").style.display = "none", q(".rc-loc").style.display = "none", q(".rc-date").style.display = "none", q(".rc-src").style.flex = "1");
             q(".rc-t").oninput = function() {
                 setTitles("title", this.value), pv()
             }, q(".rc-s").oninput = function() {
@@ -5031,9 +5032,9 @@
             }, e._pv = pv, pv(), q(".rc-src").oninput = function() {
                 setAll("source", this.value)
             }, q(".rc-loc").oninput = function() {
-                setAll("location", this.value)
+                setTitles("location", this.value)
             }, q(".rc-date").oninput = function() {
-                setAll("date", this.value)
+                setTitles("date", this.value)
             }, q(".rc-rep").checked = !!e.rep, q(".rc-rep").onchange = function() {
                 setAll("rep", this.checked)
             }, q(".rc-url").oninput = function() {
