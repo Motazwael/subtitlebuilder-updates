@@ -4996,6 +4996,12 @@
                 idx: [n]
             })
         });
+        // العناوين (الرئيسي والفرعي) بتنعرض مرة وحدة لكل فيديوهات السجل اللي إلها نفس العناوين —
+        // بأول كرت بس، وأي تعديل عليها بيمشي على كل الفيديوهات اللي تحتها.
+        var tkey = function(c) { return (c.title || "") + "\u0001" + (c.subtitle || "") }, tRun = null;
+        groups.forEach(function(g) {
+            tRun && tkey(tRun.rep) === tkey(g.rep) ? (tRun.all = tRun.all.concat(g.idx), g.tFirst = !1) : (tRun = { rep: g.rep, all: g.idx.slice() }, g.tFirst = !0), g.run = tRun
+        });
         groups.forEach(function(grp) {
             var idx = grp.idx,
                 e = ne.clips[idx[0]],
@@ -5014,10 +5020,14 @@
                     ne.clips[n][field] = val
                 }), re()
             };
+            var setTitles = function(field, val) {
+                grp.run.all.forEach(function(n) { ne.clips[n][field] = val }), re()
+            };
+            grp.tFirst || (q(".rc-titles").style.display = "none");
             q(".rc-t").oninput = function() {
-                setAll("title", this.value), pv()
+                setTitles("title", this.value), pv()
             }, q(".rc-s").oninput = function() {
-                setAll("subtitle", this.value), pv()
+                setTitles("subtitle", this.value), pv()
             }, e._pv = pv, pv(), q(".rc-src").oninput = function() {
                 setAll("source", this.value)
             }, q(".rc-loc").oninput = function() {
