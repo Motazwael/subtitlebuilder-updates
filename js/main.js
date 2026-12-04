@@ -5849,6 +5849,20 @@
             }) : f("لم أجد قوالب الخام على السيكونس الحالي.", "w") : f("تعذّر التحديث: " + (a && a.error || ""), "e")
         } else f("لا توجد بيانات.", "w")
     }
+    // لصق من مستند قوقل (حتى لو حساب شركة ما بتفتحه الإضافة): النسخ من المستند بيحمل الجدول والروابط كـ HTML،
+    // فمنحوّله لنص فيه الرابط الحقيقي بدل كلمة «فيديو» لحالها.
+    i("raw-text") && i("raw-text").addEventListener("paste", function(ev) {
+        try {
+            var cd = ev.clipboardData, h = cd && cd.getData("text/html");
+            if (!h || !/<a\s|<table/i.test(h) || !window.SubGDoc) return;
+            var txt = SubGDoc.plain(h);
+            if (!txt || !txt.trim()) return;
+            ev.preventDefault();
+            var ta = this, a0 = ta.selectionStart, a1 = ta.selectionEnd;
+            ta.value = ta.value.slice(0, a0) + txt + ta.value.slice(a1), ta.selectionStart = ta.selectionEnd = a0 + txt.length;
+            ta.dispatchEvent(new Event("input", { bubbles: !0 }))
+        } catch (x) {}
+    });
     i("raw-parse") && (i("raw-parse").onclick = function() {
         try {
             ye()
