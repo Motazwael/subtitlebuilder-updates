@@ -2338,6 +2338,207 @@
         try { f("خطأ غير متوقع: " + (ev.message || ev.error), "e") } catch (x) {}
     }));
 
+    // ===== الإحالة (Floating Live) — نسخة كيمو بس =====
+    function isKimo() {
+        return !!document.querySelector('link[href*="kimo.css"]')
+    }
+
+    function refDir() {
+        var fs = e,
+            path = r,
+            saved = p("sb.refdir", "");
+        if (saved && fs.existsSync(saved)) return saved;
+        var roots = [];
+        try {
+            "win32" === process.platform ? "DEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach(function(d) {
+                roots.push(d + ":\\")
+            }) : fs.readdirSync("/Volumes").forEach(function(d) {
+                roots.push("/Volumes/" + d)
+            })
+        } catch (x) {}
+        roots.push(n.homedir());
+        var found = "";
+        for (var q = 0; q < roots.length && !found; q++)(function walk(dir, depth) {
+            if (found || depth > 3) return;
+            var list = [];
+            try {
+                list = fs.readdirSync(dir)
+            } catch (x) {
+                return
+            }
+            for (var k = 0; k < list.length && !found; k++) {
+                var nm = list[k];
+                if ("." === nm.charAt(0) || /^(Library|System|Applications|node_modules|\$RECYCLE\.BIN)$/i.test(nm)) continue;
+                var full = path.join(dir, nm);
+                try {
+                    if (!fs.statSync(full).isDirectory()) continue
+                } catch (x) {
+                    continue
+                }
+                if (/^floating live$/i.test(nm)) found = full;
+                else walk(full, depth + 1)
+            }
+        })(roots[q], 0);
+        return found && h("sb.refdir", found), found
+    }
+
+    function refFiles(dir) {
+        var out = [];
+        if (!dir) return out;
+        (function walk(d, depth) {
+            if (depth > 5) return;
+            var list = [];
+            try {
+                list = e.readdirSync(d)
+            } catch (x) {
+                return
+            }
+            list.forEach(function(nm) {
+                if ("." === nm.charAt(0)) return;
+                var full = r.join(d, nm);
+                try {
+                    e.statSync(full).isDirectory() ? walk(full, depth + 1) : /\.(mov|mp4|mxf)$/i.test(nm) && out.push({
+                        name: nm,
+                        path: full,
+                        label: r.relative(dir, full)
+                    })
+                } catch (x) {}
+            })
+        })(dir, 0);
+        var rank = function(x) {
+            return /White_Vertical/i.test(x.name) ? 0 : /Vertical/i.test(x.name) ? 1 : 2
+        };
+        return out.sort(function(a, b) {
+            return rank(a) - rank(b) || a.label.localeCompare(b.label)
+        })
+    }
+
+    // نسخة «الآن»: بدّل الإحالة على السيكونس المفتوح لنفس الشكل بالأحمر (AJ_NOW_Red_…) بنفس المكان
+    async function refSwapRed() {
+        var L = await m("sb_refList");
+        if (!L || !L.ok) return void f("الإحالة: " + (L && L.error || "تعذّر القراءة"), "w");
+        if (!L.inSeq.length) return void f("⚠️ لا تنسى الإحالة — ما في إحالة على هالسيكونس.", "w");
+        var cur = L.inSeq[0];
+        if (/NOW_Red/i.test(cur.name)) return void f("الإحالة أصلاً حمرا (" + cur.name + ").", "ok");
+        var sm = /_(Vertical\s*(Left|Right)|Box_top right|Box)\.\w+$/i.exec(cur.name) || /_(Vertical\s*(Left|Right)|Box_top right|Box)\.\w+$/i.exec(r.basename(cur.path)),
+            want = "AJ_NOW_Red_" + (sm ? sm[1] : "Vertical Left"),
+            pool = L.items.concat(refFiles(refDir())),
+            hit = pool.filter(function(x) {
+                return r.basename(x.path).replace(/\.\w+$/, "").toLowerCase() === want.toLowerCase()
+            })[0];
+        if (!hit) return void f("ما لقيت ملف «" + want + "» — بدّل الإحالة يدوي من زر «إضافة الإحالة».", "w");
+        var res = await m("sb_refReplace", hit.path, 7, -10);
+        res && res.ok ? f("بدّلت الإحالة إلى الأحمر: " + r.basename(hit.path) + " على V" + res.track + ".", "ok") : f("تبديل الإحالة: " + (res && res.error || ""), "e")
+    }
+
+    async function refPopup() {
+        var old = document.getElementById("ref-modal");
+        old && old.remove();
+        var box = document.createElement("div");
+        box.id = "ref-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
+        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 10px;font-size:18px;color:#ffb347">⚠️ لا تنسى الإحالة</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">بتنزل على V11 بالثانية 00:00:07:00 وصوتها −10 dB</div><select id="ref-sel" style="width:100%;margin-bottom:10px"></select><div id="ref-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="ref-add" class="pill primary">أضف / استبدل الإحالة</button><button id="ref-pick" class="pill">اختيار من الجهاز</button><button id="ref-del" class="pill" style="background:#c0392b;color:#fff">حذف الإحالة</button><button id="ref-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        var sel = document.getElementById("ref-sel"),
+            msg = function(t, bad) {
+                var el = document.getElementById("ref-msg");
+                el.textContent = t, el.style.color = bad ? "#ff6b6b" : "#7bd88f"
+            },
+            close = function() {
+                box.remove()
+            },
+            opts = [],
+            addOpt = function(path, label) {
+                if (!opts.some(function(o) {
+                        return o.path === path
+                    })) {
+                    opts.push({
+                        path: path
+                    });
+                    var o = document.createElement("option");
+                    o.value = path, o.textContent = label, sel.appendChild(o)
+                }
+            };
+        box.onclick = function(ev) {
+            ev.target === box && close()
+        }, document.getElementById("ref-close").onclick = close;
+        msg("جاري البحث عن الإحالة…");
+        var inProj = await m("sb_refList");
+        inProj && inProj.ok && inProj.items.forEach(function(x) {
+            addOpt(x.path, "★ بالمشروع: " + x.name)
+        });
+        var dir = refDir();
+        refFiles(dir).forEach(function(x) {
+            addOpt(x.path, x.label)
+        });
+        var last = p("sb.refpath", ""),
+            curIn = inProj && inProj.ok && inProj.inSeq && inProj.inSeq[0];
+        if (curIn) addOpt(curIn.path, "★ بالسيكونس: " + curIn.name), sel.value = curIn.path;
+        else if (last && e.existsSync(last)) addOpt(last, r.basename(last)), sel.value = last;
+        else {
+            var wv = opts.filter(function(o) {
+                return /White_Vertical Left/i.test(o.path)
+            })[0] || opts.filter(function(o) {
+                return /White_Vertical/i.test(o.path)
+            })[0];
+            wv ? sel.value = wv.path : inProj && inProj.ok && inProj.items.length && (sel.value = inProj.items[0].path)
+        }
+        curIn ? msg("الإحالة الحالية: " + curIn.name + " — اختار غيرها من القائمة لتستبدلها.") : msg(opts.length ? inProj && inProj.ok && inProj.items.length ? "الإحالة موجودة بالمشروع ✔" : dir ? "مش بالمشروع — اخترها من فولدر Floating Live" : "" : "ما لقيت إحالة بالمشروع ولا فولدر Floating Live — اختار من الجهاز", !opts.length);
+        document.getElementById("ref-pick").onclick = function() {
+            var got = b(!1, "اختر ملف الإحالة", ["mov", "mp4", "mxf"]);
+            got && got[0] && (addOpt(got[0], r.basename(got[0])), sel.value = got[0], h("sb.refdir", r.dirname(got[0])), msg("اخترت: " + r.basename(got[0])))
+        };
+        document.getElementById("ref-add").onclick = async function() {
+            if (!sel.value) return void msg("اختار ملف الإحالة أولاً.", !0);
+            h("sb.refpath", sel.value), msg("جاري الإضافة…");
+            var res = await m("sb_refReplace", sel.value, 7, -10);
+            res && res.ok && (curIn = {
+                path: sel.value,
+                name: res.name
+            }), res && res.ok ? (msg("✔ " + (res.replaced ? "استبدلت الإحالة" : "نزلت الإحالة") + " على V" + res.track + " بالثانية " + (+res.at).toFixed(1) + (res.gainSet ? " وصوتها −10 dB" : " (ما قدرت أوطّي الصوت، وطّيه يدوي)")), f("الإحالة: " + res.name + " على V" + res.track + (res.audioTrack ? " / A" + res.audioTrack : "") + " عند " + (+res.at).toFixed(1) + " ث" + (res.gainSet ? "، الصوت −10 dB." : "."), res.gainSet ? "ok" : "w"), setTimeout(close, 1200)) : msg(res && res.error || "فشلت الإضافة", !0)
+        };
+        sel.onchange = function() {
+            curIn && sel.value !== curIn.path && document.getElementById("ref-add").onclick()
+        };
+        document.getElementById("ref-del").onclick = async function() {
+            var res = await m("sb_refRemove");
+            res && res.ok ? (msg(res.removed ? "✔ حذفت " + res.removed + " كليب إحالة (صورة وصوت)." : "ما في إحالة بالسيكونس المفتوح."), res.removed && f("حذفت الإحالة من السيكونس (" + res.removed + " كليب).", "ok")) : msg(res && res.error || "فشل الحذف", !0)
+        }
+    }
+
+    // بعد «ابنِ الخام»: نضيف الإحالة تلقائياً (آخر وحدة استعملتها، وإلا البيضاء الطولية) على V11 بالثانية 7 و−10 dB.
+    // لو في إحالة أصلاً على السيكونس ما منلمسها. لو فشلت بتطلع نافذة الإحالة مع السبب.
+    async function refAuto() {
+        try {
+            var L = await m("sb_refList");
+            if (!L || !L.ok) return void refPopup();
+            if (L.inSeq && L.inSeq.length) return void f("الإحالة موجودة على السيكونس (" + L.inSeq[0].name + ").", "ok");
+            var last = p("sb.refpath", ""),
+                pick = last && e.existsSync(last) ? last : "";
+            if (!pick) {
+                var files = refFiles(refDir()),
+                    wv = files.filter(function(x) {
+                        return /White_Vertical Left/i.test(x.name)
+                    })[0] || files.filter(function(x) {
+                        return /White_Vertical/i.test(x.name)
+                    })[0] || files[0];
+                pick = wv ? wv.path : L.items.length ? L.items[0].path : ""
+            }
+            if (!pick) return f("⚠️ لا تنسى الإحالة — ما لقيت فولدر Floating Live، اختارها من الجهاز.", "w"), void refPopup();
+            var res = await m("sb_refReplace", pick, 7, -10);
+            res && res.ok ? (h("sb.refpath", pick), f("✔ أضفت الإحالة تلقائياً: " + res.name + " على V" + res.track + (res.addedV ? " (زدت " + res.addedV + " مسار فيديو)" : "") + " بالثانية " + (+res.at).toFixed(1) + (res.gainSet ? "، الصوت −10 dB." : " — وطّي صوتها يدوي.") + " (لتغييرها: زر «إضافة الإحالة»)", res.gainSet ? "ok" : "w")) : (f("ما قدرت أضيف الإحالة تلقائياً: " + (res && res.error || ""), "e"), refPopup())
+        } catch (err) {
+            f("الإحالة: " + (err.message || err), "e"), refPopup()
+        }
+    }
+
+    function refButton() {
+        if (!isKimo() || document.getElementById("ref-open")) return;
+        var anchor = i("raw-now") || i("raw-build");
+        if (!anchor) return;
+        var bt = document.createElement("button");
+        bt.id = "ref-open", bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#ffb347;color:#222", bt.textContent = "➕ إضافة الإحالة", bt.onclick = refPopup, anchor.parentNode.insertBefore(bt, anchor.nextSibling)
+    }
+    setTimeout(refButton, 0);
+
     async function yt(t) {
         if (!c.busy) {
             c.busy = !0, ut();
@@ -2694,6 +2895,64 @@
         if (!/drive\.google\.com|docs\.google\.com/i.test(u)) return "";
         var m = /\/file\/d\/([\w-]{10,})/.exec(u) || /[?&]id=([\w-]{10,})/.exec(u) || /\/d\/([\w-]{10,})/.exec(u);
         return m ? m[1] : ""
+    }
+    // رابط فولدر درايف: معرّف الفولدر
+    function sbGDriveFolder(u) {
+        var m = /drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?)?folders\/([\w-]{10,})/i.exec(String(u || ""));
+        return m ? m[1] : ""
+    }
+    // قائمة ملفات فولدر درايف مشارك («أي شخص لديه الرابط») بدون تسجيل دخول — من صفحة العرض المضمّنة.
+    // بتدخل على الفولدرات الفرعية لعمق 2.
+    async function sbGDriveList(fid, depth) {
+        c._gdf = c._gdf || {};
+        if (c._gdf[fid]) return c._gdf[fid];
+        var res = await Ut("https://drive.google.com/embeddedfolderview?id=" + fid, 0);
+        if (200 !== res.status || !/flip-entry/.test(res.body)) throw new Error("ما قدرت أقرأ محتوى فولدر درايف — تأكد إن مشاركته «أي شخص لديه الرابط».");
+        var out = [],
+            parts = res.body.split('class="flip-entry"').slice(1);
+        for (var k = 0; k < parts.length; k++) {
+            var bl = parts[k],
+                id = /id="entry-([\w-]+)"/.exec(bl),
+                ti = /flip-entry-title">([^<]*)/.exec(bl);
+            if (!id || !ti) continue;
+            var nm = ti[1].replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim();
+            if (/\/folders\//.test(bl)) {
+                if ((depth || 0) < 2) try {
+                    (await sbGDriveList(id[1], (depth || 0) + 1)).forEach(function(x) {
+                        out.push({
+                            id: x.id,
+                            name: x.name,
+                            dir: nm + (x.dir ? "/" + x.dir : "")
+                        })
+                    })
+                } catch (t) {}
+            } else out.push({
+                id: id[1],
+                name: nm,
+                dir: ""
+            })
+        }
+        return c._gdf[fid] = out, out
+    }
+    // يطابق اسم/رقم الفيديو المكتوب بالسكربت مع ملف بالفولدر: نفس الاسم بدون امتداد أولاً، بعدين بيبلّش فيه
+    function sbGDrivePick(files, pick) {
+        var norm = function(x) {
+                return String(x || "").replace(/[٠-٩]/g, function(d) {
+                    return String(d.charCodeAt(0) - 1632)
+                }).replace(/\.[^.\/]+$/, "").trim().toLowerCase()
+            },
+            want = norm(pick),
+            vids = files.filter(function(x) {
+                return /\.(mp4|mov|m4v|mkv|webm|avi|mxf|mts)$/i.test(x.name)
+            });
+        if (!want) return null;
+        return vids.filter(function(x) {
+            return norm(x.name) === want
+        })[0] || vids.filter(function(x) {
+            return /^\d+$/.test(want) ? new RegExp("^0*" + want + "(?!\\d)").test(norm(x.name)) : 0 === norm(x.name).indexOf(want)
+        })[0] || (/^\d+$/.test(want) ? null : vids.filter(function(x) {
+            return norm(x.name).indexOf(want) >= 0
+        })[0]) || null
     }
     function sbCopyText(t) {
         try {
@@ -3990,6 +4249,7 @@
                 title: t.title,
                 subtitle: t.subtitle,
                 url: t.url,
+                pick: t.pick || "",
                 from: t.from,
                 to: t.to,
                 file: t.file || "",
@@ -4391,7 +4651,7 @@
             var idx = grp.idx,
                 e = ne.clips[idx[0]],
                 a = document.createElement("div");
-            a.className = "rawcard", a.innerHTML = '<div class="rc-h"><b>الفيديو</b><span class="sp"></span><button class="link rc-pick">ملف من الجهاز</button><button class="link rc-del">مسح</button></div><textarea class="rc-t" dir="auto" rows="2" placeholder="العنوان الرئيسي (Enter = سطر جديد بيدك، وإلا يُقسّم تلقائياً)"></textarea><div class="rc-pv pt"></div><textarea class="rc-s" dir="auto" rows="2" placeholder="العنوان الفرعي (Enter = سطر جديد بيدك، وإلا يُقسّم تلقائياً)"></textarea><div class="rc-pv ps"></div><input type="text" class="rc-url" placeholder="رابط الفيديو (فيسبوك، تيليغرام، إنستغرام، X ...)"><div class="rc-r"><input type="text" class="rc-src" dir="auto" placeholder="المصدر (اسم القناة)"><input type="text" class="rc-loc" dir="auto" placeholder="الموقع"></div><input type="text" class="rc-date" dir="auto" placeholder="تاريخ الواقعة (اختياري — فاضي = بدون تاريخ)"><label class="rc-rep-row"><input type="checkbox" class="rc-rep"> 📻 أضف الصوت من المصدر الأصلي</label><div class="rc-times"></div><button class="link rc-rangeadd" type="button">+ إضافة توقيت من نفس الفيديو</button><div class="rc-st"></div>';
+            a.className = "rawcard", a.innerHTML = '<div class="rc-h"><b>الفيديو' + (sbGDriveFolder(e.url) ? " — فولدر درايف (" + idx.length + ")" : "") + '</b><span class="sp"></span><button class="link rc-pick">ملف من الجهاز</button><button class="link rc-del">مسح</button></div><textarea class="rc-t" dir="auto" rows="2" placeholder="العنوان الرئيسي (Enter = سطر جديد بيدك، وإلا يُقسّم تلقائياً)"></textarea><div class="rc-pv pt"></div><textarea class="rc-s" dir="auto" rows="2" placeholder="العنوان الفرعي (Enter = سطر جديد بيدك، وإلا يُقسّم تلقائياً)"></textarea><div class="rc-pv ps"></div><input type="text" class="rc-url" placeholder="رابط الفيديو (فيسبوك، تيليغرام، إنستغرام، X ...)"><div class="rc-r"><input type="text" class="rc-src" dir="auto" placeholder="المصدر (اسم القناة)"><input type="text" class="rc-loc" dir="auto" placeholder="الموقع"></div><input type="text" class="rc-date" dir="auto" placeholder="تاريخ الواقعة (اختياري — فاضي = بدون تاريخ)"><label class="rc-rep-row"><input type="checkbox" class="rc-rep"> 📻 أضف الصوت من المصدر الأصلي</label><div class="rc-times"></div><button class="link rc-rangeadd" type="button">+ إضافة توقيت من نفس الفيديو</button><div class="rc-st"></div>';
             var q = function(t) {
                 return a.querySelector(t)
             };
@@ -4431,7 +4691,8 @@
             idx.forEach(function(n, ri) {
                 var c = ne.clips[n],
                     row = document.createElement("div");
-                row.className = "rc-r rc-range", row.innerHTML = '<label>من <input type="text" class="rc-f" placeholder="0:00"></label><label>إلى <input type="text" class="rc-to" placeholder="النهاية"></label>' + (idx.length > 1 ? '<button class="link rc-rangedel" type="button">حذف هذا التوقيت</button>' : "");
+                var isFold = !!sbGDriveFolder(c.url) && !c.file;
+                row.className = "rc-r rc-range", row.innerHTML = (isFold ? '<label>فيديو <input type="text" class="rc-pk" placeholder="رقم/اسم" style="width:5em"></label>' : "") + '<label>من <input type="text" class="rc-f" placeholder="0:00"></label><label>إلى <input type="text" class="rc-to" placeholder="النهاية"></label>' + (idx.length > 1 ? '<button class="link rc-rangedel" type="button">حذف هذا التوقيت</button>' : "");
                 var rf = row.querySelector(".rc-f"),
                     rt = row.querySelector(".rc-to");
                 rf.value = ie(c.from), rt.value = ie(c.to), rf.onchange = function() {
@@ -4439,6 +4700,13 @@
                 }, rt.onchange = function() {
                     c.to = oe(this.value), this.value = ie(c.to), re()
                 };
+                if (isFold) {
+                    var pk = row.querySelector(".rc-pk"),
+                        pst = document.createElement("span");
+                    pk.value = c.pick || "", pk.onchange = function() {
+                        c.pick = this.value.trim(), re()
+                    }, pst.className = "rc-st", row.appendChild(pst), c._st = pst, ri || (e._st = pst)
+                }
                 var delBtn = row.querySelector(".rc-rangedel");
                 delBtn && (delBtn.onclick = function() {
                     ne.clips.splice(n, 1), re(), ke()
@@ -4447,7 +4715,7 @@
                 var last = idx[idx.length - 1],
                     clone = {};
                 for (var k2 in e) "_pv" !== k2 && "_st" !== k2 && (clone[k2] = e[k2]);
-                clone.from = null, clone.to = null, ne.clips.splice(last + 1, 0, clone), re(), ke()
+                clone.from = null, clone.to = null, clone.pick = "", ne.clips.splice(last + 1, 0, clone), re(), ke()
             }, list.appendChild(a)
         }), i("raw-n") && (i("raw-n").textContent = ne.clips.length ? "(" + ne.clips.length + ")" : "")
     }
@@ -4459,6 +4727,7 @@
                 title: t.title || "",
                 subtitle: t.subtitle || "",
                 url: t.url || "",
+                pick: t.pick || "",
                 from: t.from,
                 to: t.to,
                 file: "",
@@ -4489,6 +4758,7 @@
         items.forEach(function(t) {
             Se({
                 url: t.url,
+                pick: t.pick || "",
                 from: t.from,
                 to: t.to,
                 _st: t._st,
@@ -4641,7 +4911,7 @@
             var s = t.from,
                 toSec = t.to,
                 l = !(!i("raw-trim") || !i("raw-trim").checked) && null != s && null != toSec && toSec > s,
-                u = t.url + "#v" + Math.max(1, t.pi || 1) + (l ? "#" + s + "-" + toSec : "");
+                u = t.url + "#v" + Math.max(1, t.pi || 1) + (t.pick ? "#p" + t.pick : "") + (l ? "#" + s + "-" + toSec : "");
             // ملفات رفعها المستخدم يدوياً (زر «ارفع الفيديو من جهازك») هي الفيديو الكامل
             // بدون أي قص — حتى لو هاد العنصر إله تايم كود (from/to)، لازم نرجّع trimmed:false
             // حتى Ce() يطبّق التايم كود كنقطتي دخول/خروج على الكليب لما يحطّه بالتايم لاين،
@@ -4650,7 +4920,8 @@
             try {
                 untrimmedManual = JSON.parse(p("sb.dlmap.manual", "{}")) || {}
             } catch (t) {}
-            if (o[u] && e.existsSync(o[u])) return a("✓ موجود مسبقاً", "ok"), {
+            // فولدر درايف بدون اسم فيديو: أي ملف محفوظ لهالرابط من قبل غلط (كان ينزل أول فيديو بالفولدر)
+            if (o[u] && e.existsSync(o[u]) && !(sbGDriveFolder(t.url) && !t.pick)) return a("✓ موجود مسبقاً", "ok"), {
                 file: o[u],
                 trimmed: l && !untrimmedManual[u]
             };
@@ -4681,7 +4952,9 @@
                     // السيكونس يلي كان شغّال عليه (لو كان فيه، حتى ما ننسخ قالب جديد مكرر).
                     yt(function() {
                         return Ce(c.rawLastSeqId)
-                    }).then(sbForceRepaint)
+                    }).then(function() {
+                        sbForceRepaint(), isKimo() && refAuto()
+                    })
                 } catch (err) {
                     sbForceRepaint(), f("تعذّر استخدام الملف المختار: " + String(err.message || err).slice(0, 200), "e")
                 }
@@ -4700,7 +4973,25 @@
             // رابط جوجل درايف (أحياناً المحرر بيضيف رابط درايف بدل رابط منصة تواصل) — yt-dlp
             // ما بيفهم جوجل درايف إطلاقاً فمحاولة تمريره له مضمونة تفشل، فنتعرّف عليه فوراً
             // ونحمّله بطريقة خاصة (Qt) تتجاوز أداة التنزيل العادية بالكامل.
-            var gdriveId = sbGDriveId(t.url);
+            var gdriveId = sbGDriveId(t.url),
+                gFolder = sbGDriveFolder(t.url),
+                gPickName = "";
+            if (gFolder) {
+                try {
+                    if (!t.pick) throw new Error("الرابط فولدر درايف — اكتب تحته اسم أو رقم الفيديو (مثلاً «12») وبعده مدى القص.");
+                    a("أقرأ محتوى فولدر درايف…");
+                    var gList = await sbGDriveList(gFolder, 0),
+                        gHit = sbGDrivePick(gList, t.pick);
+                    if (!gHit) throw new Error("ما لقيت فيديو باسم «" + t.pick + "» بالفولدر. الموجود: " + gList.map(function(x) {
+                        return x.name
+                    }).slice(0, 25).join("، "));
+                    gdriveId = gHit.id, gPickName = gHit.name
+                } catch (gErr) {
+                    modalShown = !0, a("⚠ " + String(gErr.message || gErr).slice(0, 120), "e"), sbDlBar(t._st, 0, !0);
+                    showFail(onManualPick, "⚠ " + String(gErr.message || gErr).slice(0, 400));
+                    throw gErr
+                }
+            }
             if (gdriveId) {
                 try {
                     a("أجهّز مجلد التنزيل…");
@@ -4717,11 +5008,21 @@
                         })
                     } catch (t) {}
                     var gy = Math.max(1, t.pi || 1);
-                    a("جاري التنزيل… Google Drive");
+                    a("جاري التنزيل… Google Drive" + (gPickName ? " (" + gPickName + ")" : ""));
                     var gFile = await Qt(gdriveId, gb, gy, a, t._st);
-                    return gFile = await Ft(gFile, x, a), o[u] = gFile, h("sb.dlmap", JSON.stringify(o)), sbDlBar(t._st, 0, !0), a("✓ نُزّل", "ok"), {
+                    // ملف درايف بينزل كامل (ما بينقص) — نسمّيه باسمه الأصلي ونطبّق مدى القص كنقطتي دخول/خروج
+                    if (gPickName) try {
+                        var gNice = r.join(gb, r.basename(gFile, ".mp4").replace(/^gdrive-/, "") + "-" + gPickName.replace(/[\/\\:*?"<>|]/g, "_").replace(/\.[^.]+$/, "") + ((/\.[^.]+$/.exec(gPickName) || [".mp4"])[0]).toLowerCase());
+                        e.renameSync(gFile, gNice), gFile = gNice
+                    } catch (t) {}
+                    gFile = await Ft(gFile, x, a), o[u] = gFile, h("sb.dlmap", JSON.stringify(o));
+                    try {
+                        var gm = JSON.parse(p("sb.dlmap.manual", "{}")) || {};
+                        gm[u] = !0, h("sb.dlmap.manual", JSON.stringify(gm))
+                    } catch (t) {}
+                    return sbDlBar(t._st, 0, !0), a("✓ نُزّل" + (gPickName ? " " + gPickName : ""), "ok"), {
                         file: gFile,
-                        trimmed: l,
+                        trimmed: !1,
                         bin: gw ? "01_Video" : ""
                     }
                 } catch (gErr) {
@@ -4904,6 +5205,7 @@
                 var y = x[k].c,
                     E = {
                         url: y.url,
+                        pick: y.pick || "",
                         from: y.from,
                         to: y.to,
                         _st: y._st,
@@ -5105,6 +5407,7 @@
             try {
                 var r = await Se({
                         url: t.url,
+                        pick: t.pick || "",
                         from: null,
                         to: null,
                         _st: t._st,
@@ -5175,7 +5478,9 @@
             location: ""
         }), re(), ke()
     }, i("raw-build").onclick = function() {
-        yt(Ce)
+        yt(Ce).then(function() {
+            isKimo() && refAuto()
+        })
     }, i("raw-dltest") && (i("raw-dltest").onclick = function() {
         yt(_e)
     }), i("raw-apply") && (i("raw-apply").onclick = function() {
@@ -5256,6 +5561,11 @@
                 var useLogoIdx = logoIdx >= 0 ? logoIdx : logoIdxDefault,
                     rr = await m("sb_setMogrtMenu", logoInfo.track, logoInfo.name, "menu\\s*control|قائمة|شعار", useLogoIdx);
                 rr && rr.ok ? f('بدّلت الشعار إلى "AJA Now" (خيار رقم ' + useLogoIdx + (logoIdx >= 0 ? " — من قراءة خيارات الموقرت" : " — الافتراضي") + ").", "ok") : f("تعذّر تبديل الشعار: " + (rr && rr.error || "غير معروف") + ". إذا رقم ١ مش الصحيح، غيّره بحقل «رقم خيار شعار AJA Now» بإعدادات الخام.", "w")
+            }
+            if (isKimo()) try {
+                await refSwapRed()
+            } catch (te) {
+                f("تبديل الإحالة: " + te.message, "w")
             }
             f('انتهت نسخة «' + newName + '» — تحقّق منها على التايم لاين.', "ok")
         } finally {

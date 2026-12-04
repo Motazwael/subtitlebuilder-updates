@@ -1396,3 +1396,157 @@ function sb_extRoot() {
     return 'ERR:' + e;
   }
 }
+
+// ===== الإحالة (Floating Live) — نسخة كيمو =====
+// كليب الإحالة: ملف من فولدر «Floating Live» (AJ_Net_Box، AJ_NOW_Red_Box، AJ_Blue_Vertical…)
+var SB_REF_RE = /(^|[\/\\])Floating Live[\/\\]|^AJ_(Net|NOW_Red|NOW|Blue|White)_(Box|Vertical)/i;
+function _sbIsRef(name, path) { return SB_REF_RE.test(String(path || '')) || SB_REF_RE.test(String(name || '')); }
+
+// كل كليبات الإحالة الموجودة بالمشروع
+function sb_refList() {
+  try {
+    var out = [];
+    (function walk(bin, depth) {
+      if (depth > 8) return;
+      for (var i = 0; i < bin.children.numItems; i++) {
+        var c = bin.children[i];
+        try {
+          if (c.type === 2) { walk(c, depth + 1); continue; }
+          if (c.isSequence && c.isSequence()) continue;
+          var p = ''; try { p = String(c.getMediaPath() || ''); } catch (e1) {}
+          if (p && _sbIsRef(c.name, p)) out.push({ name: String(c.name), path: p });
+        } catch (e2) {}
+      }
+    })(app.project.rootItem, 0);
+    var inSeq = _sbRefInSeq();
+    return _sbJson({ ok: true, items: out, inSeq: inSeq });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
+// كليبات الإحالة (فيديو) على السيكونس المفتوح: [{name, path, at (من بداية السيكونس), track}]
+function _sbRefInSeq() {
+  var out = [], seq = app.project.activeSequence;
+  if (!seq) return out;
+  var zero = _sbZero(seq);
+  for (var i = 0; i < seq.videoTracks.numTracks; i++) {
+    var tr = seq.videoTracks[i];
+    for (var c = 0; c < tr.clips.numItems; c++) {
+      var cl = tr.clips[c], mp = '', nm = '';
+      try { nm = String(cl.name); mp = String(cl.projectItem.getMediaPath() || ''); } catch (e1) {}
+      if (_sbIsRef(nm, mp)) out.push({ name: nm, path: mp, at: cl.start.seconds - zero, track: i + 1 });
+    }
+  }
+  return out;
+}
+
+// dB → قيمة خاصية Level بالـ API (0 dB = 0.1778)
+function _sbDbToLevel(db) { return Math.pow(10, (Number(db) - 15) / 20); }
+
+function _sbFree(track, a, b) {
+  try {
+    if (track.isLocked && track.isLocked()) return false;
+    for (var c = 0; c < track.clips.numItems; c++) {
+      var cl = track.clips[c];
+      if (cl.start.seconds < b - 0.001 && cl.end.seconds > a + 0.001) return false;
+    }
+  } catch (e) { return false; }
+  return true;
+}
+
+// ينزّل الإحالة بالثانية atSec (من بداية السيكونس) على أول مسار فيديو فاضي فوق V1 ومساره الصوتي المقابل فاضي كمان،
+// وبيوطّي صوتها لـ gainDb
+function sb_refAdd(path, atSec, gainDb, prefTrack) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'افتح السيكونس أولاً.' });
+    var f = new File(path);
+    if (!f.exists) return _sbJson({ ok: false, error: 'ملف الإحالة مش موجود: ' + path });
+    var want = _sbNorm(f.fsName), item = _sbFind(app.project.rootItem, want), imported = false;
+    if (!item) {
+      var bin = null; try { bin = _sbRootBin('الإحالة', true); } catch (eb) {}
+      app.project.importFiles([f.fsName], true, bin || app.project.rootItem, false);
+      item = _sbFind(app.project.rootItem, want); imported = true;
+    }
+    if (!item) return _sbJson({ ok: false, error: 'استوردت الملف بس ما لقيته بالمشروع.' });
+    var zero = _sbZero(seq), at = zero + Number(atSec || 0), dur = 8;
+    try { var d0 = item.getOutPoint().seconds - item.getInPoint().seconds; if (d0 > 0) dur = d0; } catch (ed) {}
+    // الإحالة دايماً على V11 (فوق كل الافكتات/الطبقات اللي ممكن تخرّب شكلها)
+    var REF_V = 11, nV = seq.videoTracks.numTracks, nA = seq.audioTracks.numTracks, vi = REF_V - 1, i;
+    var addedV = 0;
+    if (nV < REF_V) {
+      // السيكونس فيه أقل من 11 مسار فيديو: بنزيد مسارات فيديو لحد V11 (بدون مسارات صوت)
+      try { app.enableQE(); qe.project.getActiveSequence().addTracks(REF_V - nV, nV, 0); } catch (eq) {}
+      addedV = seq.videoTracks.numTracks - nV; nV = seq.videoTracks.numTracks;
+      if (nV < REF_V) return _sbJson({ ok: false, error: 'السيكونس فيه ' + nV + ' مسارات فيديو بس وما قدرت أزيد — زيد مسارات لحد V11 وجرّب.' });
+    }
+    if (!_sbFree(seq.videoTracks[vi], at, at + dur)) return _sbJson({ ok: false, error: 'V11 مش فاضي عند الثانية ' + Number(atSec || 0).toFixed(1) + ' (أو مقفول). فضّيه وجرّب.' });
+    if (vi < nA && !_sbFree(seq.audioTracks[vi], at, at + dur)) return _sbJson({ ok: false, error: 'A11 مش فاضي عند الثانية ' + Number(atSec || 0).toFixed(1) + ' — صوت الإحالة بينزل عليه. فضّيه وجرّب.' });
+    var vt = seq.videoTracks[vi], before = _sbClipCount(vt);
+    try { vt.overwriteClip(item, at); } catch (e1) { var t = new Time(); t.seconds = at; vt.overwriteClip(item, t); }
+    if (_sbClipCount(vt) <= before) return _sbJson({ ok: false, error: 'ما نزل الكليب على V11' });
+    var lvl = _sbDbToLevel(gainDb == null ? -10 : gainDb), set = 0, aTrack = 0;
+    var gain = function () {
+      for (var ia = 0; ia < seq.audioTracks.numTracks; ia++) {
+        var tr = seq.audioTracks[ia];
+        for (var c = 0; c < tr.clips.numItems; c++) {
+          var cl = tr.clips[c];
+          if (Math.abs(cl.start.seconds - at) > 0.05) continue;
+          var mp = ''; try { mp = String(cl.projectItem.getMediaPath() || ''); } catch (e2) {}
+          if (_sbNorm(mp) !== want) continue;
+          aTrack = ia + 1;
+          for (var k = 0; k < cl.components.numItems; k++) {
+            var comp = cl.components[k];
+            for (var q = 0; q < comp.properties.numItems; q++) {
+              var pr = comp.properties[q];
+              if (/^(Level|مستوى|المستوى)$/i.test(String(pr.displayName))) { try { pr.setValue(lvl, true); set++; } catch (e3) {} }
+            }
+          }
+        }
+      }
+    };
+    gain();
+    // لو السيكونس ما فيه A11، صوت الإحالة ما بينزل مع الصورة — بنزّله لحاله على أول مسار صوت فاضي (مش A1)
+    if (!aTrack) {
+      for (i = nA - 1; i >= 1 && !aTrack; i--)
+        if (_sbFree(seq.audioTracks[i], at, at + dur)) {
+          try { seq.audioTracks[i].overwriteClip(item, at); } catch (e4) {}
+          gain();
+        }
+    }
+    return _sbJson({ ok: true, track: REF_V, addedV: addedV, audioTrack: aTrack, gainSet: set, imported: imported, name: String(item.name), at: Number(atSec || 0), dur: dur });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
+// يحذف كل كليبات الإحالة (صورة وصوت) من السيكونس المفتوح، بدون ما يزحزح شي
+function sb_refRemove() {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'افتح السيكونس أولاً.' });
+    var n = 0, groups = [seq.videoTracks, seq.audioTracks];
+    for (var g = 0; g < 2; g++)
+      for (var i = 0; i < groups[g].numTracks; i++) {
+        var tr = groups[g][i];
+        for (var c = tr.clips.numItems - 1; c >= 0; c--) {
+          var cl = tr.clips[c], mp = '', nm = '';
+          try { nm = String(cl.name); mp = String(cl.projectItem.getMediaPath() || ''); } catch (e1) {}
+          if (_sbIsRef(nm, mp)) { try { cl.remove(false, false); n++; } catch (e2) {} }
+        }
+      }
+    return _sbJson({ ok: true, removed: n });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
+// يستبدل الإحالة الموجودة بالسيكونس بملف تاني بنفس المكان والمسار (لو ما في إحالة بينزّلها بالثانية defAt)
+function sb_refReplace(path, defAt, gainDb) {
+  try {
+    if (!app.project.activeSequence) return _sbJson({ ok: false, error: 'افتح السيكونس أولاً.' });
+    var cur = _sbRefInSeq(), at = Number(defAt == null ? 7 : defAt), tr = 0, removed = 0, oldName = '';
+    if (cur.length) {
+      at = Math.max(0, cur[0].at); tr = cur[0].track; oldName = cur[0].name;
+      var r = eval('(' + sb_refRemove() + ')'); removed = r && r.removed || 0;
+    }
+    var res = eval('(' + sb_refAdd(path, at, gainDb, tr) + ')');
+    res.replaced = removed; res.oldName = oldName;
+    return _sbJson(res);
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
