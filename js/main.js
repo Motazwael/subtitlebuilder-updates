@@ -2633,7 +2633,7 @@
                 await new Promise(function(res) { setTimeout(res, 250) })
             }
         if (!e.existsSync(frame)) throw new Error("ما انحفظت اللقطة (" + info + ")");
-        return { frame: frame, tmp: tmp, project: String(fr.project || "") }
+        return { frame: frame, tmp: tmp, project: String(fr.project || ""), seq: String(fr.seq || "") }
     }
     // لو التحديث القديم ما نزّل سكربت الفوتوشوب (قائمة ملفاته كانت ثابتة)، بننزله هون أول مرة
     async function thumbEnsure() {
@@ -2691,10 +2691,13 @@
         var tpl = thumbTpl(!1);
         if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
         var g = await thumbGrab(msg), fr = { project: g.project };
-        var proj = String(fr.project || ""),
-            outDir = proj ? r.join(r.dirname(proj), "Thumbnail") : r.join(n.homedir(), "Desktop", "Thumbnail");
+        // فولدر باسم السيكونس جنب ملف المشروع، والثمبنيل جوّاه بنفس الاسم
+        var clean = function(x) { return String(x || "").replace(/[\\\/:*?"<>|]/g, " ").replace(/[\u0640]/g, "").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 80) },
+            seqName = clean(g.seq),
+            proj = String(fr.project || ""),
+            outDir = r.join(proj ? r.dirname(proj) : r.join(n.homedir(), "Desktop"), seqName || "Thumbnail");
         e.mkdirSync(outDir, { recursive: !0 });
-        var base = (lines.join(" ").replace(/[\\\/:*?"<>|]/g, " ").replace(/[ـ]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "thumbnail") + (now ? " الآن" : ""),
+        var base = seqName || (lines.join(" ").replace(/[\\\/:*?"<>|]/g, " ").replace(/[ـ]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "thumbnail") + (now ? " الآن" : ""),
             outPsd = r.join(outDir, base + ".psd"), outJpg = r.join(outDir, base + ".jpg");
         for (var k = 2; e.existsSync(outPsd) || e.existsSync(outJpg); k++) outPsd = r.join(outDir, base + " " + k + ".psd"), outJpg = r.join(outDir, base + " " + k + ".jpg");
         return thumbPS({ template: tpl, outPsd: outPsd, outJpg: outJpg, frame: g.frame, lines: lines, now: !!now }, g.tmp, msg)
