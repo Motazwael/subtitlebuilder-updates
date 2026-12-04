@@ -260,6 +260,9 @@
         check(false); // فحص صامت عند فتح اللوحة
         // وفحص دوري كل 10 دقايق طول ما اللوحة مفتوحة، عشان لو نزّلنا تحديث وهو شغّال
         // عندك، تظهره النقطة الحمراء بدون ما يحتاج يسكر/يفتح اللوحة من جديد.
-        setInterval(function () { check(false); }, 10 * 60 * 1000);
+        // تايمرات Node بتضل عايشة بعد إعادة تحميل البانل بالـ CEP — فبنخلي واحد بس وبنلغيه عند الإغلاق
+        try { global.__sbUpdWatch && clearInterval(global.__sbUpdWatch); } catch (eG) {}
+        try { global.__sbUpdWatch = setInterval(function () { check(false); }, 10 * 60 * 1000); } catch (eS) {}
+        window.addEventListener("unload", function () { try { clearInterval(global.__sbUpdWatch); global.__sbUpdWatch = null; } catch (eU) {} });
     });
 })();

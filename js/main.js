@@ -2361,16 +2361,41 @@
     // لو ملفات الإضافة انحدّثت على الجهاز والبانل لسا فاتح على النسخة القديمة بالذاكرة،
     // منعيد تحميله لحاله (بس إذا ما في شغل شغّال) — غير هيك بيضل يشتغل بالكود القديم.
     (function() {
+        // بالـ CEP التايمرات تبع Node بتضل عايشة بعد إعادة تحميل البانل، فنسخ قديمة من هالمراقب كانت تضل
+        // تعيد التحميل كل 30 ثانية. هلق: مراقب واحد بس (بينلغى عند الإغلاق)، وبيقرا الملف بطريقة غير readFileSync،
+        // وreadFileSync لهالملف بالذات بيفشل حتى المراقبات القديمة العالقة تسكت (readV عندها بترجع "").
         var vf = r.join(extRoot, "version.json"), readV = function() {
-            try { return JSON.parse(e.readFileSync(vf, "utf8")).version || "" } catch (x) { return "" }
+            try { return JSON.parse(sbReadNoCache(vf)).version || "" } catch (x) { return "" }
         }, loadedV = readV();
-        loadedV && setInterval(function() {
+        try {
+            if (!e.__sbVfBlock) {
+                var orig = e.readFileSync;
+                e.readFileSync = function(pth) {
+                    if (typeof pth === "string" && /[\\/]version\.json$/.test(pth) && /SubtitleBuilder/i.test(pth)) throw new Error("use sbReadNoCache");
+                    return orig.apply(this, arguments)
+                };
+                e.__sbVfBlock = 1
+            }
+        } catch (x) {}
+        try { global.__sbVerWatch && clearInterval(global.__sbVerWatch) } catch (x) {}
+        loadedV && (global.__sbVerWatch = setInterval(function() {
             var nv = readV();
             if (!nv || nv === loadedV || c.busy || document.getElementById("thumb-modal") || document.getElementById("ref-modal")) return;
             f("انحدّثت الإضافة على الجهاز (" + loadedV + " ← " + nv + ") — بعيد تحميل البانل…", "ok");
+            clearInterval(global.__sbVerWatch), global.__sbVerWatch = null;
             setTimeout(function() { location.reload() }, 1200)
-        }, 3e4)
+        }, 3e4), window.addEventListener("unload", function() { try { clearInterval(global.__sbVerWatch), global.__sbVerWatch = null } catch (x) {} }))
     })();
+
+    // قراءة ملف بدون fs.readFileSync (هاد محجوب لـ version.json عشان المراقبات القديمة العالقة)
+    function sbReadNoCache(pth) {
+        var fd = e.openSync(pth, "r");
+        try {
+            var sz = e.fstatSync(fd).size, buf = Buffer.alloc(sz), off = 0, k;
+            while (off < sz && (k = e.readSync(fd, buf, off, sz - off, off)) > 0) off += k;
+            return buf.toString("utf8", 0, off)
+        } finally { e.closeSync(fd) }
+    }
 
     // ===== إحصائيات الاستخدام والأخطاء — بتوصل لشيت خاص بالمطوّر بس =====
     // الرابط بينقرا من usage.json بالريبو (فاضي = ما في إرسال). العدّادات تراكمية بملف على الجهاز
@@ -2390,7 +2415,7 @@
     function telInfo() {
         var ver = "";
         try { ver = JSON.parse(e.readFileSync(r.join(extRoot, "update-state.json"), "utf8")).version } catch (x) {}
-        if (!ver) try { ver = JSON.parse(e.readFileSync(r.join(extRoot, "version.json"), "utf8")).version } catch (x) {}
+        if (!ver) try { ver = JSON.parse(sbReadNoCache(r.join(extRoot, "version.json"))).version } catch (x) {}
         var kimo = !1;
         try { kimo = isKimo() } catch (x) {}
         return { token: "sb-usage-v1", id: telState().id, name: n.hostname(), edition: kimo ? "كيمو" : "عادية", version: ver || "", os: process.platform + " " + n.release() }
@@ -5002,7 +5027,7 @@
         groups.forEach(function(g) {
             tRun && tkey(tRun.rep) === tkey(g.rep) ? (tRun.all = tRun.all.concat(g.idx), g.tFirst = !1) : (tRun = { rep: g.rep, all: g.idx.slice() }, g.tFirst = !0), g.run = tRun
         });
-        groups.forEach(function(grp) {
+        groups.forEach(function(grp, gi) {
             var idx = grp.idx,
                 e = ne.clips[idx[0]],
                 a = document.createElement("div");
@@ -5035,9 +5060,11 @@
                 setTitles("location", this.value)
             }, q(".rc-date").oninput = function() {
                 setTitles("date", this.value)
-            }, q(".rc-rep").checked = !!e.rep, q(".rc-rep").onchange = function() {
-                setAll("rep", this.checked)
-            }, q(".rc-url").oninput = function() {
+            }, q(".rc-rep").checked = ne.clips.some(function(x) { return x && x.rep }), q(".rc-rep").onchange = function() {
+                // خيار وحيد تحت آخر فيديو، وبيمشي على كل الفيديوهات
+                var v = this.checked;
+                ne.clips.forEach(function(x) { x && (x.rep = v) }), re()
+            }, gi === groups.length - 1 ? (q(".rc-rep-row").style.marginTop = "10px", a.appendChild(q(".rc-rep-row"))) : q(".rc-rep-row").remove(), q(".rc-url").oninput = function() {
                 setAll("url", this.value.trim())
             }, q(".rc-del").onclick = function() {
                 for (var k = idx.length - 1; k >= 0; k--) ne.clips.splice(idx[k], 1);
