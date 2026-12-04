@@ -2358,6 +2358,20 @@
         try { telErr("خطأ غير متوقع: " + (ev.message || ev.error), (ev.error && ev.error.stack || "") + (ev.filename ? "\n@ " + ev.filename + ":" + ev.lineno + ":" + ev.colno : "")), f("خطأ غير متوقع: " + (ev.message || ev.error), "e") } catch (x) {}
     }));
 
+    // لو ملفات الإضافة انحدّثت على الجهاز والبانل لسا فاتح على النسخة القديمة بالذاكرة،
+    // منعيد تحميله لحاله (بس إذا ما في شغل شغّال) — غير هيك بيضل يشتغل بالكود القديم.
+    (function() {
+        var vf = r.join(extRoot, "version.json"), readV = function() {
+            try { return JSON.parse(e.readFileSync(vf, "utf8")).version || "" } catch (x) { return "" }
+        }, loadedV = readV();
+        loadedV && setInterval(function() {
+            var nv = readV();
+            if (!nv || nv === loadedV || c.busy || document.getElementById("thumb-modal") || document.getElementById("ref-modal")) return;
+            f("انحدّثت الإضافة على الجهاز (" + loadedV + " ← " + nv + ") — بعيد تحميل البانل…", "ok");
+            setTimeout(function() { location.reload() }, 1200)
+        }, 3e4)
+    })();
+
     // ===== إحصائيات الاستخدام والأخطاء — بتوصل لشيت خاص بالمطوّر بس =====
     // الرابط بينقرا من usage.json بالريبو (فاضي = ما في إرسال). العدّادات تراكمية بملف على الجهاز
     // والشيت بياخد الأكبر، فلو انقطع النت ما بيضيع شي.
