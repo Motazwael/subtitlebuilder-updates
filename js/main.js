@@ -50,22 +50,34 @@
         e && (n.className = e), n.textContent = t, i("log").appendChild(n), i("log").scrollTop = i("log").scrollHeight
     }
 
-    function m(e) {
-        var n = Array.prototype.slice.call(arguments, 1).map(function(t) {
-            return JSON.stringify(t).replace(/[\u007f-￿]/g, function(t) {
-                return "\\u" + ("0000" + t.charCodeAt(0).toString(16)).slice(-4)
-            })
-        });
-        return new Promise(function(r) {
-            t.evalScript(e + "(" + n.join(",") + ")", function(t) {
+    function sbEsc(v) {
+        return JSON.stringify(v).replace(/[\u007f-￿]/g, function(c) {
+            return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4)
+        })
+    }
+    var hostReloaded = !1;
+    function m(fn) {
+        var args = Array.prototype.slice.call(arguments, 1).map(sbEsc),
+            call = fn + "(" + args.join(",") + ")";
+        return new Promise(function(resolve) {
+            var finish = function(out) {
                 try {
-                    r(JSON.parse(t))
-                } catch (e) {
-                    r({
-                        ok: !1,
-                        error: "رد غير متوقع من بريمير: " + t
+                    resolve(JSON.parse(out))
+                } catch (er) {
+                    resolve({ ok: !1, error: "رد غير متوقع من بريمير: " + out })
+                }
+            };
+            t.evalScript(call, function(out) {
+                // بعد التحديث بريمير بيضل حامل host.jsx القديم بالذاكرة لحد ما يرجع يفتح —
+                // فدالة جديدة بتطلع «EvalScript error». منرجّع نحمّل host.jsx مرة وحدة ومنعيد.
+                if (/^EvalScript error/i.test(String(out)) && !hostReloaded && /^sb_/.test(fn)) {
+                    hostReloaded = !0;
+                    var hp = r.join(extRoot, "jsx", "host.jsx").replace(/\\/g, "/");
+                    return void t.evalScript("$.evalFile(new File(" + sbEsc(hp) + "))", function() {
+                        t.evalScript(call, finish)
                     })
                 }
+                finish(out)
             })
         })
     }
@@ -2565,7 +2577,6 @@
         })
     }
     async function thumbGrab(msg) {
-        if ("darwin" !== process.platform) throw new Error("الثمبنيل التلقائي متاح على الماك بس حالياً");
         var tmp = r.join(n.tmpdir(), "sb_thumb_" + Date.now());
         e.mkdirSync(tmp, { recursive: !0 });
         var frame = r.join(tmp, "frame.png");
@@ -2615,7 +2626,14 @@
         e.writeFileSync(pf, JSON.stringify(params), "utf8");
         e.writeFileSync(run, "var SB_THUMB_PARAMS=" + JSON.stringify(pf) + ";$.evalFile(new File(" + JSON.stringify(psScript) + "));", "utf8");
         msg("بفتح الفوتوشوب… (أول مرة ممكن ياخد دقيقة)");
-        await thumbExec("osascript", ["-e", 'tell application id "com.adobe.Photoshop" to do javascript "$.evalFile(new File(\'' + run.replace(/'/g, "") + '\'))"'], 3e5).catch(function(err) {
+        var psCall;
+        if ("win32" === process.platform) {
+            // ويندوز: منشغّل الفوتوشوب عبر COM بسكربت VBS (لازم UTF-16 حتى المسارات العربي تمشي)
+            var vbs = r.join(tmp, "run.vbs");
+            e.writeFileSync(vbs, Buffer.concat([Buffer.from([255, 254]), Buffer.from('Set ps = CreateObject("Photoshop.Application")\r\nps.DoJavaScriptFile "' + run.replace(/"/g, '""') + '"\r\n', "utf16le")]));
+            psCall = thumbExec("cscript", ["//nologo", vbs], 3e5)
+        } else psCall = thumbExec("osascript", ["-e", 'tell application id "com.adobe.Photoshop" to do javascript "$.evalFile(new File(\'' + run.replace(/'/g, "") + '\'))"'], 3e5);
+        await psCall.catch(function(err) {
             if (!e.existsSync(resf)) throw new Error("الفوتوشوب ما ردّ: " + err.message)
         });
         if (!e.existsSync(resf)) throw new Error("الفوتوشوب ما رجّع نتيجة");
@@ -2623,11 +2641,10 @@
         if (!res.ok) throw new Error(res.error || "فشل");
         (res.log || []).forEach(function(x) { console.log("[thumb]", x) });
         h("sb.thumblast", JSON.stringify({ psd: res.psd, jpg: res.jpg }));
-        try { a.execFile("open", ["-R", res.jpg]) } catch (t) {}
+        try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {}
         return res
     }
     async function thumbSwap(msg) {
-        if ("darwin" !== process.platform) throw new Error("الثمبنيل التلقائي متاح على الماك بس حالياً");
         var last = {};
         try { last = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
         var psd = last.psd && e.existsSync(last.psd) ? last.psd : "";
@@ -2641,7 +2658,6 @@
         return thumbPS({ photoOnly: !0, outPsd: psd, outJpg: jpg, frame: g.frame }, g.tmp, msg)
     }
     async function thumbRun(lines, now, msg) {
-        if ("darwin" !== process.platform) throw new Error("الثمبنيل التلقائي متاح على الماك بس حالياً");
         var tpl = thumbTpl(!1);
         if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
         var g = await thumbGrab(msg), fr = { project: g.project };
