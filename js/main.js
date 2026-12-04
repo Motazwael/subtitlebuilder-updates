@@ -4580,7 +4580,7 @@
         t.onclick = function() {
             ee(t.getAttribute("data-mode"))
         }
-    }), ee(p("sb.mode", "vg")), i("raw-tpl-r") && (i("raw-tpl-r").onclick = function() {
+    }), ee(p("sb.mode", "vg")), document.documentElement.classList.add("sb-ready"), i("raw-tpl-r") && (i("raw-tpl-r").onclick = function() {
         Ne(!0)
     }));
     var ne = {

@@ -266,3 +266,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 #sb-lang-btns { display:flex; gap:6px; margin-top:6px; }
 #sb-lang-btns button { flex:1; padding:7px 4px; font-size:12px; font-weight:600; color:var(--muted); background:var(--card2); border:1px solid var(--line); border-radius:8px; cursor:pointer; }
 #sb-lang-btns button.on { color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
+
+/* ما نعرض التبويبات والواجهات قبل ما يخلص تحميل البانل ويختار الوضع (كان يبيّن تبويبات فاضية لحظة الفتح).
+   وإذا صار خطأ ومنع التحميل، بتبيّن لحالها بعد 3 ثواني. */
+html:not(.sb-ready) #modes, html:not(.sb-ready) [id^="view-"] { visibility:hidden; animation:sbShowLate 0s linear 3s forwards; }
+@keyframes sbShowLate { to { visibility:visible; } }
