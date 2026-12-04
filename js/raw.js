@@ -132,6 +132,19 @@
 
         function flushRecord() {
             if (m(cur)) {
+                // فولدر درايف: مدى وقت بدون رقم فيديو بياخد آخر رقم انكتب قبله (أو الرقم الوحيد لو في واحد بس)،
+                // مثلاً «2» فوق الرابط و«تايم كود: 00:05 – 00:52 / 01:53 - 02:19» تحت بالملاحظات = فيديو 2 بمديين.
+                if (isFolderUrl(cur.url) && cur.ranges.length) {
+                    var uniq = [], last = null, used = {}, out = [];
+                    cur.ranges.forEach(function (rr) { rr[2] && uniq.indexOf(rr[2]) < 0 && uniq.push(rr[2]) });
+                    cur.ranges.forEach(function (rr) {
+                        if (rr[2]) { last = rr[2]; out.push(rr); return }
+                        var pk = null != rr[0] ? last || (1 === uniq.length ? uniq[0] : null) : null;
+                        pk ? (used[pk] = 1, out.push([rr[0], rr[1], pk])) : out.push(rr)
+                    });
+                    cur.ranges = out.filter(function (rr) { return !(rr[2] && null == rr[0] && used[rr[2]]) });
+                    cur.ranges.length && (cur.from = cur.ranges[0][0], cur.to = cur.ranges[0][1])
+                }
                 var full = cur.ranges.filter(function (rr) { return null != rr[0] && null != rr[1] || rr[2] });
                 var rangeList = full.length ? full : [[cur.from, cur.to]];
                 // أكتر من رابط فيديو حقيقي (مش ثامبنيل) تحت نفس السجل (نفس العنوان/المصدر/المكان):
