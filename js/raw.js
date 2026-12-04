@@ -20,7 +20,7 @@
         s = /(?:^|\.)(?:facebook\.com|fb\.watch|fb\.com|instagram\.com|twitter\.com|x\.com|t\.co|tiktok\.com|youtube\.com|youtu\.be|t\.me|telegram\.me|vimeo\.com)$/i,
         // بعض المحررين بيكتبوا اسم المنصة نفسها جنب "المصدر" بدل اسم القناة/الحساب الحقيقي (مثلاً "المصدر: تليجرام").
         // المنصة أصلاً ظاهرة من أيقونة موقرت المصدر، فقيمة مصدر هي بس اسم منصة (بدون أي شي تاني) زائدة ومحذوفة.
-        platformWord = "facebook|فيسبوك|فيس بوك|فيس|instagram|انستغرام|إنستغرام|انستجرام|إنستجرام|ستوري\\s*انستغرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|youtube|يوتيوب|tiktok|تيك\\s*توك|تيكتوك|whatsapp|واتساب|واتس\\s*اب",
+        platformWord = "facebook|فيسبوك|فيس بوك|فيس|instagram|انستغرام|إنستغرام|انستجرام|إنستجرام|ستوري\\s*انستغرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|تلجرام|تيليجرام|تلیگرام|youtube|يوتيوب|tiktok|تيك\\s*توك|تيكتوك|whatsapp|واتساب|واتس\\s*اب",
         noSourceRe = /^(?:[\s\-–—_•*·.:：|\/\\،,؛؟?!]*|لا\s*يوجد(?:\s*مصدر)?|لا\s*شيء|لا\s*شي|بدون(?:\s*مصدر)?|بلا(?:\s*مصدر)?|غير\s*(?:متوفر|معروف|متاح)|مجهول|لا|n\/?a|none|null|nil|no\s*source|unknown|tbd|x+)$/i,
         platformOnly = new RegExp("^\\s*(?:" + platformWord + ")\\s*$", "i"),
         platformPrefix = new RegExp("^\\s*(?:" + platformWord + ")\\s+(?=\\S)", "i"),
@@ -104,7 +104,7 @@
     }
 
     function blank() {
-        return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [] }
+        return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [], urlIdx: [], srcBy: null }
     }
 
     function p(e) {
@@ -151,10 +151,17 @@
                 // كل رابط بياخد كليب لحاله بنفس بقية الحقول، بدون أي فلسفة — تماماً متل ما لو
                 // المحرر كتبهم كسجلين منفصلين بـ"فيديو 1:"/"فيديو 2:".
                 var urlList = cur.urls.length > 1 ? cur.urls : [cur.url];
+                // «فيديو 1 / فيديو 2» تحت المصدر: كل رابط بياخد مصدره حسب رقمه (أو ترتيبه)
+                var srcFor = function (ui) {
+                    if (!cur.srcBy) return cur.source;
+                    var ix = cur.urlIdx[ui] || ui + 1;
+                    return cur.srcBy[ix] || cur.source
+                };
                 rangeList.forEach(function (rr) {
-                    urlList.forEach(function (u) {
+                    urlList.forEach(function (u, ui) {
                         var clone = {};
-                        for (var k in cur) if ("ranges" !== k && "urls" !== k) clone[k] = cur[k];
+                        for (var k in cur) if ("ranges" !== k && "urls" !== k && "urlIdx" !== k && "srcBy" !== k) clone[k] = cur[k];
+                        clone.source = srcFor(ui);
                         clone.url = u, clone.from = rr[0], clone.to = rr[1], clone.pick = rr[2] || "", records.push(clone)
                     })
                 })
@@ -171,8 +178,17 @@
             ls = ls.map(latinDigits);
             // أرقام/أسماء الفيديوهات ممكن تنكتب قبل رابط الفولدر أو بعده — المهم إنه بنفس خانة اللينك
             var folderBlock = isFolderUrl(cur.url) || ls.some(function (x) { return isFolderUrl(x) });
-            ls.forEach(function (ln) {
+            var pendIdx = 0;
+            ls.forEach(function (ln, lx) {
                 if (!ln) return;
+                var lab = /^\u0001(\d+)$/.exec(ln);
+                if (lab) { pendIdx = +lab[1]; return }
+                // رقم لحاله (١-٢ خانة) والسطر الجاي رابط = رقم الفيديو، مش وقت قص
+                if (!folderBlock && /^\d{1,2}$/.test(ln.trim())) {
+                    for (var nx = lx + 1; nx < ls.length && !ls[nx]; nx++);
+                    if (nx < ls.length && (t.lastIndex = 0, t.test(ls[nx]))) { t.lastIndex = 0; pendIdx = +ln.trim(); return }
+                    t.lastIndex = 0
+                }
                 if (folderBlock && (t.lastIndex = 0, !t.test(ln)) && (t.lastIndex = 0, !dateLikeRe.test(ln))) {
                     var rm = l.exec(ln);
                     if (rm && rm.index > 0) {
@@ -196,7 +212,7 @@
                         // أي رابط إضافي (زي رابط الوكالة/المرجع) غير مصرَّح عنه هيك، منتجاهله بدل ما
                         // نخمّن إنه صورة ثامبنيل وهو مش هيك — القاعدة الثابتة: ما منخمّن قيمة حقل.
                         if ("thumb" === mode) { if (!cur.thumbUrl) cur.thumbUrl = u2 }
-                        else { cur.urls.push(u2); if (!cur.url) cur.url = u2 }
+                        else { cur.urls.push(u2), cur.urlIdx.push(pendIdx || 0), pendIdx = 0; if (!cur.url) cur.url = u2 }
                     });
                     return
                 }
@@ -218,6 +234,22 @@
                 v = buf.join(" ").replace(/^[\s\-–—_•*·:：|]+/, "").trim();
                 if (v && !noSourceRe.test(v)) cur.location = v
             } else if ("src" === key) {
+                // مصادر مرقّمة: سطر «\u0001N» (من «فيديو N») أو رقم لحاله = بداية مصدر الفيديو N
+                if (buf.some(function (ln) { return /^\u0001\d+$/.test(ln) })) {
+                    var by = {}, curN = 0;
+                    buf.forEach(function (ln) {
+                        var lm = /^\u0001(\d+)$/.exec(ln);
+                        if (lm) { curN = +lm[1]; return }
+                        var vv = ln.replace(mdLinkRe, "$1").replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
+                        if (!vv || noSourceRe.test(vv) || platformOnly.test(vv) || creditLabelOnlyRe.test(vv)) return;
+                        by[curN] = by[curN] ? by[curN] + " " + vv : vv
+                    });
+                    cur.srcBy = by;
+                    var firstK = Object.keys(by).filter(function (k) { return +k > 0 }).sort(function (a, b) { return a - b })[0];
+                    cur.source = by[0] || (firstK ? by[firstK] : "");
+                    buf = [];
+                    return
+                }
                 var parts = buf.map(function (ln) {
                     // المحرر أحياناً بيكتب «-» (أو «لا يوجد»…) جنب المصدر يعني ما في مصدر — هاد مش مصدر.
                     // ونقطة/شحطة بأول السطر («- رويترز») مجرد تنسيق، بنشيلها ومنخلي الاسم.
@@ -265,7 +297,14 @@
             }
             blankRun = 0;
             if (/^(?:-{3,}|_{3,}|={3,}|\*{3,})$/.test(raw)) { commitField(); flushRecord(); continue }
-            if (/^(?:فيديو|مقطع|خام|Video|Clip|Raw)\s*\d+\s*[:：\-–]?\s*$/i.test(raw)) { commitField(); flushRecord(); continue }
+            var vmm = /^(?:فيديو|مقطع|خام|Video|Clip|Raw)\s*(\d+)\s*[:：\-–]?\s*$/i.exec(raw);
+            if (vmm) {
+                // جوّا خانة المصدر/اللينك وبعده قيمة (مش عنوان حقل) = تسمية لفيديو بنفس السجل، مش فاصل سجلات
+                var nxt = "";
+                for (var lk = li + 1; lk < lines.length; lk++) if (lines[lk]) { nxt = lines[lk]; break }
+                if (("src" === field || "link" === field) && m(cur) && nxt && !c(nxt) && !/^(?:فيديو|مقطع|خام|Video|Clip|Raw)\s*\d+/i.test(nxt)) { buf.push("\u0001" + vmm[1]); continue }
+                commitField(); flushRecord(); continue
+            }
 
             // تاريخ الواقعة: حالة خاصة تُقرأ وتُحفظ مباشرة من نفس السطر، بدون ما تفتح/تسكر
             // أي حقل عام — هيك أي سطر بعدها (مواقيت قص مثلاً) بضل يتحسب لنفس الحقل الشغال.
