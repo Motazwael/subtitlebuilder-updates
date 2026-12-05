@@ -7494,6 +7494,7 @@
         return best && best.m.length >= withAny * 0.3 ? { fx: best.fx, trk: trk, mem: best.m, n: cl.length, sure: cl.length === 1 || sc2[0] - sc2[1] > Math.max(3, sc2[0] * 0.3), cl: cl.map(function (c) { return [+c.fx.toFixed(3), +c.s.toFixed(1), c.m.length]; }) } : null;
     }
     // تتبّع الضيف فريم بفريم جوّا اللقطة (Vision tracker): منبدأ من أوضح فريم إله (وجه، وإلا راس الجسم) ومنمشي لقدّام ولورا
+    var sbTrackCorr = 0;
     async function sbTrackShot(mem, files, FPS, a0, b0) {
         var seed = null, sk = -1;
         mem.forEach(function(p) { p.fb && (!seed || p.fb[3] > seed[3]) && (seed = p.fb, sk = p.k) });
@@ -7511,6 +7512,14 @@
         for (var k = sk; k <= k1; k++) fwd.push(files[k]), fk.push(k);
         for (k = sk; k >= k0; k--) bwd.push(files[k]), bk.push(k);
         await run(fwd, fk), bwd.length > 1 && await run(bwd, bk);
+        // المتتبّع بيزيح شوي عن نص الوجه: منقيس الفرق بكل فريم انكشف فيه الوجه ومنصحّح المسار كله فيه
+        var dfs = [];
+        mem.forEach(function(p) { p.fb && null != xs[p.k] && dfs.push(p.fb[0] + p.fb[2] / 2 - xs[p.k]) });
+        dfs.sort(function(a, b) { return a - b });
+        // لقطة ما انكشف فيها الوجه: منستعمل تصحيح اللقطة اللي قبلها (نفس الشخص ونفس المتتبّع)
+        var corr = dfs.length ? dfs[dfs.length >> 1] : sbTrackCorr;
+        dfs.length && (sbTrackCorr = corr);
+        for (var kc in xs) xs[kc] += corr;
         var W0 = mem[0].W || 1, ser = [], last = null;
         for (k = k0; k <= k1; k++) null != xs[k] && (last = xs[k] / W0), null != last && ser.push({ t: (k + .5) / FPS, x: last });
         if (ser.length < 3) return null;
@@ -7543,7 +7552,9 @@
         try {
             var FPS = "win32" === process.platform ? 1 : 3;
             var sc = await sbRunErr(ff, ["-hide_banner"].concat(span, ["-i", path, "-vf", "select='gt(scene,0.3)',showinfo", "-an", "-f", "null", "-"]), 3e5);
-            var dm = /Video:.*?\b(\d{2,5})x(\d{2,5})\b/.exec(sc.log), srcW = dm ? +dm[1] : 0;
+            var dm = /Video:.*?\b(\d{2,5})x(\d{2,5})\b(?:\s*\[SAR (\d+):(\d+))?/.exec(sc.log), srcW = dm ? +dm[1] : 0;
+            // بكسلات مش مربّعة (SAR): الفيديو بيظهر ببريمير بعرض أكبر من المخزّن — منحسب على العرض الظاهر وإلا السنتر بيزيح
+            dm && dm[3] && +dm[4] > 0 && (srcW = Math.round(srcW * +dm[3] / +dm[4]));
             if (!srcW) return null;
             var cuts = [], mm, re = /pts_time:([\d.]+)/g;
             while ((mm = re.exec(sc.log))) cuts.push(+mm[1]);
@@ -7552,6 +7563,7 @@
             var dets = await sbFaceDetectMany(files.map(function(x) { return r.join(dir, x) }), msg);
             for (var k = 0; k < files.length; k++) fr.push({ t: (k + .5) / FPS, ps: dets[k] ? sbFramePersons(dets[k]).map(function(p0) { p0.t = (k + .5) / FPS, p0.k = k, p0.W = dets[k].w; return p0 }) : [] });
             var dur = to != null && to > from ? to - from : fr.length / FPS, bounds = [0].concat(cuts.filter(function(c0) { return c0 > .3 && c0 < dur - .3 }), [dur]), shots = [], prior = [];
+            sbTrackCorr = 0;
             for (var b = 0; b + 1 < bounds.length; b++) {
                 var a0 = bounds[b], b0 = bounds[b + 1], pk = sbPickShot(fr.filter(function(q1) { return q1.t > a0 && q1.t < b0 }), prior), fxS = pk ? pk.fx : null;
                 pk && pk.sure && pk.n > 1 && prior.push(pk.fx);
