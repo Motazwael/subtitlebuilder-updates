@@ -3056,8 +3056,8 @@
     // «Select Subject» بالفوتوشوب بياخد كل الناس سوا (جمهور، حرس…) فالسنتر بيروح على نص المجموعة.
     // Vision بيعطي مربع لكل شخص، ومنختار الأطول والأقرب لنص اللقطة.
     var SB_FACES_BIN = r.join(n.homedir(), ".subtitlebuilder", "bin", "sb_faces"),
-        SB_FACES_SRC = "// Subtitle Builder — لاقي الوجوه والأشخاص بالصورة (macOS Vision). سطر JSON لكل صورة، بإحداثيات البكسل (من فوق-يسار).\n// m = قدّيش التم مفتوح (نسبة من طول الوجه) — منه منعرف مين عم يحكي لما يكون باللقطة أكتر من شخص.\nimport Foundation\nimport Vision\nimport AppKit\nfunc run(_ path: String) -> String {\n  guard let img = NSImage(contentsOfFile: path), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return \"{\\\"error\\\":\\\"image\\\"}\" }\n  let W = Double(cg.width), H = Double(cg.height)\n  let faceReq = VNDetectFaceLandmarksRequest()\n  let humReq = VNDetectHumanRectanglesRequest()\n  if #available(macOS 12.0, *) { humReq.upperBodyOnly = false }\n  let h = VNImageRequestHandler(cgImage: cg, options: [:])\n  try? h.perform([faceReq, humReq])\n  func box(_ b: CGRect) -> [String: Double] { [\"x\": Double(b.minX) * W, \"y\": (1 - Double(b.maxY)) * H, \"w\": Double(b.width) * W, \"h\": Double(b.height) * H] }\n  var faces: [[String: Double]] = []\n  for f in faceReq.results ?? [] {\n    var d = box(f.boundingBox); d[\"c\"] = Double(f.confidence)\n    if let y = f.yaw { d[\"yaw\"] = y.doubleValue }\n    if let lp = f.landmarks?.innerLips ?? f.landmarks?.outerLips, lp.pointCount > 0 {\n      let ys = lp.normalizedPoints.map { Double($0.y) }\n      d[\"m\"] = (ys.max() ?? 0) - (ys.min() ?? 0)\n    }\n    faces.append(d)\n  }\n  var people: [[String: Double]] = []\n  for p in humReq.results ?? [] { var d = box(p.boundingBox); d[\"c\"] = Double(p.confidence); people.append(d) }\n  let out: [String: Any] = [\"w\": W, \"h\": H, \"faces\": faces, \"people\": people]\n  let data = try! JSONSerialization.data(withJSONObject: out)\n  return String(data: data, encoding: .utf8)!\n}\nfor a in CommandLine.arguments.dropFirst() { print(run(a)); fflush(stdout) }\n",
-        SB_FACES_VER = "2", SB_FACES_URL = "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/sb_faces_mac";
+        SB_FACES_SRC = "// Subtitle Builder — لاقي الوجوه والأشخاص بالصورة (macOS Vision). سطر JSON لكل صورة، بإحداثيات البكسل (من فوق-يسار).\n// m = قدّيش التم مفتوح (نسبة من طول الوجه) — منه منعرف مين عم يحكي لما يكون باللقطة أكتر من شخص.\nimport Foundation\nimport Vision\nimport AppKit\nfunc run(_ path: String) -> String {\n  guard let img = NSImage(contentsOfFile: path), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return \"{\\\"error\\\":\\\"image\\\"}\" }\n  let W = Double(cg.width), H = Double(cg.height)\n  let faceReq = VNDetectFaceLandmarksRequest()\n  let humReq = VNDetectHumanRectanglesRequest()\n  if #available(macOS 12.0, *) { humReq.upperBodyOnly = false }\n  let poseReq = VNDetectHumanBodyPoseRequest()\n  let h = VNImageRequestHandler(cgImage: cg, options: [:])\n  try? h.perform([faceReq, humReq, poseReq])\n  func box(_ b: CGRect) -> [String: Double] { [\"x\": Double(b.minX) * W, \"y\": (1 - Double(b.maxY)) * H, \"w\": Double(b.width) * W, \"h\": Double(b.height) * H] }\n  var faces: [[String: Double]] = []\n  for f in faceReq.results ?? [] {\n    var d = box(f.boundingBox); d[\"c\"] = Double(f.confidence)\n    if let y = f.yaw { d[\"yaw\"] = y.doubleValue }\n    if let lp = f.landmarks?.innerLips ?? f.landmarks?.outerLips, lp.pointCount > 0 {\n      let ys = lp.normalizedPoints.map { Double($0.y) }\n      d[\"m\"] = (ys.max() ?? 0) - (ys.min() ?? 0)\n    }\n    faces.append(d)\n  }\n  var people: [[String: Double]] = []\n  for p in humReq.results ?? [] { var d = box(p.boundingBox); d[\"c\"] = Double(p.confidence); people.append(d) }\n  // راس كل شخص من هيكل الجسم (أنف، وإلا رقبة/عيون/أدنين) — بيلاقي الراس حتى لو الوجه مش مكشوف\n  var heads: [[String: Double]] = []\n  for o in poseReq.results ?? [] {\n    guard let pts = try? o.recognizedPoints(.all) else { continue }\n    var hp: VNRecognizedPoint? = nil\n    for j in [VNHumanBodyPoseObservation.JointName.nose, .neck, .leftEye, .rightEye, .leftEar, .rightEar] { if let p = pts[j], p.confidence > 0.3 { hp = p; break } }\n    guard let p = hp else { continue }\n    var d: [String: Double] = [\"x\": Double(p.location.x) * W, \"y\": (1 - Double(p.location.y)) * H, \"c\": Double(p.confidence)]\n    if let n = pts[.neck], n.confidence > 0.3 { d[\"nx\"] = Double(n.location.x) * W }\n    heads.append(d)\n  }\n  let out: [String: Any] = [\"w\": W, \"h\": H, \"faces\": faces, \"people\": people, \"heads\": heads]\n  let data = try! JSONSerialization.data(withJSONObject: out)\n  return String(data: data, encoding: .utf8)!\n}\n// تتبّع: sb_faces --track x,y,w,h img1 img2 ... (المربع بالبكسل من فوق-يسار على الصورة الأولى)\n// بيطلع سطر لكل صورة: {\"x\",\"y\",\"w\",\"h\",\"c\"} — مكان نفس الشخص بكل فريم (Vision object tracker)\nfunc track(_ box: [Double], _ files: [String]) {\n  let seq = VNSequenceRequestHandler()\n  var last: VNDetectedObjectObservation? = nil\n  for (i, f) in files.enumerated() {\n    guard let img = NSImage(contentsOfFile: f), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { print(\"{\\\"error\\\":\\\"image\\\"}\"); continue }\n    let W = Double(cg.width), H = Double(cg.height)\n    if i == 0 {\n      let r = CGRect(x: box[0] / W, y: 1 - (box[1] + box[3]) / H, width: box[2] / W, height: box[3] / H)\n      last = VNDetectedObjectObservation(boundingBox: r)\n      print(\"{\\\"x\\\":\\(box[0]),\\\"y\\\":\\(box[1]),\\\"w\\\":\\(box[2]),\\\"h\\\":\\(box[3]),\\\"c\\\":1}\"); fflush(stdout); continue\n    }\n    guard let prev = last else { print(\"{\\\"error\\\":\\\"lost\\\"}\"); continue }\n    let req = VNTrackObjectRequest(detectedObjectObservation: prev)\n    req.trackingLevel = .accurate\n    do { try seq.perform([req], on: cg) } catch { print(\"{\\\"error\\\":\\\"track\\\"}\"); last = nil; continue }\n    guard let o = req.results?.first as? VNDetectedObjectObservation else { print(\"{\\\"error\\\":\\\"lost\\\"}\"); last = nil; continue }\n    last = o\n    let b = o.boundingBox\n    print(\"{\\\"x\\\":\\(Double(b.minX) * W),\\\"y\\\":\\((1 - Double(b.maxY)) * H),\\\"w\\\":\\(Double(b.width) * W),\\\"h\\\":\\(Double(b.height) * H),\\\"c\\\":\\(o.confidence)}\"); fflush(stdout)\n  }\n}\nlet args = Array(CommandLine.arguments.dropFirst())\nif args.count >= 3 && args[0] == \"--track\" {\n  track(args[1].split(separator: \",\").map { Double($0) ?? 0 }, Array(args.dropFirst(2)))\n} else {\n  for a in args { print(run(a)); fflush(stdout) }\n}\n",
+        SB_FACES_VER = "3", SB_FACES_URL = "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/sb_faces_mac";
     // ويندوز: كشف الوجوه المدمج بويندوز (WinRT FaceDetector) عبر PowerShell — ما بيحتاج تنزيل شي
     var SB_FACES_PS1 = r.join(n.homedir(), ".subtitlebuilder", "bin", "sb_faces.ps1"),
         SB_FACES_PS1_SRC = "# Subtitle Builder — كشف الوجوه على ويندوز (Windows.Media.FaceAnalysis المدمج بويندوز 10/11). الخرج JSON بالبكسل.\nparam([string]$p)\n$ErrorActionPreference = 'Stop'\ntry {\n  Add-Type -AssemblyName System.Runtime.WindowsRuntime\n  $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]\n  $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]\n  $null = [Windows.Media.FaceAnalysis.FaceDetector, Windows.Media.FaceAnalysis, ContentType = WindowsRuntime]\n  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]\n  function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $null = $task.Wait(-1); $task.Result }\n  $f = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])\n  $s = Await ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])\n  $d = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])\n  $b = Await ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])\n  $g = [Windows.Graphics.Imaging.SoftwareBitmap]::Convert($b, [Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8)\n  $det = Await ([Windows.Media.FaceAnalysis.FaceDetector]::CreateAsync()) ([Windows.Media.FaceAnalysis.FaceDetector])\n  $faces = Await ($det.DetectFacesAsync($g)) ([System.Collections.Generic.IList[Windows.Media.FaceAnalysis.DetectedFace]])\n  $arr = @()\n  foreach ($x in $faces) { $r = $x.FaceBox; $arr += ('{\"x\":' + $r.X + ',\"y\":' + $r.Y + ',\"w\":' + $r.Width + ',\"h\":' + $r.Height + '}') }\n  Write-Output ('{\"w\":' + $b.PixelWidth + ',\"h\":' + $b.PixelHeight + ',\"faces\":[' + ($arr -join ',') + '],\"people\":[]}')\n} catch { Write-Output ('{\"error\":' + (ConvertTo-Json ([string]$_)) + '}') }\n";
@@ -7431,10 +7431,10 @@
             fs.forEach(function (f, k) { var fx = f.x + f.w / 2, fy = f.y + f.h / 2; fi < 0 && !used[k] && fx > p.x && fx < p.x + p.w && fy < p.y + p.h * 0.45 && (fi = k); });
             var f = fi >= 0 ? fs[fi] : null;
             f && (used[fi] = 1);
-            out.push({ cx: (f ? f.x + f.w / 2 : p.x + p.w / 2) / W, face: !!f, yaw: f && f.yaw != null ? +f.yaw : null, m: f && f.m != null ? +f.m : null, h: p.h / H, edge: p.x <= W * 0.01 || p.x + p.w >= W * 0.99 });
+            out.push({ cx: (f ? f.x + f.w / 2 : p.x + p.w / 2) / W, bx: (p.x + p.w / 2) / W, fb: f ? [f.x, f.y, f.w, f.h] : null, pb: [p.x, p.y, p.w, p.h], face: !!f, yaw: f && f.yaw != null ? +f.yaw : null, m: f && f.m != null ? +f.m : null, h: p.h / H, edge: p.x <= W * 0.01 || p.x + p.w >= W * 0.99 });
         });
         // وجه بلا جسم: بس لو كبير (لقطة قريبة) — وجوه صغيرة بلا أجسام = جمهور، ما منسنتر حدا منهم
-        fs.forEach(function (f, k) { used[k] || f.h < H * 0.15 || out.push({ cx: (f.x + f.w / 2) / W, face: true, yaw: f.yaw != null ? +f.yaw : null, m: f.m != null ? +f.m : null, h: Math.min(1, f.h * 4 / H), edge: false }); });
+        fs.forEach(function (f, k) { used[k] || f.h < H * 0.15 || out.push({ cx: (f.x + f.w / 2) / W, fb: [f.x, f.y, f.w, f.h], pb: null, face: true, yaw: f.yaw != null ? +f.yaw : null, m: f.m != null ? +f.m : null, h: Math.min(1, f.h * 4 / H), edge: false }); });
         return out;
     }
     // fr: [{t, ps:[persons]}] لكل الفريمات باللقطة ← fx للشخص المختار أو null
@@ -7477,7 +7477,56 @@
             s > bs && (bs = s, best = c);
         });
         var sc2 = cl.map(function (c) { return c.s; }).sort(function (a, b) { return b - a; });
-        return best && best.m.length >= withAny * 0.3 ? { fx: best.fx, n: cl.length, sure: cl.length === 1 || sc2[0] - sc2[1] > Math.max(3, sc2[0] * 0.3), cl: cl.map(function (c) { return [+c.fx.toFixed(3), +c.s.toFixed(1), c.m.length]; }) } : null;
+        // مسار الضيف جوّا اللقطة (لو بيتحرّك منمشي معه): الوجه أدق من الجسم، فمنصحّح الجسم بفرق الوجه عنه
+        var trk = null;
+        if (best) {
+            var offs = [];
+            best.m.forEach(function (p) { p.face && p.bx != null && offs.push(p.cx - p.bx); });
+            offs.sort(function (a, b) { return a - b; });
+            var off = offs.length ? offs[offs.length >> 1] : 0, byT = {};
+            best.m.forEach(function (p) {
+                if (p.t == null) return;
+                var v = p.face ? p.cx : p.bx != null ? p.bx + off : p.cx, k = p.t.toFixed(3);
+                (byT[k] = byT[k] || []).push(v);
+            });
+            trk = Object.keys(byT).map(function (k) { var a = byT[k]; return { t: +k, x: a.reduce(function (u, v) { return u + v; }, 0) / a.length }; }).sort(function (a, b) { return a.t - b.t; });
+        }
+        return best && best.m.length >= withAny * 0.3 ? { fx: best.fx, trk: trk, mem: best.m, n: cl.length, sure: cl.length === 1 || sc2[0] - sc2[1] > Math.max(3, sc2[0] * 0.3), cl: cl.map(function (c) { return [+c.fx.toFixed(3), +c.s.toFixed(1), c.m.length]; }) } : null;
+    }
+    // تتبّع الضيف فريم بفريم جوّا اللقطة (Vision tracker): منبدأ من أوضح فريم إله (وجه، وإلا راس الجسم) ومنمشي لقدّام ولورا
+    async function sbTrackShot(mem, files, FPS, a0, b0) {
+        var seed = null, sk = -1;
+        mem.forEach(function(p) { p.fb && (!seed || p.fb[3] > seed[3]) && (seed = p.fb, sk = p.k) });
+        if (seed) { var cx = seed[0] + seed[2] / 2, cy = seed[1] + seed[3] / 2, ww = seed[2] * 1.4, hh = seed[3] * 1.8; seed = [cx - ww / 2, cy - hh / 2, ww, hh] }
+        else mem.forEach(function(p) { !seed && p.pb && (seed = [p.pb[0] + p.pb[2] * 0.28, p.pb[1], p.pb[2] * 0.44, p.pb[3] * 0.3], sk = p.k) });
+        if (!seed || sk < 0) return null;
+        var k0 = Math.max(0, Math.ceil(a0 * FPS - .5)), k1 = Math.min(files.length - 1, Math.floor(b0 * FPS - .5));
+        if (k1 - k0 < 3 || sk < k0 || sk > k1) return null;
+        var bx = seed.map(function(v) { return Math.round(v * 10) / 10 }).join(","), xs = {};
+        var run = async function(list, ks) {
+            var rr = await sbRunErr(SB_FACES_BIN, ["--track", bx].concat(list), 3e5), ls = rr.out.trim().split(/\r?\n/);
+            ls.forEach(function(l, i) { try { var d = JSON.parse(l); !d.error && d.c >= 0.3 && (xs[ks[i]] = d.x + d.w / 2) } catch (x) {} })
+        };
+        var fwd = [], fk = [], bwd = [], bk = [];
+        for (var k = sk; k <= k1; k++) fwd.push(files[k]), fk.push(k);
+        for (k = sk; k >= k0; k--) bwd.push(files[k]), bk.push(k);
+        await run(fwd, fk), bwd.length > 1 && await run(bwd, bk);
+        var W0 = mem[0].W || 1, ser = [], last = null;
+        for (k = k0; k <= k1; k++) null != xs[k] && (last = xs[k] / W0), null != last && ser.push({ t: (k + .5) / FPS, x: last });
+        if (ser.length < 3) return null;
+        // وسيط على ثانية (بيشيل الرجفة) وبعدين تبسيط (Douglas–Peucker) لمفاتيح قليلة
+        var med = function(arr) { var c = arr.slice().sort(function(a, b) { return a - b }); return c[c.length >> 1] };
+        var sm = ser.map(function(q) { return { t: q.t, x: med(ser.filter(function(z) { return Math.abs(z.t - q.t) <= 0.5 }).map(function(z) { return z.x })) } });
+        sm[0].t = a0, sm[sm.length - 1].t = b0 - 0.04;
+        var keep = new Array(sm.length);
+        keep[0] = keep[sm.length - 1] = !0;
+        (function rdp(a, b) {
+            var mx = 0, mi = -1;
+            for (var i = a + 1; i < b; i++) { var u = (sm[i].t - sm[a].t) / (sm[b].t - sm[a].t || 1), d = Math.abs(sm[i].x - (sm[a].x + u * (sm[b].x - sm[a].x))); d > mx && (mx = d, mi = i) }
+            mx > 0.02 && (keep[mi] = !0, rdp(a, mi), rdp(mi, b))
+        })(0, sm.length - 1);
+        var keys = sm.filter(function(q, i) { return keep[i] }), xs2 = sm.map(function(q) { return q.x }), lo = Math.min.apply(null, xs2), hi = Math.max.apply(null, xs2);
+        return { fx: med(xs2), keys: hi - lo > 0.03 && keys.length > 2 ? keys : null }
     }
     async function sbFaceShots(path, from, to, msg) {
         var ff = ffFind();
@@ -7501,13 +7550,16 @@
             await sbRunErr(ff, ["-v", "error", "-y"].concat(span, ["-i", path, "-vf", "fps=" + FPS + ",scale=640:-2", r.join(dir, "f%04d.jpg")]), 3e5);
             var files = e.readdirSync(dir).filter(function(x) { return /^f\d+\.jpg$/.test(x) }).sort(), fr = [];
             var dets = await sbFaceDetectMany(files.map(function(x) { return r.join(dir, x) }), msg);
-            for (var k = 0; k < files.length; k++) fr.push({ t: (k + .5) / FPS, ps: dets[k] ? sbFramePersons(dets[k]) : [] });
+            for (var k = 0; k < files.length; k++) fr.push({ t: (k + .5) / FPS, ps: dets[k] ? sbFramePersons(dets[k]).map(function(p0) { p0.t = (k + .5) / FPS, p0.k = k, p0.W = dets[k].w; return p0 }) : [] });
             var dur = to != null && to > from ? to - from : fr.length / FPS, bounds = [0].concat(cuts.filter(function(c0) { return c0 > .3 && c0 < dur - .3 }), [dur]), shots = [], prior = [];
             for (var b = 0; b + 1 < bounds.length; b++) {
                 var a0 = bounds[b], b0 = bounds[b + 1], pk = sbPickShot(fr.filter(function(q1) { return q1.t > a0 && q1.t < b0 }), prior), fxS = pk ? pk.fx : null;
                 pk && pk.sure && pk.n > 1 && prior.push(pk.fx);
                 // كل لقطة بتنقص لحالها على التايم لاين (حتى لو نفس الموضع)
-                shots.push({ from: from + a0, fx: fxS, np: pk ? pk.n : 0 })
+                var pth = null;
+                if (pk && "darwin" === process.platform && sbFacesCur()) try { pth = await sbTrackShot(pk.mem, files.map(function(x) { return r.join(dir, x) }), FPS, a0, b0) } catch (eT) { console.log("[faces] track", eT) }
+                pth && (fxS = pth.fx);
+                shots.push({ from: from + a0, to: from + b0, fx: fxS, np: pk ? pk.n : 0, moving: !!(pth && pth.keys), path: pth && pth.keys ? pth.keys.map(function(q2) { return { t: from + q2.t, x: q2.x } }) : null })
             }
             return { srcW: srcW, shots: shots, cuts: cuts.length }
         } finally { try { e.rmSync(dir, { recursive: !0, force: !0 }) } catch (x) {} }
@@ -7680,7 +7732,7 @@
                 var fsh = await sbFaceShots(vr.path, segs[fsi].from, segs[fsi].to, function(t0) { bst.textContent = t0 });
                 if (!fsh || !fsh.shots.length) { f("تتبّع الوجه: ما قدرت أحلّل الفيديو — خلّيته بالنص.", "w"); break }
                 var ftr = await m("sb_faceTrack", { track: vtrack, start: segs[fsi].at, srcW: fsh.srcW, shots: fsh.shots });
-                ftr && ftr.ok ? f("🎯 تتبّع وجه المتحدث" + (segs.length > 1 ? " (مقطع " + (fsi + 1) + ")" : "") + ": " + fsh.shots.length + " لقطة — " + fsh.shots.map(function(s0) { return Math.round(10 * (s0.from - segs[fsi].from)) / 10 + "ث " + (null == s0.fx ? "نص" : s0.np > 1 ? "الضيف من " + s0.np : "وجه") }).join("، ") + (ftr.cuts ? " — قصّيت الفيديو " + ftr.cuts + " مرّة على التايم لاين" : "") + (ftr.note ? " — " + ftr.note : "") + (ftr.log && ftr.log.length ? " (" + ftr.log.join("; ") + ")" : ""), "ok") : f("تتبّع الوجه: " + (ftr && ftr.error || "تعذّر"), "w")
+                ftr && ftr.ok ? f("🎯 تتبّع وجه المتحدث" + (segs.length > 1 ? " (مقطع " + (fsi + 1) + ")" : "") + ": " + fsh.shots.length + " لقطة — " + fsh.shots.map(function(s0) { return Math.round(10 * (s0.from - segs[fsi].from)) / 10 + "ث " + (null == s0.fx ? "نص" : (s0.np > 1 ? "الضيف من " + s0.np : "وجه") + (s0.moving ? " (بيلحقه)" : "")) }).join("، ") + (ftr.cuts ? " — قصّيت الفيديو " + ftr.cuts + " مرّة على التايم لاين" : "") + (ftr.note ? " — " + ftr.note : "") + (ftr.log && ftr.log.length ? " (" + ftr.log.join("; ") + ")" : ""), "ok") : f("تتبّع الوجه: " + (ftr && ftr.error || "تعذّر"), "w")
             } catch (eF) { f("تتبّع الوجه: " + (eF.message || eF), "w") }
         }
         c.quoteVideo = {

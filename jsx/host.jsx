@@ -2048,16 +2048,17 @@ function sb_faceTrack(spec) {
     var W = seq.frameSizeHorizontal, sc = Number(scl.getValue()) / 100, Ws = spec.srcW * sc;
     var cur = pos.getValue(), y = cur[1];
     var maxOff = Math.max(0, (Ws - W) / 2 / W);
-    var xs = [];
-    for (var s = 0; s < spec.shots.length; s++) {
-      var fx = spec.shots[s].fx, P = 0.5;
+    var toP = function (fx) {
+      var P = 0.5;
       if (fx !== null && fx !== undefined) P = 0.5 - (fx - 0.5) * Ws / W;
       if (P > 0.5 + maxOff) P = 0.5 + maxOff;
       if (P < 0.5 - maxOff) P = 0.5 - maxOff;
-      xs.push(P);
-    }
+      return P;
+    };
+    var xs = [], moving = false;
+    for (var s = 0; s < spec.shots.length; s++) { xs.push(toP(spec.shots[s].fx)); spec.shots[s].path && (moving = true); }
     if (maxOff < 0.01 && xs.length === 1) return _sbJson({ ok: true, keys: 0, note: 'video fits the frame width — nothing to track' });
-    if (xs.length === 1) { pos.setValue([xs[0], y], true); return _sbJson({ ok: true, keys: 0, x: xs }); }
+    if (xs.length === 1 && !moving) { pos.setValue([xs[0], y], true); return _sbJson({ ok: true, keys: 0, x: xs }); }
     // كذا لقطة: منقصّ الفيديو على التايم لاين عند كل تغيير لقطة (متل Scene Edit Detection)
     // وكل قطعة بتاخد مكانها الثابت — الضيف بالنص بكل لقطة.
     var inS = clip.inPoint.seconds, cSt = clip.start.seconds, cEn = clip.end.seconds, log = [];
@@ -2075,7 +2076,7 @@ function sb_faceTrack(spec) {
       catch (eR) { log.push('razor ' + cutsT[ci] + ': ' + eR); }
     }
     // القطع الجديدة: كل وحدة بتاخد x اللقطة اللي بتبلّش فيها
-    var pieces = 0;
+    var pieces = 0, keysN = 0;
     for (var c2 = 0; c2 < tr.clips.numItems; c2++) {
       var pc = tr.clips[c2], ps = pc.start.seconds;
       if (ps < cSt - 0.02 || ps > cEn - 0.02) continue;
@@ -2087,9 +2088,19 @@ function sb_faceTrack(spec) {
       for (var p2 = 0; p2 < mo2.properties.numItems; p2++) if (mo2.properties[p2].displayName === 'Position') pos2 = mo2.properties[p2];
       if (!pos2) continue;
       try { if (pos2.isTimeVarying()) pos2.setTimeVarying(false); } catch (eT) {}
-      pos2.setValue([xs[si], y], true);
+      var pth = spec.shots[si].path;
+      if (pth && pth.length > 1) {
+        // الضيف بيتحرّك جوّا اللقطة: مفاتيح على وقت المصدر، والكاميرا بتمشي معه
+        var pin = pc.inPoint.seconds, pout = pc.outPoint.seconds, nk = 0;
+        pos2.setTimeVarying(true);
+        for (var kq = 0; kq < pth.length; kq++) {
+          var kt = Math.max(pin, Math.min(pout - 0.01, pth[kq].t)), tk = new Time(); tk.seconds = kt;
+          try { pos2.addKey(tk); pos2.setValueAtKey(tk, [toP(pth[kq].x), y], true); nk++; } catch (eK2) { log.push('key ' + kt + ': ' + eK2); }
+        }
+        keysN += nk;
+      } else pos2.setValue([xs[si], y], true);
       pieces++;
     }
-    return _sbJson({ ok: true, cuts: cutN, pieces: pieces, x: xs, scale: sc, maxOff: maxOff, log: log });
+    return _sbJson({ ok: true, cuts: cutN, pieces: pieces, keys: keysN, x: xs, scale: sc, maxOff: maxOff, log: log });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
