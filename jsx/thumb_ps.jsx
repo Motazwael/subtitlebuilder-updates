@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=7
+// SB_THUMB_V=9
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -81,6 +81,22 @@
     nl.name = nm; nl.opacity = op; nl.fillOpacity = fo; nl.blendMode = bm; nl.visible = vis;
     return nl;
   }
+  // الشريط بالقالب «Live Shape» (مستطيل مدوّر بنصف قطر ثابت من الهوية). منغيّر عرضه بالـ transform على نفس الطبقة:
+  // فوتوشوب بيخلّي الكيرف دائري زي ما هو، والطبقة بتضل Live Shape — فلما المستخدم يشدّها بإيده كمان ما بينمطّ الكيرف.
+  function isLive(doc, layer) {
+    select(doc, layer);
+    try { var r = new ActionReference(); r.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum')); return executeActionGet(r).hasKey(sTID('keyOriginType')); } catch (e) { return false; }
+  }
+  function fitLive(doc, layer, L, R) {
+    var b0 = bnd(layer), w0 = b0.r - b0.l;
+    if (w0 <= 0) throw new Error('empty strip');
+    layer.resize((R - L) / w0 * 100, 100, AnchorPosition.MIDDLERIGHT);
+    var b1 = bnd(layer);
+    if (Math.abs(b1.r - R) > 0.5) layer.translate(R - b1.r, 0);
+    b1 = bnd(layer);
+    if (Math.abs(b1.l - L) > 2 || Math.abs(b1.r - R) > 2) throw new Error('fit ' + Math.round(b1.l) + '-' + Math.round(b1.r));
+    return layer;
+  }
   function findPhotoSlot(ab) {
     var L = findRe(ab, /^(photo|صور|image|img)/i);
     if (L) return L;
@@ -129,9 +145,12 @@
   // سنتر الشخص: الراس بنص الأرتبورد بالظبط (مش مربع الجسم — الكتف/الإيد بتشدّه لجهة).
   // لو الشخص لازق على طرف اللقطة وما في مجال يوصل للنص بدون فراغ، منكبّر شوي (لحد ١.٤×).
   // الصورة لازم تضل مغطية الأرتبورد كامل.
-  function centerSubject(doc, ph, SL, frame) {
-    var pb = bnd(ph), S = null, Hd = null, how = 'file';
-    var info = frame ? subjectInFile(frame) : null;
+  // subj: الشخص الأساسي محسوب برّا (Vision على الماك — بيختار المتحدث لو في كذا شخص باللقطة)
+  function centerSubject(doc, ph, SL, frame, subj) {
+    // ملاحظة: ExtendScript بيغلط بالـ ternary المتداخل — if عادي
+    var pb = bnd(ph), S = null, Hd = null, how = 'file', info = null;
+    if (subj && subj.W > 0) { info = subj; how = 'vision'; }
+    else if (frame) info = subjectInFile(frame);
     if (info && info.W > 0) {
       var k = (pb.r - pb.l) / info.W, m = function (r) { return r ? { l: pb.l + r.l * k, r: pb.l + r.r * k, t: pb.t + r.t * k, b: pb.t + r.b * k } : null; };
       S = m(info.S); Hd = m(info.Hd);
@@ -237,7 +256,7 @@
       } catch (eMv) { log.push('move: ' + eMv); }
       if (mine) mine.remove(); else if (oldPhoto) oldPhoto.visible = false;
       log.push('photo placed, scale ' + Math.round(sc) + '%');
-      if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL, P.frame)); } catch (eS) { log.push('subject err ' + eS); } }
+      if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
     }
     // ===== المنصة: أزرق (الرئيسية) أو أحمر (الآن) =====
     var gBlue = findRe(ab, /ازرق|BLUE/i), gRed = findRe(ab, /احمر|RED/i);
@@ -297,8 +316,12 @@
       dup.textItem.contents = pre + lines[i];
       var tb = bnd(dup); dup.remove();
       var L2 = Math.round(tb.l - pad), R2 = Math.round(tb.r + pad);
-      try { st = shiftPill(doc, st, L2, R2) || st; strips[i] = st; how = 'pill'; }
-      catch (eL) { stretch(st, L2, R2); how = 'stretch (' + eL + ')'; }
+      how = '';
+      if (isLive(doc, st)) { try { fitLive(doc, st, L2, R2); how = 'live'; } catch (eF) { how = 'live failed (' + eF + ') '; } }
+      if (how !== 'live') {
+        try { st = shiftPill(doc, st, L2, R2) || st; strips[i] = st; how += 'pill'; }
+        catch (eL) { stretch(st, L2, R2); how += 'stretch (' + eL + ')'; }
+      }
       st.visible = true; used++;
       log.push('line ' + (i + 1) + ': text ' + Math.round(tb.l) + '-' + Math.round(tb.r) + ' strip ' + L2 + '-' + R2 + ' ' + how);
     }
