@@ -1,11 +1,11 @@
 // Subtitle Builder — ثمبنيل الستوري (بيشتغل جوّا فوتوشوب). ES3 فقط.
 // © ملك معتز وائل - ممنوع النسخ أو إعادة الهندسة أو التوزيع بدون إذن.
 // المدخلات: ملف JSON جنب هالسكربت اسمه بالمتغير SB_THUMB_PARAMS (أو thumb_params.json):
-//   { template, outPsd, outJpg, frame, lines:[...], now:bool, result }
+//   { template, outJpg, frame, lines:[...], now:bool, center:bool, result }
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
-// يخفي القطع الخضرا، يحفظ PSD ويصدّر JPG للستوري بس.
-// SB_THUMB_V=3
+// يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
+// SB_THUMB_V=6
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -62,20 +62,24 @@
       }
       si.entireSubPath = pts; infos.push(si);
     }
-    var tmp = doc.pathItems.add('sb_tmp_pill', infos);
+    // ما منمسح الماسك ونعيده (هيك التدرّج/الشفافية تبع الشريط بينحسب على الصفحة كلها وبيطلع الشريط صافي).
+    // بدالها: طبقة Fill جديدة بنفس التعبئة على الشكل الجديد (التدرّج بينحسب على حدود الشريط متل القالب) ومنشيل القديمة.
     select(doc, layer);
-    var dd = new ActionDescriptor(), rf = new ActionReference();
-    rf.putEnumerated(cTID('Path'), cTID('Path'), sTID('vectorMask'));
-    rf.putEnumerated(cTID('Lyr '), cTID('Ordn'), cTID('Trgt'));
-    dd.putReference(cTID('null'), rf);
-    executeAction(cTID('Dlt '), dd, DialogModes.NO);
+    var gr = new ActionReference(); gr.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
+    var al = executeActionGet(gr).getList(sTID('adjustment'));
+    var nm = layer.name, op = layer.opacity, fo = layer.fillOpacity, bm = layer.blendMode, vis = layer.visible;
+    var tmp = doc.pathItems.add('sb_tmp_pill', infos);
     tmp.select();
-    var md = new ActionDescriptor(), r1 = new ActionReference(), r2 = new ActionReference(), r3 = new ActionReference();
-    r1.putClass(cTID('Path')); md.putReference(cTID('null'), r1);
-    r2.putEnumerated(cTID('Path'), cTID('Path'), sTID('vectorMask')); md.putReference(cTID('At  '), r2);
-    r3.putEnumerated(cTID('Path'), cTID('Ordn'), cTID('Trgt')); md.putReference(cTID('Usng'), r3);
-    executeAction(cTID('Mk  '), md, DialogModes.NO);
-    tmp.remove();
+    var cd = new ActionDescriptor(); cd.putObject(sTID('type'), al.getObjectType(0), al.getObjectValue(0));
+    var mk = new ActionDescriptor(), rr = new ActionReference(); rr.putClass(sTID('contentLayer'));
+    mk.putReference(sTID('null'), rr); mk.putObject(sTID('using'), sTID('contentLayer'), cd);
+    executeAction(sTID('make'), mk, DialogModes.NO);
+    var nl = doc.activeLayer;
+    try { tmp.remove(); } catch (eT) {}
+    if (nl === layer || nl.kind !== layer.kind) throw new Error('fill layer not created');
+    layer.remove();
+    nl.name = nm; nl.opacity = op; nl.fillOpacity = fo; nl.blendMode = bm; nl.visible = vis;
+    return nl;
   }
   function findPhotoSlot(ab) {
     var L = findRe(ab, /^(photo|صور|image|img)/i);
@@ -100,6 +104,37 @@
     layer.translate(l - b1.l, 0);
   }
 
+  // سنتر الشخص: Select Subject على طبقة اللقطة ← حدود الشخص ← منزبط الصورة حتى يكون بنص الأرتبورد
+  // (وإذا صغير منكبّره شوي، ومنرفعه حتى راسه يضل فوق العنوان). الصورة لازم تضل مغطية الأرتبورد كامل.
+  function centerSubject(doc, ph, SL) {
+    select(doc, ph);
+    try { doc.selection.deselect(); } catch (e0) {}
+    try { var d = new ActionDescriptor(); d.putBoolean(sTID('sampleAllLayers'), false); executeAction(sTID('autoCutout'), d, DialogModes.NO); }
+    catch (e1) { return 'subject: ما انحدد (' + e1 + ')'; }
+    var S;
+    try { var sb0 = doc.selection.bounds; S = { l: px(sb0[0]), t: px(sb0[1]), r: px(sb0[2]), b: px(sb0[3]) }; } catch (e2) { return 'subject: فاضي'; }
+    try { doc.selection.deselect(); } catch (e3) {}
+    var aw = SL.r - SL.l, ah = SL.b - SL.t, sw = S.r - S.l, sh = S.b - S.t;
+    if (sw < aw * 0.05 || sh < ah * 0.05) return 'subject: صغير كتير — تركت الصورة بالنص';
+    // تكبير خفيف لو الشخص صغير (لحد ١.٤×) حتى يعبّي الكادر بشكل مرتب
+    var z = 1;
+    if (sh < ah * 0.5) z = Math.min(1.4, (ah * 0.55) / sh);
+    if (z > 1.02) {
+      var pb0 = bnd(ph), cx0 = (pb0.l + pb0.r) / 2, cy0 = (pb0.t + pb0.b) / 2;
+      ph.resize(z * 100, z * 100, AnchorPosition.MIDDLECENTER);
+      S = { l: cx0 + (S.l - cx0) * z, r: cx0 + (S.r - cx0) * z, t: cy0 + (S.t - cy0) * z, b: cy0 + (S.b - cy0) * z };
+      sh = S.b - S.t;
+    }
+    var pb = bnd(ph);
+    var dx = (SL.l + aw / 2) - (S.l + S.r) / 2;
+    // عمودي: الشخص لو أقصر من الكادر منخلي راسه تحت الحافة بـ ٨٪ (مش ملزوق فوق ولا نازل ورا العنوان)
+    var dy = sh < ah * 0.92 ? (SL.t + ah * 0.08) - S.t : 0;
+    dx = Math.max(SL.r - pb.r, Math.min(SL.l - pb.l, dx));
+    dy = Math.max(SL.b - pb.b, Math.min(SL.t - pb.t, dy));
+    ph.translate(Math.round(dx), Math.round(dy));
+    return 'subject ' + Math.round(S.l) + '-' + Math.round(S.r) + ' moved ' + Math.round(dx) + ',' + Math.round(dy) + (z > 1.02 ? ' zoom ' + z.toFixed(2) : '');
+  }
+
   function exportJpg(doc, AB, out) {
     var dup2 = doc.duplicate('sb_thumb_tmp', false);
     app.activeDocument = dup2;
@@ -118,13 +153,29 @@
     resFile = new File(P.result);
     app.displayDialogs = DialogModes.NO;
     var prevUnits = app.preferences.rulerUnits; app.preferences.rulerUnits = Units.PIXELS;
-    // photoOnly: بنفتح ثمبنيل جاهز (PSD) وبنبدّل اللقطة بس — النص والأشرطة بيضلوا زي ما هم
-    var doc = app.open(new File(P.photoOnly ? P.outPsd : P.template));
+    // حفظ JPG من ملف التعديل اليدوي المفتوح بالفوتوشوب (بدون ما نسكّره)
+    if (P.exportOpen) {
+      var ed = null, en;
+      for (var ei = 0; ei < app.documents.length; ei++) { en = String(app.documents[ei].name); if (en === P.exportOpen || en.replace(/\.[^.]+$/, '') === P.exportOpen) { ed = app.documents[ei]; break; } }
+      if (!ed) throw new Error('ما لقيت ملف التعديل «' + P.exportOpen + '» مفتوح بالفوتوشوب — اعمل «تعديل يدوي» من جديد');
+      app.activeDocument = ed;
+      var eab = find(ed, 'Thumbnail story 01');
+      if (!eab) throw new Error('ما لقيت Artboard اسمه «Thumbnail story 01» بملف التعديل');
+      exportJpg(ed, artboardRect(ed, eab), P.outJpg);
+      app.preferences.rulerUnits = prevUnits;
+      done({ ok: true, jpg: P.outJpg, fromOpen: true });
+      return;
+    }
+    // القالب ما بينحفظ أبداً. لو كان مفتوح أصلاً عند المستخدم (شغّال عليه) منشتغل على نسخة منه وما منسكّره
+    var tf = new File(P.template), doc = null;
+    for (var di = 0; di < app.documents.length; di++) { try { if (app.documents[di].fullName.fsName === tf.fsName) { doc = app.documents[di]; break; } } catch (eD) {} }
+    if (doc) { app.activeDocument = doc; doc = doc.duplicate('sb_thumb_work', false); }
+    else doc = app.open(tf);
     var ab = find(doc, 'Thumbnail story 01');
     if (!ab) throw new Error('ما لقيت Artboard اسمه «Thumbnail story 01» بالقالب');
     var AB = artboardRect(doc, ab);
     // ===== الصورة =====
-    var mine = P.photoOnly ? find(ab, 'photo') : null;
+    var mine = null;
     // طبقة الصورة بالقالب: بالاسم (photo/صورة) وإلا آخر طبقة عادية تحت بالأرتبورد — مكانها المخصص
     var oldPhoto = mine || findPhotoSlot(ab);
     if (P.frame) {
@@ -152,14 +203,7 @@
       } catch (eMv) { log.push('move: ' + eMv); }
       if (mine) mine.remove(); else if (oldPhoto) oldPhoto.visible = false;
       log.push('photo placed, scale ' + Math.round(sc) + '%');
-    }
-    if (P.photoOnly) {
-      doc.save();
-      if (P.outJpg) exportJpg(doc, AB, P.outJpg);
-      if (!P.keepOpen) doc.close(SaveOptions.DONOTSAVECHANGES);
-      app.preferences.rulerUnits = prevUnits;
-      done({ ok: true, photoOnly: true, psd: P.outPsd, jpg: P.outJpg });
-      return;
+      if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL)); } catch (eS) { log.push('subject err ' + eS); } }
     }
     // ===== المنصة: أزرق (الرئيسية) أو أحمر (الآن) =====
     var gBlue = findRe(ab, /ازرق|BLUE/i), gRed = findRe(ab, /احمر|RED/i);
@@ -219,7 +263,7 @@
       dup.textItem.contents = pre + lines[i];
       var tb = bnd(dup); dup.remove();
       var L2 = Math.round(tb.l - pad), R2 = Math.round(tb.r + pad);
-      try { shiftPill(doc, st, L2, R2); how = 'pill'; }
+      try { st = shiftPill(doc, st, L2, R2) || st; strips[i] = st; how = 'pill'; }
       catch (eL) { stretch(st, L2, R2); how = 'stretch (' + eL + ')'; }
       st.visible = true; used++;
       log.push('line ' + (i + 1) + ': text ' + Math.round(tb.l) + '-' + Math.round(tb.r) + ' strip ' + L2 + '-' + R2 + ' ' + how);
@@ -227,14 +271,22 @@
     for (i = 0; i < clipState.length; i++) { try { if (clipState[i][0].grouped !== clipState[i][1]) clipState[i][0].grouped = clipState[i][1]; } catch (eR) {} }
     // القطع الخضرا: أدوات قياس بس — بتنخفى قبل التصدير
     for (i = 0; i < greens.length; i++) greens[i].visible = false;
-    // ===== حفظ PSD =====
-    var so = new PhotoshopSaveOptions(); so.layers = true; so.embedColorProfile = true;
-    doc.saveAs(new File(P.outPsd), so, true);
-    // ===== تصدير JPG للستوري بس =====
+    // ===== تصدير JPG للستوري بس (بدون PSD) =====
+    // تعديل يدوي: منسيب الشغل مفتوح بالفوتوشوب كملف جديد باسم الثمبنيل (مش القالب — حتى Cmd+S ما يكتب فوق القالب)
+    if (P.manual) {
+      var wd = doc.duplicate(P.docName || 'Thumbnail', false);
+      doc.close(SaveOptions.DONOTSAVECHANGES);
+      app.activeDocument = wd;
+      try { select(wd, find(wd, 'Thumbnail story 01')); } catch (eW) {}
+      app.preferences.rulerUnits = prevUnits;
+      try { app.bringToFront(); } catch (eB) {}
+      done({ ok: true, manual: true, doc: String(wd.name), jpg: P.outJpg, lines: n });
+      return;
+    }
     if (P.outJpg) exportJpg(doc, AB, P.outJpg);
     if (!P.keepOpen) doc.close(SaveOptions.DONOTSAVECHANGES);
     app.preferences.rulerUnits = prevUnits;
-    done({ ok: true, lines: n, strips: used, psd: P.outPsd, jpg: P.outJpg });
+    done({ ok: true, lines: n, strips: used, jpg: P.outJpg });
   } catch (e) {
     try { done({ ok: false, error: String(e && e.message || e) + (e && e.line ? ' (line ' + e.line + ')' : '') }); } catch (e2) {}
   }

@@ -2716,7 +2716,7 @@
         try { ffFind() || f("⚠️ ffmpeg مش منزّل على هالجهاز — لقطة الثمبنيل رح تطلع مع العناوين. نزّله من زر «📸 ثمبنيل» ← «⬇️ تنزيل ffmpeg».", "w") } catch (t) {}
     }, 1500);
 
-    // ===== 📸 ثمبنيل الستوري: لقطة من البريمير ← قالب الفوتوشوب ← PSD + JPG =====
+    // ===== 📸 ثمبنيل الستوري: لقطة من البريمير ← قالب الفوتوشوب ← JPG بس =====
     var THUMB_TPL_DEF = "/Volumes/Crucial X9/الهوية الجديدة/ثمبنيل الفديوغراف + الخام/Thumbnail story + HD V03.psd";
     function thumbTpl(ask) {
         var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF;
@@ -2797,7 +2797,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=3\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=6\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -2828,27 +2828,43 @@
         var res = JSON.parse(e.readFileSync(resf, "utf8"));
         if (!res.ok) throw new Error(res.error || "فشل");
         (res.log || []).forEach(function(x) { console.log("[thumb]", x) });
-        h("sb.thumblast", JSON.stringify({ psd: res.psd, jpg: res.jpg }));
+        if (res.manual) { h("sb.thumbman", JSON.stringify({ doc: res.doc, jpg: res.jpg })); return res }
+        if (res.fromOpen) { try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {} return res }
+        h("sb.thumblast", JSON.stringify({ jpg: res.jpg, template: params.template, lines: params.lines, now: params.now, center: params.center }));
         try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {}
         return res
     }
+    // تغيير الصورة: ما في PSD — منرجع نعمل نفس آخر ثمبنيل (نفس العنوان والألوان) من القالب باللقطة الجديدة وفوق نفس الـ JPG
     async function thumbSwap(msg) {
         var last = {};
         try { last = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
-        var psd = last.psd && e.existsSync(last.psd) ? last.psd : "";
-        if (!psd) {
-            var pk = b(!1, "اختار ملف الثمبنيل (PSD) اللي بدك تغيّر صورته", ["psd"]);
-            if (!pk || !pk[0]) throw new Error("ما اخترت ملف");
-            psd = pk[0]
-        }
-        var jpg = last.psd === psd && last.jpg ? last.jpg : psd.replace(/\.psd$/i, ".jpg");
+        if (!last.jpg || !last.lines || !last.lines.length) throw new Error("ما في ثمبنيل سابق — اعمل واحد بـ «اعمل الثمبنيل» أول");
+        var tpl = last.template && e.existsSync(last.template) ? last.template : thumbTpl(!1);
+        if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
         var g = await thumbGrab(msg);
-        return thumbPS({ photoOnly: !0, outPsd: psd, outJpg: jpg, frame: g.frame }, g.tmp, msg)
+        return thumbPS({ template: tpl, outJpg: last.jpg, frame: g.frame, lines: last.lines, now: !!last.now, center: last.center !== !1 }, g.tmp, msg)
     }
-    async function thumbRun(lines, now, msg) {
+    // صورة من الجهاز بدل لقطة البريمير — منحتاج بس اسم السيكونس ومكان المشروع لفولدر الحفظ
+    async function thumbFromFile(file) {
+        var tmp = r.join(n.tmpdir(), "sb_thumb_" + Date.now());
+        e.mkdirSync(tmp, { recursive: !0 });
+        var q = await m("(function(){var s=app.project.activeSequence;return _sbJson({ok:true,project:String(app.project.path||''),seq:s?String(s.name):''})})");
+        return { frame: file, tmp: tmp, project: q && q.ok ? String(q.project || "") : "", seq: q && q.ok ? String(q.seq || "") : "" }
+    }
+    // حفظ JPG من ملف التعديل اليدوي (بعد ما المستخدم يخلص تعديله بالفوتوشوب)
+    async function thumbSaveManual(msg) {
+        var M = {};
+        try { M = JSON.parse(p("sb.thumbman", "{}")) || {} } catch (t) {}
+        if (!M.doc || !M.jpg) throw new Error("ما في تعديل يدوي مفتوح — اضغط «✏️ تعديل يدوي» أول");
+        var tmp = r.join(n.tmpdir(), "sb_thumb_" + Date.now());
+        e.mkdirSync(tmp, { recursive: !0 });
+        return thumbPS({ exportOpen: M.doc, outJpg: M.jpg }, tmp, msg)
+    }
+    async function thumbRun(lines, now, msg, opt) {
+        opt = opt || {};
         var tpl = thumbTpl(!1);
         if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
-        var g = await thumbGrab(msg), fr = { project: g.project };
+        var g = opt.photo ? await thumbFromFile(opt.photo) : await thumbGrab(msg), fr = { project: g.project };
         // فولدر باسم السيكونس جنب ملف المشروع، والثمبنيل جوّاه بنفس الاسم
         var clean = function(x) { return String(x || "").replace(/[\\\/:*?"<>|]/g, " ").replace(/[\u0640]/g, "").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 80) },
             seqName = clean(g.seq),
@@ -2856,21 +2872,27 @@
             outDir = r.join(proj ? r.dirname(proj) : r.join(n.homedir(), "Desktop"), seqName || "Thumbnail");
         e.mkdirSync(outDir, { recursive: !0 });
         var base = seqName || (lines.join(" ").replace(/[\\\/:*?"<>|]/g, " ").replace(/[ـ]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "thumbnail") + (now ? " الآن" : ""),
-            outPsd = r.join(outDir, base + ".psd"), outJpg = r.join(outDir, base + ".jpg");
-        for (var k = 2; e.existsSync(outPsd) || e.existsSync(outJpg); k++) outPsd = r.join(outDir, base + " " + k + ".psd"), outJpg = r.join(outDir, base + " " + k + ".jpg");
-        return thumbPS({ template: tpl, outPsd: outPsd, outJpg: outJpg, frame: g.frame, lines: lines, now: !!now }, g.tmp, msg)
+            outJpg = r.join(outDir, base + ".jpg");
+        for (var k = 2; e.existsSync(outJpg); k++) outJpg = r.join(outDir, base + " " + k + ".jpg");
+        return thumbPS({ template: tpl, outJpg: outJpg, frame: g.frame, lines: lines, now: !!now, manual: !!opt.manual, docName: base, center: opt.center !== !1 }, g.tmp, msg)
     }
     function thumbPopup() {
         var old = document.getElementById("thumb-modal");
         old && old.remove();
         var box = document.createElement("div");
         box.id = "thumb-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">حط رأس التشغيل على اللقطة اللي بدك ياها. كل سطر هون = شريط بالثمبنيل (لحد ٣ أسطر).</div><textarea id="th-lines" dir="rtl" rows="3" style="width:100%;box-sizing:border-box;font-size:15px;margin-bottom:8px"></textarea><label style="display:block;font-size:13px;margin-bottom:8px"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-go" class="pill primary">اعمل الثمبنيل</button><button id="th-swap" class="pill" title="بيبدّل اللقطة بآخر ثمبنيل عملته (نفس الـ PSD) بدون ما يعمل ملف جديد">🔄 تغيير الصورة</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">حط رأس التشغيل على اللقطة اللي بدك ياها. كل سطر هون = شريط بالثمبنيل (لحد ٣ أسطر).</div><textarea id="th-lines" dir="rtl" rows="3" style="width:100%;box-sizing:border-box;font-size:15px;margin-bottom:8px"></textarea><label style="display:block;font-size:13px;margin-bottom:6px"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label><label style="display:block;font-size:13px;margin-bottom:6px"><input type="checkbox" id="th-center" checked> 🧍 سنتر الشخص بالصورة تلقائياً</label><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px"><button id="th-pic" class="pill" title="بدل لقطة البريمير">🖼️ صورة من الجهاز</button><span id="th-picn" style="opacity:.8"></span></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-go" class="pill primary">اعمل الثمبنيل</button><button id="th-man" class="pill" title="بيعمل الثمبنيل وبيفتحه بالفوتوشوب لتعدّل عليه بإيدك">✏️ تعديل يدوي</button><button id="th-mansave" class="pill" title="بعد ما تخلص تعديلك بالفوتوشوب: بيصدّر JPG منه" style="display:none">💾 حفظ JPG من التعديل</button><button id="th-swap" class="pill" title="بيعيد آخر ثمبنيل عملته باللقطة الجديدة وفوق نفس الـ JPG">🔄 تغيير الصورة</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
         var $ = function(x) { return document.getElementById(x) },
             msg = function(t, bad) { $("th-msg").textContent = t, $("th-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
             showTpl = function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (مش موجود — اختاره)") };
         box.onclick = function(ev) { ev.target === box && box.remove() }, $("th-close").onclick = function() { box.remove() };
         $("th-tplc").onclick = function() { thumbTpl(!0), showTpl() }, showTpl();
+        $("th-center").checked = "0" !== p("sb.thumbcenter", "1");
+        var photo = "", picShow = function() { $("th-picn").innerHTML = photo ? "الصورة: " + r.basename(photo) + ' <button id="th-picx" class="link">✕ (رجوع للقطة البريمير)</button>' : "اللقطة: من تحت رأس التشغيل بالبريمير"; photo && ($("th-picx").onclick = function() { photo = "", picShow() }) };
+        $("th-pic").onclick = function() { var pk = b(!1, "اختار صورة للثمبنيل", ["jpg", "jpeg", "png", "tif", "tiff", "webp", "heic", "psd"]); pk && pk[0] && (photo = pk[0]), picShow() }, picShow();
+        var manShow = function() { var M = {}; try { M = JSON.parse(p("sb.thumbman", "{}")) || {} } catch (t) {} $("th-mansave").style.display = M.doc ? "" : "none", M.doc && ($("th-mansave").title = "بيصدّر JPG من «" + M.doc + "» المفتوح بالفوتوشوب ← " + r.basename(M.jpg)) };
+        manShow();
+        $("th-center").onchange = function() { h("sb.thumbcenter", this.checked ? "1" : "0") };
         var showFF = function() {
             var box2 = $("th-ff"), ok = !!ffFind();
             box2.innerHTML = ok ? '<span style="color:#7bd88f">✔ ffmpeg منزّل — اللقطة بتطلع نظيفة من الفيديو الأصلي</span>' : '<span style="color:#ffb347">⚠️ ffmpeg مش منزّل — اللقطة رح تطلع مع العناوين</span><button id="th-ffi" class="pill" style="background:#ffb347;color:#222">⬇️ تنزيل ffmpeg</button>';
@@ -2892,7 +2914,7 @@
         var lastInfo = function() {
             var L = {};
             try { L = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
-            $("th-swap").title = L.psd && e.existsSync(L.psd) ? "بيبدّل اللقطة بـ: " + r.basename(L.psd) : "ما في ثمبنيل سابق — رح يسألك تختار ملف PSD";
+            $("th-swap").title = L.jpg && L.lines ? "بيعيد آخر ثمبنيل (" + r.basename(L.jpg) + ") باللقطة الجديدة" : "ما في ثمبنيل سابق";
         };
         lastInfo();
         $("th-swap").onclick = async function() {
@@ -2900,10 +2922,34 @@
             bt.disabled = !0, $("th-go").disabled = !0;
             try {
                 var res = await thumbSwap(msg);
-                msg("✔ بدّلت الصورة: " + r.basename(res.psd) + " + JPG"), f("📸 بدّلت صورة الثمبنيل: " + res.jpg, "ok")
+                msg("✔ بدّلت الصورة: " + r.basename(res.jpg)), f("📸 بدّلت صورة الثمبنيل: " + res.jpg, "ok")
             } catch (err) {
                 msg(String(err.message || err), !0), f("📸 تغيير الصورة: " + (err.message || err), "e")
             } finally { bt.disabled = !1, $("th-go").disabled = !1, lastInfo() }
+        };
+        var getLines = function() { return $("th-lines").value.split(/\n/).map(function(x) { return x.replace(/\s+/g, " ").trim() }).filter(Boolean) };
+        $("th-man").onclick = async function() {
+            var lines = getLines();
+            if (!lines.length) return msg("اكتب العنوان أولاً", !0);
+            if (lines.length > 3) return msg("القالب بيستوعب ٣ أسطر بس", !0);
+            var bt = $("th-man");
+            bt.disabled = !0, $("th-go").disabled = !0;
+            try {
+                var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, manual: !0 });
+                msg("✔ فتحتلك «" + res.doc + "» بالفوتوشوب — عدّل بإيدك، وبس تخلص اضغط «💾 حفظ JPG من التعديل»"), manShow()
+            } catch (err) {
+                msg(String(err.message || err), !0), f("📸 تعديل يدوي: " + (err.message || err), "e")
+            } finally { bt.disabled = !1, $("th-go").disabled = !1 }
+        };
+        $("th-mansave").onclick = async function() {
+            var bt = $("th-mansave");
+            bt.disabled = !0;
+            try {
+                var res = await thumbSaveManual(msg);
+                msg("✔ حفظت JPG من تعديلك: " + r.basename(res.jpg)), f("📸 الثمبنيل (تعديل يدوي): " + res.jpg, "ok"), telCount("thumb")
+            } catch (err) {
+                msg(String(err.message || err), !0), f("📸 حفظ التعديل: " + (err.message || err), "e")
+            } finally { bt.disabled = !1 }
         };
         $("th-go").onclick = async function() {
             var lines = $("th-lines").value.split(/\n/).map(function(x) { return x.replace(/\s+/g, " ").trim() }).filter(Boolean);
@@ -2912,8 +2958,8 @@
             var go = $("th-go");
             go.disabled = !0;
             try {
-                var res = await thumbRun(lines, $("th-now").checked, msg);
-                msg("✔ جاهز: " + r.basename(res.jpg) + " + PSD (فتحتلك الفولدر)"), f("📸 الثمبنيل جاهز: " + res.jpg, "ok"), telCount("thumb")
+                var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo });
+                msg("✔ جاهز: " + r.basename(res.jpg) + " (فتحتلك الفولدر)"), f("📸 الثمبنيل جاهز: " + res.jpg, "ok"), telCount("thumb")
             } catch (err) {
                 msg(String(err.message || err), !0), f("📸 الثمبنيل: " + (err.message || err), "e")
             } finally { go.disabled = !1 }
