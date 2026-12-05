@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=6
+// SB_THUMB_V=7
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -104,35 +104,69 @@
     layer.translate(l - b1.l, 0);
   }
 
-  // سنتر الشخص: Select Subject على طبقة اللقطة ← حدود الشخص ← منزبط الصورة حتى يكون بنص الأرتبورد
-  // (وإذا صغير منكبّره شوي، ومنرفعه حتى راسه يضل فوق العنوان). الصورة لازم تضل مغطية الأرتبورد كامل.
-  function centerSubject(doc, ph, SL) {
-    select(doc, ph);
-    try { doc.selection.deselect(); } catch (e0) {}
-    try { var d = new ActionDescriptor(); d.putBoolean(sTID('sampleAllLayers'), false); executeAction(sTID('autoCutout'), d, DialogModes.NO); }
-    catch (e1) { return 'subject: ما انحدد (' + e1 + ')'; }
-    var S;
-    try { var sb0 = doc.selection.bounds; S = { l: px(sb0[0]), t: px(sb0[1]), r: px(sb0[2]), b: px(sb0[3]) }; } catch (e2) { return 'subject: فاضي'; }
-    try { doc.selection.deselect(); } catch (e3) {}
-    var aw = SL.r - SL.l, ah = SL.b - SL.t, sw = S.r - S.l, sh = S.b - S.t;
-    if (sw < aw * 0.05 || sh < ah * 0.05) return 'subject: صغير كتير — تركت الصورة بالنص';
-    // تكبير خفيف لو الشخص صغير (لحد ١.٤×) حتى يعبّي الكادر بشكل مرتب
-    var z = 1;
-    if (sh < ah * 0.5) z = Math.min(1.4, (ah * 0.55) / sh);
-    if (z > 1.02) {
-      var pb0 = bnd(ph), cx0 = (pb0.l + pb0.r) / 2, cy0 = (pb0.t + pb0.b) / 2;
-      ph.resize(z * 100, z * 100, AnchorPosition.MIDDLECENTER);
-      S = { l: cx0 + (S.l - cx0) * z, r: cx0 + (S.r - cx0) * z, t: cy0 + (S.t - cy0) * z, b: cy0 + (S.b - cy0) * z };
-      sh = S.b - S.t;
+  // تحديد الشخص من ملف اللقطة نفسه (كامل — مش بس الجزء اللي جوّا الكانفس) ← حدود الجسم + حدود الراس (أعلى ١٥٪ من الجسم — بدون كتاف)
+  function subjectInFile(path) {
+    var cur = app.activeDocument, fd = null;
+    try {
+      fd = app.open(new File(path));
+      var W = px(fd.width), H = px(fd.height);
+      executeAction(sTID('autoCutout'), new ActionDescriptor(), DialogModes.NO);
+      var b0 = fd.selection.bounds, S = { l: px(b0[0]), t: px(b0[1]), r: px(b0[2]), b: px(b0[3]) };
+      var hb = S.t + (S.b - S.t) * 0.15, Hd = null;
+      try {
+        fd.selection.select([[0, S.t], [W, S.t], [W, hb], [0, hb]], SelectionType.INTERSECT);
+        var h0 = fd.selection.bounds; Hd = { l: px(h0[0]), t: px(h0[1]), r: px(h0[2]), b: px(h0[3]) };
+      } catch (eH) {}
+      fd.close(SaveOptions.DONOTSAVECHANGES); fd = null;
+      app.activeDocument = cur;
+      return { W: W, H: H, S: S, Hd: Hd };
+    } catch (e) {
+      try { if (fd) fd.close(SaveOptions.DONOTSAVECHANGES); } catch (e2) {}
+      app.activeDocument = cur;
+      return null;
     }
-    var pb = bnd(ph);
-    var dx = (SL.l + aw / 2) - (S.l + S.r) / 2;
-    // عمودي: الشخص لو أقصر من الكادر منخلي راسه تحت الحافة بـ ٨٪ (مش ملزوق فوق ولا نازل ورا العنوان)
-    var dy = sh < ah * 0.92 ? (SL.t + ah * 0.08) - S.t : 0;
-    dx = Math.max(SL.r - pb.r, Math.min(SL.l - pb.l, dx));
-    dy = Math.max(SL.b - pb.b, Math.min(SL.t - pb.t, dy));
+  }
+  // سنتر الشخص: الراس بنص الأرتبورد بالظبط (مش مربع الجسم — الكتف/الإيد بتشدّه لجهة).
+  // لو الشخص لازق على طرف اللقطة وما في مجال يوصل للنص بدون فراغ، منكبّر شوي (لحد ١.٤×).
+  // الصورة لازم تضل مغطية الأرتبورد كامل.
+  function centerSubject(doc, ph, SL, frame) {
+    var pb = bnd(ph), S = null, Hd = null, how = 'file';
+    var info = frame ? subjectInFile(frame) : null;
+    if (info && info.W > 0) {
+      var k = (pb.r - pb.l) / info.W, m = function (r) { return r ? { l: pb.l + r.l * k, r: pb.l + r.r * k, t: pb.t + r.t * k, b: pb.t + r.b * k } : null; };
+      S = m(info.S); Hd = m(info.Hd);
+    } else {
+      how = 'doc';
+      select(doc, ph);
+      try { doc.selection.deselect(); } catch (e0) {}
+      try { executeAction(sTID('autoCutout'), new ActionDescriptor(), DialogModes.NO); }
+      catch (e1) { return 'subject: ما انحدد (' + e1 + ')'; }
+      try { var sb0 = doc.selection.bounds; S = { l: px(sb0[0]), t: px(sb0[1]), r: px(sb0[2]), b: px(sb0[3]) }; } catch (e2) { return 'subject: فاضي'; }
+      try { doc.selection.deselect(); } catch (e3) {}
+    }
+    var aw = SL.r - SL.l, ah = SL.b - SL.t, cxA = SL.l + aw / 2, sh = S.b - S.t;
+    if ((S.r - S.l) < aw * 0.05 || sh < ah * 0.05) return 'subject: صغير كتير — تركت الصورة بالنص';
+    var tgt = Hd && (Hd.r - Hd.l) > 4 ? Hd : S, cxT = (tgt.l + tgt.r) / 2;
+    var c = { x: (pb.l + pb.r) / 2, y: (pb.t + pb.b) / 2 };
+    var at = function (v, z, ax) { return c[ax] + (v - c[ax]) * z; };
+    // تكبير: الأساس لو الشخص صغير، وبعدين زيادة لحد ما الراس يقدر يوصل للنص (أقصى ١.٤)
+    var z0 = sh < ah * 0.5 ? Math.min(1.4, (ah * 0.55) / sh) : 1, z = z0, dx = 0, lo, hi, want;
+    for (var zz = z0; zz <= 1.4001; zz += 0.05) {
+      z = zz;
+      want = cxA - at(cxT, z, 'x');
+      lo = SL.r - at(pb.r, z, 'x'); hi = SL.l - at(pb.l, z, 'x');
+      dx = Math.max(lo, Math.min(hi, want));
+      if (Math.abs(want - dx) <= aw * 0.01) break;
+    }
+    if (z > 1.001) ph.resize(z * 100, z * 100, AnchorPosition.MIDDLECENTER);
+    var pb2 = bnd(ph), sT = at(S.t, z, 'y'), sB = at(S.b, z, 'y');
+    lo = SL.r - pb2.r; hi = SL.l - pb2.l; dx = Math.max(lo, Math.min(hi, cxA - at(cxT, z, 'x')));
+    // عمودي: لو الشخص أقصر من الكادر، راسه تحت الحافة بـ ٨٪
+    var dy = (sB - sT) < ah * 0.92 ? (SL.t + ah * 0.08) - sT : 0;
+    dy = Math.max(SL.b - pb2.b, Math.min(SL.t - pb2.t, dy));
     ph.translate(Math.round(dx), Math.round(dy));
-    return 'subject ' + Math.round(S.l) + '-' + Math.round(S.r) + ' moved ' + Math.round(dx) + ',' + Math.round(dy) + (z > 1.02 ? ' zoom ' + z.toFixed(2) : '');
+    var miss = Math.round(cxA - (at(cxT, z, 'x') + dx));
+    return 'subject(' + how + ') head ' + Math.round(tgt.l) + '-' + Math.round(tgt.r) + ' moved ' + Math.round(dx) + ',' + Math.round(dy) + (z > 1.001 ? ' zoom ' + z.toFixed(2) : '') + (miss ? ' off ' + miss + 'px (طرف اللقطة)' : ' centred');
   }
 
   function exportJpg(doc, AB, out) {
@@ -203,7 +237,7 @@
       } catch (eMv) { log.push('move: ' + eMv); }
       if (mine) mine.remove(); else if (oldPhoto) oldPhoto.visible = false;
       log.push('photo placed, scale ' + Math.round(sc) + '%');
-      if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL)); } catch (eS) { log.push('subject err ' + eS); } }
+      if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL, P.frame)); } catch (eS) { log.push('subject err ' + eS); } }
     }
     // ===== المنصة: أزرق (الرئيسية) أو أحمر (الآن) =====
     var gBlue = findRe(ab, /ازرق|BLUE/i), gRed = findRe(ab, /احمر|RED/i);
