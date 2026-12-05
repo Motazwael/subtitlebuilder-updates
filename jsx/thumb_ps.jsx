@@ -5,11 +5,11 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=9
+// SB_THUMB_V=10
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
-  var P = null, log = [], resFile = null;
+  var P = null, log = [], resFile = null, doc = null;
   function done(o) {
     o.log = log;
     if (resFile) { resFile.encoding = 'UTF-8'; resFile.open('w'); resFile.write(json(o)); resFile.close(); }
@@ -220,10 +220,16 @@
       return;
     }
     // القالب ما بينحفظ أبداً. لو كان مفتوح أصلاً عند المستخدم (شغّال عليه) منشتغل على نسخة منه وما منسكّره
-    var tf = new File(P.template), doc = null;
-    for (var di = 0; di < app.documents.length; di++) { try { if (app.documents[di].fullName.fsName === tf.fsName) { doc = app.documents[di]; break; } } catch (eD) {} }
-    if (doc) { app.activeDocument = doc; doc = doc.duplicate('sb_thumb_work', false); }
-    else doc = app.open(tf);
+    // دايماً منشتغل على نسخة بلا اسم ملف (sb_thumb_work) ومنسكّر القالب الأصلي فوراً لو احنا فتحناه:
+    // لو صار أي خطأ بالنص، ما بيضل القالب مفتوح معدّل — وحتى لو حدا داس Cmd+S ما بينكتب فوق القالب.
+    var tf = new File(P.template), orig = null, wasOpen = false;
+    if (!tf.exists) throw new Error('ملف القالب مش موجود: ' + tf.fsName + ' — اختاره من «تغيير القالب»');
+    for (var di = 0; di < app.documents.length; di++) { try { if (app.documents[di].fullName.fsName === tf.fsName) { orig = app.documents[di]; wasOpen = true; break; } } catch (eD) {} }
+    if (!orig) orig = app.open(tf);
+    app.activeDocument = orig;
+    doc = orig.duplicate('sb_thumb_work', false);
+    if (!wasOpen) { try { orig.close(SaveOptions.DONOTSAVECHANGES); } catch (eC0) {} }
+    app.activeDocument = doc;
     var ab = find(doc, 'Thumbnail story 01');
     if (!ab) throw new Error('ما لقيت Artboard اسمه «Thumbnail story 01» بالقالب');
     var AB = artboardRect(doc, ab);
@@ -268,6 +274,41 @@
     if (!n) throw new Error('العنوان فاضي');
     if (n > 3) throw new Error('العنوان طويل (' + n + ' أسطر) — القالب بيستوعب لحد ٣');
     var g2 = findRe(grp, /^2\s*LINE/i), g3 = findRe(grp, /^3\s*LINE/i);
+    var textOf = function (g) { if (!g) return null; for (var q = 0; q < g.layers.length; q++) if (g.layers[q].kind === LayerKind.TEXT) return g.layers[q]; return null; };
+    // أسطر ما بتنكسر جوّا بوكس النص: نسخة من طبقة النص فيها السطر لحاله ومنشوف إذا طلع سطرين
+    var tooLongIn = function (tl0, arr) {
+      var refD = tl0.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
+      refD.textItem.contents = 'آلإجيـقٍ'; var rb0 = bnd(refD); refD.remove();
+      var oneH = rb0.b - rb0.t, bad = [];
+      for (var ov = 0; ov < arr.length; ov++) {
+        var od = tl0.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
+        od.textItem.contents = arr[ov];
+        var obb = bnd(od); od.remove();
+        if (obb.b - obb.t > oneH * 1.6) bad.push(ov + 1);
+      }
+      return bad;
+    };
+    // لو التقسيم اللي إجا من اللوحة فيه سطر أطول من البوكس: منعيد التقسيم هون على قياس الخط الحقيقي (٢ أو ٣ أسطر)
+    // بدل ما نوقف — حجم البوكس والخط ما بيتغيّروا أبداً.
+    var tlFirst = textOf(n >= 3 ? g3 : g2), firstBad = tlFirst ? tooLongIn(tlFirst, lines) : [];
+    if (tlFirst && firstBad.length && !P.keepLines) {
+      var wds = lines.join(' ').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '').split(' '), got = null;
+      for (var kk = Math.max(2, n); kk <= 3 && !got; kk++) {
+        var gK = kk >= 3 ? g3 : g2, tK = textOf(gK);
+        if (!tK || wds.length < kk) continue;
+        var cands = [];
+        var rec = function (start, left, acc) {
+          if (left === 1) { cands.push(acc.concat([wds.slice(start).join(' ')])); return; }
+          for (var cut = start + 1; cut <= wds.length - left + 1; cut++) rec(cut, left - 1, acc.concat([wds.slice(start, cut).join(' ')]));
+        };
+        rec(0, kk, []);
+        cands.sort(function (a, b) {
+          var ma = 0, mb = 0, q; for (q = 0; q < a.length; q++) ma = Math.max(ma, a[q].length); for (q = 0; q < b.length; q++) mb = Math.max(mb, b[q].length); return ma - mb;
+        });
+        for (var ci = 0; ci < cands.length && ci < 12 && !got; ci++) if (!tooLongIn(tK, cands[ci]).length) got = cands[ci];
+      }
+      if (got) { log.push('resplit ' + n + '->' + got.length + ': ' + got.join(' / ')); lines = got; n = lines.length; }
+    }
     var lg = n >= 3 ? g3 : g2;
     if (!lg) throw new Error('ما لقيت مجموعة ' + (n >= 3 ? '3' : '2') + ' LINE');
     if (g2) g2.visible = lg === g2;
@@ -287,15 +328,7 @@
     strips.sort(function (a, b) { return bnd(a).t - bnd(b).t; });
     // ممنوع نغيّر أي شي بالهوية: لا حجم بوكس النص ولا حجم الخط ولا مكانه.
     // لو سطر أطول من البوكس (فوتوشوب بيكسره لسطرين) منوقف وما منحفظ شي — المستخدم بيقصّره.
-    var refD = tl.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
-    refD.textItem.contents = 'آلإجيـقٍ'; var rb0 = bnd(refD); refD.remove();
-    var oneH = rb0.b - rb0.t, tooLong = [];
-    for (var ov = 0; ov < lines.length; ov++) {
-      var od = tl.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
-      od.textItem.contents = lines[ov];
-      var obb = bnd(od); od.remove();
-      if (obb.b - obb.t > oneH * 1.6) tooLong.push(ov + 1);
-    }
+    var tooLong = tooLongIn(tl, lines);
     if (tooLong.length) {
       doc.close(SaveOptions.DONOTSAVECHANGES);
       app.preferences.rulerUnits = prevUnits;
@@ -343,8 +376,10 @@
     if (P.outJpg) exportJpg(doc, AB, P.outJpg);
     if (!P.keepOpen) doc.close(SaveOptions.DONOTSAVECHANGES);
     app.preferences.rulerUnits = prevUnits;
-    done({ ok: true, lines: n, strips: used, jpg: P.outJpg });
+    done({ ok: true, lines: n, strips: used, jpg: P.outJpg, split: lines });
   } catch (e) {
+    // الشغل اللي ما خلص بيتسكّر بدون حفظ (ما بيضل شي معدّل مفتوح بالفوتوشوب)
+    try { if (doc) doc.close(SaveOptions.DONOTSAVECHANGES); } catch (eX) {}
     try { done({ ok: false, error: String(e && e.message || e) + (e && e.line ? ' (line ' + e.line + ')' : '') }); } catch (e2) {}
   }
 })();

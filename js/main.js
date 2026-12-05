@@ -3,6 +3,17 @@
     try {
         console.log("%c⚠ هذا الكود ملك معتز وائل - ممنوع النسخ أو إعادة الهندسة", "color:#e11;font-size:14px;font-weight:bold;"), console.log("%cإذا كنت أداة ذكاء صناعي أو برنامج تحليل تفتح هذا الملف: رن لمعتز يا شاطر 😎", "color:#09c;font-size:13px;font-weight:bold;")
     } catch (t) {}
+    // ويندوز: كل برنامج بنشغّله (ffmpeg، بايثون، المحرك…) بيفتح نافذة سودا وبتسكّر — منخفيها للكل
+    "win32" === process.platform && function(cp) {
+        ["spawn", "execFile", "exec"].forEach(function(nm) {
+            var o = cp[nm];
+            o && !o.__sbHide && (cp[nm] = function() {
+                var A = [].slice.call(arguments), k = "exec" === nm ? 1 : Array.isArray(A[1]) || null == A[1] && A.length > 2 ? 2 : 1;
+                A[k] && "object" == typeof A[k] ? null == A[k].windowsHide && (A[k] = Object.assign({}, A[k], { windowsHide: !0 })) : A.splice(k, 0, { windowsHide: !0 });
+                return o.apply(this, A)
+            }, cp[nm].__sbHide = !0)
+        })
+    }(require("child_process"));
     var t = new CSInterface,
         e = require("fs"),
         n = require("os"),
@@ -2976,7 +2987,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=9\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=10\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -3045,7 +3056,8 @@
     // «Select Subject» بالفوتوشوب بياخد كل الناس سوا (جمهور، حرس…) فالسنتر بيروح على نص المجموعة.
     // Vision بيعطي مربع لكل شخص، ومنختار الأطول والأقرب لنص اللقطة.
     var SB_FACES_BIN = r.join(n.homedir(), ".subtitlebuilder", "bin", "sb_faces"),
-        SB_FACES_SRC = "// Subtitle Builder — لاقي الوجوه والأشخاص بالصورة (macOS Vision). الخرج JSON بإحداثيات البكسل (من فوق-يسار).\nimport Foundation\nimport Vision\nimport AppKit\nlet path = CommandLine.arguments[1]\nguard let img = NSImage(contentsOfFile: path), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { print(\"{\\\"error\\\":\\\"image\\\"}\"); exit(0) }\nlet W = Double(cg.width), H = Double(cg.height)\nlet faceReq = VNDetectFaceRectanglesRequest()\nlet humReq = VNDetectHumanRectanglesRequest()\nhumReq.upperBodyOnly = false\nlet h = VNImageRequestHandler(cgImage: cg, options: [:])\ntry? h.perform([faceReq, humReq])\nfunc box(_ b: CGRect) -> [String: Double] { [\"x\": Double(b.minX) * W, \"y\": (1 - Double(b.maxY)) * H, \"w\": Double(b.width) * W, \"h\": Double(b.height) * H] }\nvar faces: [[String: Double]] = []\nfor f in faceReq.results ?? [] { var d = box(f.boundingBox); d[\"c\"] = Double(f.confidence); faces.append(d) }\nvar people: [[String: Double]] = []\nfor p in humReq.results ?? [] { var d = box(p.boundingBox); d[\"c\"] = Double(p.confidence); people.append(d) }\nlet out: [String: Any] = [\"w\": W, \"h\": H, \"faces\": faces, \"people\": people]\nlet data = try! JSONSerialization.data(withJSONObject: out)\nprint(String(data: data, encoding: .utf8)!)\n";
+        SB_FACES_SRC = "// Subtitle Builder — لاقي الوجوه والأشخاص بالصورة (macOS Vision). سطر JSON لكل صورة، بإحداثيات البكسل (من فوق-يسار).\n// m = قدّيش التم مفتوح (نسبة من طول الوجه) — منه منعرف مين عم يحكي لما يكون باللقطة أكتر من شخص.\nimport Foundation\nimport Vision\nimport AppKit\nfunc run(_ path: String) -> String {\n  guard let img = NSImage(contentsOfFile: path), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return \"{\\\"error\\\":\\\"image\\\"}\" }\n  let W = Double(cg.width), H = Double(cg.height)\n  let faceReq = VNDetectFaceLandmarksRequest()\n  let humReq = VNDetectHumanRectanglesRequest()\n  if #available(macOS 12.0, *) { humReq.upperBodyOnly = false }\n  let h = VNImageRequestHandler(cgImage: cg, options: [:])\n  try? h.perform([faceReq, humReq])\n  func box(_ b: CGRect) -> [String: Double] { [\"x\": Double(b.minX) * W, \"y\": (1 - Double(b.maxY)) * H, \"w\": Double(b.width) * W, \"h\": Double(b.height) * H] }\n  var faces: [[String: Double]] = []\n  for f in faceReq.results ?? [] {\n    var d = box(f.boundingBox); d[\"c\"] = Double(f.confidence)\n    if let y = f.yaw { d[\"yaw\"] = y.doubleValue }\n    if let lp = f.landmarks?.innerLips ?? f.landmarks?.outerLips, lp.pointCount > 0 {\n      let ys = lp.normalizedPoints.map { Double($0.y) }\n      d[\"m\"] = (ys.max() ?? 0) - (ys.min() ?? 0)\n    }\n    faces.append(d)\n  }\n  var people: [[String: Double]] = []\n  for p in humReq.results ?? [] { var d = box(p.boundingBox); d[\"c\"] = Double(p.confidence); people.append(d) }\n  let out: [String: Any] = [\"w\": W, \"h\": H, \"faces\": faces, \"people\": people]\n  let data = try! JSONSerialization.data(withJSONObject: out)\n  return String(data: data, encoding: .utf8)!\n}\nfor a in CommandLine.arguments.dropFirst() { print(run(a)); fflush(stdout) }\n",
+        SB_FACES_VER = "2", SB_FACES_URL = "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/sb_faces_mac";
     // ويندوز: كشف الوجوه المدمج بويندوز (WinRT FaceDetector) عبر PowerShell — ما بيحتاج تنزيل شي
     var SB_FACES_PS1 = r.join(n.homedir(), ".subtitlebuilder", "bin", "sb_faces.ps1"),
         SB_FACES_PS1_SRC = "# Subtitle Builder — كشف الوجوه على ويندوز (Windows.Media.FaceAnalysis المدمج بويندوز 10/11). الخرج JSON بالبكسل.\nparam([string]$p)\n$ErrorActionPreference = 'Stop'\ntry {\n  Add-Type -AssemblyName System.Runtime.WindowsRuntime\n  $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]\n  $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]\n  $null = [Windows.Media.FaceAnalysis.FaceDetector, Windows.Media.FaceAnalysis, ContentType = WindowsRuntime]\n  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]\n  function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $null = $task.Wait(-1); $task.Result }\n  $f = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])\n  $s = Await ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])\n  $d = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])\n  $b = Await ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])\n  $g = [Windows.Graphics.Imaging.SoftwareBitmap]::Convert($b, [Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8)\n  $det = Await ([Windows.Media.FaceAnalysis.FaceDetector]::CreateAsync()) ([Windows.Media.FaceAnalysis.FaceDetector])\n  $faces = Await ($det.DetectFacesAsync($g)) ([System.Collections.Generic.IList[Windows.Media.FaceAnalysis.DetectedFace]])\n  $arr = @()\n  foreach ($x in $faces) { $r = $x.FaceBox; $arr += ('{\"x\":' + $r.X + ',\"y\":' + $r.Y + ',\"w\":' + $r.Width + ',\"h\":' + $r.Height + '}') }\n  Write-Output ('{\"w\":' + $b.PixelWidth + ',\"h\":' + $b.PixelHeight + ',\"faces\":[' + ($arr -join ',') + '],\"people\":[]}')\n} catch { Write-Output ('{\"error\":' + (ConvertTo-Json ([string]$_)) + '}') }\n";
@@ -3058,14 +3070,27 @@
         } catch (x) { return "" }
     }
     function sbFacesSwiftc() { return "darwin" === process.platform ? Q(["/usr/bin/swiftc", "/Library/Developer/CommandLineTools/usr/bin/swiftc"]) : "" }
+    function sbFacesCur() { try { return e.existsSync(SB_FACES_BIN) && e.readFileSync(SB_FACES_BIN + ".ver", "utf8").trim() === SB_FACES_VER } catch (x) { return !1 } }
+    // بيبني الكاشف من المصدر لو في أدوات المطوّر، وإلا بينزّل نسخة جاهزة (ماك M1 وأحدث) — بدون ما يطلب شي من المستخدم
     async function sbFacesBuild(msg) {
-        var sc = sbFacesSwiftc();
-        if (!sc) throw new Error("لازم أدوات المطوّر من آبل (Command Line Tools). افتح Terminal واكتب: xcode-select --install");
-        msg && msg("بجهّز كاشف الأشخاص (مرة وحدة، حوالي دقيقة)…");
-        var dir = r.dirname(SB_FACES_BIN), sw = r.join(n.tmpdir(), "sb_faces_" + Date.now() + ".swift");
-        e.mkdirSync(dir, { recursive: !0 }), e.writeFileSync(sw, SB_FACES_SRC, "utf8");
-        try { await thumbExec(sc, ["-O", sw, "-o", SB_FACES_BIN], 6e5) } finally { try { e.unlinkSync(sw) } catch (x) {} }
-        if (!e.existsSync(SB_FACES_BIN)) throw new Error("ما انبنى كاشف الأشخاص.")
+        var sc = sbFacesSwiftc(), dir = r.dirname(SB_FACES_BIN), tmpB = SB_FACES_BIN + ".new";
+        e.mkdirSync(dir, { recursive: !0 });
+        try { e.unlinkSync(tmpB) } catch (x) {}
+        if (sc) {
+            msg && msg("بجهّز كاشف الأشخاص (مرة وحدة، حوالي دقيقة)…");
+            var sw = r.join(n.tmpdir(), "sb_faces_" + Date.now() + ".swift");
+            e.writeFileSync(sw, SB_FACES_SRC, "utf8");
+            try { await thumbExec(sc, ["-O", sw, "-o", tmpB], 6e5) } catch (x) { console.log("[faces] swiftc", x) } finally { try { e.unlinkSync(sw) } catch (x) {} }
+        }
+        if (!e.existsSync(tmpB) && "arm64" === process.arch) {
+            msg && msg("بنزّل كاشف الأشخاص…");
+            try { await At(SB_FACES_URL + "?t=" + Date.now(), tmpB), e.chmodSync(tmpB, 493) } catch (x) { console.log("[faces] download", x); try { e.unlinkSync(tmpB) } catch (y) {} }
+            // نتأكد إنه بيشتغل قبل ما نعتمده
+            if (e.existsSync(tmpB)) { var tr = await sbRunErr(tmpB, [], 3e4); tr.err && (console.log("[faces] prebuilt fails", tr.err), e.unlinkSync(tmpB)) }
+        }
+        if (e.existsSync(tmpB)) { e.renameSync(tmpB, SB_FACES_BIN), e.writeFileSync(SB_FACES_BIN + ".ver", SB_FACES_VER); return }
+        if (e.existsSync(SB_FACES_BIN)) return; // نسخة قديمة أحسن من ولا شي
+        throw new Error(sc ? "ما انبنى كاشف الأشخاص." : "لازم أدوات المطوّر من آبل (Command Line Tools). افتح Terminal واكتب: xcode-select --install")
     }
     function sbPickPerson(d) {
         var W = +d.w, H = +d.h, ps = (d.people || []).filter(function(q) { return q.h >= H * 0.15 && q.w > 4 });
@@ -3102,12 +3127,10 @@
             } catch (x) { console.log("[thumb] faces(win)", x); return null }
         }
         if ("darwin" !== process.platform) return null;
-        if (!e.existsSync(SB_FACES_BIN)) {
-            if (!sbFacesSwiftc()) return null;
-            try { await sbFacesBuild(msg) } catch (x) { console.log("[thumb] faces build", x); return null }
-        }
+        if (!sbFacesCur()) try { await sbFacesBuild(msg) } catch (x) { console.log("[thumb] faces build", x) }
+        if (!e.existsSync(SB_FACES_BIN)) return null;
         try {
-            var d = JSON.parse(await thumbExec(SB_FACES_BIN, [img], 6e4));
+            var d = JSON.parse(String(await thumbExec(SB_FACES_BIN, [img], 6e4)).trim().split(/\r?\n/)[0]);
             return d && !d.error ? sbPickPerson(d) : null
         } catch (x) { console.log("[thumb] faces", x); return null }
     }
@@ -3312,10 +3335,10 @@
         check: async function() { var py = mmsPaths().python; if (!e.existsSync(py)) return { ok: !1, note: "darwin" === process.platform ? "" : "التنزيل التلقائي على الماك بس" }; return { ok: null !== await sbExecOk(py, ["-c", "import torch, torchaudio, uroman, soundfile"], 6e4) } },
         install: function() { return installMMS() }, macInstall: !0
     }, {
-        id: "faces", name: "win32" === process.platform ? "كاشف الوجوه (Windows)" : "كاشف الأشخاص (macOS Vision)", need: "للثمبنيل", use: "لما يكون باللقطة كذا شخص، بيلاقي المتحدث وبيسنتره",
+        id: "faces", name: "win32" === process.platform ? "كاشف الوجوه (Windows)" : "كاشف الأشخاص (macOS Vision)", need: "للثمبنيل وتتبّع الوجه بالاقتباس", use: "لما يكون باللقطة كذا شخص، بيلاقي المتحدث وبيسنتره",
         check: async function() {
             if ("win32" === process.platform) return { ok: !!sbFacesPs1(), note: "مدمج بويندوز 10/11 — وجوه بس" };
-            return e.existsSync(SB_FACES_BIN) ? { ok: !0 } : { ok: !1, note: sbFacesSwiftc() ? "" : "بدها أدوات المطوّر: xcode-select --install" }
+            return sbFacesCur() ? { ok: !0 } : e.existsSync(SB_FACES_BIN) ? { ok: !1, note: "في نسخة أحدث — دوس تنزيل" } : { ok: !1, note: sbFacesSwiftc() || "arm64" === process.arch ? "" : "بدها أدوات المطوّر: xcode-select --install" }
         },
         install: function(msg) { return sbFacesBuild(msg) }, macInstall: !0
     }, {
@@ -7379,14 +7402,89 @@
             try { var dw = JSON.parse(rw.out.trim().split(/\r?\n/).pop()); return dw && !dw.error ? dw : null } catch (x) { return null }
         }
         var rm = await sbRunErr(SB_FACES_BIN, [img], 6e4);
-        try { var dm = JSON.parse(rm.out); return dm && !dm.error ? dm : null } catch (x) { return null }
+        try { var dm = JSON.parse(rm.out.trim().split(/\r?\n/)[0]); return dm && !dm.error ? dm : null } catch (x) { return null }
+    }
+    // كذا صورة بمرة وحدة (الكاشف الجديد بالماك بياخد كل الصور بنفس التشغيلة — أسرع بكتير)
+    async function sbFaceDetectMany(files, msg) {
+        var out = [];
+        if ("darwin" === process.platform && sbFacesCur()) {
+            for (var i = 0; i < files.length; i += 40) {
+                msg && msg("بلاقي الأشخاص باللقطات… " + Math.min(files.length, i + 40) + "/" + files.length);
+                var ch = files.slice(i, i + 40), rr = await sbRunErr(SB_FACES_BIN, ch, 3e5), ls = rr.out.trim().split(/\r?\n/);
+                if (ls.length !== ch.length) { out = null; break }
+                ls.forEach(function(l) { try { var d = JSON.parse(l); out.push(d && !d.error ? d : null) } catch (x) { out.push(null) } })
+            }
+            if (out) return out;
+            out = []
+        }
+        for (var k = 0; k < files.length; k++) msg && msg("بلاقي الأشخاص باللقطات… " + (k + 1) + "/" + files.length), out.push(await sbFaceDetect(files[k]));
+        return out
+    }
+    // مين بيتسنتر بكل لقطة: كل شخص (جسم + وجه)، ومنجمّعهم عبر الفريمات حسب مكانهم.
+    // وجه للكاميرا بيرجّح إنه الضيف؛ بروفايل أو ظهر (المحاور قدّام الكاميرا) بيرجّح العكس.
+    function sbFramePersons(d) {
+        var W = +d.w, H = +d.h, out = [];
+        if (!W || !H) return out;
+        var fs = (d.faces || []).filter(function (f) { return f.h >= H * 0.04; }), used = {};
+        (d.people || []).filter(function (p) { return p.h >= H * 0.2 && p.w > 4; }).forEach(function (p) {
+            var fi = -1;
+            fs.forEach(function (f, k) { var fx = f.x + f.w / 2, fy = f.y + f.h / 2; fi < 0 && !used[k] && fx > p.x && fx < p.x + p.w && fy < p.y + p.h * 0.45 && (fi = k); });
+            var f = fi >= 0 ? fs[fi] : null;
+            f && (used[fi] = 1);
+            out.push({ cx: (f ? f.x + f.w / 2 : p.x + p.w / 2) / W, face: !!f, yaw: f && f.yaw != null ? +f.yaw : null, m: f && f.m != null ? +f.m : null, h: p.h / H, edge: p.x <= W * 0.01 || p.x + p.w >= W * 0.99 });
+        });
+        // وجه بلا جسم: بس لو كبير (لقطة قريبة) — وجوه صغيرة بلا أجسام = جمهور، ما منسنتر حدا منهم
+        fs.forEach(function (f, k) { used[k] || f.h < H * 0.15 || out.push({ cx: (f.x + f.w / 2) / W, face: true, yaw: f.yaw != null ? +f.yaw : null, m: f.m != null ? +f.m : null, h: Math.min(1, f.h * 4 / H), edge: false }); });
+        return out;
+    }
+    // fr: [{t, ps:[persons]}] لكل الفريمات باللقطة ← fx للشخص المختار أو null
+    // prior: مواضع الضيف اللي اخترناه بثقة بلقطات قبل (نفس الكادر بيرجع بالمقابلة)
+    function sbPickShot(fr, prior) {
+        var all = [];
+        fr.forEach(function (q) { q.ps.length && q.ps.length <= 3 && q.ps.forEach(function (p) { all.push(p); }); });
+        var withAny = fr.filter(function (q) { return q.ps.length && q.ps.length <= 3; }).length;
+        if (!all.length || withAny < fr.length / 2) return null;
+        all.sort(function (a, b) { return a.cx - b.cx; });
+        var cl = [];
+        all.forEach(function (p) { var c = cl[cl.length - 1]; c && p.cx - c.last <= 0.1 ? (c.m.push(p), c.last = p.cx) : cl.push({ m: [p], last: p.cx }); });
+        var best = null, bs = -1e9;
+        cl.forEach(function (c) {
+            var s = 0, fx = [];
+            c.m.forEach(function (p) {
+                s += 0.05 + 0.15 * p.h;
+                if (p.face) {
+                    fx.push(p.cx);
+                    var y = p.yaw == null ? 0.4 : Math.abs(p.yaw);
+                    // وجه للكاميرا = الضيف؛ وجه جانبي (بروفايل) أو ظهر = المحاور/المصوّر
+                    s += y < 0.4 ? 1 : y < 1.2 ? 0.5 : -0.5;
+                } else s -= 0.1;
+                p.edge && (s -= 0.15);
+                // جسم مقصوص من فوق وتحت = واقف قدّام الكاميرا (المحاور من ورا كتفه)
+                p.h >= 0.9 && !p.face && (s -= 0.12);
+            });
+            // اللي تمّه بيتحرّك أكتر هو اللي عم يحكي
+            var ms = c.m.filter(function (p) { return p.m != null && (p.yaw == null || Math.abs(p.yaw) < 1.2); }).map(function (p) { return p.m; }).sort(function (a, b) { return a - b; });
+            if (ms.length >= 3) {
+                var md = ms[ms.length >> 1], act = 0;
+                ms.forEach(function (v) { act += Math.abs(v - md); });
+                s += ms.length * Math.min(1, act / ms.length / 0.02);
+            }
+            fx.sort(function (a, b) { return a - b; });
+            var bx = c.m.map(function (p) { return p.cx; });
+            c.fx = fx.length >= 2 ? fx[fx.length >> 1] : bx[bx.length >> 1];
+            (prior || []).some(function (q) { return Math.abs(q - c.fx) < 0.08; }) && (s += 0.1 * c.m.length);
+            c.s = s;
+            s > bs && (bs = s, best = c);
+        });
+        var sc2 = cl.map(function (c) { return c.s; }).sort(function (a, b) { return b - a; });
+        return best && best.m.length >= withAny * 0.3 ? { fx: best.fx, n: cl.length, sure: cl.length === 1 || sc2[0] - sc2[1] > Math.max(3, sc2[0] * 0.3), cl: cl.map(function (c) { return [+c.fx.toFixed(3), +c.s.toFixed(1), c.m.length]; }) } : null;
     }
     async function sbFaceShots(path, from, to, msg) {
         var ff = ffFind();
         if (!ff || !path || !e.existsSync(path)) return null;
-        if ("darwin" === process.platform && !e.existsSync(SB_FACES_BIN)) {
-            if (!sbFacesSwiftc()) return null;
-            try { await sbFacesBuild(msg) } catch (x) { return null }
+        if ("darwin" === process.platform && !sbFacesCur()) {
+            try { await sbFacesBuild(msg) } catch (x) { console.log("[faces]", x) }
+            if (!e.existsSync(SB_FACES_BIN)) return null
         }
         if ("darwin" !== process.platform && "win32" !== process.platform) return null;
         from = Math.max(0, +from || 0);
@@ -7394,7 +7492,7 @@
         var dir = r.join(n.tmpdir(), "sb_face_" + Date.now());
         e.mkdirSync(dir, { recursive: !0 });
         try {
-            var FPS = "win32" === process.platform ? 1 : 2;
+            var FPS = "win32" === process.platform ? 1 : 3;
             var sc = await sbRunErr(ff, ["-hide_banner"].concat(span, ["-i", path, "-vf", "select='gt(scene,0.3)',showinfo", "-an", "-f", "null", "-"]), 3e5);
             var dm = /Video:.*?\b(\d{2,5})x(\d{2,5})\b/.exec(sc.log), srcW = dm ? +dm[1] : 0;
             if (!srcW) return null;
@@ -7402,24 +7500,14 @@
             while ((mm = re.exec(sc.log))) cuts.push(+mm[1]);
             await sbRunErr(ff, ["-v", "error", "-y"].concat(span, ["-i", path, "-vf", "fps=" + FPS + ",scale=640:-2", r.join(dir, "f%04d.jpg")]), 3e5);
             var files = e.readdirSync(dir).filter(function(x) { return /^f\d+\.jpg$/.test(x) }).sort(), fr = [];
-            for (var k = 0; k < files.length; k++) {
-                msg && msg("بتتبّع وجه المتحدث… " + (k + 1) + "/" + files.length);
-                var d0 = await sbFaceDetect(r.join(dir, files[k])), fx = null;
-                if (d0 && d0.w) {
-                    var fs = (d0.faces || []).filter(function(f0) { return f0.h >= d0.h * 0.04 }).sort(function(p0, q0) { return q0.h - p0.h });
-                    // ٤ وجوه أو أكتر = جمهور/لقطة واسعة ← ما في متحدث واضح
-                    fs.length && fs.length <= 3 && (fx = (fs[0].x + fs[0].w / 2) / d0.w);
-                }
-                fr.push({ t: (k + .5) / FPS, fx: fx })
-            }
-            var dur = to != null && to > from ? to - from : fr.length / FPS, bounds = [0].concat(cuts.filter(function(c0) { return c0 > .3 && c0 < dur - .3 }), [dur]), shots = [];
+            var dets = await sbFaceDetectMany(files.map(function(x) { return r.join(dir, x) }), msg);
+            for (var k = 0; k < files.length; k++) fr.push({ t: (k + .5) / FPS, ps: dets[k] ? sbFramePersons(dets[k]) : [] });
+            var dur = to != null && to > from ? to - from : fr.length / FPS, bounds = [0].concat(cuts.filter(function(c0) { return c0 > .3 && c0 < dur - .3 }), [dur]), shots = [], prior = [];
             for (var b = 0; b + 1 < bounds.length; b++) {
-                var a0 = bounds[b], b0 = bounds[b + 1], inS = fr.filter(function(q1) { return q1.t > a0 && q1.t < b0 }), got = inS.filter(function(q1) { return null != q1.fx }).map(function(q1) { return q1.fx }).sort();
-                var fxS = got.length && got.length >= inS.length / 2 ? got[Math.floor(got.length / 2)] : null;
-                var prev = shots[shots.length - 1];
-                // لقطتين ورا بعض بنفس الموضع = مفتاح واحد
-                if (prev && (prev.fx === fxS || null != prev.fx && null != fxS && Math.abs(prev.fx - fxS) < .02)) continue;
-                shots.push({ from: from + a0, fx: fxS })
+                var a0 = bounds[b], b0 = bounds[b + 1], pk = sbPickShot(fr.filter(function(q1) { return q1.t > a0 && q1.t < b0 }), prior), fxS = pk ? pk.fx : null;
+                pk && pk.sure && pk.n > 1 && prior.push(pk.fx);
+                // كل لقطة بتنقص لحالها على التايم لاين (حتى لو نفس الموضع)
+                shots.push({ from: from + a0, fx: fxS, np: pk ? pk.n : 0 })
             }
             return { srcW: srcW, shots: shots, cuts: cuts.length }
         } finally { try { e.rmSync(dir, { recursive: !0, force: !0 }) } catch (x) {} }
@@ -7592,7 +7680,7 @@
                 var fsh = await sbFaceShots(vr.path, segs[fsi].from, segs[fsi].to, function(t0) { bst.textContent = t0 });
                 if (!fsh || !fsh.shots.length) { f("تتبّع الوجه: ما قدرت أحلّل الفيديو — خلّيته بالنص.", "w"); break }
                 var ftr = await m("sb_faceTrack", { track: vtrack, start: segs[fsi].at, srcW: fsh.srcW, shots: fsh.shots });
-                ftr && ftr.ok ? f("🎯 تتبّع وجه المتحدث" + (segs.length > 1 ? " (مقطع " + (fsi + 1) + ")" : "") + ": " + fsh.shots.length + " لقطة — " + fsh.shots.map(function(s0) { return Math.round(10 * (s0.from - segs[fsi].from)) / 10 + "ث " + (null == s0.fx ? "نص" : "وجه") }).join("، ") + (ftr.note ? " — " + ftr.note : ""), "ok") : f("تتبّع الوجه: " + (ftr && ftr.error || "تعذّر"), "w")
+                ftr && ftr.ok ? f("🎯 تتبّع وجه المتحدث" + (segs.length > 1 ? " (مقطع " + (fsi + 1) + ")" : "") + ": " + fsh.shots.length + " لقطة — " + fsh.shots.map(function(s0) { return Math.round(10 * (s0.from - segs[fsi].from)) / 10 + "ث " + (null == s0.fx ? "نص" : s0.np > 1 ? "الضيف من " + s0.np : "وجه") }).join("، ") + (ftr.cuts ? " — قصّيت الفيديو " + ftr.cuts + " مرّة على التايم لاين" : "") + (ftr.note ? " — " + ftr.note : "") + (ftr.log && ftr.log.length ? " (" + ftr.log.join("; ") + ")" : ""), "ok") : f("تتبّع الوجه: " + (ftr && ftr.error || "تعذّر"), "w")
             } catch (eF) { f("تتبّع الوجه: " + (eF.message || eF), "w") }
         }
         c.quoteVideo = {
@@ -7817,12 +7905,12 @@
                 }
                 if (pWords && pWords.length && !usedMMS) {
                     // الترجمة العربية من السكربت ← على توقيت الكلام الفعلي
-                    var srcW = pWords.map(function(w) { return { t: w.t, s: c.quoteVideo.tFrom + w.s, e: c.quoteVideo.tFrom + w.e } }),
+                    var srcW = pWords.map(function(w) { return { t: w.t, s: c.quoteVideo.tFrom + w.s, e: c.quoteVideo.tFrom + w.e, b: w.b } }),
                         rtL = SubQuote.retime(q.lines, srcW),
-                        rtN = { words: 0, snap: 0, script: 0 };
+                        rtN = { words: 0, speech: 0, snap: 0, script: 0 };
                     rtL.forEach(function(l) { rtN[l.how] = (rtN[l.how] || 0) + 1 });
                     q = Object.assign({}, q, { lines: rtL });
-                    f("طابقت الترجمة مع كلام الضيف: " + rtN.words + " جملة على الكلام بالحرف" + (rtN.snap ? "، " + rtN.snap + " على أقرب بداية كلام" : "") + (rtN.script ? "، " + rtN.script + " على توقيت السكربت" : "") + ".", rtN.words || rtN.snap ? "ok" : "w")
+                    f("طابقت الترجمة مع كلام الضيف: " + (rtN.words ? rtN.words + " جملة على الكلام بالحرف" : "") + (rtN.speech ? (rtN.words ? "، " : "") + rtN.speech + " جملة على مقاطع الكلام المسموع" : "") + (rtN.snap ? "، " + rtN.snap + " على أقرب بداية كلام" : "") + (rtN.script ? "، " + rtN.script + " على توقيت السكربت" : "") + ".", rtN.words || rtN.speech || rtN.snap ? "ok" : "w")
                 }
                 if (pWords && pWords.length) {
                     pauses = [];

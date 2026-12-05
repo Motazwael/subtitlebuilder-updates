@@ -437,9 +437,70 @@
         }
         return prev[b.length] <= 1 + (a.length > 7 ? 1 : 0) ? 1 : -1;
     }
+    function rtSpeech(L, W) {
+        // كل كلمة مسموعة وحدة؛ القص بين جملتين بيفضّل السكتات (الضيف بياخد نفَس بين الجمل)
+        // بداية مقطع عند Whisper = نهاية جملة؛ وقبل «و/and/et» مكان طبيعي للقص
+        var CONJ = /^(?:و|وَ|and|et|und|y|ve|va|but|ولكن|لكن|اما|أما|ama|mais|aber|pero)$/;
+        var U = W.map(function (w) { return { s: w.s, e: w.e, b: w.b, n: w.n }; });
+        var cutPen = function (k) {
+            if (k <= 0 || k >= U.length) return 0;
+            var g = U[k].s - U[k - 1].e, p = g >= 0.3 ? 0 : 1.2 * (0.3 - Math.max(0, g)) / 0.3;
+            if (U[k].b) p *= 0.15; else if (CONJ.test(U[k].n || "")) p *= 0.5;
+            return p;
+        };
+        var n = L.length, m = U.length;
+        if (!n || m < n) return;
+        var anch = L.map(function (l, i) {
+            var s0 = l.start, e0 = l.end;
+            if (e0 == null || !(e0 > s0)) { var nx = L[i + 1]; e0 = nx && nx.start != null && nx.start > s0 ? nx.start : s0 != null ? s0 + 3 : null; }
+            return { s: s0, e: e0 };
+        });
+        if (anch.filter(function (a) { return a.s != null; }).length < n / 2) return;
+        // سرعة الحكي: طول الترجمة بالحروف مقابل مدة الكلام كلها — جملة طويلة بتاخد كلام أطول
+        var chs = L.map(function (l) { return String(l.text || "").replace(/\s+/g, "").length || 1; }), sumC = 0, sumT = 0;
+        chs.forEach(function (c) { sumC += c; }); U.forEach(function (u) { sumT += u.e - u.s; });
+        var rate = sumT > 0 ? sumC / sumT : 0;
+        // التايم كود عند المحررين بالثواني المدوّرة: فرق لحد 0.6 ث ببلاش تقريباً
+        var soft = function (d) { d = Math.abs(d); return Math.max(0, d - 0.6) + 0.1 * d; };
+        var skip = function (u) { return 0.25 + (u.e - u.s); };
+        var INF = 1e18, dp = [], fr = [];
+        for (var i = 0; i <= n; i++) { dp.push(new Float64Array(m + 1).fill(INF)); fr.push(new Int32Array(m + 1).fill(-1)); }
+        dp[0][0] = 0;
+        for (var j = 1; j <= m; j++) dp[0][j] = dp[0][j - 1] + skip(U[j - 1]), fr[0][j] = -2;
+        for (i = 1; i <= n; i++) {
+            var a = anch[i - 1];
+            for (j = 1; j <= m; j++) {
+                // سكتة/كلام مش إله جملة (أو كلام شخص تالت) — ممكن بس بغرامة
+                var best = dp[i][j - 1] + skip(U[j - 1]), bk = -2;
+                for (var k = j - 1; k >= 0 && j - k <= 80; k--) {
+                    if (dp[i - 1][k] >= INF) continue;
+                    var us = U[k].s, ue = U[j - 1].e, c0;
+                    if (a.s != null) c0 = soft(us - a.s) + soft(ue - a.e) + 0.15 * Math.abs((ue - us) - (a.e - a.s));
+                    else c0 = 0.3 * Math.abs((ue - us) - 2.5);
+                    c0 += cutPen(k) + cutPen(j);
+                    rate && (c0 += 0.35 * Math.abs((ue - us) - chs[i - 1] / rate));
+                    var v = dp[i - 1][k] + c0;
+                    v < best && (best = v, bk = k);
+                }
+                dp[i][j] = best, fr[i][j] = bk;
+            }
+        }
+        var jj = 0, bv = INF;
+        for (j = n; j <= m; j++) { var tail = 0; for (var t = j; t < m; t++) tail += skip(U[t]); dp[n][j] + tail < bv && (bv = dp[n][j] + tail, jj = j); }
+        if (bv >= INF) return;
+        var ii = n, out = [];
+        while (ii > 0 && jj > 0) {
+            var f0 = fr[ii][jj];
+            if (f0 === -2) { jj--; continue; }
+            if (f0 < 0) return;
+            out[ii - 1] = { s: U[f0].s, e: U[jj - 1].e }, ii--, jj = f0;
+        }
+        if (ii > 0) return;
+        L.forEach(function (l, li) { var o = out[li]; o && (l.start = o.s, l.end = o.e, l.how = "speech"); });
+    }
     function retime(lines, words) {
         var L = lines.map(function (l) { var o = {}; for (var k in l) o[k] = l[k]; o.how = "script"; return o; });
-        var W = (words || []).map(function (w) { return { n: rtNorm(w.t), s: +w.s, e: +w.e }; }).filter(function (w) { return w.n && isFinite(w.s) && isFinite(w.e); });
+        var W = (words || []).map(function (w) { return { n: rtNorm(w.t), s: +w.s, e: +w.e, b: w.b }; }).filter(function (w) { return w.n && isFinite(w.s) && isFinite(w.e); });
         if (!W.length || !L.length) return L;
         var T = [];
         L.forEach(function (l, li) { String(l.orig || "").split(/\s+/).forEach(function (w) { w = rtNorm(w); w && T.push({ n: w, li: li }); }); });
@@ -474,26 +535,30 @@
                 if (tok[li] && h.k >= Math.max(1, Math.ceil(tok[li] * 0.3)) && h.e > h.s) l.start = h.s, l.end = h.e, l.how = "words";
             });
         }
+        // ما في نص أصلي بالسكربت (ترجمة عربية بس، والضيف بيحكي فارسي/عبري/…): ما منقدر نطابق كلمة بكلمة،
+        // فمنقسم الكلام المسموع لمقاطع (عند كل سكتة) ومنوزّع الجمل عليها بالترتيب — كل جملة بتاخد المقاطع الأقرب
+        // لوقتها بالسكربت ولطولها. هيك بتبلّش لما يبلّش الحكي وبتخلص لما يسكت، مش على الثانية المدوّرة تبع المحرر.
+        if (!T.length) rtSpeech(L, W);
         // باقي الجمل: أقرب بداية كلام لوقت السكربت (±1.5 ث)
         var onsets = [];
         for (var q = 0; q < W.length; q++) (q === 0 || W[q].s - W[q - 1].e > 0.25) && onsets.push(W[q].s);
         L.forEach(function (l) {
-            if (l.how === "words" || l.start == null) return;
+            if (l.how === "words" || l.how === "speech" || l.start == null) return;
             var best = null, bd = 1.5;
             onsets.forEach(function (o) { var d = Math.abs(o - l.start); d <= bd && (bd = d, best = o); });
             if (best != null) { var dur = l.end != null ? l.end - l.start : null; l.start = best, dur != null && (l.end = best + dur), l.how = "snap"; }
         });
         // جملة بلا مطابقة بين جملتين متطابقتين: بتاخد الفراغ اللي بيناتهم
         for (var a = 0; a < L.length; a++) {
-            if (L[a].how === "words") continue;
+            if (L[a].how === "words" || L[a].how === "speech") continue;
             var pv = a > 0 ? L[a - 1] : null, nv = a + 1 < L.length ? L[a + 1] : null;
             if (pv && pv.end != null && L[a].start != null && L[a].start < pv.end) L[a].start = pv.end;
-            if (nv && nv.how === "words" && (L[a].end == null || L[a].end > nv.start)) L[a].end = nv.start;
+            if (nv && (nv.how === "words" || nv.how === "speech") && (L[a].end == null || L[a].end > nv.start)) L[a].end = nv.start;
         }
         // نهاية الجملة = آخر كلمة انحكت قبل الجملة اللي بعدها (إذا ما انعرفت من المطابقة)
         for (var b = 0; b < L.length; b++) {
             var nx2 = b + 1 < L.length ? L[b + 1].start : null;
-            if (L[b].how !== "words") {
+            if (L[b].how !== "words" && L[b].how !== "speech") {
                 var lastE = null, lim = L[b].end != null ? L[b].end + 1.0 : Infinity;
                 W.forEach(function (w) { w.s >= L[b].start - 0.05 && w.e <= lim && (nx2 == null || w.e <= nx2 + 0.05) && (lastE = Math.max(lastE || 0, w.e)); });
                 lastE != null && lastE > L[b].start && (L[b].end = lastE);

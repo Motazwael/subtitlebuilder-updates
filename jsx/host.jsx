@@ -2056,17 +2056,40 @@ function sb_faceTrack(spec) {
       if (P < 0.5 - maxOff) P = 0.5 - maxOff;
       xs.push(P);
     }
-    if (maxOff < 0.01) return _sbJson({ ok: true, keys: 0, note: 'video fits the frame width — nothing to track' });
+    if (maxOff < 0.01 && xs.length === 1) return _sbJson({ ok: true, keys: 0, note: 'video fits the frame width — nothing to track' });
     if (xs.length === 1) { pos.setValue([xs[0], y], true); return _sbJson({ ok: true, keys: 0, x: xs }); }
-    var inS = clip.inPoint.seconds, log = [];
-    pos.setTimeVarying(true);
-    for (var s2 = 0; s2 < spec.shots.length; s2++) {
-      var t = new Time(); t.seconds = Math.max(inS, spec.shots[s2].from);
-      pos.addKey(t);
-      pos.setValueAtKey(t, [xs[s2], y], true);
-      try { pos.setInterpolationTypeAtKey(t, 4, true); } catch (eI) { log.push('interp ' + eI); }
+    // كذا لقطة: منقصّ الفيديو على التايم لاين عند كل تغيير لقطة (متل Scene Edit Detection)
+    // وكل قطعة بتاخد مكانها الثابت — الضيف بالنص بكل لقطة.
+    var inS = clip.inPoint.seconds, cSt = clip.start.seconds, cEn = clip.end.seconds, log = [];
+    var tbS = Number(seq.timebase) / 254016000000, st = seq.getSettings();
+    var snap = function (x) { return tbS > 0 ? Math.round(x / tbS) * tbS : x; };
+    var cutsT = [];
+    for (var s2 = 1; s2 < spec.shots.length; s2++) {
+      var tt = snap(cSt + (spec.shots[s2].from - inS));
+      if (tt > cSt + 0.05 && tt < cEn - 0.05) cutsT.push(tt);
     }
-    var ks = []; try { var kk = pos.getKeys(); for (var q = 0; q < kk.length; q++) ks.push(Math.round(kk[q].seconds * 100) / 100); } catch (eK) {}
-    return _sbJson({ ok: true, keys: ks, x: xs, scale: sc, maxOff: maxOff, inPoint: inS, log: log });
+    app.enableQE();
+    var qs = qe.project.getActiveSequence(), qt = qs ? qs.getVideoTrackAt(spec.track - 1) : null, cutN = 0;
+    for (var ci = 0; ci < cutsT.length && qt; ci++) {
+      try { var tc = new Time(); tc.seconds = cutsT[ci]; qt.razor(tc.getFormatted(st.videoFrameRate, st.videoDisplayFormat)); cutN++; }
+      catch (eR) { log.push('razor ' + cutsT[ci] + ': ' + eR); }
+    }
+    // القطع الجديدة: كل وحدة بتاخد x اللقطة اللي بتبلّش فيها
+    var pieces = 0;
+    for (var c2 = 0; c2 < tr.clips.numItems; c2++) {
+      var pc = tr.clips[c2], ps = pc.start.seconds;
+      if (ps < cSt - 0.02 || ps > cEn - 0.02) continue;
+      var src = pc.inPoint.seconds + 0.02, si = 0;
+      for (var s3 = 0; s3 < spec.shots.length; s3++) if (spec.shots[s3].from <= src) si = s3;
+      var mo2 = null, pos2 = null;
+      for (var k2 = 0; k2 < pc.components.numItems; k2++) { var cp2 = pc.components[k2]; if (cp2.displayName === 'Motion' || cp2.matchName === 'AE.ADBE Motion') { mo2 = cp2; break; } }
+      if (!mo2) continue;
+      for (var p2 = 0; p2 < mo2.properties.numItems; p2++) if (mo2.properties[p2].displayName === 'Position') pos2 = mo2.properties[p2];
+      if (!pos2) continue;
+      try { if (pos2.isTimeVarying()) pos2.setTimeVarying(false); } catch (eT) {}
+      pos2.setValue([xs[si], y], true);
+      pieces++;
+    }
+    return _sbJson({ ok: true, cuts: cutN, pieces: pieces, x: xs, scale: sc, maxOff: maxOff, log: log });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }

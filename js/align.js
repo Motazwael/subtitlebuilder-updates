@@ -9,11 +9,12 @@
         flatten: function(e) {
             var r = [];
             return (e.segments || []).forEach(function(e) {
-                (e.words || []).forEach(function(e) {
+                (e.words || []).forEach(function(e, wi) {
                     r.push({
                         t: String(null != e.word ? e.word : e.text || ""),
                         s: Number(e.start),
-                        e: Number(e.end)
+                        e: Number(e.end),
+                        b: wi ? 0 : 1 // أول كلمة بمقطع (Whisper بيقسم عند نهاية الجملة)
                     })
                 })
             }), !r.length && e.words && e.words.forEach(function(e) {
