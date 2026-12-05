@@ -1,5 +1,5 @@
 {
-  "version": "1.7.97",
+  "version": "1.7.98",
   "notes": "تحسينات وإصلاحات",
   "files": [
     "js/cs.js",
@@ -13,6 +13,7 @@
     "js/shape.js",
     "js/raw.js",
     "js/quote.js",
+    "js/story.js",
     "js/main.js",
     "js/updater.js",
     "jsx/host.jsx",

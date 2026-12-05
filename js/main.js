@@ -1293,7 +1293,7 @@
         }
     }();
 
-    function nt(t, e, n, r, i, o, s, c, l) {
+    function nt(t, e, n, r, i, o, s, c, l, lg) {
         return new Promise(function(u, f) {
             var m = "win32" === process.platform ? "" : "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:",
                 d = Object.assign({}, process.env, {
@@ -1301,7 +1301,9 @@
                     PYTHONIOENCODING: "utf-8",
                     LC_ALL: "en_US.UTF-8"
                 }),
-                h = n ? [e, "--align", n, "--language", "ar", "--model", i, "-o", r] : [e, "--language", "ar", "--model", i, "-o", r];
+                // lg: لغة الكلام ("auto" = المحرك بيكتشفها لحاله — للاقتباس، الضيف بيحكي إنجليزي/فرنسي/…)
+                lgA = "auto" === lg ? [] : ["--language", lg || "ar"],
+                h = n ? [e, "--align", n].concat(lgA, ["--model", i, "-o", r]) : [e].concat(lgA, ["--model", i, "-o", r]);
             s && h.push("--mlx_whisper"), c && (h = h.concat(c));
             var p = a.spawn(t, h, {
                     env: d
@@ -1640,7 +1642,7 @@
                                     var n = Math.max(.35, .11 * k[e].length + .2);
                                     t.e - t.s > n && (t.s = t.e - n)
                                 }), i("o-onset") && i("o-onset").checked) try {
-                                var O = Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]) || "ffmpeg",
+                                var O = ffFind() || "ffmpeg",
                                     P = await new Promise(function(t, e) {
                                         a.execFile(O, ["-v", "error", "-i", c.audio, "-ac", "1", "-ar", "8000", "-f", "f32le", "-"], {
                                             encoding: "buffer",
@@ -1879,7 +1881,62 @@
                 p = a,
                 v = "cap" === e.kind ? .25 : i;
             null != h && h - d <= p ? r = h : (r = Math.max(d + v, m + ("mg" === e.kind ? s : o)), null != h && (r = Math.min(r, h))), e.start = Math.round(m * t) / t, e.end = Math.max(Math.round(r * t) / t, e.start + 1 / t), "cap" === e.kind && (e.b.endAbs = e.end, e.b.startAbs = e.start)
-        }), l
+        }), stitch(l, t), mgFit(l, t), l
+    }
+
+    // كل جرافيك (سبتايتل أو موقرت) ملاصق للي بعده: فراغ أقل من ثانية ونص بينسدّ
+    function stitch(l, fps) {
+        for (var k = 0; k + 1 < l.length; k++) {
+            var e = l[k], nx = l[k + 1], gp = nx.start - e.end;
+            gp > 0 && gp < 1.5 && (e.end = nx.start, "cap" === e.kind && (e.b.endAbs = e.end))
+        }
+    }
+
+    // ===== لايرات «نفّذ»: كل نوع على تراك لحاله =====
+    // سبتايتل التعليق · سبتايتل الضيوف · هايلايت (3 مستويات فوق بعض) · ستراب/لاين · أسماء الضيوف (فوق الستراب) · المصادر
+    // سجلّ اللي نزّلته «نفّذ» (عشان الضغطة الجاية تشيله وتبني من جديد)
+    function recBuilt(res) {
+        if (!c.useLayout || !res || !res.ok) return;
+        var B = c.built || (c.built = { seq: res.seq, items: [] });
+        (res.results || []).forEach(function(x) { x.trk && null != x.at && B.items.push({ t: x.trk, s: Math.round(1e3 * x.at) / 1e3, n: x.nm }) });
+        h("sb.lastbuild", JSON.stringify(B))
+    }
+
+    async function clearBuilt() {
+        var B = null;
+        try { B = JSON.parse(p("sb.lastbuild", "") || "null") } catch (x) {}
+        if (!B || !B.items || !B.items.length) return;
+        var r = await m("sb_removeBuilt", B.seq, B.items);
+        r && r.ok && !r.other && (h("sb.lastbuild", ""), r.removed && f("شلت " + r.removed + " كليب من المرة الماضية — رح أبني من جديد.", "ok"))
+    }
+
+    var LAY = ["SUB", "INT", "H0", "H1", "H2", "STRAP", "NAME", "SRC"];
+    async function lay() {
+        if (!c.useLayout) return null;
+        if (c.layout) return c.layout;
+        var T = c.times || [];
+        if (!T.length) return null;
+        var r = await m("sb_layout", LAY.length, Math.max(0, T[0].s - 1), T[T.length - 1].e + 8);
+        if (!r || !r.ok || !r.tracks || r.tracks.length < LAY.length) return f("ما قدرت أجهّز لايرات منفصلة" + (r && r.error ? ": " + r.error : "") + " — رح أنزّل بالطريقة القديمة.", "w"), c.useLayout = !1, null;
+        var o = {};
+        LAY.forEach(function(k, j) { o[k] = r.tracks[j] });
+        f("اللايرات: سبتايتل V" + o.SUB + " · ضيوف V" + o.INT + " · هايلايت V" + o.H0 + "–V" + o.H2 + " · ستراب V" + o.STRAP + " · أسماء V" + o.NAME + " · مصادر V" + o.SRC, "ok");
+        return c.layout = o
+    }
+
+    // هايلايتات «فوق بعض» (نفس grp): كل جزء بيطلع مع كلمته، وكلهم بيخلصوا سوا، كل جزء على تراك فوق اللي قبله (lv)،
+    // ومنزاحين عمودياً حول النص متل شغل المونتير (بين السطر والتاني ~7% من ارتفاع الكادر على سكيل 80).
+    function mgFit(l, fps) {
+        var mgs = l.filter(function(e) { return "mg" === e.kind }), gs = {};
+        mgs.forEach(function(e) { e.lv = 0, e.gn = 1 });
+        mgs.forEach(function(e) { null != e.c.mark.grp && (gs[e.c.mark.grp] = gs[e.c.mark.grp] || []).push(e) });
+        Object.keys(gs).forEach(function(g) {
+            var G = gs[g];
+            if (G.length < 2) return;
+            var end = Math.max.apply(null, G.map(function(e) { return e.end }));
+            if (G.some(function(e) { return e.start + .5 > end })) return;
+            G.forEach(function(e, k) { e.end = Math.round(end * fps) / fps, e.lv = k, e.gn = G.length })
+        })
     }
 
     function st(t) {
@@ -2032,6 +2089,13 @@
                 }),
                 s = !!w(p("sb.namemg", "")),
                 l = 0;
+            var LY = await lay();
+            LY && o.forEach(function(x) { x.trk = "Sub-Int" === x.name ? LY.INT : LY.SUB });
+            // السبتايتل ملاصق للي بعده: فراغ أقل من ثانية ونص بينسدّ
+            for (var gq = 0; gq + 1 < o.length; gq++) {
+                var gp = o[gq + 1].start - o[gq].end;
+                gp > 0 && gp < 1.5 && (o[gq].end = o[gq + 1].start)
+            }
             s && l && o.forEach(function(t, n) {
                 e[n].interview && c.guests.forEach(function(e) {
                     var n = e.start + d("o-namedelay", 2),
@@ -2052,7 +2116,8 @@
             var h = m.results.filter(function(t) {
                 return !t.ok
             });
-            f("نزل السبتايتل على V" + m.track + ": " + (o.length - h.length) + " من " + o.length + ".", h.length ? "w" : "ok"), h.slice(0, 5).forEach(function(t) {
+            c.layout && (c.capTrack = c.layout.SUB);
+            f("نزل السبتايتل على " + (c.layout ? "V" + c.layout.SUB + " (والضيوف V" + c.layout.INT + ")" : "V" + m.track) + ": " + (o.length - h.length) + " من " + o.length + ".", h.length ? "w" : "ok"), h.slice(0, 5).forEach(function(t) {
                 f("   " + (t.error || "لم يُكتب النص كما يجب"), "e")
             }), c.capOnly = r, "main" !== r || pt || f("احذف كليبات السبتايتل القديمة (الكاملة) من تراكها وأبقِ هذه.", "w");
             return !0
@@ -2133,6 +2198,9 @@
                     name: e.name,
                     start: t.start,
                     end: t.end,
+                    lv: t.lv || 0,
+                    hl: a,
+                    dy: t.gn > 1 ? (t.lv - (t.gn - 1) / 2) * .07 * (a && i("o-hlscale") && d("o-hlscale", 50) > 0 ? d("o-hlscale", 50) / 80 : 1) : 0,
                     lines: s.lines,
                     menus: l,
                     menuNames: e.menus.map(function(t) {
@@ -2146,10 +2214,12 @@
         });
         var s = {
             track: 0
-        };
+        }, LY = await lay();
+        LY && r.forEach(function(x) { x.trk = x.hl ? [LY.H0, LY.H1, LY.H2][Math.min(2, x.lv || 0)] : LY.STRAP });
         if (r.length || pt) {
             if (pt || f("جاري تنزيل " + r.length + " موقرت…"), !(s = await vt(r, parseInt(i("o-track").value, 10) || (c.capTrack ? c.capTrack > 1 ? c.capTrack - 1 : 2 : 0), "mg")).ok) return f(s.error, "e"), !1;
-            f("نزلت الموقرتات على V" + s.track + (c.capTrack ? " · السبتايتل V" + c.capTrack + " · التعريف والمصدر فوقهما" : "") + ".", "ok"), s.results.forEach(function(t, e) {
+            c.mgPlaced = r.map(function(x) { return { start: x.start, end: x.end, hl: !!x.hl, lv: x.lv || 0 } });
+            f(c.layout ? "نزلت الموقرتات: هايلايت V" + c.layout.H0 + "–V" + c.layout.H1 + " · ستراب V" + c.layout.STRAP + "." : "نزلت الموقرتات على V" + s.track + (c.capTrack ? " · السبتايتل V" + c.capTrack + " · التعريف والمصدر فوقهما" : "") + ".", "ok"), s.results.forEach(function(t, e) {
                 var n = t.log.filter(function(t) {
                     return !t.ok
                 });
@@ -2192,9 +2262,16 @@
             })
         });
         var i = a ? await m("sb_placeAll", t, e, a) : await m("sb_placeAll", t, e);
+        recBuilt(i);
         if (i && i.ok && (c.placed[n] = t.map(function(t) {
                 return t.start
             })), i && i.ok && !pt) try {
+            var byT = {};
+            t.forEach(function(x) { null != x.label && (byT[x.trk || i.track] = byT[x.trk || i.track] || []).push({ start: x.start, label: x.label }) });
+            if (Object.keys(byT).length > 1) {
+                for (var tk in byT) { try { await m("sb_labelClips", Number(tk), byT[tk]) } catch (x) {} }
+                throw 0
+            }
             var o = await m("sb_labelClips", i.track, t.filter(function(t) {
                 return null != t.label
             }).map(function(t) {
@@ -2232,6 +2309,13 @@
     }
 
     function bt(t, e, n) {
+        if (e && e.results && e.results.some(function(x) { return x && x.trk })) {
+            var miss = t.filter(function(x, k) { var rr = e.results[k]; return !rr || null == rr.at || Math.abs(rr.at - x.start) > .12 });
+            miss.length ? (f("تحقق: " + miss.length + " من " + t.length + " (" + n + ") ما نزلت:", "e"), miss.slice(0, 8).forEach(function(x) {
+                f("   " + x.start.toFixed(2) + "ث — " + (x.lines || []).join(" ").slice(0, 50), "e")
+            })) : f("تحقق: كل " + t.length + " (" + n + ") نزلت على التايم لاين.", "ok");
+            return
+        }
         if (e && e.starts && e.starts.length) {
             var r = t.filter(function(t) {
                 return !e.starts.some(function(e) {
@@ -2294,13 +2378,37 @@
                             break
                         } u.forEach(function(e) {
                     e.w0 >= w0 && e.w1 <= w1 && null != e.start && (null == f || e.end > f) && (f = e.end)
-                }), null != (e = o[d] ? Math.max(0, o[d].s) : null) && (i = l(e), s = l(f)), s - i < 3 && (s = i + 3), a.push({
+                }), null != (e = o[d] ? Math.max(0, o[d].s) : null) && (i = l(e), s = l(f)), s - i < 3 && (s = i + 3);
+                // المصدر بيمشي مع موقرت النص اللي فوقه (ستراب/لاين/هايلايت) بنفس البداية والنهاية
+                var mgo = null, best = 0;
+                u.forEach(function(x) {
+                    if ("mg" !== x.kind || null == x.start || x.lv) return;
+                    var ov = Math.min(x.w1, w1) - Math.max(x.w0, w0) + 1, mm = w(x.c.mark.mg), pr = mm && !C(mm) ? 1e3 : 0;
+                    ov > 0 && ov + pr > best && (best = ov + pr, mgo = x)
+                });
+                if (mgo) {
+                    var ge = mgo.end;
+                    u.forEach(function(x) { "mg" === x.kind && null != x.c.mark.grp && x.c.mark.grp === mgo.c.mark.grp && (ge = Math.max(ge, x.end)) });
+                    i = l(mgo.start), s = l(ge)
+                }
+                // الأدق: الموقرت زي ما نزل فعلاً على التايم لاين
+                var pb = null, pv = 0;
+                (c.mgPlaced || []).forEach(function(x) {
+                    if (x.lv) return;
+                    var ov = Math.min(x.end, s) - Math.max(x.start, i), sc = ov > 0 ? ov + (x.hl ? 0 : 100) : 0;
+                    sc > pv && (pv = sc, pb = x)
+                });
+                pb && (i = l(pb.start), s = l(pb.end));
+                // وما بيكمّل فوق مقابلة
+                (c.guests || []).forEach(function(gs) { i < gs.start - .04 && s > gs.start + .001 && (s = l(gs.start)) });
+                a.push({
                     path: n.file,
                     label: _(n, "source"),
                     mname: n.name,
                     name: n.name + " — " + t.label,
                     start: i,
                     end: s,
+                    src: 1,
                     lines: [t.label],
                     menus: h,
                     menuNames: n.menus.map(function(t) {
@@ -2338,9 +2446,14 @@
                 a.sort(function(t, e) {
                     return t.start - e.start
                 });
-                for (var x = 1; x < a.length; x++) a[x].start < a[x - 1].end && (a[x - 1].end = Math.max(a[x].start, a[x - 1].start + 1 / s));
+                var LY = await lay();
+                LY && a.forEach(function(x) { x.trk = x.src ? LY.SRC : LY.NAME });
+                for (var x = 1; x < a.length; x++)
+                    for (var y = x - 1; y >= 0; y--)
+                        if ((a[y].trk || 0) === (a[x].trk || 0)) { a[x].start < a[y].end && (a[y].end = Math.max(a[x].start, a[y].start + 1 / s)); break }
                 f("جاري تنزيل " + a.length + " من المصادر وأسماء الضيوف…");
                 var k = await m("sb_placeAll", a, parseInt(i("o-xtrack").value, 10) || (e ? e + 1 : parseInt(i("o-track").value, 10) || 0));
+                recBuilt(k);
                 k.ok ? (c.extrasDone = !0, bt(a, k, "مصدر/اسم"), k.results.forEach(function(t) {
                     f(t.name + ": " + (t.ok ? "تم" : t.error || "تحقق منه"), t.ok ? "ok" : "e")
                 })) : f(k.error, "e")
@@ -2396,6 +2509,31 @@
             return buf.toString("utf8", 0, off)
         } finally { e.closeSync(fd) }
     }
+
+    // ===== الفيديوغراف: واجهة مبسّطة (الصوت + السكربت + «نفّذ») وزر للواجهة الكاملة =====
+    !function() {
+        var v = i("view-vg"), bar = v && v.querySelector(".history-bar"), mg = i("magic");
+        if (!v || !bar || !mg || i("vg-mode")) return;
+        mg.parentNode.classList.add("vg-simple-go");
+        var b = document.createElement("button");
+        b.id = "vg-mode", b.type = "button", b.className = "pill";
+        bar.appendChild(b);
+        var apply = function(on) {
+            v.classList.toggle("vg-simple", on), b.textContent = on ? "⚙️ الواجهة الكاملة" : "✨ الواجهة المبسّطة", h("sb.vgsimple", on ? "1" : "0");
+            var hd = v.querySelector("#st2 h2");
+            hd && (hd.textContent = on ? "السكربت (الصقه كامل بروابطه وتوقيتاته)" : "النص");
+            mg.textContent = on ? "✨ نفّذ" : "✨ نفّذ كل شيء تلقائياً";
+            if (on) {
+                h("sb.capasmg", "1"), h("sb.capcolor", "split");
+                var ca = i("o-capasmg"), cc = i("o-capcolor");
+                ca && (ca.checked = !0), cc && (cc.value = "split");
+                var ad = i("o-autodl");
+                ad && ad.checked && (ad.checked = !1, ad.dispatchEvent(new Event("change")))
+            }
+        };
+        b.onclick = function() { apply(!v.classList.contains("vg-simple")) };
+        apply("0" !== p("sb.vgsimple", "1"))
+    }();
 
     // ===== إحصائيات الاستخدام والأخطاء — بتوصل لشيت خاص بالمطوّر بس =====
     // الرابط بينقرا من usage.json بالريبو (فاضي = ما في إرسال). العدّادات تراكمية بملف على الجهاز
@@ -2842,7 +2980,8 @@
         var tpl = last.template && e.existsSync(last.template) ? last.template : thumbTpl(!1);
         if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
         var g = await thumbGrab(msg);
-        return thumbPS({ template: tpl, outJpg: last.jpg, frame: g.frame, lines: last.lines, now: !!last.now, center: last.center !== !1 }, g.tmp, msg)
+        var subjS = last.center !== !1 ? await sbDetectPerson(g.frame, msg) : null;
+        return thumbPS({ template: tpl, outJpg: last.jpg, frame: g.frame, lines: last.lines, now: !!last.now, center: last.center !== !1, subject: subjS }, g.tmp, msg)
     }
     // صورة من الجهاز بدل لقطة البريمير — منحتاج بس اسم السيكونس ومكان المشروع لفولدر الحفظ
     async function thumbFromFile(file) {
@@ -2860,6 +2999,77 @@
         e.mkdirSync(tmp, { recursive: !0 });
         return thumbPS({ exportOpen: M.doc, outJpg: M.jpg }, tmp, msg)
     }
+
+    // ===== كاشف الأشخاص (macOS Vision) للثمبنيل: لو باللقطة كذا شخص، منختار المتحدث =====
+    // «Select Subject» بالفوتوشوب بياخد كل الناس سوا (جمهور، حرس…) فالسنتر بيروح على نص المجموعة.
+    // Vision بيعطي مربع لكل شخص، ومنختار الأطول والأقرب لنص اللقطة.
+    var SB_FACES_BIN = r.join(n.homedir(), ".subtitlebuilder", "bin", "sb_faces"),
+        SB_FACES_SRC = "// Subtitle Builder — لاقي الوجوه والأشخاص بالصورة (macOS Vision). الخرج JSON بإحداثيات البكسل (من فوق-يسار).\nimport Foundation\nimport Vision\nimport AppKit\nlet path = CommandLine.arguments[1]\nguard let img = NSImage(contentsOfFile: path), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { print(\"{\\\"error\\\":\\\"image\\\"}\"); exit(0) }\nlet W = Double(cg.width), H = Double(cg.height)\nlet faceReq = VNDetectFaceRectanglesRequest()\nlet humReq = VNDetectHumanRectanglesRequest()\nhumReq.upperBodyOnly = false\nlet h = VNImageRequestHandler(cgImage: cg, options: [:])\ntry? h.perform([faceReq, humReq])\nfunc box(_ b: CGRect) -> [String: Double] { [\"x\": Double(b.minX) * W, \"y\": (1 - Double(b.maxY)) * H, \"w\": Double(b.width) * W, \"h\": Double(b.height) * H] }\nvar faces: [[String: Double]] = []\nfor f in faceReq.results ?? [] { var d = box(f.boundingBox); d[\"c\"] = Double(f.confidence); faces.append(d) }\nvar people: [[String: Double]] = []\nfor p in humReq.results ?? [] { var d = box(p.boundingBox); d[\"c\"] = Double(p.confidence); people.append(d) }\nlet out: [String: Any] = [\"w\": W, \"h\": H, \"faces\": faces, \"people\": people]\nlet data = try! JSONSerialization.data(withJSONObject: out)\nprint(String(data: data, encoding: .utf8)!)\n";
+    // ويندوز: كشف الوجوه المدمج بويندوز (WinRT FaceDetector) عبر PowerShell — ما بيحتاج تنزيل شي
+    var SB_FACES_PS1 = r.join(n.homedir(), ".subtitlebuilder", "bin", "sb_faces.ps1"),
+        SB_FACES_PS1_SRC = "# Subtitle Builder — كشف الوجوه على ويندوز (Windows.Media.FaceAnalysis المدمج بويندوز 10/11). الخرج JSON بالبكسل.\nparam([string]$p)\n$ErrorActionPreference = 'Stop'\ntry {\n  Add-Type -AssemblyName System.Runtime.WindowsRuntime\n  $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]\n  $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]\n  $null = [Windows.Media.FaceAnalysis.FaceDetector, Windows.Media.FaceAnalysis, ContentType = WindowsRuntime]\n  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]\n  function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $null = $task.Wait(-1); $task.Result }\n  $f = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])\n  $s = Await ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])\n  $d = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])\n  $b = Await ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])\n  $g = [Windows.Graphics.Imaging.SoftwareBitmap]::Convert($b, [Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8)\n  $det = Await ([Windows.Media.FaceAnalysis.FaceDetector]::CreateAsync()) ([Windows.Media.FaceAnalysis.FaceDetector])\n  $faces = Await ($det.DetectFacesAsync($g)) ([System.Collections.Generic.IList[Windows.Media.FaceAnalysis.DetectedFace]])\n  $arr = @()\n  foreach ($x in $faces) { $r = $x.FaceBox; $arr += ('{\"x\":' + $r.X + ',\"y\":' + $r.Y + ',\"w\":' + $r.Width + ',\"h\":' + $r.Height + '}') }\n  Write-Output ('{\"w\":' + $b.PixelWidth + ',\"h\":' + $b.PixelHeight + ',\"faces\":[' + ($arr -join ',') + '],\"people\":[]}')\n} catch { Write-Output ('{\"error\":' + (ConvertTo-Json ([string]$_)) + '}') }\n";
+    function sbFacesPs1() {
+        try {
+            e.mkdirSync(r.dirname(SB_FACES_PS1), { recursive: !0 });
+            // BOM حتى PowerShell 5 يقرا العربي بالتعليقات صح
+            (!e.existsSync(SB_FACES_PS1) || e.readFileSync(SB_FACES_PS1, "utf8").replace(/^\uFEFF/, "") !== SB_FACES_PS1_SRC) && e.writeFileSync(SB_FACES_PS1, "\uFEFF" + SB_FACES_PS1_SRC, "utf8");
+            return SB_FACES_PS1
+        } catch (x) { return "" }
+    }
+    function sbFacesSwiftc() { return "darwin" === process.platform ? Q(["/usr/bin/swiftc", "/Library/Developer/CommandLineTools/usr/bin/swiftc"]) : "" }
+    async function sbFacesBuild(msg) {
+        var sc = sbFacesSwiftc();
+        if (!sc) throw new Error("لازم أدوات المطوّر من آبل (Command Line Tools). افتح Terminal واكتب: xcode-select --install");
+        msg && msg("بجهّز كاشف الأشخاص (مرة وحدة، حوالي دقيقة)…");
+        var dir = r.dirname(SB_FACES_BIN), sw = r.join(n.tmpdir(), "sb_faces_" + Date.now() + ".swift");
+        e.mkdirSync(dir, { recursive: !0 }), e.writeFileSync(sw, SB_FACES_SRC, "utf8");
+        try { await thumbExec(sc, ["-O", sw, "-o", SB_FACES_BIN], 6e5) } finally { try { e.unlinkSync(sw) } catch (x) {} }
+        if (!e.existsSync(SB_FACES_BIN)) throw new Error("ما انبنى كاشف الأشخاص.")
+    }
+    function sbPickPerson(d) {
+        var W = +d.w, H = +d.h, ps = (d.people || []).filter(function(q) { return q.h >= H * 0.15 && q.w > 4 });
+        if (!W || !H) return null;
+        if (!ps.length) {
+            // ما في جسم واضح بس في وجه: الوجه الأكبر والأقرب للنص = الراس، والجسم تحته تقريباً
+            var fs = (d.faces || []).filter(function(f) { return f.h >= H * 0.05 }), bf = null, bfs = -1;
+            fs.forEach(function(f) { var sc = f.h * (1 - 0.7 * Math.min(1, Math.abs(f.x + f.w / 2 - W / 2) / (W / 2))); sc > bfs && (bfs = sc, bf = f) });
+            if (!bf) return null;
+            return { W: W, H: H, Hd: { l: bf.x, t: bf.y, r: bf.x + bf.w, b: bf.y + bf.h }, S: { l: bf.x - bf.w, t: bf.y, r: bf.x + bf.w * 2, b: Math.min(H, bf.y + bf.h * 6) }, n: 0 }
+        }
+        var best = null, bs = -1;
+        ps.forEach(function(q) {
+            var cx = q.x + q.w / 2, sc = q.h * (1 - 0.7 * Math.min(1, Math.abs(cx - W / 2) / (W / 2)));
+            sc > bs && (bs = sc, best = q)
+        });
+        var S = { l: best.x, t: best.y, r: best.x + best.w, b: best.y + best.h }, cx = (S.l + S.r) / 2, Hd = null;
+        // وجه جوّا الشخص (بالربع الفوقاني) = الراس بالظبط؛ وإلا نص المربع بأعلاه
+        (d.faces || []).forEach(function(f) {
+            var fx = f.x + f.w / 2, fy = f.y + f.h / 2;
+            !Hd && fx > S.l && fx < S.r && fy > S.t && fy < S.t + (S.b - S.t) * 0.4 && (Hd = { l: f.x, t: f.y, r: f.x + f.w, b: f.y + f.h })
+        });
+        Hd || (Hd = { l: cx - best.w * 0.22, r: cx + best.w * 0.22, t: S.t, b: S.t + best.h * 0.15 });
+        return { W: W, H: H, S: S, Hd: Hd, n: ps.length }
+    }
+    async function sbDetectPerson(img, msg) {
+        if (!img || !e.existsSync(img)) return null;
+        if ("win32" === process.platform) {
+            var ps1 = sbFacesPs1();
+            if (!ps1) return null;
+            try {
+                var dw = JSON.parse(String(await thumbExec("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, img], 6e4)).trim().split(/\r?\n/).pop());
+                return dw && !dw.error ? sbPickPerson(dw) : (console.log("[thumb] faces(win)", dw && dw.error), null)
+            } catch (x) { console.log("[thumb] faces(win)", x); return null }
+        }
+        if ("darwin" !== process.platform) return null;
+        if (!e.existsSync(SB_FACES_BIN)) {
+            if (!sbFacesSwiftc()) return null;
+            try { await sbFacesBuild(msg) } catch (x) { console.log("[thumb] faces build", x); return null }
+        }
+        try {
+            var d = JSON.parse(await thumbExec(SB_FACES_BIN, [img], 6e4));
+            return d && !d.error ? sbPickPerson(d) : null
+        } catch (x) { console.log("[thumb] faces", x); return null }
+    }
     async function thumbRun(lines, now, msg, opt) {
         opt = opt || {};
         var tpl = thumbTpl(!1);
@@ -2874,9 +3084,11 @@
         var base = seqName || (lines.join(" ").replace(/[\\\/:*?"<>|]/g, " ").replace(/[ـ]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "thumbnail") + (now ? " الآن" : ""),
             outJpg = r.join(outDir, base + ".jpg");
         for (var k = 2; e.existsSync(outJpg); k++) outJpg = r.join(outDir, base + " " + k + ".jpg");
-        return thumbPS({ template: tpl, outJpg: outJpg, frame: g.frame, lines: lines, now: !!now, manual: !!opt.manual, docName: base, center: opt.center !== !1 }, g.tmp, msg)
+        var subj = null;
+        if (opt.center !== !1) { msg("بدوّر على الشخص الأساسي باللقطة…"); subj = await sbDetectPerson(g.frame, msg) }
+        return thumbPS({ template: tpl, outJpg: outJpg, frame: g.frame, lines: lines, now: !!now, manual: !!opt.manual, docName: base, center: opt.center !== !1, subject: subj }, g.tmp, msg)
     }
-    function thumbPopup() {
+    function thumbPopup(src) {
         var old = document.getElementById("thumb-modal");
         old && old.remove();
         var box = document.createElement("div");
@@ -2907,7 +3119,9 @@
             })
         };
         showFF();
-        thumbGuess().then(function(g) {
+        // من الاقتباس: العنوان من سكربت الاقتباس (نسخة «الآن» مش للاقتباس)
+        var qTitle = "quote" === src ? String(i("q-title") && i("q-title").value || c.quote && c.quote.title || "").trim() : "";
+        ("quote" === src ? Promise.resolve({ title: qTitle, now: !1 }) : thumbGuess()).then(function(g) {
             $("th-lines").value || ($("th-lines").value = g.title ? thumbSplit(g.title).join("\n") : ""), $("th-now").checked = g.now;
             g.title || msg("ما لقيت عنوان بالكروت — اكتبه هون.", !0)
         });
@@ -2970,9 +3184,188 @@
         var anchor = i("ref-open") || i("raw-now") || i("raw-build");
         if (!anchor) return;
         var bt = document.createElement("button");
-        bt.id = "thumb-open", bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#7cc4ff;color:#111", bt.textContent = "📸 ثمبنيل", bt.onclick = thumbPopup, anchor.parentNode.insertBefore(bt, anchor.nextSibling)
+        bt.id = "thumb-open", bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#7cc4ff;color:#111", bt.textContent = "📸 ثمبنيل", bt.onclick = function() { thumbPopup("raw") }, anchor.parentNode.insertBefore(bt, anchor.nextSibling);
+        // نفس الثمبنيل بالاقتباس، جنب «ابنِ»
+        var qa = i("q-build");
+        if (qa && !document.getElementById("thumb-open-q")) {
+            var bq = document.createElement("button");
+            bq.id = "thumb-open-q", bq.type = "button", bq.className = "pill", bq.style.cssText = "background:#7cc4ff;color:#111", bq.textContent = "📸 ثمبنيل", bq.onclick = function() { thumbPopup("quote") }, qa.parentNode.insertBefore(bq, qa.nextSibling)
+        }
     }
     setTimeout(thumbButton, 0);
+
+    // ===== 🔧 المحركات: فحص كل اللي بتحتاجه الإضافة على الجهاز + تنزيل الناقص =====
+    var SB_WHISPER_DIR = r.join(n.homedir(), ".cache", "huggingface", "hub", "models--mlx-community--whisper-large-v3-mlx");
+    function sbExecOk(bin, args, ms) {
+        return new Promise(function(res) {
+            try {
+                a.execFile(bin, args, { timeout: ms || 2e4 }, function(err, so, se) { res(err ? null : String(so || se || "").trim()) })
+            } catch (x) { res(null) }
+        })
+    }
+    function sbPsApp() {
+        if ("win32" === process.platform) {
+            try {
+                var pf = process.env.ProgramFiles || "C:\\Program Files", ad = r.join(pf, "Adobe");
+                return (e.readdirSync(ad) || []).filter(function(x) { return /^Adobe Photoshop/i.test(x) && e.existsSync(r.join(ad, x, "Photoshop.exe")) }).sort().pop() || ""
+            } catch (x) { return "" }
+        }
+        if ("darwin" !== process.platform) return "";
+        try {
+            var hit = (e.readdirSync("/Applications") || []).filter(function(x) { return /^Adobe Photoshop/i.test(x) }).sort().pop();
+            return hit ? hit : ""
+        } catch (x) { return "" }
+    }
+    var SB_ENGINES = [{
+        id: "ffmpeg", name: "ffmpeg", need: "أساسي", use: "قص الفيديو، تحويله لبريمير، استخراج الصوت للتفريغ، لقطة الثمبنيل",
+        check: async function() { var ff = ffFind(); if (!ff) return { ok: !1 }; var v = await sbExecOk(ff, ["-version"]); return { ok: !0, note: v ? v.split("\n")[0].replace(/^ffmpeg version\s*/i, "").split(" ")[0] : "" } },
+        install: function(msg) { return ffInstall(msg) }
+    }, {
+        id: "ytdlp", name: "yt-dlp", need: "أساسي", use: "تنزيل الفيديو من يوتيوب، فيسبوك، إكس، إنستغرام، تيك توك، تيليغرام",
+        check: async function() { if (!e.existsSync(_t)) return { ok: !1 }; var v = await sbExecOk(_t, ["--version"]); return { ok: !!v, note: v || "" } },
+        install: async function(msg) { msg("بنزّل أداة التنزيل…"), e.existsSync(_t) ? await jt(_t, ["-U"]) : await Lt(!1) },
+        installLabel: function(st) { return st.ok ? "🔄 تحديث" : "⬇️ تنزيل" }, always: !0
+    }, {
+        id: "python", name: "Python 3.10+", need: "أساسي للمحركات", use: "تشغيل محرك التعرّف على الكلام ونموذج المحاذاة",
+        check: async function() {
+            if ("win32" === process.platform) { var wp = wPy(); if (!wp) return { ok: !1 }; var wv = await sbExecOk(wp, "py" === wp ? ["-3", "--version"] : ["--version"]); return { ok: !0, note: wv || wp } }
+            var py = findPython310Plus(); if (!py) return { ok: !1 }; var v = await sbExecOk(py, ["--version"]); return { ok: !0, note: v || py }
+        },
+        install: async function(msg) {
+            if ("win32" === process.platform) {
+                if (!wHas("winget")) throw new Error("ما في winget — نزّل Python 3.11 من python.org (فعّل «Add python.exe to PATH»).");
+                msg("بنزّل Python عبر winget…");
+                return void await Z("winget", ["install", "-e", "--id", "Python.Python.3.11", "--silent", "--accept-package-agreements", "--accept-source-agreements"], msg)
+            }
+            var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
+            if (!brew) throw new Error("لازم Homebrew أولاً (شوف سطر Homebrew).");
+            msg("بنزّل Python عبر Homebrew…"), await Z(brew, ["install", "python@3.12"], msg)
+        }
+    }, {
+        id: "engine", name: "محرك التعرّف على الكلام (Whisper / stable-ts)", need: "أساسي للمطابقة والاقتباس", use: "بيسمع الفيديو وبيعطي وقت كل كلمة — مطابقة الفيديوغراف وترجمة الاقتباس",
+        check: async function() { var k = K(); if (!k) return { ok: !1 }; var mlx = e.existsSync(r.join(r.dirname(k), "mlx_whisper")); return { ok: !0, note: mlx ? "مع تسريع MLX" : "" } },
+        install: function() { return yt(tt) }
+    }, {
+        id: "whisper", name: "نموذج اللغة Whisper large-v3 (MLX)", need: "أساسي للمطابقة والاقتباس", use: "النموذج اللي بيفهم الكلام (~3 جيجا، مرة وحدة)",
+        check: async function() {
+            // ويندوز: Whisper العادي بيحفظ النموذج بـ ~/.cache/whisper
+            return "win32" === process.platform ? { ok: e.existsSync(r.join(n.homedir(), ".cache", "whisper", "large-v3.pt")) } : { ok: e.existsSync(SB_WHISPER_DIR) }
+        },
+        install: async function(msg) {
+            var k = K();
+            if (!k) throw new Error("نزّل محرك التعرّف على الكلام أولاً.");
+            var ff = ffFind();
+            if (!ff) throw new Error("نزّل ffmpeg أولاً.");
+            var tmp = r.join(n.tmpdir(), "sb_warm_" + Date.now()), wav = tmp + ".wav", js = tmp + ".json";
+            await thumbExec(ff, ["-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "1", wav], 3e4);
+            msg("بنزّل نموذج اللغة (~3 جيجا) — ممكن ياخد كم دقيقة…");
+            try { await nt(k, wav, null, js, "large-v3", function(pc) { msg("بنزّل نموذج اللغة… " + pc) }, "darwin" === process.platform, null, 36e5, "auto") } finally {
+                try { e.unlinkSync(wav), e.unlinkSync(js) } catch (x) {}
+            }
+        }
+    }, {
+        id: "mms", name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", use: "توقيت أدق للكلمات بالفيديوغراف",
+        check: async function() { var py = mmsPaths().python; if (!e.existsSync(py)) return { ok: !1, note: "darwin" === process.platform ? "" : "التنزيل التلقائي على الماك بس" }; return { ok: null !== await sbExecOk(py, ["-c", "import torch, torchaudio, uroman, soundfile"], 6e4) } },
+        install: function() { return installMMS() }, macInstall: !0
+    }, {
+        id: "faces", name: "win32" === process.platform ? "كاشف الوجوه (Windows)" : "كاشف الأشخاص (macOS Vision)", need: "للثمبنيل", use: "لما يكون باللقطة كذا شخص، بيلاقي المتحدث وبيسنتره",
+        check: async function() {
+            if ("win32" === process.platform) return { ok: !!sbFacesPs1(), note: "مدمج بويندوز 10/11 — وجوه بس" };
+            return e.existsSync(SB_FACES_BIN) ? { ok: !0 } : { ok: !1, note: sbFacesSwiftc() ? "" : "بدها أدوات المطوّر: xcode-select --install" }
+        },
+        install: function(msg) { return sbFacesBuild(msg) }, macInstall: !0
+    }, {
+        id: "winget", name: "winget", need: "لتنزيل ffmpeg و Python على ويندوز", use: "مدير البرامج تبع ويندوز (App Installer)",
+        win: !0,
+        check: async function() { return { ok: wHas("winget") } },
+        manual: "ms-windows-store://pdp/?productid=9NBLGGH4NNS1"
+    }, {
+        id: "brew", name: "Homebrew", need: "لتنزيل ffmpeg و Python على الماك", use: "مدير البرامج اللي منه بتنزل ffmpeg و Python",
+        mac: !0,
+        check: async function() { return { ok: !!Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]) } },
+        manual: '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
+    }, {
+        id: "ps", name: "Adobe Photoshop", need: "للثمبنيل", use: "بناء الثمبنيل من القالب",
+        check: async function() { var ps = sbPsApp(); return { ok: !!ps, note: ps.replace(/^Adobe Photoshop\s*/i, "") } }
+    }, {
+        id: "tpl", name: "قالب الثمبنيل (PSD)", need: "للثمبنيل", use: "ملف الفوتوشوب اللي بينبنى منه الثمبنيل",
+        check: async function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; return { ok: e.existsSync(t), note: r.basename(t) } },
+        install: async function() { if (!thumbTpl(!0)) throw new Error("ما اخترت ملف.") }, installLabel: function(st) { return st.ok ? "📂 تغيير" : "📂 اختر القالب" }, always: !0
+    }, {
+        id: "gemini", name: "مفتاح Gemini", need: "اختياري", use: "الفحص الذكي للاقتباس (بيسمع ويقارن مع الترجمة)",
+        check: async function() { return { ok: !!String(p("sb.geminikey", "")).trim(), note: String(p("sb.geminikey", "")).trim() ? "محفوظ" : "حطّه من قسم الاقتباس" } }
+    }];
+    async function sbEnginesStatus() {
+        var list = SB_ENGINES.filter(function(x) { return (!x.mac || "darwin" === process.platform) && (!x.win || "win32" === process.platform) }), out = [];
+        for (var k = 0; k < list.length; k++) {
+            var st;
+            try { st = await list[k].check() } catch (x) { st = { ok: !1, note: String(x.message || x) } }
+            out.push({ eng: list[k], st: st })
+        }
+        return out
+    }
+    function sbEnginesPopup() {
+        var old = document.getElementById("eng-modal");
+        old && old.remove();
+        var box = document.createElement("div");
+        box.id = "eng-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
+        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:520px;max-height:90vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 4px;font-size:18px;color:#7cc4ff">🔧 المحركات على هالجهاز</h2><div style="font-size:12px;opacity:.8;margin-bottom:10px">كل اللي بتحتاجه الإضافة لتشتغل صح. الناقص إله زر تنزيل.</div><div id="eng-list" style="font-size:13px">بفحص…</div><div id="eng-msg" style="font-size:12px;min-height:16px;margin:8px 0;color:#7bd88f;word-break:break-word"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="eng-re" class="pill">🔄 افحص من جديد</button><button id="eng-close" class="link">إغلاق</button></div></div>';
+        document.body.appendChild(box);
+        var $ = function(x) { return document.getElementById(x) },
+            msg = function(t, bad) { $("eng-msg").textContent = String(t || "").split("\n").pop().slice(0, 160), $("eng-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
+            busy = !1;
+        box.onclick = function(ev) { ev.target === box && !busy && box.remove() }, $("eng-close").onclick = function() { box.remove() };
+        var render = async function() {
+            $("eng-list").textContent = "بفحص…";
+            var rows = await sbEnginesStatus(), html = "", miss = 0;
+            rows.forEach(function(rw, ix) {
+                var ok = rw.st.ok, opt = /اختياري/.test(rw.eng.need);
+                ok || opt || miss++;
+                var btn = "";
+                (rw.eng.install && (!rw.eng.macInstall || "darwin" === process.platform) && (!ok || rw.eng.always)) && (btn = '<button class="pill" data-eng="' + ix + '" style="' + (ok ? "" : "background:#ffb347;color:#222") + '">' + (rw.eng.installLabel ? rw.eng.installLabel(rw.st) : "⬇️ تنزيل") + "</button>");
+                !ok && rw.eng.manual && (btn = '<button class="pill" data-copy="' + ix + '">' + (/^ms-windows-store:|^https?:/.test(rw.eng.manual) ? "↗ افتح صفحة التنزيل" : "📋 انسخ أمر التنزيل") + "</button>");
+                html += '<div style="border:1px solid #333;border-radius:8px;padding:8px;margin-bottom:6px;display:flex;gap:8px;align-items:center;justify-content:space-between"><div style="flex:1"><div><b>' + (ok ? "✅" : opt ? "⚪" : "❌") + " " + rw.eng.name + "</b>" + (rw.st.note ? ' <span style="opacity:.7;font-size:11px">(' + rw.st.note + ")</span>" : "") + '</div><div style="opacity:.75;font-size:11px">' + rw.eng.need + " — " + rw.eng.use + "</div></div>" + btn + "</div>"
+            });
+            $("eng-list").innerHTML = (miss ? '<div style="color:#ffb347;margin-bottom:8px">ناقص ' + miss + " — نزّلهم من الأزرار تحت.</div>" : '<div style="color:#7bd88f;margin-bottom:8px">✔ كل الأساسي موجود.</div>') + html;
+            [].forEach.call($("eng-list").querySelectorAll("[data-eng]"), function(b) {
+                b.onclick = async function() {
+                    if (busy) return;
+                    var rw = rows[+b.getAttribute("data-eng")];
+                    busy = !0, b.disabled = !0, msg("جاري: " + rw.eng.name + "…");
+                    try { await rw.eng.install(msg), msg("✔ خلص: " + rw.eng.name), f("🔧 " + rw.eng.name + ": تم", "ok") } catch (err) { msg(String(err.message || err), !0), f("🔧 " + rw.eng.name + ": " + (err.message || err), "e") } finally { busy = !1, render() }
+                }
+            });
+            [].forEach.call($("eng-list").querySelectorAll("[data-copy]"), function(b) {
+                b.onclick = function() {
+                    var rw = rows[+b.getAttribute("data-copy")];
+                    if (/^ms-windows-store:|^https?:/.test(rw.eng.manual)) { try { Ct(rw.eng.manual) } catch (x) {} return void msg("فتحتلك صفحة التنزيل — نزّل «App Installer» وارجع اضغط «افحص من جديد».") }
+                    sbCopyText(rw.eng.manual), msg("نسخت الأمر — افتح Terminal والصقه (بيطلب كلمة سر الجهاز).")
+                }
+            });
+            return miss
+        };
+        $("eng-re").onclick = function() { busy || render() };
+        render()
+    }
+    function sbEnginesButton() {
+        if (document.getElementById("eng-open")) return;
+        // جنب زر ⚙️ بالهيدر (صف التحديث بيندمج وبيتنقل وقت التحميل)
+        var gear = i("sb-gear"), upd = i("upd-check"), host = gear ? gear.parentNode : upd ? upd.parentNode : null;
+        if (!host) return;
+        var bt = document.createElement("button");
+        bt.id = "eng-open", bt.type = "button", bt.className = "link", bt.textContent = "🔧 المحركات", bt.style.cssText = "white-space:nowrap", bt.onclick = sbEnginesPopup, host.insertBefore(bt, gear || upd);
+        // فحص صامت عند الفتح: إذا في شي أساسي ناقص منكتب بالسجل
+        setTimeout(async function() {
+            try {
+                var rows = await sbEnginesStatus(), miss = rows.filter(function(rw) { return !rw.st.ok && !/اختياري/.test(rw.eng.need) }).map(function(rw) { return rw.eng.name });
+                miss.length && (bt.textContent = "🔧 المحركات (ناقص " + miss.length + ")", bt.style.color = "#ffb347", f("🔧 ناقص على هالجهاز: " + miss.join("، ") + " — اضغط «🔧 المحركات» فوق لتنزيلهم.", "w"));
+                // ناقص شي أساسي ← منفتحله نافذة المحركات لحالها (مرة باليوم) فيها زر تنزيل لكل ناقص
+                var today = (new Date).toISOString().slice(0, 10);
+                miss.length && p("sb.eng.nag", "") !== today && !c.busy && !document.getElementById("eng-modal") && (h("sb.eng.nag", today), sbEnginesPopup())
+            } catch (x) {}
+        }, 2500)
+    }
+    setTimeout(sbEnginesButton, 300);
 
     async function yt(t) {
         if (!c.busy) {
@@ -3206,7 +3599,9 @@
         })
     }
     async function Lt(t) {
-        var a = !t && Q([_t, "/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp", r.join(n.homedir(), ".local/bin/yt-dlp")]);
+        // نسختنا الخاصة أولاً: بتتحدّث لحالها (-U). نسخة brew/pip ما بتقبل -U فبتضل قديمة
+        // (مثلاً 2025.07 ← يوتيوب «content is not available on this app»)، فما منستعملها إلا إذا تعذّر تنزيل نسختنا.
+        var a = !t && Q([_t]);
         if (a) {
             // يوتيوب/إنستغرام/فيسبوك بيغيّروا طريقة حمايتهم باستمرار، وyt-dlp بيصدر تحديثات
             // كل كم يوم عشان يلحق هالتغييرات — نسخة قديمة = تنزيل بيفشل بشكل متقطع وغير
@@ -3223,7 +3618,15 @@
         }
         v(r.dirname(_t));
         var i = "darwin" === process.platform ? "yt-dlp_macos" : "win32" === process.platform ? "yt-dlp.exe" : "yt-dlp_linux";
-        f("أنزّل أداة yt-dlp مرة واحدة (حوالي 30 ميغا)…", "w"), await At("https://github.com/yt-dlp/yt-dlp/releases/latest/download/" + i, _t);
+        f("أنزّل أداة yt-dlp مرة واحدة (حوالي 30 ميغا)…", "w");
+        try {
+            await At("https://github.com/yt-dlp/yt-dlp/releases/latest/download/" + i, _t)
+        } catch (dlErr) {
+            var sysY = Q(["/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp", r.join(n.homedir(), ".local/bin/yt-dlp")]);
+            if (sysY) return sysY;
+            throw dlErr
+        }
+        h("sb.ytdlpUpdatedAt", String(Date.now()));
         try {
             e.chmodSync(_t, 493)
         } catch (t) {}
@@ -3306,7 +3709,7 @@
     // اللي مش مفهوم لمستخدم عادي، وبنستثني ذكر الكوكيز إلا لإنستغرام/فيسبوك وين فعلاً بتُستخدم.
     function sbPlatformName(u) {
         u = String(u || "");
-        return /instagram\.com/i.test(u) ? "إنستغرام" : /facebook\.com|fb\.watch/i.test(u) ? "فيسبوك" : /(?:twitter|x)\.com/i.test(u) ? "تويتر/X" : /tiktok\.com/i.test(u) ? "تيك توك" : /(?:^|\/\/)(?:www\.)?(?:t|telegram)\.me/i.test(u) ? "تيليغرام" : "الفيديو"
+        return /youtube\.com|youtu\.be/i.test(u) ? "يوتيوب" : /instagram\.com/i.test(u) ? "إنستغرام" : /facebook\.com|fb\.watch/i.test(u) ? "فيسبوك" : /(?:twitter|x)\.com/i.test(u) ? "تويتر/X" : /tiktok\.com/i.test(u) ? "تيك توك" : /(?:^|\/\/)(?:www\.)?(?:t|telegram)\.me/i.test(u) ? "تيليغرام" : "الفيديو"
     }
     var sbFastSites = {
         "إنستغرام": "https://snapinsta.app/",
@@ -3604,12 +4007,13 @@
     }
 
     function Bt(t) {
-        return t ? ["-S", "vcodec:h264,res,acodec:m4a", "-f", "bv*+ba/b", "--merge-output-format", "mp4", "--ffmpeg-location", r.dirname(t)] : ["-f", "b[ext=mp4][vcodec^=avc]/b[ext=mp4]/b"]
+        // على ويندوز ffFind ممكن يرجّع "ffmpeg" (من الـ PATH) بلا مسار — وقتها yt-dlp بيلاقيه لحاله
+        return t ? ["-S", "vcodec:h264,res,acodec:m4a", "-f", "bv*+ba/b", "--merge-output-format", "mp4"].concat(/[\\\/]/.test(t) ? ["--ffmpeg-location", r.dirname(t)] : []) : ["-f", "b[ext=mp4][vcodec^=avc]/b[ext=mp4]/b"]
     }
     async function Ft(t, n, i) {
         if (!n) return t;
-        var o = r.join(r.dirname(n), "ffprobe");
-        if (!e.existsSync(o)) return t;
+        var o = /[\\\/]/.test(n) ? r.join(r.dirname(n), "win32" === process.platform ? "ffprobe.exe" : "ffprobe") : "ffprobe";
+        if (/[\\\/]/.test(o) && !e.existsSync(o)) return t;
         var s = await new Promise(function(e) {
             a.execFile(o, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", t], {
                 timeout: 6e4
@@ -3684,7 +4088,7 @@
                         recursive: !0
                     })
                 } catch (t) {}
-                ffp = Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]);
+                ffp = ffFind();
                 var v = ["--no-playlist", "--no-warnings", "-o", r.join(dlDir, "%(title).50B-%(id)s.%(ext)s"), "--print", "after_move:filepath"];
                 v = Bt(ffp).concat(v);
                 var g = It(t.url),
@@ -3860,6 +4264,14 @@
             f("روابط الخامات: " + t.message, "e")
         }
         c.raw = t, h("sb.raw", t), c.sources = e.sources, c.inserts = e.inserts, c.guests = [];
+        // بالواجهة المبسّطة: إذا السكربت فيه «انسرت» باسم وصفة، منفعّل المقابلات لحالها؛ وما منزّل خامات من الروابط
+        try {
+            if (document.getElementById("view-vg").classList.contains("vg-simple")) {
+                var hg = i("o-hasguest"), ad = i("o-autodl");
+                hg && !hg.checked && e.inserts.some(function(x) { return x.name }) && (hg.checked = !0, hg.dispatchEvent(new Event("change")));
+                ad && ad.checked && (ad.checked = !1, ad.dispatchEvent(new Event("change")))
+            }
+        } catch (x) {}
         var n = i("script-info");
         return e.isScript ? (n.hidden = !1, n.textContent = "تعرّفت على سكربت: " + g(e.text).length + " كلمة تعليق · " + e.sources.length + " مصدر · " + e.inserts.length + " مقابلة (لن تدخل في المطابقة مع الصوت)", e.inserts.forEach(function(t, e) {
             f("مقابلة " + (e + 1) + ": " + (t.name ? "الاسم «" + t.name + "»" + (t.title ? "، الصفة «" + t.title + "»" : " (بدون صفة)") : "لم أجد اسم الضيف — تأكد من سطر الاسم والصفة بعد الاقتباس") + " · " + t.lines.length + " سطر اقتباس.", t.name ? "ok" : "w")
@@ -4201,8 +4613,268 @@
         }), h("sb.marks", c.marks), R(), G(), it(), marks.length
     }
 
+    // ===== توزيع الموقرتات على طريقة المونتير (مبني على 4 فيديوغرافات خلصانة) =====
+    // - نص المصدر (رويترز…) بينزل Info Date لحاله، وهون منختار الموقرت للنص المقروء بس.
+    // - ستراب/لاين (بالتناوب) تقريباً كل 9 ثواني (~18 كلمة)، على فقرة 2–3 أسطر و4–9 كلمات —
+    //   والأولوية للفقرات اللي إلها مصدر (تصريح منسوب لجهة).
+    // - هايلايت: أسماء الأشخاص (Word by Word)، الدول/القوائم، العبارات القصيرة المهمة، والأسئلة = Question.
+    // - الباقي سطر عادي (سبتايتل). بنستعمل نوعين أو تلاتة هايلايت بالفيديو بس.
+    function Zt2() {
+        var t = c.text || "";
+        if (!t.trim()) return 0;
+        var pick = function(re) { return Wt(re) },
+            STs = [pick(/text\s*strap(?!.*v\.?\s*2)/i), pick(/text\s*line/i), pick(/text\s*strap.*v\.?\s*2/i)].filter(Boolean),
+            HP = pick(/word\s*by\s*word|highlight\s*0?3/i),
+            HL = pick(/highlight\s*0?4/i),
+            QM = pick(/question|سؤال/i),
+            // الهايلايت الأساسي: 04 أو 02 (واحد بالفيديو). 01 Down بس للسطر اللي بينزل تحت بالمجموعة. 01 UP ما منستخدمه.
+            phr = [pick(/highlight\s*0?4/i), pick(/highlight\s*0?2\b/i)].filter(Boolean),
+            HD = pick(/highlight\s*0?1\s*down/i);
+        if (!STs.length && !phr.length && !HP) return f("لا توجد موقرتات في المكتبة؛ أضف أو امسح مجلد القوالب أولاً.", "w"), 0;
+        // نوع هايلايت العبارات: واحد بالفيديو كله (بيتغيّر من فيديو لفيديو)
+        // كل ضغطة «نفّذ» = توزيعة جديدة: نوع الهايلايت، أنواع الستراب، الإيقاع، وقرارات ستراب/هايلايت بتتغيّر كل مرة
+        var rs = (Date.now() ^ Math.floor(1e9 * Math.random())) >>> 0,
+            rnd = function() {
+                rs = rs + 1831565813 | 0;
+                var x = Math.imul(rs ^ rs >>> 15, 1 | rs);
+                x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x;
+                return ((x ^ x >>> 14) >>> 0) / 4294967296
+            },
+            shuffle = function(a) { a = a.slice(); for (var k = a.length - 1; k > 0; k--) { var j = Math.floor(rnd() * (k + 1)), x = a[k]; a[k] = a[j], a[j] = x } return a };
+        STs = shuffle(STs).slice(0, STs.length > 2 ? 1 + Math.floor(rnd() * 2) : STs.length);
+        var HS = phr.length ? phr[Math.floor(rnd() * phr.length)] : HD || HP || STs[0];
+        HP = HP && rnd() < .6 ? HP : HS, HL = HS;
+        var EVERY = 13 + Math.floor(rnd() * 6), TAILP = .45 + .4 * rnd(), STRAPP = .55 + .35 * rnd();
+        var u = g(t),
+            wc = function(x) { return x.split(/\s+/).filter(Boolean).length },
+            clean = function(x) { return x.replace(/[ً-ْـ"«»“”]/g, "") },
+            marks = [], grpN = 0,
+            add = function(a, b, mg, grp) {
+                if (!mg || b <= a) return;
+                for (var w0 = -1, w1 = -1, k = 0; k < u.length; k++) u[k].e > a && u[k].s < b && (w0 < 0 && (w0 = k), w1 = k);
+                if (w0 < 0) return;
+                var r = { start: u[w0].s, end: u[w1].e, mg: mg.id };
+                null != grp && (r.grp = grp);
+                c.marks.some(function(m) { return m.end > r.start && m.start < r.end }) || marks.push(r)
+            },
+            // سطرين/تلاتة فوق بعض: الأولين بالهايلايت الأساسي والتالت بـ 01 Down تحت؛ أكتر من 3 = مجموعات
+            // فوق بعض = موقرتين بس ومن نفس النوع. 3 أسطر: منضمّ السطرين الأقصر جنب بعض (لو ≤5 كلمات) ومنطلع سطرين؛
+            // وإلا أول سطرين فوق بعض والتالت لحاله. أكتر من 3 = أزواج.
+            stack = function(L, g) {
+                L = L.slice();
+                // سطر من كلمة وحدة («دفع») بينضم للي قبله (أو بعده) لو المجموع ≤5 كلمات
+                var CH = 22, fitJ = function(x, y) { return wc(x.t) + wc(y.t) <= 4 && (x.t + " " + y.t).replace(/ـ/g, "").length <= CH };
+                for (var q1 = 0; q1 < L.length && L.length > 1; q1++)
+                    if (1 === wc(L[q1].t)) {
+                        var cp = q1 > 0 && fitJ(L[q1 - 1], L[q1]) ? L[q1 - 1].t.length : 1e9,
+                            cn = q1 + 1 < L.length && fitJ(L[q1], L[q1 + 1]) ? L[q1 + 1].t.length : 1e9,
+                            nb = cp === 1e9 && cn === 1e9 ? -1 : cp <= cn ? q1 - 1 : q1 + 1;
+                        if (nb < 0) continue;
+                        var lo = Math.min(q1, nb);
+                        L.splice(lo, 2, { a: L[lo].a, b: L[lo + 1].b, t: L[lo].t + " " + L[lo + 1].t }), q1 = lo
+                    }
+                if (3 === L.length) {
+                    var j1 = wc(L[0].t) + wc(L[1].t) <= wc(L[1].t) + wc(L[2].t) ? 0 : 1;
+                    fitJ(L[j1], L[j1 + 1]) && L.splice(j1, 2, { a: L[j1].a, b: L[j1 + 1].b, t: L[j1].t + " " + L[j1 + 1].t })
+                }
+                for (var k = 0; k < L.length; k += 2) {
+                    var part = L.slice(k, k + 2), gg = null != g && 0 === k ? g : ++grpN;
+                    part.forEach(function(x) { add(x.a, x.b, HS, part.length > 1 ? gg : null) })
+                }
+            },
+            wOf = function(pos) {
+                for (var k = 0; k < u.length; k++) if (u[k].e > pos) return k;
+                return u.length - 1
+            },
+            paras = [], re = /[^\n]+(?:\n[^\n]+)*/g, m;
+        for (; m = re.exec(t);) {
+            var ls = [], lr = /[^\n]+/g, mm;
+            for (; mm = lr.exec(m[0]);) mm[0].trim() && ls.push({ a: m.index + mm.index, b: m.index + mm.index + mm[0].length, t: mm[0].trim() });
+            ls.length && paras.push(ls)
+        }
+        var srcOf = function(L) {
+                var a = wOf(L[0].a), b = wOf(L[L.length - 1].b - 1);
+                return (c.sources || []).some(function(x) { return x.w1 >= a && x.w0 <= b })
+            },
+            attrib = /^(و|ف)?(أعلن|أعلنت|قال|قالت|يقول|تقول|أكد|أكدت|ذكر|ذكرت|أفاد|أفادت|حذر|حذرت|أوضح|أوضحت|كشف|كشفت|أضاف|أضافت|بحسب|حسب|وفق|وفقا|نقلا)(\s|$)/,
+            lead = /(^|\s)(و)?(باسم|المتحدث|الناطق|وزير|وزيرة|رئيس|رئيسة|نائب|نائبه|نائبها|مدير|مديرة|قائد|السفير|المبعوث|زعيم|زعيمة|المندوب|السيناتور|الدكتور|الرئيس|المستشار|مستشار)(\s|$)/,
+            notName = /^(ال|وال|بال|لل|فال|كال)|^(عن|على|في|من|إلى|مع|بعد|قبل|رغم|ضد|أو|ثم|هذا|هذه|الذي|التي)$|[؟?!.،,:]$|^[\d٠-٩]/,
+            // سطر هو اسم شخص: 2–3 كلمات بلا «ال»، وقبله لقب بنفس الفقرة
+            personLine = function(L, k) {
+                var ws = clean(L[k].t).split(/\s+/).filter(Boolean);
+                if (ws.length < 2 || ws.length > 3 || ws.some(function(w) { return notName.test(w) })) return !1;
+                return k > 0 && lead.test(clean(L[k - 1].t)) || /^(و)?(الرئيس|الدكتور|السيناتور)\s/.test(clean(L[k].t))
+            },
+            sinceBig = 99, bigN = 0, subRun = 0, hlN = 0, total = u.length, titleCont = !1, titleG = null,
+            // قائمة حقيقية (دول/أسماء): 4 أسطر قصيرة أو أكتر، أو من التاني وطالع بتبلّش بـ«و/إلى جانب»
+            isList = function(L) {
+                return L.every(function(x) { return wc(x.t) <= 3 }) && (L.length >= 4 || L.length >= 3 && L.slice(1).every(function(x) { return /^(و|إلى جانب|الى جانب)/.test(clean(x.t)) }))
+            };
+        // ===== أهمية الكلام (لأي سكربت): تصريحات، أرقام، كلمات قوية، أفضل/أول، اقتباس، وإلها مصدر =====
+        var joinNum = function(L0) {
+                var L = [];
+                L0.forEach(function(x) {
+                    /^[\d٠-٩][\d٠-٩,.٬٫]*[%٪]?$/.test(x.t) && L.length ? L[L.length - 1] = { a: L[L.length - 1].a, b: x.b, t: L[L.length - 1].t + " " + x.t } : L.push(x)
+                });
+                return L
+            },
+            impScore = function(L) { return impBase(L) + rnd() * 1.5 },
+            // دول/مدن/شخصيات معروفة: هدول بيستاهلوا هايلايت
+            GEO = /(السودان|الخرطوم|أم درمان|دارفور|غزة|فلسطين|الضفة|إسرائيل|تل أبيب|القدس|لبنان|بيروت|سوريا|دمشق|العراق|بغداد|إيران|طهران|اليمن|صنعاء|مصر|القاهرة|السعودية|الرياض|قطر|الدوحة|الإمارات|الأردن|تركيا|أنقرة|روسيا|موسكو|أوكرانيا|كييف|الصين|بكين|أمريكا|الولايات المتحدة|واشنطن|أوروبا|الأوروبي|بريطانيا|لندن|فرنسا|باريس|ألمانيا|برلين|فنزويلا|كاراكاس|ليبيا|تونس|الجزائر|المغرب|أفغانستان|باكستان|الهند|الكرملين|البيت الأبيض|الأمم المتحدة|الناتو|نتنياهو|ترمب|ترامب|بوتين|بايدن|زيلينسكي|أردوغان|خامنئي|حماس|حزب الله|الحوثي)/,
+            hlOK = function(L) {
+                if (!L.length || L.some(function(x) { return wc(x.t) > 4 || x.t.replace(/ـ/g, "").length > 22 })) return !1;
+                var tx = clean(L.map(function(x) { return x.t }).join(" "));
+                return impBase(L, !0) >= 1 || GEO.test(tx)
+            },
+            impBase = function(L, core) {
+                var tx = clean(L.map(function(x) { return x.t }).join(" ")), sc = 0, m2;
+                /(^|\s)(و)?(قال|قالت|أكد|أكدت|حذر|حذرت|أعلن|أعلنت|كشف|كشفت|اعتبر|اعتبرت|وصف|وصفت|أفاد|أفادت|طالب|طالبت|دعا|دعت)(\s|$)/.test(tx) && /(^|\s)(إن|أن|بأن)(\s|$)/.test(tx) && (sc += 3);
+                !core && /(الأمم المتحدة|منظمة|وزارة|الحكومة|الجيش|البيت الأبيض|الكرملين|مجلس الأمن|الاتحاد الأوروبي|الرئيس|رئيس الوزراء|اليونيسف|الصحة العالمية|برنامج الأغذية)/.test(tx) && (sc += 1);
+                /[\d٠-٩]|(^|\s)(مليون|مليار|ألف|آلاف|عشرات|مئات|نصف|ربع|ثلث|ضعف)(\s|$)/.test(tx) && (sc += 2);
+                /(^|\s)(أكبر|أخطر|أعلى|أدنى|أول|أسوأ|أكثر|أقل|الأكبر|الأخطر|الأسوأ|الأعلى|الأدنى|الأول|غير مسبوق|لأول مرة|تاريخي|تاريخية|أبرز)(\s|$)/.test(tx) && (sc += 2);
+                m2 = tx.match(/(أزمة|حرب|مقتل|قتلى|ضحايا|جوع|مجاعة|انهيار|هجوم|غارة|غارات|اتفاق|صفقة|عقوبات|تحذير|رفض|انسحاب|انشقاق|استقالة|اعتقال|إبادة|نزوح|لاجئ|تهديد|أطفال|مدني|دمار|حصار|انعدام|خطر|كارثة|كارثي|تصعيد|احتجاج|انتخابات|انقلاب|تفجير|اغتيال|إعدام)/g);
+                m2 && (sc += Math.min(3, m2.length));
+                /["«“]/.test(L.map(function(x) { return x.t }).join(" ")) && (sc += 2);
+                !core && srcOf(L) && (sc += 1);
+                return sc
+            },
+            cands = [],
+            titleCont0 = function() {
+                var p0 = paras[0], p1 = paras[1];
+                return p0 && p1 && 1 === p0.length && 1 === p1.length && wc(p0[0].t) <= 3 && wc(p1[0].t) <= 3
+            };
+        paras.forEach(function(L0, pi) {
+            if (0 === pi || 1 === pi && titleCont0()) return;
+            var L = joinNum(L0), n = L.length;
+            if (QM && /[؟?]\s*$/.test(L[n - 1].t)) return;
+            if (L.every(function(x) { return wc(x.t) <= 3 }) && n >= 4) return;
+            var best = null;
+            for (var a0 = 0; a0 < n; a0++)
+                for (var len = 1; len <= 3 && a0 + len <= n; len++) {
+                    var W = L.slice(a0, a0 + len), ww = W.reduce(function(s2, x) { return s2 + wc(x.t) }, 0);
+                    if (ww < 4 || ww > 12 || 1 === len && ww > 8) continue;
+                    var sc = impScore(W) + (ww >= 5 && ww <= 10 ? 1 : 0) + (a0 + len === n ? .5 : 0) + (len === n ? .5 : 0);
+                    (!best || sc > best.sc) && (best = { pi: pi, L: W, sc: sc, w: wOf(W[0].a) })
+                }
+            best && cands.push(best)
+        });
+        // كتافة الستراب: واحد كل ~9–13 كلمة من التعليق، وبينهم ≥6 كلمات على الأقل؛ الأهم أولاً
+        var picks = {}, picked = [], want = Math.max(2, Math.round(total / (9 + 4 * rnd()))), gapW = 6 + Math.floor(rnd() * 4);
+        cands.slice().sort(function(a, b) { return b.sc - a.sc }).forEach(function(cd) {
+            if (picked.length >= want) return;
+            if (picked.some(function(x) { return Math.abs(x.w - cd.w) < gapW + 6 })) return;
+            picked.push(cd), picks[cd.pi] = cd
+        });
+        paras.forEach(function(L0, pi) {
+            // رقم لحاله بسطر بينضم للسطر اللي قبله
+            var L = [];
+            L0.forEach(function(x) {
+                /^[\d٠-٩][\d٠-٩,.٬٫]*[%٪]?$/.test(x.t) && L.length ? L[L.length - 1] = { a: L[L.length - 1].a, b: x.b, t: L[L.length - 1].t + " " + x.t } : L.push(x)
+            });
+            var n = L.length, words = L.reduce(function(s, x) { return s + wc(x.t) }, 0),
+                first = clean(L[0].t), src = srcOf(L), before = marks.length,
+                allShort = L.every(function(x) { return wc(x.t) <= 3 });
+            // ١. سؤال
+            if (QM && /[؟?]\s*$/.test(L[n - 1].t) && words <= 12) {
+                L.forEach(function(x) { add(x.a, x.b, QM) });
+                sinceBig += words, subRun = 0;
+                return
+            }
+            // ٢. أول فقرة بالفيديو: عنوان قصير = هايلايت مقسوم، وإلا ستراب.
+            //    («أزمة خبز» ⏎⏎ «في السودان» = سطرين بفقرتين = نفس العنوان)
+            if (1 === pi && titleCont) {
+                L.forEach(function(x) { add(x.a, x.b, HS, titleG) });
+                return
+            }
+            if (0 === pi) {
+                var nx = paras[1];
+                titleCont = allShort && 1 === n && nx && 1 === nx.length && wc(nx[0].t) <= 3;
+                if (titleCont) titleG = ++grpN, add(L[0].a, L[0].b, HS, titleG);
+                else if (allShort && n <= 3) stack(L);
+                else if (n <= 3 && words <= 9 && STs.length) add(L[0].a, L[n - 1].b, STs[bigN++ % STs.length]), sinceBig = 0;
+                else add(L[0].a, L[0].b, HS);
+                return
+            }
+            // ٣. أسماء أشخاص بسطر لحالهم = Word by Word
+            var named = !1;
+            L.forEach(function(x, k) { personLine(L, k) && rnd() < .85 && (add(x.a, x.b, HP), named = !0, hlN++) });
+            // ٤. الكلام المهم (مختار مسبقاً بالأهمية) = ستراب/لاين؛ وأحياناً هايلايتات فوق بعض لو أسطره قصار
+            var pk = picks[pi];
+            if (pk && STs.length) {
+                var PL = pk.L.filter(function(x) { return !marks.some(function(mk) { return mk.end > x.a && mk.start < x.b }) });
+                if (PL.length === pk.L.length) {
+                    var prevStack = marks.length && null != marks[marks.length - 1].grp && marks[marks.length - 1].end >= (paras[pi - 1] || [{ b: 0 }]).slice(-1)[0].b - 1;
+                    if (!prevStack && PL.length >= 2 && PL.every(function(x) { return wc(x.t) <= 3 }) && hlOK(PL) && rnd() > STRAPP) stack(PL), hlN++;
+                    else add(PL[0].a, PL[PL.length - 1].b, STs[bigN++ % STs.length]);
+                    sinceBig = 0, subRun = 0;
+                    return
+                }
+            }
+            // ٤ب. (احتياط) ستراب/لاين: فقرة 2–3 أسطر، 4–9 كلمات، وصار وقتها
+            var fits = n >= 2 && n <= 3 && words >= 4 && words <= 9 && !named,
+                due = sinceBig >= EVERY + 6 || src && sinceBig >= EVERY;
+            // نفس الفقرة ممكن تطلع ستراب أو هايلايتات فوق بعض (لو أسطرها قصار) — حسب الضغطة
+            if (fits && due && !attrib.test(first) && L.every(function(x) { return wc(x.t) <= 3 }) && hlOK(L) && rnd() > STRAPP) {
+                stack(L);
+                sinceBig = 0, subRun = 0, hlN++;
+                return
+            }
+            if (fits && due && STs.length && !attrib.test(first)) {
+                add(L[0].a, L[n - 1].b, STs[bigN++ % STs.length]);
+                sinceBig = 0, subRun = 0;
+                return
+            }
+            // فقرة طويلة إلها مصدر وصار وقتها: الستراب على آخر سطرين
+            if (!named && n >= 4 && due && STs.length) {
+                var tail = L.slice(-2), tw = tail.reduce(function(s, x) { return s + wc(x.t) }, 0);
+                if (tw >= 4 && tw <= 9) {
+                    add(tail[0].a, tail[1].b, STs[bigN++ % STs.length]);
+                    sinceBig = 0, subRun = 0;
+                    return
+                }
+            }
+            // ٥. قائمة أسطر قصيرة (دول/أسماء) = هايلايت لكل سطر
+            if (!named && isList(L)) {
+                stack(L);
+                sinceBig += words, subRun = 0, hlN += n;
+                return
+            }
+            // ٦. سطرين قصار = هايلايت مقسوم (الجزء التاني بيطلع بعده)
+            if (!named && allShort && (2 === n || 3 === n) && subRun >= 1 && hlOK(L) && rnd() < .85) {
+                stack(L);
+                sinceBig += words, subRun = 0, hlN++;
+                return
+            }
+            // ٧. سبتايتل؛ وبعد فقرتين سبتايتل ورا بعض منبرز سطر قصير (2–3 كلمات) بآخر الفقرة
+            sinceBig += words;
+            if (marks.length > before) return void(subRun = 0);
+            subRun++;
+            if (subRun >= 2 && n >= 2 && rnd() < TAILP) {
+                var lt = L[n - 1], k2 = wc(lt.t);
+                k2 >= 1 && k2 <= 3 && hlOK([lt]) && !/^(و)?(في|من|على|إلى|عن|مع)$/.test(clean(lt.t)) && (add(lt.a, lt.b, HS), subRun = 0, hlN++)
+            }
+        });
+        // آخر الفيديو ما بيخلص بسبتايتل عادي: جمل قصيرة = هايلايت، وإلا ستراب
+        if (paras.length) {
+            var LP = joinNum(paras[paras.length - 1]),
+                cov = function(x) { return marks.concat(c.marks).some(function(mk) { return mk.end > x.a && mk.start < x.b }) },
+                tl = [];
+            for (var kk = LP.length - 1; kk >= 0 && !cov(LP[kk]) && tl.length < 3; kk--) tl.unshift(LP[kk]);
+            if (tl.length && !cov(LP[LP.length - 1])) {
+                if (tl.length <= 2 && tl.every(function(x) { return wc(x.t) <= 3 && x.t.replace(/ـ/g, "").length <= 22 })) stack(tl);
+                else if (STs.length) {
+                    for (; tl.length > 1 && tl.reduce(function(s2, x) { return s2 + wc(x.t) }, 0) > 12;) tl.shift();
+                    add(tl[0].a, tl[tl.length - 1].b, STs[bigN++ % STs.length])
+                } else stack(tl.slice(-2))
+            }
+        }
+        marks.forEach(function(x) { c.marks.push(x) }), c.marks.sort(function(a, b) { return a.start - b.start }), h("sb.marks", c.marks);
+        try { R(), G(), it() } catch (x) {}
+        return marks.length
+    }
+
     function autoMarks() {
-        return /\n\s*\n/.test(c.text || "") ? Zt() : Yt()
+        return /\n\s*\n/.test(c.text || "") ? Zt2() : Yt()
     }
 
     function Yt() {
@@ -4436,7 +5108,11 @@
         }, i("magic").onclick = async function() {
             if (c.busy) return void f("في عملية شغّالة، استنى تخلص.", "w");
             try {
+                var fresh = i("view-vg") && i("view-vg").classList.contains("vg-simple");
+                // كل ضغطة بالواجهة المبسّطة: نشيل شغل المرة الماضية (والصوت بينشال وبيرجع ينزل مع المطابقة) ومنبني من الصفر
+                fresh && (await clearBuilt(), c.built = null, c.times = null);
                 if ((!c.times || i("o-novo") && i("o-novo").checked) && await rt(), !c.times) return void f("ما في توقيت للكلمات بعد المطابقة، فما نزّلت شي. شوف الرسائل اللي فوق.", "e");
+                fresh && (c.marks = [], h("sb.marks", c.marks));
                 if (lt().length) f("في " + lt().length + " موقرت معلّمة من قبل، رح أستخدمها.", "ok");
                 else try {
                     var t = autoMarks();
@@ -4444,10 +5120,13 @@
                 } catch (err) {
                     f("تعذّر تحليل النص تلقائياً: " + (err && err.message || err) + " — رح أنزّل السبتايتل بدون موقرتات.", "e"), console.error(err)
                 }
-                c.extrasDone = !1, f("جاري التنزيل على التايم لاين…", "ok"), await yt(async function() {
-                    if (!await dt(!1)) return void f("ما قدرت أنزّل السبتايتل (شوف الرسالة اللي فوق).", "e");
-                    (lt().length || c.sources.length || c.guests.length) && await ht()
-                })
+                c.extrasDone = !1, c.layout = null, c.useLayout = !0, c.mgPlaced = null, f("جاري التنزيل على التايم لاين…", "ok");
+                try {
+                    await yt(async function() {
+                        if (!await dt(!1)) return void f("ما قدرت أنزّل السبتايتل (شوف الرسالة اللي فوق).", "e");
+                        (lt().length || c.sources.length || c.guests.length) && await ht()
+                    })
+                } finally { c.useLayout = !1 }
             } catch (err) {
                 f("خطأ أثناء التنفيذ التلقائي: " + (err && err.message || err), "e"), console.error(err)
             }
@@ -4639,6 +5318,347 @@
                 } else f("أضف موقرت هايلايت أولاً (اسمه يحتوي Highlight).", "w")
             }), T(), j())
         }(), et(), q(!0);
+    // ================= القصة القصيرة (بدل الريل) =================
+    // سكربت بدون تعليق صوتي: النصوص بموقرتات Text Strap v.3 / Text Line v.1 (بالتناوب) و AJ_Highlight 01 UP (المقاطع الفرعية)،
+    // والمصدر بموقرت المصدر تبع الفيديوغراف. الفيديو من مجلد الوكالات مقصوص حسب التايم كود.
+    var ST = { rows: [], files: [], title: [] },
+        ST_MEDIA = /\.(mp4|mov|mxf|m4v|avi|mkv|webm|mts)$/i,
+        ST_ROLE = { strap: "ستراب", line: "تكست لاين", hl: "هايلايت" };
+
+    function sbStoryLoad() {
+        return window.SubStory ? Promise.resolve() : new Promise(function(res) {
+            var sc = document.createElement("script");
+            sc.src = "js/story.js", sc.onload = sc.onerror = function() { res() }, document.head.appendChild(sc)
+        })
+    }
+
+    // المسار ممكن ينلصق كرابط file:///…%20… أو بين علامات تنصيص
+    function sbStoryDir(v) {
+        v = String(v || "").trim().replace(/^["'«]+|["'»]+$/g, "");
+        if (/^file:\/\//i.test(v)) {
+            v = v.replace(/^file:\/\/(localhost)?/i, "");
+            try { v = decodeURIComponent(v) } catch (x) {}
+            "win32" === process.platform && /^\/[a-zA-Z]:/.test(v) && (v = v.slice(1))
+        }
+        return v.length > 1 ? v.replace(/[\/\\]+$/, "") : v
+    }
+
+    // تعديلات المستخدم بالجدول (النوع، الملف، المدة…) محفوظة حسب نص السطر
+    function sbStoryEdits() { try { return JSON.parse(p("sb.story.edits", "{}")) || {} } catch (x) { return {} } }
+    function sbStoryKey(rw) { return rw.block + "|" + rw.orig }
+    function sbStorySave(rw, f2) {
+        var E = sbStoryEdits(), k = sbStoryKey(rw);
+        E[k] = E[k] || {}, E[k][f2] = "lines" === f2 ? rw.lines : rw[f2], h("sb.story.edits", E)
+    }
+
+    function sbStoryFiles(dir) {
+        var out = [];
+        if (!dir) return out;
+        (function walk(d, depth) {
+            var ls = [];
+            try { ls = e.readdirSync(d) } catch (x) { return }
+            ls.forEach(function(nm) {
+                if (/^\./.test(nm)) return;
+                var fp = r.join(d, nm), stt;
+                try { stt = e.statSync(fp) } catch (x) { return }
+                stt.isDirectory() ? depth < 3 && walk(fp, depth + 1) : ST_MEDIA.test(nm) && out.push({ path: fp, name: nm, size: stt.size, mt: stt.mtimeMs })
+            })
+        })(dir, 0);
+        return out.sort(function(a, b) { return a.name.localeCompare(b.name) })
+    }
+
+    function sbStoryMatch(row, urlNo) {
+        var keys = (row.keys || []).map(function(k) { return String(k).toLowerCase() }).filter(function(k) { return k.length >= 5 });
+        var hit = ST.files.filter(function(f) {
+            var nm = f.name.toLowerCase();
+            return keys.some(function(k) { return nm.indexOf(k) > -1 })
+        });
+        // ملفات مسمّاة بترتيب الرابط بالسكربت (01_…)
+        !hit.length && urlNo && (hit = ST.files.filter(function(f) { return parseInt(f.name, 10) === urlNo && /^\d{1,3}[\s_.\-]/.test(f.name) }));
+        return hit.length ? hit.sort(function(a, b) { return b.size - a.size })[0].path : ""
+    }
+
+    // نوع الملف حسب اسمه (متل ما بتسمّيه كل وكالة)
+    function sbStoryFileAgency(nm) {
+        return /RTRW|_L(WD|VA)\d|reuters/i.test(nm) ? "reuters" : /^AFP_|afp/i.test(nm) ? "afp" : /shutterstock/i.test(nm) ? "sstk" : /^AP|_AP_/i.test(nm) ? "ap" : ""
+    }
+    // روابط ما إلها ملف بالاسم: إذا عدد ملفات نفس الوكالة الفاضية = عدد روابطها، منقترح الربط حسب ترتيب التنزيل
+    // (أول رابط بالسكربت ↔ أول ملف نزل). اقتراح بس — ما بيدخل البناء قبل ما المستخدم يعتمده.
+    function sbStorySuggest() {
+        ST.rows.forEach(function(rw) { rw.suggested && (rw.file = "", rw.suggested = !1) });
+        var used = {};
+        ST.rows.forEach(function(rw) { rw.file && (used[rw.file] = 1) });
+        var byAg = {};
+        ST.rows.forEach(function(rw) {
+            if (rw.file || !rw.url || rw.fileManual) return;
+            var g = byAg[rw.agency] = byAg[rw.agency] || { urls: [] };
+            g.urls.indexOf(rw.url) < 0 && g.urls.push(rw.url)
+        });
+        var conf = {};
+        try { conf = JSON.parse(p("sb.story.sugok", "{}")) || {} } catch (x) {}
+        Object.keys(byAg).forEach(function(ag) {
+            var g = byAg[ag], free = ST.files.filter(function(f) { return !used[f.path] && sbStoryFileAgency(f.name) === ag }).sort(function(a, b) { return a.mt - b.mt });
+            if (!g.urls.length || free.length !== g.urls.length) return;
+            g.urls.forEach(function(u, k) {
+                ST.rows.forEach(function(rw) { rw.url === u && !rw.file && (rw.file = free[k].path, rw.suggested = conf[u] !== free[k].path) })
+            })
+        })
+    }
+
+    function sbStoryFmt(s) {
+        if (s == null || isNaN(s)) return "";
+        s = Math.round(s);
+        return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + s % 60
+    }
+
+    function sbStoryTc(v) {
+        v = String(v || "").trim().replace(/[٠-٩]/g, function(c) { return c.charCodeAt(0) - 1632 });
+        if (!v) return null;
+        var p = v.split(":").map(Number);
+        if (p.some(isNaN)) return null;
+        for (var s = 0, k = 0; k < p.length; k++) s = 60 * s + p[k];
+        return s
+    }
+
+    function sbStoryParse() {
+        var txt = i("st-text").value;
+        h("sb.story.text", txt);
+        if (!window.SubStory || !txt.trim()) return ST.rows = [], void sbStoryRender();
+        var P = SubStory.parse(txt), urlNo = {}, n = 0;
+        P.blocks.forEach(function(b) { b.segs.forEach(function(s) { s.url && (urlNo[s.url] || (urlNo[s.url] = ++n)) }) });
+        ST.title = P.title;
+        ST.rows = [];
+        P.segs.forEach(function(s) {
+            // نص طويل ما بيساعه موقرت واحد → صفّين (لقطتين من نفس الفيديو ورا بعض)
+            // تعديل النوع من المستخدم (محفوظ على النص الكامل) بينطبق قبل قرار التقسيم
+            var edS = sbStoryEdits()[s.block + "|" + s.text] || {}, role0 = edS.role || s.role;
+            var parts = SubStory.needSplit(role0, s.lines) ? SubStory.splitHalves(s.lines) : [s.lines], tcAcc = s.tc;
+            parts.forEach(function(pl, pi) {
+                var txt = pl.join(" "), row = {
+                    block: s.block, sub: s.sub, part: parts.length > 1 ? pi + 1 : 0, role: role0, src: s.src, url: s.url, keys: s.keys, agency: s.agency,
+                    tc: pi && null != tcAcc ? tcAcc : 0 === pi ? s.tc : null, brk: !pi && !!s.brk,
+                    lines: "hl" === role0 ? SubStory.hlLines(pl) : SubStory.strapLines(pl), dur: SubStory.readSec(txt)
+                };
+                null != tcAcc && (tcAcc = (pi ? tcAcc : s.tc) + row.dur);
+                row.urlNo = urlNo[s.url], row.orig = txt, row.file = sbStoryMatch(row, row.urlNo);
+                var ed = sbStoryEdits()[sbStoryKey(row)];
+                ed && Object.keys(ed).forEach(function(k) { "file" === k ? ed.file && ST.files.some(function(f) { return f.path === ed.file }) && (row.file = ed.file, row.fileManual = !0) : row[k] = ed[k] });
+                // تغيير النوع لهايلايت/ستراب بعدين: الأسطر بتنعاد حسب الموقرت
+                ST.rows.push(row)
+            })
+        });
+        sbStorySuggest(), sbStoryRender()
+    }
+
+    function sbStoryRescan() {
+        var dir = sbStoryDir(i("st-dir").value);
+        i("st-dir").value = dir, h("sb.story.dir", dir), ST.files = sbStoryFiles(dir);
+        !ST.files.length && dir && f(e.existsSync(dir) ? "ما في فيديوهات بالمجلد: " + dir : "المجلد مش موجود: " + dir, "w");
+        sbStoryParse()
+    }
+
+    function sbStoryRender() {
+        var box = i("st-table"), sum = i("st-sum");
+        if (!box) return;
+        var esc = function(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;") };
+        if (!ST.rows.length) return box.innerHTML = "", void(sum.textContent = "");
+        var tot = 0, miss = 0;
+        ST.rows.forEach(function(rw) { tot += rw.dur, rw.file || miss++ });
+        var nSug = ST.rows.filter(function(rw) { return rw.suggested }).length;
+        sum.textContent = ST.rows.length + " نص · المدة ≈ " + sbStoryFmt(tot) + (ST.title.length ? " · عنوان الثمبنيل: " + ST.title.join(" ") : "") + (miss ? " · " + miss + " بدون ملف فيديو" : " · كل النصوص إلها فيديو");
+        var fopts = function(sel) {
+            return '<option value="">— بدون فيديو —</option>' + ST.files.map(function(f) { return '<option value="' + esc(f.path) + '"' + (f.path === sel ? " selected" : "") + ">" + esc(f.name) + "</option>" }).join("")
+        };
+        if (nSug) {
+            var sb2 = document.createElement("div");
+            sb2.style.cssText = "margin:4px 0;color:#4ea3ff", sb2.textContent = nSug + " ملف مقترح حسب ترتيب التنزيل (ما في رقم بالاسم يربطه بالرابط) — تأكد منهم ";
+            var ok2 = document.createElement("button");
+            ok2.type = "button", ok2.textContent = "✔️ اعتمد الاقتراحات", ok2.onclick = function() {
+                var conf = {};
+                try { conf = JSON.parse(p("sb.story.sugok", "{}")) || {} } catch (x) {}
+                ST.rows.forEach(function(rw) { rw.suggested && (conf[rw.url] = rw.file, rw.suggested = !1) }), h("sb.story.sugok", conf), sbStoryRender()
+            }, sb2.appendChild(ok2), sum.appendChild(sb2)
+        }
+        box.innerHTML = '<table class="st-tbl" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th>#</th><th>الموقرت</th><th>النص</th><th>المصدر</th><th>الفيديو</th><th>من</th><th>المدة</th></tr></thead><tbody>' + ST.rows.map(function(rw, k) {
+            return '<tr data-k="' + k + '" style="border-top:1px solid #444;vertical-align:top"><td class="muted">' + (rw.brk ? '<div title="فلاش الانتقال (فاصل) قبل هالنص">⚡</div>' : "") + rw.block + (rw.sub ? "." + rw.sub : "") + (rw.part ? "<br>ج" + rw.part : "") + '</td><td><select data-f="role">' + ["strap", "line", "hl"].map(function(o) { return '<option value="' + o + '"' + (o === rw.role ? " selected" : "") + ">" + ST_ROLE[o] + "</option>" }).join("") + '</select></td><td><textarea data-f="lines" dir="rtl" rows="' + Math.max(1, rw.lines.length) + '" style="width:100%;min-width:150px">' + esc(rw.lines.join("\n")) + '</textarea></td><td><input data-f="src" dir="auto" style="width:80px" value="' + esc(rw.src) + '"></td><td><select data-f="file" style="max-width:150px' + (rw.suggested ? ";border:1px dashed #4ea3ff" : rw.file ? "" : ";border-color:#e0a000") + '">' + fopts(rw.file) + "</select>" + (rw.suggested ? '<div style="font-size:10px;color:#4ea3ff">مقترح حسب ترتيب التنزيل</div>' : "") + (rw.url ? '<div class="muted" style="font-size:10px">' + esc(rw.agency) + ("afp" === rw.agency ? " (+7ث مقدمة)" : "") + "</div>" : "") + '</td><td><input data-f="tc" dir="ltr" style="width:44px" placeholder="أي" value="' + esc(sbStoryFmt(rw.tc)) + '"></td><td><input data-f="dur" type="number" step="0.1" min="1" dir="ltr" style="width:48px" value="' + rw.dur + '"></td></tr>'
+        }).join("") + "</tbody></table>";
+        box.querySelectorAll("[data-f]").forEach(function(el) {
+            el.onchange = function() {
+                var rw = ST.rows[+el.closest("tr").getAttribute("data-k")], f2 = el.getAttribute("data-f");
+                "lines" === f2 ? rw.lines = el.value.split(/\n/).map(function(s) { return s.trim() }).filter(Boolean) : "dur" === f2 ? rw.dur = Math.max(1, parseFloat(el.value) || rw.dur) : "tc" === f2 ? rw.tc = sbStoryTc(el.value) : "file" === f2 ? (rw.file = el.value, rw.fileManual = !0) : rw[f2] = el.value;
+                "role" === f2 && (rw.lines = "hl" === rw.role ? SubStory.hlLines(rw.lines) : SubStory.strapLines(rw.lines), sbStorySave(rw, "lines"));
+                "file" === f2 && (rw.suggested = !1);
+                sbStorySave(rw, f2);
+                // نفس الرابط مكرر: نفس الملف لكل مقاطعه
+                "file" === f2 && rw.url && ST.rows.forEach(function(o) { o !== rw && o.url === rw.url && (o.file = rw.file, o.fileManual = !0, sbStorySave(o, "file")) });
+                "file" !== f2 && "lines" !== f2 && "src" !== f2 || sbStoryRender(), "dur" === f2 && sbStoryRender()
+            }
+        })
+    }
+
+    // ===== تنزيل الناقص من الوكالات: بنفتح كل رابط بكروم (المستخدم مسجّل دخوله)، هو بيكبس Download،
+    // ونحن بنلقط الملف الجديد من مجلد التنزيلات، بنحط مفتاح الرابط باسمه وبننقله لمجلد القصة — هيك الربط أكيد مش تخمين.
+    var STD = { on: !1, q: [], cur: null, timer: null, snap: {}, at: 0 };
+    function sbStoryDlDir() { return sbStoryDir(p("sb.story.dldir", "") || r.join(n.homedir(), "Downloads")) }
+    function sbStoryDlList() {
+        var d = sbStoryDlDir(), out = [];
+        try {
+            e.readdirSync(d).forEach(function(nm) {
+                if (/^\./.test(nm)) return;
+                try { var st2 = e.statSync(r.join(d, nm)); st2.isFile() && out.push({ p: r.join(d, nm), f: nm, size: st2.size, mt: st2.mtimeMs }) } catch (x) {}
+            })
+        } catch (x) {}
+        return out
+    }
+    function sbStoryDlUi(t, kind) {
+        var el = i("st-dl");
+        el && (el.style.display = t ? "flex" : "none", el.querySelector(".t").textContent = t || "", el.querySelector(".t").className = "t " + (kind || ""))
+    }
+    function sbStoryDlStop(msg) {
+        STD.timer && clearInterval(STD.timer), STD.timer = null, STD.on = !1, STD.cur = null, sbStoryDlUi(msg || ""), msg && f(msg, "ok")
+    }
+    function sbStoryMove(src, dst) {
+        try { e.renameSync(src, dst) } catch (x) {
+            if ("EXDEV" !== x.code) throw x;
+            e.copyFileSync(src, dst), e.unlinkSync(src)
+        }
+    }
+    function sbStoryDlNext() {
+        if (!STD.on) return;
+        var it = STD.q.shift();
+        if (!it) return sbStoryDlStop("خلص تنزيل خامات الوكالات."), void sbStoryRescan();
+        STD.cur = it, STD.snap = {}, STD.at = Date.now();
+        sbStoryDlList().forEach(function(x) { STD.snap[x.p] = x.size + ":" + x.mt });
+        sbStoryDlUi("(" + it.n + "/" + STD.total + ") فتحت رابط البلوك " + it.label + " بكروم — اكبس Download، وأنا بلقط الملف لحالي…");
+        if ("win32" === process.platform) a.exec('start "" chrome "' + it.url.replace(/"/g, "") + '"', function(x) { x && Ct(it.url) });
+        else a.execFile("open", ["-a", "Google Chrome", it.url], function(x) { x && Ct(it.url) });
+        STD.timer && clearInterval(STD.timer), STD.timer = setInterval(sbStoryDlPoll, 1e3)
+    }
+    function sbStoryDlPoll() {
+        var it = STD.cur;
+        if (!it) return;
+        var files = sbStoryDlList(), busy = files.some(function(x) { return /\.(crdownload|download|part|tmp|partial)$/i.test(x.f) && x.mt >= STD.at - 2e3 });
+        var fresh = files.filter(function(x) { return ST_MEDIA.test(x.f) && STD.snap[x.p] !== x.size + ":" + x.mt && x.mt >= STD.at - 2e3 }).sort(function(x, y) { return y.mt - x.mt })[0];
+        if (!fresh || busy) return;
+        // ننطر الحجم يثبت ثانيتين
+        if (it.last !== fresh.p + ":" + fresh.size) return void(it.last = fresh.p + ":" + fresh.size, it.stable = 0);
+        if (++it.stable < 2) return;
+        clearInterval(STD.timer), STD.timer = null;
+        try {
+            var dir = sbStoryDir(i("st-dir").value);
+            e.existsSync(dir) || e.mkdirSync(dir, { recursive: !0 });
+            var base = ("0" + it.n).slice(-2) + "_" + (it.key || "clip") + "__" + fresh.f, dst = r.join(dir, base);
+            sbStoryMove(fresh.p, dst), f("البلوك " + it.label + ": " + fresh.f + " ← " + base, "ok");
+            ST.files = sbStoryFiles(dir), ST.rows.forEach(function(rw) { rw.url === it.url && (rw.file = dst, rw.fileManual = !0, rw.suggested = !1, sbStorySave(rw, "file")) }), sbStoryRender()
+        } catch (x) { f("ما قدرت أنقل الملف: " + x, "e") }
+        sbStoryDlNext()
+    }
+    function sbStoryDlStart() {
+        if (STD.on) return;
+        var dir = sbStoryDir(i("st-dir").value);
+        if (!dir) return void f("اختار مجلد فيديوهات القصة أول (الملفات بتنحط فيه).", "w");
+        var seen = {}, q = [];
+        ST.rows.forEach(function(rw) {
+            if (!rw.url || seen[rw.url] || rw.file && !rw.suggested) return;
+            seen[rw.url] = 1, q.push({ url: rw.url, key: (rw.keys || [])[0] || "", label: rw.block + (rw.sub ? "." + rw.sub : ""), n: rw.urlNo || q.length + 1 })
+        });
+        if (!q.length) return void f("كل الروابط إلها ملفات — ما في شي ناقص.", "ok");
+        STD.on = !0, STD.q = q, STD.total = q.length, f("رح أفتح " + q.length + " رابط واحد ورا التاني. التنزيلات من: " + sbStoryDlDir()), sbStoryDlNext()
+    }
+
+    async function sbStoryTplPopulate() {
+        var sel = i("st-tpl");
+        if (!sel) return;
+        var res = await m("sb_listSequences");
+        if (!res || !res.ok) return;
+        sel.innerHTML = "", res.list.forEach(function(s) {
+            var o = document.createElement("option");
+            o.value = s.id, o.textContent = s.name, sel.appendChild(o)
+        });
+        var saved = p("sb.story.tpl", ""),
+            by = function(re) { return res.list.filter(function(s) { return re.test(String(s.name).trim()) })[0] },
+            mt = res.list.filter(function(s) { return s.name === saved })[0] || by(/^فيديو\s*غراف$/) || by(/فيديو\s*غراف|videograph/i);
+        mt && (sel.value = mt.id), sel.onchange = function() {
+            var s = res.list.filter(function(s) { return s.id === sel.value })[0];
+            s && h("sb.story.tpl", s.name)
+        }
+    }
+
+    async function sbStoryBuild() {
+        if (c.busy) return;
+        if (!ST.rows.length) return void f("الصق سكربت القصة القصيرة أولاً.", "w");
+        var tplId = i("st-tpl").value;
+        if (!tplId) return void f("اختر سيكونس الفيديوغراف (القالب).", "w");
+        if (ST.rows.some(function(rw) { return rw.suggested })) return void f("في ملفات مقترحة حسب ترتيب التنزيل (بالأزرق) — اعتمدها بزر «✔️ اعتمد الاقتراحات» أو اختار الملف الصح لكل واحد، وبعدين ابنِ.", "w");
+        c.busy = !0, i("st-build").disabled = !0;
+        try {
+            var name = (ST.title.length ? ST.title.slice(-2).join(" ") : "قصة قصيرة").replace(/\.\.+/g, " ").trim();
+            f("بنسخ سيكونس «" + i("st-tpl").selectedOptions[0].textContent + "»…");
+            var cl = await m("sb_cloneSequence", tplId, name, null);
+            if (!cl.ok) return void f("ما قدرت أنسخ السيكونس: " + cl.error, "e");
+            f("السيكونس الجديد: " + cl.name, "ok");
+            var inf = await m("sb_info"), fps = inf && inf.ok && inf.fps || 25, fr = function(x) { return Math.round(x * fps) / fps }, t = 0;
+            var segs = ST.rows.map(function(rw) {
+                var t0 = fr(t), t1 = fr(t + rw.dur);
+                return t = t1, { t0: t0, t1: t1, role: rw.role, lines: rw.lines, file: rw.file || "", vin: rw.tc, offset: "afp" === rw.agency ? 7 : 0, src: (rw.src || "").trim(), brk: !!rw.brk }
+            });
+            var lib = {}, srcE = w(p("sb.srcmg", ""));
+            [["strap", /text\s*strap\s*v?\.?\s*3/i, /text\s*strap/i], ["line", /text\s*line\s*v?\.?\s*1/i, /text\s*line/i], ["hl", /highlight\s*0?1\s*up/i, /highlight\s*0?1/i]].forEach(function(z) {
+                var en = Wt(z[1]) || Wt(z[2]);
+                en && en.file && (lib[z[0]] = en.file)
+            });
+            if (srcE && srcE.file) {
+                var mn = A(srcE, 1);
+                srcE.menus.forEach(function(mu, k) {
+                    srcE.pick && null != srcE.pick[k] || mu.options.forEach(function(o, j) { /^\s*source\s*$|مصدر/i.test(o) && !/colou?r|لون/i.test(mu.label || "") && (mn[k] = j) })
+                });
+                lib.src = { path: srcE.file, menus: mn, menuNames: srcE.menus.map(function(x) { return x.label }), textNames: srcE.texts.map(function(x) { return x.label }) }
+            } else segs.some(function(s) { return s.src }) && f("في مصادر بالسكربت بس ما اخترت موقرت المصدر من «قوالب السكربت» بالفيديوغراف — ما رح ينزل المصدر.", "w");
+            f("بنزّل " + segs.length + " نص والفيديوهات…");
+            var res = await m("sb_storyBuild", { seqId: cl.id, vTrack: 1, bin: "قصة قصيرة - " + cl.name, segs: segs, lib: lib });
+            if (!res.ok) return void f("فشل البناء: " + res.error, "e");
+            (res.log || []).forEach(function(x) { f(x) });
+            var bad = 0;
+            res.placed.forEach(function(pr, k) {
+                var rw = ST.rows[k], s = segs[k], tag = rw.block + (rw.sub ? "." + rw.sub : "") + " " + ST_ROLE[rw.role] + " (" + sbStoryFmt(s.t0) + "): ";
+                pr.mg && "ok" !== pr.mg && (bad++, f(tag + pr.mg, "e"));
+                pr.video && f(tag + pr.video, "w");
+                s.file ? pr.short && f(tag + "الفيديو خلص بعد " + (Math.round((pr.vout - pr.vin) * 10) / 10) + "ث — ضل " + (Math.round((s.t1 - s.t0 - (pr.vout - pr.vin)) * 10) / 10) + "ث فاضية تعبّيها إنت.", "w") : f(tag + "ما في فيديو — المكان فاضي.", "w");
+                s.src && pr.src && !/^ok/.test(pr.src) && f(tag + "المصدر: " + pr.src, "w");
+                pr.flash && f(tag + (/^ok/.test(pr.flash) ? "حطيت فلاش الانتقال (فاصل) قبله." : "الفاصل: " + pr.flash), /^ok/.test(pr.flash) ? "ok" : "w")
+            });
+            f("خلصت القصة القصيرة: " + segs.length + " نص، المدة " + sbStoryFmt(res.end) + (bad ? " — في " + bad + " نص بدها تحقق." : "."), bad ? "w" : "ok");
+            try { window.__sbHit = "story" } catch (x) {}
+        } catch (er) {
+            f("خطأ: " + er, "e")
+        } finally {
+            c.busy = !1, i("st-build").disabled = !1
+        }
+    }
+
+    function sbStoryInit() {
+        var v = i("view-reel"), btn = document.querySelector('#modes button[data-mode="reel"]');
+        btn && (btn.textContent = "قصة قصيرة");
+        if (!v || i("st-text")) return;
+        v.classList.remove("soon"), v.innerHTML = '<h2>قصة قصيرة</h2><p class="muted" style="margin-top:0">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" style="width:100%" placeholder="الصق سكربت القصة القصيرة هون (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">القالب</label><select id="st-tpl" style="flex:1"></select><button type="button" id="st-tpl-r" title="تحديث">⟳</button></div><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">مجلد فيديوهات الوكالات</label><input id="st-dir" dir="ltr" style="flex:1" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b">📁 اختر</button><button type="button" id="st-dir-r" title="إعادة فحص المجلد">⟳</button></div><div style="display:flex;gap:6px;align-items:center;margin:6px 0"><button type="button" id="st-dlgo">⬇️ نزّل الناقص من الوكالات</button><span class="muted" style="font-size:11px">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" style="display:none;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px solid #4ea3ff;border-radius:6px"><span class="t" style="flex:1"></span><button type="button" id="st-dlskip">⏭️ تخطّي</button><button type="button" id="st-dlstop">⏹️ وقف</button></div><div id="st-sum" class="muted" style="margin:4px 0"></div><div id="st-table" style="overflow:auto;max-height:420px"></div><div style="display:flex;gap:6px;margin-top:8px"><button type="button" id="st-build" class="primary">🎬 ابنِ القصة</button><button type="button" id="st-clear">🗑️ حذف النصوص</button></div>';
+        i("st-text").value = p("sb.story.text", ""), i("st-dir").value = p("sb.story.dir", "");
+        var tmr = null;
+        i("st-text").oninput = function() { clearTimeout(tmr), tmr = setTimeout(sbStoryParse, 300) };
+        i("st-dir").onchange = sbStoryRescan, i("st-dir-r").onclick = sbStoryRescan;
+        i("st-dir-b").onclick = function() {
+            var rr = window.cep.fs.showOpenDialog(!1, !0, "مجلد فيديوهات الوكالات", i("st-dir").value || "");
+            rr && rr.data && rr.data.length && (i("st-dir").value = rr.data[0], sbStoryRescan())
+        };
+        i("st-tpl-r").onclick = sbStoryTplPopulate, i("st-build").onclick = sbStoryBuild;
+        i("st-dlgo").onclick = sbStoryDlStart, i("st-dlstop").onclick = function() { sbStoryDlStop("وقفت التنزيل.") }, i("st-dlskip").onclick = function() { STD.cur && f("تخطّيت البلوك " + STD.cur.label, "w"), STD.timer && clearInterval(STD.timer), sbStoryDlNext() };
+        i("st-clear").onclick = function() {
+            i("st-text").value = "", h("sb.story.text", ""), h("sb.story.edits", "{}"), h("sb.story.sugok", "{}"), ST.rows = [], ST.title = [], sbStoryRender(), i("log") && (i("log").innerHTML = "")
+        };
+        sbStoryLoad().then(function() { i("st-dir").value = sbStoryDir(i("st-dir").value), ST.files = sbStoryFiles(i("st-dir").value), sbStoryParse() });
+        sbStoryTplPopulate()
+    }
+    try { sbStoryInit() } catch (x) {}
+
     var te = ["vg", "reel", "raw", "quote"];
 
     function ee(t) {
@@ -4657,6 +5677,9 @@
         } catch (t) {}
         if ("quote" === t) try {
             sbQuoteTplPopulate()
+        } catch (t) {}
+        if ("reel" === t) try {
+            sbStoryInit(), sbStoryTplPopulate()
         } catch (t) {}
     }
     i("modes") || setTimeout(function() {
@@ -4771,7 +5794,8 @@
         var t = new Date;
         return t.getDate() + " " + ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"][t.getMonth()] + " " + t.getFullYear()
     }
-    var fe = /^(في|من|إلى|الى|على|عن|مع|بين|حتى|لدى|عند|ب|ل|ك|و|أن|ان|أنه|لـ)$/;
+    // كلمات ما بتنفع آخر السطر (حرف جر، نفي «لا/لن/لم»، «قد»، «كل»، «الذي»…) — لازم تنزل مع اللي بعدها
+    var fe = /^(في|من|إلى|الى|على|عن|مع|بين|حتى|لدى|عند|ب|ل|ك|و|أن|ان|أنه|لـ|لا|ولا|لن|لم|قد|كل|هل|يا|الذي|التي|الذين)$/;
 
     function me(t, e, maxLines) {
         maxLines = maxLines || 3;
@@ -5378,7 +6402,7 @@
             // محسوبة هون، قبل أي خطوة ممكن تفشل (زي تجهيز أداة yt-dlp)، عشان زر
             // «ارفع الفيديو من جهازك» بنافذة الفشل يضل شغّال حتى لو صار الفشل
             // بدري جداً قبل ما توصل منطق التنزيل الفعلي أصلاً.
-            var x = Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]);
+            var x = ffFind();
             l && !x && (l = !1);
 
             async function onManualPick(filePath) {
@@ -5395,6 +6419,7 @@
                         var um = JSON.parse(p("sb.dlmap.manual", "{}")) || {}
                     } catch (e9) { um = {} }
                     um[u] = !0, h("sb.dlmap.manual", JSON.stringify(um));
+                    if (t.onPicked) return a("✓ تم حفظ الملف", "ok"), void t.onPicked(fp);
                     a("✓ تم حفظ الملف — أُكمل البناء تلقائياً الآن…", "ok");
                     f("حُفظ الفيديو اللي رفعته يدوياً، وأُكمل البناء تلقائياً على التايم لاين الآن.", "ok");
                     // نكمل البناء تلقائياً بدل ما نطلب من المستخدم يضغط الزر مرة ثانية — على نفس
@@ -5499,7 +6524,9 @@
             var k = l ? "-" + Math.round(s) + "s-" + Math.round(toSec) + "s" : "",
                 y = Math.max(1, t.pi || 1),
                 E = ["--playlist-items", String(y), "--no-warnings", "-o", r.join(b, "%(title).50B-%(id)s" + (y > 1 ? "-" + y : "") + k + ".%(ext)s"), "--print", "after_move:filepath"];
-            E = Bt(x).concat(E), l && (E = ["--download-sections", "*" + s + "-" + toSec, "--force-keyframes-at-cuts"].concat(E));
+            E = Bt(x).concat(E);
+            var wantCut = l, Efull = E.map(function(z) { return z.replace(k + ".%(ext)s", ".%(ext)s") });
+            l && (E = ["--download-sections", "*" + s + "-" + toSec, "--force-keyframes-at-cuts"].concat(E));
             var plat2 = sbPlatformName(t.url);
             var S = It(t.url),
                 C = null,
@@ -5523,6 +6550,17 @@
                             M.push("بعد التحديث: " + String(t.message).slice(0, 120))
                         }
                     }
+                }
+            }
+            // القص فشل (غالباً المدى أطول من الفيديو، أو ffmpeg ما قدر يقص) — منزّل الفيديو كامل ومنطبّق المدى بالتايم لاين
+            if (null == C && l && /ffmpeg|download-sections|section/i.test(M.join(" "))) {
+                a("أنزّل الفيديو كامل (القص المسبق ما زبط)…");
+                try {
+                    C = await jt(v, S[0][1].concat(Efull, [Ot(t.url)]), function(pc) {
+                        a("جاري التنزيل… " + plat2 + " — " + pc + "٪"), sbDlBar(t._st, pc)
+                    }), l = !1
+                } catch (e) {
+                    M.push("كامل: " + String(e.message).slice(0, 160))
                 }
             }
             if (null == C) {
@@ -5565,6 +6603,11 @@
             var I = C.split("\n").filter(function(t) {
                 return t.trim()
             }).length;
+            // كان بدنا قص بس نزل كامل: نسجّله «غير مقصوص» حتى المرة الجاية المدى ينطبق بالتايم لاين
+            if (wantCut && !l) try {
+                var umF = JSON.parse(p("sb.dlmap.manual", "{}")) || {};
+                umF[u] = !0, h("sb.dlmap.manual", JSON.stringify(umF))
+            } catch (t) {}
             return I > 1 && f("الرابط أنزل " + I + " ملفات؛ اخترت الأخير. حدّد «رقم الفيديو داخل الرابط» إن أردت غيره.", "w"), L = await Ft(L, x, a), o[u] = L, h("sb.dlmap", JSON.stringify(o)), sbDlBar(t._st, 0, !0), a("✓ نُزّل", "ok"), {
                 file: L,
                 trimmed: l,
@@ -5600,7 +6643,8 @@
                 var a = t[0],
                     o = ae(a.title) || le(a.url) || "خام";
                 r = o.replace(/[\\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
-                var s = await m("sb_cloneSequence", i("raw-tpl").value, o, r);
+                var rto = i("raw-tpl").options[i("raw-tpl").selectedIndex],
+                    s = await m("sb_cloneSequence", i("raw-tpl").value, o, r, rto ? String(rto.text || "") : "");
                 if (!s || !s.ok) return void f("تعذّر نسخ سيكونس القالب، لم أغيّر شيئاً: " + (s && s.error || ""), "e");
                 r && f(s.bin ? "المجلد في المشروع: " + s.bin : "تعذّر إنشاء/نقل المجلد (" + (s.binErr || "") + "). السيكونس موجود في جذر المشروع.", s.bin ? "ok" : "w"), f("أنشأت سيكونساً جديداً باسم: " + s.name + (s.active ? "" : " (افتحه من لوحة المشروع إن لم يفتح تلقائياً)"), "ok");
                 for (var seqActivated = !1, u = 0; u < 20 && !seqActivated; u++) {
@@ -5913,7 +6957,7 @@
     }
     // لصق من مستند قوقل (حتى لو حساب شركة ما بتفتحه الإضافة): النسخ من المستند بيحمل الجدول والروابط كـ HTML،
     // فمنحوّله لنص فيه الرابط الحقيقي بدل كلمة «فيديو» لحالها.
-    i("raw-text") && i("raw-text").addEventListener("paste", function(ev) {
+    ["raw-text", "q-text"].forEach(function(taId) { i(taId) && i(taId).addEventListener("paste", function(ev) {
         try {
             var cd = ev.clipboardData, h = cd && cd.getData("text/html");
             if (!h || !/<a\s|<table/i.test(h) || !window.SubGDoc) return;
@@ -5923,13 +6967,15 @@
             var ta = this, a0 = ta.selectionStart, a1 = ta.selectionEnd;
             ta.value = ta.value.slice(0, a0) + txt + ta.value.slice(a1), ta.selectionStart = ta.selectionEnd = a0 + txt.length;
             ta.dispatchEvent(new Event("input", { bubbles: !0 }));
-            /<table/i.test(h) && sbRawTableView(h)
+            /<table/i.test(h) && sbRawTableView(h, taId)
         } catch (x) {}
-    });
+    }) });
     // نعرض الجدول الملصوق متل ما هو بالمتصفح (نسخة نظيفة: نص وروابط بس، بلا ستايلات أو سكربتات)،
     // والنص اللي بيقرأه المحلل بيضل بالصندوق المخفي — «تعديل كنص» بيرجّعه.
-    function sbRawTableView(html) {
-        var ta = i("raw-text");
+    function sbTviewId(taId) { return "q-text" === taId ? "q-tview" : "raw-tview" }
+    function sbRawTableView(html, taId) {
+        taId = taId || "raw-text";
+        var ta = i(taId);
         if (!ta) return;
         var doc = new DOMParser().parseFromString(html, "text/html"),
             OK = { TABLE: 1, TBODY: 1, THEAD: 1, TR: 1, TD: 1, TH: 1, P: 1, BR: 1, A: 1, B: 1, STRONG: 1, UL: 1, OL: 1, LI: 1 };
@@ -5953,21 +6999,22 @@
                 clean(nd, out)
             })
         }
-        var box = i("raw-tview");
-        box || (box = document.createElement("div"), box.id = "raw-tview", ta.parentNode.insertBefore(box, ta));
+        var box = i(sbTviewId(taId));
+        box || (box = document.createElement("div"), box.id = sbTviewId(taId), ta.parentNode.insertBefore(box, ta));
         box.innerHTML = "", box.setAttribute("dir", "rtl"), box.style.cssText = "max-height:420px;overflow:auto;border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:8px;margin-bottom:6px;font-size:13px;line-height:1.5";
         var bar = document.createElement("div");
         bar.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;opacity:.85";
         bar.innerHTML = '<span>📋 الجدول الملصوق</span>';
         var ed = document.createElement("button");
-        ed.type = "button", ed.className = "link", ed.textContent = "✏️ تعديل كنص", ed.onclick = sbRawTableHide, bar.appendChild(ed), box.appendChild(bar);
+        ed.type = "button", ed.className = "link", ed.textContent = "✏️ تعديل كنص", ed.onclick = function() { sbRawTableHide(taId) }, bar.appendChild(ed), box.appendChild(bar);
         var body = document.createElement("div");
         clean(doc.body, body), [].forEach.call(body.querySelectorAll("table"), function(tb) { tb.style.cssText = "border-collapse:collapse;width:100%" }), box.appendChild(body);
         ta.style.display = "none"
     }
-    function sbRawTableHide() {
-        var b = i("raw-tview");
-        b && b.remove(), i("raw-text") && (i("raw-text").style.display = "")
+    function sbRawTableHide(taId) {
+        taId = "string" == typeof taId ? taId : "raw-text";
+        var b = i(sbTviewId(taId));
+        b && b.remove(), i(taId) && (i(taId).style.display = "")
     }
     i("raw-parse") && (i("raw-parse").onclick = function() {
         try {
@@ -6133,11 +7180,11 @@
                 n.value = e.id, n.textContent = e.name, sel.appendChild(n)
             });
             var saved = p("sb.qtpl", ""),
+                byName = function(re) { return sbQuoteTpls.filter(function(t) { return re.test(String(t.name).trim()) })[0] },
+                // القالب التلقائي للاقتباس = «خام ترجمة» (إلا إذا المستخدم اختار غيره بإيده)
                 match = sbQuoteTpls.filter(function(t) {
                     return t.name === saved
-                })[0] || sbQuoteTpls.filter(function(t) {
-                    return /اقتباس|quote/i.test(t.name)
-                })[0];
+                })[0] || byName(/^خام\s*ترجمة$/) || byName(/اقتباس|quote/i);
             match && (sel.value = match.id), sel.onchange = function() {
                 var e = sbQuoteTpls.filter(function(e) {
                     return e.id === sel.value
@@ -6158,9 +7205,27 @@
             var h = Math.floor(s / 3600), m2 = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60);
             return (h ? h + ":" : "") + (h && m2 < 10 ? "0" : "") + m2 + ":" + (sec < 10 ? "0" : "") + sec
         };
+        // مين بيحكي: الضيف الأساسي (أكتر جمل) أبيض، والتاني أصفر — نفس حساب البناء. الزر بيبدّل السطر بين الاتنين
+        // (السكربت ما فيه «المحاور:» قبل أسئلة المذيع ← المستخدم بيعلّمها هون)
+        var spkKey = function(l) { var k = l.spk || ""; return q.guestName && "" === k ? q.guestName : k }, cnt = {};
+        q.lines.forEach(function(l) { var k = spkKey(l); cnt[k] = (cnt[k] || 0) + 1 });
+        var mainK = Object.keys(cnt).sort(function(a2, b2) { return cnt[b2] - cnt[a2] })[0] || "";
         i("q-lines").innerHTML = q.lines.map(function(ln, idx) {
-            return '<div class="rc-row" style="display:flex;gap:8px;align-items:center;margin:4px 0"><span class="muted" dir="ltr" style="min-width:48px">' + fmt(ln.start) + "</span><input data-qi=\"" + idx + '" type="text" dir="auto" style="flex:1" value="' + String(ln.text || "").replace(/"/g, "&quot;") + '"></div>'
-        }).join(""), i("q-lines").querySelectorAll("input[data-qi]").forEach(function(inp) {
+            var yel = spkKey(ln) !== mainK;
+            return '<div class="rc-row" style="display:flex;gap:8px;align-items:center;margin:4px 0"><button type="button" class="link" data-qs="' + idx + '" title="' + (yel ? "متحدث تاني (أصفر) — " + String(ln.spk || "").replace(/"/g, "") + " · اكبس ليصير الضيف" : "الضيف (أبيض) · اكبس ليصير متحدث تاني أصفر") + '" style="min-width:22px;font-size:15px">' + (yel ? "🟡" : "⚪") + '</button><span class="muted" dir="ltr" style="min-width:48px">' + fmt(ln.start) + "</span><input data-qi=\"" + idx + '" type="text" dir="auto" style="flex:1" value="' + String(ln.text || "").replace(/"/g, "&quot;") + '"></div>'
+        }).join(""), i("q-lines").querySelectorAll("button[data-qs]").forEach(function(bt) {
+            bt.onclick = function() {
+                var L = c.quote && c.quote.lines[parseInt(bt.getAttribute("data-qs"), 10)];
+                if (!L) return;
+                if (spkKey(L) !== mainK) L.spk = "";
+                else {
+                    // اسم المتحدث التاني اللي بالسكربت لو موجود، وإلا «المحاور»
+                    var other = Object.keys(cnt).filter(function(k) { return k !== mainK })[0];
+                    L.spk = other || "المحاور"
+                }
+                sbQuoteRender(c.quote)
+            }
+        }), i("q-lines").querySelectorAll("input[data-qi]").forEach(function(inp) {
             inp.addEventListener("change", function() {
                 var idx = parseInt(inp.getAttribute("data-qi"), 10);
                 c.quote && c.quote.lines[idx] && (c.quote.lines[idx].text = inp.value)
@@ -6172,7 +7237,18 @@
             var txt = i("q-text").value || "";
             if (!txt.trim()) return void f("الصق سكربت الاقتباس أولاً.", "w");
             var q = SubQuote.parse(txt);
-            c.quote = q, sbQuoteRender(q), i("q-state").textContent = "تم: " + q.lines.length + " سطر ترجمة.", f("حلّلت سكربت الاقتباس: العنوان، " + (q.guestName ? "الضيف (" + q.guestName + ")، " : "") + q.lines.length + " سطر ترجمة بتوقيت.", "ok")
+            c.quote = q, sbQuoteRender(q), i("q-state").textContent = "تم: " + q.lines.length + " سطر ترجمة.", f("حلّلت سكربت الاقتباس: العنوان، " + (q.guestName ? "الضيف (" + q.guestName + ")، " : "") + q.lines.length + " سطر ترجمة بتوقيت.", "ok");
+            // كتابة توقيت ما بنعرفها: منبيّنها للمستخدم، ومنبعتها لشيت الأخطاء حتى نضيفها للأداة
+            if (q.warn && q.warn.length) {
+                i("q-state").textContent += " ⚠️ " + q.warn.length + " سطر ما فهمت توقيته";
+                f("⚠️ في " + q.warn.length + " سطر شكله توقيت بس ما فهمت كتابته، فما نزل كسبتايتل لحاله: «" + q.warn.slice(0, 3).join("» · «") + "»" + (q.warn.length > 3 ? " …" : "") + " — اكتبه متل 00:12 - 00:15 أو كمّل وهو بيتسجّل للمطوّر.", "w");
+                try { telErr("سكربت اقتباس: كتابة توقيت غير معروفة (" + q.warn.length + " سطر)", "الأسطر:\n" + q.warn.join("\n")) } catch (x) {}
+            } else if (!q.lines.length && /\d{1,2}\s*[:.،\s]\s*\d{2}/.test(txt)) {
+                f("⚠️ ما لقيت ولا سطر ترجمة بتوقيت، مع إنو بالسكربت أرقام شكلها توقيت. تأكد إنو في عنوان «السابتيتل» فوق الترجمة.", "w");
+                try { telErr("سكربت اقتباس: صفر أسطر ترجمة", txt.slice(0, 3e3)) } catch (x) {}
+            }
+            // رابط فيديو باللينك ← بلّش ننزّله بالخلفية فوراً (الفيديو كامل، والمقاطع بتنقص بالتايم لاين)
+            c.quoteDl = null, c.quoteBuildWaiting = !1, sbQuoteVideoUrl(q) && !(i("q-vfile").value || "").trim() && (c.quoteDl = sbQuoteDownload(sbQuoteVideoUrl(q), !0), c.quoteDl.catch(function() { c.quoteDl = null }))
         } catch (t) {
             f(t.message, "e")
         }
@@ -6187,18 +7263,181 @@
             if (200 !== r.status || /accounts\.google\.com|ServiceLogin|signin/i.test(r.url + r.body.slice(0, 3e3))) throw new Error("المستند خاص. اجعله «أي شخص لديه الرابط يمكنه العرض» ثم أعد المحاولة. (HTTP " + r.status + ")");
             var a = SubGDoc.plain(r.body);
             if (!a || !a.trim()) throw new Error("المستند فارغ أو لم أستطع قراءته.");
-            i("q-text").value = a, st.textContent = "تم الجلب ✓"
+            sbRawTableHide("q-text"), i("q-text").value = a, st.textContent = "تم الجلب ✓", /<table/i.test(r.body) && sbRawTableView(r.body, "q-text")
         } catch (e) {
             var msg = String(e.message || e).slice(0, 200);
             st.textContent = "تعذّر الجلب: " + msg, f("تعذّر جلب سكربت الاقتباس: " + msg, "e")
         }
     });
 
+    // رابط الفيديو من حقل «اللينك» (مش رابط مستند جوجل)
+    function sbQuoteVideoUrl(q) {
+        var u = String(q && q.link || "").trim().split(/\s+/)[0];
+        return /^https?:\/\//i.test(u) && !/docs\.google\.com\/document/i.test(u) ? u : ""
+    }
+    function sbQuoteDlEl() {
+        var el = i("q-dlst");
+        if (!el) {
+            var row = document.createElement("div");
+            row.className = "actions", row.style.cssText = "flex-wrap:wrap";
+            el = document.createElement("span"), el.id = "q-dlst", row.appendChild(el);
+            var anchor = i("q-state") && i("q-state").closest(".actions");
+            anchor ? anchor.parentNode.insertBefore(row, anchor.nextSibling) : document.body.appendChild(row)
+        }
+        var old = el.parentNode.querySelector(".dlfallback");
+        old && old.remove();
+        var er = el.parentNode.querySelector(".dlerr");
+        er && er.remove();
+        return el
+    }
+    // بينزّل فيديو الاقتباس (أو بياخد الملف اللي رفعه المستخدم) وبيستورده للمشروع وبيعبّي «اسم ملف الفيديو»
+    function sbQuoteDownload(url, silent) {
+        var st = sbQuoteDlEl(), plat = sbPlatformName(url);
+        st.textContent = "🎬 لقيت فيديو " + ("الفيديو" === plat ? "" : plat + " ") + "باللينك — بنزّله…";
+        var useFile = async function(fp) {
+            var imp = await m("sb_importFile", fp, "01_Video");
+            if (imp && imp.ok === !1) throw new Error("ما قدرت أستورد الملف للمشروع: " + (imp.error || ""));
+            var nm = r.basename(fp);
+            i("q-vfile").value = nm, st.textContent = "✓ الفيديو جاهز بالمشروع: " + nm, st.className = "rc-st ok";
+            return nm
+        };
+        return new Promise(function(res, rej) {
+            var t = { url: url, from: null, to: null, pi: 1, _st: st, onPicked: function(fp) {
+                useFile(fp).then(function(nm) {
+                    f("استخدمت الفيديو اللي رفعته: " + nm, "ok"), res(nm);
+                    // كان البناء واقف على هالفيديو ← كمّله لحاله
+                    c.quoteBuildWaiting && (c.quoteBuildWaiting = !1, yt(sbQuoteBuild))
+                }, function(e2) { f(String(e2.message || e2), "e") })
+            } };
+            Se(t, silent).then(function(rv) {
+                return useFile(rv.file)
+            }).then(res, function(err) {
+                // الفشل: زر «ارفع الفيديو من جهازك» ظاهر جنب الحالة؛ لما يرفع، onPicked بيكمّل
+                st.textContent = "⚠ ما قدرت أنزّل الفيديو — ارفعه من جهازك 👇", st.className = "rc-st e";
+                rej(err)
+            })
+        })
+    }
+
+    // ===== تتبّع وجه المتحدث بفيديو الاقتباس (فيديو عرضي بفريم طولي) =====
+    // منقسم الفيديو للقطات (قطع المونتاج بـ ffmpeg)، ومنلاقي الوجوه كل نص ثانية (Vision على الماك / FaceAnalysis على ويندوز).
+    // كل لقطة: الوجه الأكبر (لو ٣ وجوه أو أقل) = المتحدث ← موضع ثابت للقطة كلها. جمهور أو لقطة واسعة بلا وجه واضح = النص.
+    function sbRunErr(bin, args, ms) {
+        return new Promise(function(res) {
+            try { a.execFile(bin, args, { timeout: ms || 12e4, maxBuffer: 64 * 1024 * 1024 }, function(err, so, se) { res({ err: err, out: String(so || ""), log: String(se || "") }) }) } catch (x) { res({ err: x, out: "", log: "" }) }
+        })
+    }
+    async function sbFaceDetect(img) {
+        if ("win32" === process.platform) {
+            var ps1 = sbFacesPs1();
+            if (!ps1) return null;
+            var rw = await sbRunErr("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, img], 6e4);
+            try { var dw = JSON.parse(rw.out.trim().split(/\r?\n/).pop()); return dw && !dw.error ? dw : null } catch (x) { return null }
+        }
+        var rm = await sbRunErr(SB_FACES_BIN, [img], 6e4);
+        try { var dm = JSON.parse(rm.out); return dm && !dm.error ? dm : null } catch (x) { return null }
+    }
+    async function sbFaceShots(path, from, to, msg) {
+        var ff = ffFind();
+        if (!ff || !path || !e.existsSync(path)) return null;
+        if ("darwin" === process.platform && !e.existsSync(SB_FACES_BIN)) {
+            if (!sbFacesSwiftc()) return null;
+            try { await sbFacesBuild(msg) } catch (x) { return null }
+        }
+        if ("darwin" !== process.platform && "win32" !== process.platform) return null;
+        from = Math.max(0, +from || 0);
+        var span = to != null && to > from ? ["-ss", String(from), "-to", String(to)] : ["-ss", String(from)];
+        var dir = r.join(n.tmpdir(), "sb_face_" + Date.now());
+        e.mkdirSync(dir, { recursive: !0 });
+        try {
+            var FPS = "win32" === process.platform ? 1 : 2;
+            var sc = await sbRunErr(ff, ["-hide_banner"].concat(span, ["-i", path, "-vf", "select='gt(scene,0.3)',showinfo", "-an", "-f", "null", "-"]), 3e5);
+            var dm = /Video:.*?\b(\d{2,5})x(\d{2,5})\b/.exec(sc.log), srcW = dm ? +dm[1] : 0;
+            if (!srcW) return null;
+            var cuts = [], mm, re = /pts_time:([\d.]+)/g;
+            while ((mm = re.exec(sc.log))) cuts.push(+mm[1]);
+            await sbRunErr(ff, ["-v", "error", "-y"].concat(span, ["-i", path, "-vf", "fps=" + FPS + ",scale=640:-2", r.join(dir, "f%04d.jpg")]), 3e5);
+            var files = e.readdirSync(dir).filter(function(x) { return /^f\d+\.jpg$/.test(x) }).sort(), fr = [];
+            for (var k = 0; k < files.length; k++) {
+                msg && msg("بتتبّع وجه المتحدث… " + (k + 1) + "/" + files.length);
+                var d0 = await sbFaceDetect(r.join(dir, files[k])), fx = null;
+                if (d0 && d0.w) {
+                    var fs = (d0.faces || []).filter(function(f0) { return f0.h >= d0.h * 0.04 }).sort(function(p0, q0) { return q0.h - p0.h });
+                    // ٤ وجوه أو أكتر = جمهور/لقطة واسعة ← ما في متحدث واضح
+                    fs.length && fs.length <= 3 && (fx = (fs[0].x + fs[0].w / 2) / d0.w);
+                }
+                fr.push({ t: (k + .5) / FPS, fx: fx })
+            }
+            var dur = to != null && to > from ? to - from : fr.length / FPS, bounds = [0].concat(cuts.filter(function(c0) { return c0 > .3 && c0 < dur - .3 }), [dur]), shots = [];
+            for (var b = 0; b + 1 < bounds.length; b++) {
+                var a0 = bounds[b], b0 = bounds[b + 1], inS = fr.filter(function(q1) { return q1.t > a0 && q1.t < b0 }), got = inS.filter(function(q1) { return null != q1.fx }).map(function(q1) { return q1.fx }).sort();
+                var fxS = got.length && got.length >= inS.length / 2 ? got[Math.floor(got.length / 2)] : null;
+                var prev = shots[shots.length - 1];
+                // لقطتين ورا بعض بنفس الموضع = مفتاح واحد
+                if (prev && (prev.fx === fxS || null != prev.fx && null != fxS && Math.abs(prev.fx - fxS) < .02)) continue;
+                shots.push({ from: from + a0, fx: fxS })
+            }
+            return { srcW: srcW, shots: shots, cuts: cuts.length }
+        } finally { try { e.rmSync(dir, { recursive: !0, force: !0 }) } catch (x) {} }
+    }
+    // تقسيم جملة السبتايتل لقطع مقروءة: ما منقص بعد حرف جر/نفي/عطف، ولا قبل «بهم/لهم/عليه…»، ولا بين موصوف وصفة
+    function sbChunkAtoms(atoms, opt) {
+        opt = opt || {};
+        var MAXC = opt.maxChars || 34, MAXW = opt.maxWords || 7, TGT = opt.target || 24;
+        var nrm = function (w) { return String(w || "").replace(/[ً-ْٰـ]/g, "").replace(/[أإآ]/g, "ا").replace(/[^؀-ۿA-Za-z0-9]/g, ""); };
+        var NO_END = /^(في|من|الى|على|عن|مع|بين|حتى|لدى|عند|منذ|نحو|خلال|ضد|حول|دون|بعد|قبل|امام|وراء|تحت|فوق|ب|ل|ك|و|ف|ثم|او|ام|بل|لكن|ولكن|لان|لانني|لانه|لانها|ان|انه|انها|انني|اننا|انهم|كان|كانت|كانوا|كنت|كنا|كانتا|يكون|تكون|لذا|لذلك|اذن|لا|ولا|لن|لم|ما|قد|وقد|لقد|كل|بعض|اي|هل|يا|الذي|التي|الذين|اللذين|اللواتي|اللاتي|هذا|هذه|هؤلاء|ذلك|تلك|هناك|حيث|كما|مثل|غير|سوى|اذا|لو|عندما|بينما|حين|لكي|كي|الا|يجب|يمكن|يمكنك|يمكنني|يمكننا|لا يمكن|اريد|نريد|نحن|انا|هو|هي|هم|انت|انتم|كيف|لماذا|متى|اين|ماذا|جدا)$/;
+        var NO_START = /^(به|بها|بهم|بهما|بهن|بي|بنا|بك|بكم|له|لها|لهم|لهما|لي|لنا|لك|لكم|منه|منها|منهم|مني|منا|فيه|فيها|فيهم|عليه|عليها|عليهم|علي|علينا|اليه|اليها|اليهم|اليهما|الي|الينا|عنه|عنها|عنهم|معه|معها|معهم|معي|معنا|عنده|عندها|عندهم|ايضا|جدا|فقط|ابدا|حقا|معا|كثيرا|بالفعل|بالكامل|فعلا|فعليا|ذلك|هناك|هنا|نفسه|نفسها|انفسهم)$/;
+        var START_OK = /^(و\S{2,}|لان|لانني|لانه|لكن|ولكن|عندما|حين|بينما|حتى|او|ثم|بل|اذا|لكي|كي)$/;
+        var n = atoms.length;
+        if (n <= 1) return [atoms];
+        var info = atoms.map(function (a) {
+            var first = a[0], last = a[a.length - 1];
+            return { w: a.length, c: a.map(function (x) { return x.replace(/[،,.؟?!:؛"«»]/g, ""); }).join(" ").length, f: nrm(first), l: nrm(last), p: /[،,.؟?!:؛]["»”]?$/.test(last) };
+        });
+        var cut = function (k) { // قص بين atoms[k-1] و atoms[k]
+            var a = info[k - 1], b = info[k], s = 0;
+            a.p && (s -= 8);
+            NO_END.test(a.l) && (s += 30);
+            NO_START.test(b.f) && (s += 25);
+            !a.p && START_OK.test(b.f) && (s -= 6);
+            // القطعة الجديدة بتبلّش بحرف جر («في السودان»، «إلى الميليشيا») = مكان طبيعي للقص
+            !a.p && /^(في|من|الى|على|عن|مع|بين|خلال|ضد|حول|نحو|لدى|عند)$/.test(b.f) && !NO_END.test(a.l) && (s -= 6);
+            // «الفتيات | الصغيرات» / «إدخال | المساعدات»: كلمة معرّفة بعد اسم = صفة أو إضافة
+            !a.p && /^ال/.test(b.f) && !START_OK.test(b.f) && !/^(التي|الذي|الذين|اللواتي|اللاتي|اللذين|اللتين)$/.test(b.f) && (s += /^ال/.test(a.l) ? 22 : 8);
+            return s;
+        };
+        var dp = [0], from = [0];
+        for (var i = 1; i <= n; i++) {
+            dp[i] = Infinity;
+            for (var j = i - 1; j >= 0; j--) {
+                var w = 0, c = -1;
+                for (var k = j; k < i; k++) w += info[k].w, c += info[k].c + 1;
+                if ((c > MAXC || w > MAXW) && i - j > 1) break;
+                var cost = Math.abs(c - TGT) * 0.25 + (w === 1 ? 14 : w === 2 ? 4 : 0) + (c < 10 ? 6 : 0) + (j > 0 ? cut(j) : 0) + 2;
+                dp[j] + cost < dp[i] && (dp[i] = dp[j] + cost, from[i] = j);
+            }
+        }
+        var out = [], e = n;
+        while (e > 0) { out.unshift(atoms.slice(from[e], e)); e = from[e]; }
+        return out;
+    }
+
     async function sbQuoteBuild() {
         var bst = i("q-bstate"),
             q = c.quote;
         if (!q || !q.lines || !q.lines.length) return bst.textContent = "حلّل السكربت أولاً.", void f("حلّل سكربت الاقتباس أولاً (الخطوة ١).", "w");
         var vfile = (i("q-vfile").value || "").trim();
+        if (!vfile && sbQuoteVideoUrl(q)) {
+            bst.textContent = "أستنّى تنزيل الفيديو…";
+            var dlTimer = null;
+            try {
+                c.quoteDl || (c.quoteDl = sbQuoteDownload(sbQuoteVideoUrl(q), !1));
+                vfile = await c.quoteDl
+            } catch (dlE) {
+                c.quoteBuildWaiting = !0;
+                return bst.textContent = "تعذّر تنزيل الفيديو — ارفعه من جهازك وبكمّل البناء لحاله.", void f("تعذّر تنزيل فيديو الاقتباس: " + String(dlE && dlE.message || dlE).slice(0, 200), "e")
+            }
+        }
         if (!vfile) return bst.textContent = "اكتب اسم ملف الفيديو.", void f("اكتب اسم ملف الفيديو كما أضفته للمشروع.", "w");
         function cleanPunct(s) {
             return String(s || "").replace(/(^|[^\d])[.,،؛;]+|[.,،؛;]+(?=[^\d]|$)/g, "$1").replace(/[ \t]{2,}/g, " ").trim()
@@ -6224,8 +7463,9 @@
         }
         if (i("q-clone") && i("q-clone").checked && i("q-tpl") && i("q-tpl").value) {
             var baseName = (cleanPunct(q.title) || q.guestName || "اقتباس").replace(/[\\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
-            bst.textContent = "أنسخ سيكونس القالب…";
-            var cl = await m("sb_cloneSequence", i("q-tpl").value, baseName, baseName);
+            var tplOpt = i("q-tpl").options[i("q-tpl").selectedIndex];
+            bst.textContent = "أنسخ سيكونس القالب «" + (tplOpt ? tplOpt.text : "") + "»…";
+            var cl = await m("sb_cloneSequence", i("q-tpl").value, baseName, baseName, tplOpt ? String(tplOpt.text || "").replace(/^\s*[★⭐]\s*/, "") : "");
             if (!cl || !cl.ok) return bst.textContent = "تعذّر نسخ القالب.", void f("تعذّر نسخ سيكونس القالب، لم أغيّر شيئاً: " + (cl && cl.error || ""), "e");
             f("أنشأت سيكونساً جديداً باسم: " + cl.name + (cl.active ? "" : " (افتحه من لوحة المشروع إن لم يفتح تلقائياً)"), "ok");
             var activated = false;
@@ -6270,12 +7510,18 @@
                 });
             starts.length && ends.length && (tFrom = Math.min.apply(null, starts), tTo = Math.max.apply(null, ends))
         }
+        // مقاطع الفيديو: كل «من - لـ» تحت اللينك مقطع، بينزلوا ورا بعض. segs = وين كل مقطع من المصدر صار عالتايم لاين
+        var ranges = (q.ranges || []).filter(function(rr) { return rr && rr.from != null }),
+            segs = [];
+        ranges.length || (ranges = [{ from: tFrom, to: tTo }]);
+        tFrom = ranges[0].from, tTo = ranges[ranges.length - 1].to;
         var vr, dur, hookDur = 0;
         if (q.hook && q.hook.start != null && q.hook.text) {
             bst.textContent = "أضع الهوك ثم الفيديو الرئيسي…";
-            vr = await m("sb_placeQuoteVideoHook", vfile, vtrack, q.hook.start, q.hook.end, tFrom, tTo, null);
+            vr = await m("sb_placeQuoteVideoHook", vfile, vtrack, q.hook.start, q.hook.end, ranges[0].from, ranges[0].to, null);
             if (!vr || !vr.ok) return bst.textContent = "تعذّر وضع الهوك والفيديو.", void f("تعذّر وضع مقطعي الهوك والفيديو: " + (vr && vr.error || "غير معروف") + ". تأكد أن اسم الملف مطابق لملف مستورد بالمشروع.", "e");
             hookDur = vr.hookDur || 0, dur = vr.totalDur || hookDur + (vr.mainDur || 0);
+            segs.push({ from: ranges[0].from || 0, to: (ranges[0].from || 0) + (vr.mainDur || dur - hookDur), at: hookDur });
             f("وضعت الهوك (" + Math.round(hookDur * 10) / 10 + " ث) ثم الفيديو الرئيسي (" + Math.round((vr.mainDur || 0) * 10) / 10 + " ث) على V" + vtrack + " — إجمالي " + Math.round(dur * 10) / 10 + " ث. " + (vr.log || []).join(" | "), "ok");
             if (hookDur > 0) {
                 bst.textContent = "أزيح باقي العناصر على التايم لاين بعد الهوك…";
@@ -6283,15 +7529,37 @@
                 shr && shr.ok ? f("أُزيحت باقي العناصر (العنوان/الاسم/المصدر/المكان والجرافيكس) بمقدار " + Math.round(hookDur * 10) / 10 + " ث عشان تبلش بعد الهوك تماماً." + (shr.log && shr.log.length ? " (" + shr.log.join(" | ") + ")" : ""), "ok") : f("تعذّر إزاحة باقي العناصر على التايم لاين بعد الهوك: " + (shr && shr.error || "غير معروف"), "e")
             }
         } else {
-            vr = await m("sb_placeQuoteVideo", vfile, vtrack, 0, null, tFrom, tTo);
+            vr = await m("sb_placeQuoteVideo", vfile, vtrack, 0, null, ranges[0].from, ranges[0].to);
             if (!vr || !vr.ok) return bst.textContent = "تعذّر وضع الفيديو.", void f("تعذّر وضع الفيديو: " + (vr && vr.error || "غير معروف") + ". تأكد أن اسم الملف مطابق لملف مستورد بالمشروع.", "e");
-            f("وضعت الفيديو على V" + vtrack + (tFrom != null || tTo != null ? " (مقصوص " + (tFrom || 0) + "–" + (tTo != null ? tTo : "…") + " ث)" : "") + " — المدة على التايم لاين: " + Math.round((vr.dur || 0) * 10) / 10 + " ث. " + (vr.log || []).join(" | "), "ok"), dur = vr.dur || (q.lines.length ? q.lines[q.lines.length - 1].end : 10)
+            f("وضعت الفيديو على V" + vtrack + (ranges[0].from != null || ranges[0].to != null ? " (مقصوص " + (ranges[0].from || 0) + "–" + (ranges[0].to != null ? ranges[0].to : "…") + " ث)" : "") + " — المدة على التايم لاين: " + Math.round((vr.dur || 0) * 10) / 10 + " ث. " + (vr.log || []).join(" | "), "ok"), dur = vr.dur || (q.lines.length ? q.lines[q.lines.length - 1].end : 10);
+            segs.push({ from: ranges[0].from || 0, to: (ranges[0].from || 0) + dur, at: 0 })
+        }
+        // باقي المقاطع ورا بعض على نفس التراك
+        for (var rgi = 1; rgi < ranges.length; rgi++) {
+            if (!await ensureSeq("وضع الفيديو")) return;
+            var vr2 = await m("sb_placeQuoteVideo", vfile, vtrack, dur, null, ranges[rgi].from, ranges[rgi].to);
+            if (!vr2 || !vr2.ok || !vr2.dur) { f("تعذّر وضع المقطع " + (rgi + 1) + " (" + ranges[rgi].from + "–" + ranges[rgi].to + " ث): " + (vr2 && vr2.error || "غير معروف"), "e"); continue }
+            segs.push({ from: ranges[rgi].from, to: ranges[rgi].from + vr2.dur, at: dur }), f("وضعت المقطع " + (rgi + 1) + " (" + ranges[rgi].from + "–" + ranges[rgi].to + " ث) بعد اللي قبله — " + Math.round(vr2.dur * 10) / 10 + " ث.", "ok"), dur += vr2.dur
+        }
+        // تتبّع وجه المتحدث (sb.qface = "0" بيطفيه)
+        if ("0" !== p("sb.qface", "1") && vr.path) for (var fsi = 0; fsi < segs.length; fsi++) {
+            try {
+                bst.textContent = "بتتبّع وجه المتحدث…";
+                var fsh = await sbFaceShots(vr.path, segs[fsi].from, segs[fsi].to, function(t0) { bst.textContent = t0 });
+                if (!fsh || !fsh.shots.length) { f("تتبّع الوجه: ما قدرت أحلّل الفيديو — خلّيته بالنص.", "w"); break }
+                var ftr = await m("sb_faceTrack", { track: vtrack, start: segs[fsi].at, srcW: fsh.srcW, shots: fsh.shots });
+                ftr && ftr.ok ? f("🎯 تتبّع وجه المتحدث" + (segs.length > 1 ? " (مقطع " + (fsi + 1) + ")" : "") + ": " + fsh.shots.length + " لقطة — " + fsh.shots.map(function(s0) { return Math.round(10 * (s0.from - segs[fsi].from)) / 10 + "ث " + (null == s0.fx ? "نص" : "وجه") }).join("، ") + (ftr.note ? " — " + ftr.note : ""), "ok") : f("تتبّع الوجه: " + (ftr && ftr.error || "تعذّر"), "w")
+            } catch (eF) { f("تتبّع الوجه: " + (eF.message || eF), "w") }
         }
         c.quoteVideo = {
             path: vr.path || "",
             tFrom: tFrom || 0,
             tTo: tTo != null ? tTo : (tFrom || 0) + dur
         };
+        // وقت بالمصدر ← وقت عالتايم لاين (حسب المقطع اللي هو فيه). strict: برّا كل المقاطع = null
+        function segAt(t) { for (var k = 0; k < segs.length; k++) if (t >= segs[k].from - .05 && t < segs[k].to + .05) return k; return -1 }
+        function mapT(t) { var k = segAt(t); return k < 0 ? null : segs[k].at + Math.max(0, Math.min(segs[k].to - segs[k].from, t - segs[k].from)) }
+        segs.length && (c.quoteVideo.tFrom = segs[0].from, c.quoteVideo.tTo = segs[segs.length - 1].to);
         var fillRules = [{
                 key: "title",
                 re: "title\\s*1|raw\\s*title|^عنوان$"
@@ -6309,7 +7577,9 @@
                 re: "info\\s*date"
             }],
             fillTexts = {
-                title: q.title ? [cleanPunct(q.title)] : [],
+                // نفس تقسيم عنوان الخام (أسطر متوازنة)، والرقم بيضل لازق باللي قبله («فورمولا 1» ما بتنقسم).
+                // سطر واحد ← منضيف سطر فاضي حتى ما يرجع الهوست يقسمه على عدد الكلمات
+                title: q.title ? function(L) { return 1 === L.length ? L.concat([""]) : L }(me(cleanPunct(q.title).replace(/(\S)\s+(?=["'«»“”(]*[\d٠-٩])/g, "$1\u2060"), d("raw-mxt", 22)).map(function(x) { return x.replace(/\u2060/g, " ") })) : [],
                 src: q.source ? [cleanPunct(q.source)] : [],
                 loc: q.location ? [cleanPunct(q.location)] : [],
                 name: q.guestName ? [cleanPunct(q.guestName), cleanPunct(q.guestTitle || "")] : [],
@@ -6331,8 +7601,20 @@
             // قائمة الأيقونة، وبعدين غيّرها بالكود عبر sb_setMogrtMenu.
             var srcRes = fr.filled && fr.filled.src;
             if (srcRes && srcRes.ok && srcRes.path && q.link) try {
-                var srcInfo = await F(srcRes.path, !1),
-                    iconMenu = (srcInfo.menus || []).filter(function(mm) {
+                // الموقرت على السيكونس ممكن يكون نسخة مجمّعة (.aegraphic) فيها مشروع AE بس بلا قائمة الخيارات —
+                // بهالحالة منقرا الخيارات من نفس الموقرت بالمكتبة (بنفس الاسم)
+                var srcInfo = null;
+                try { srcInfo = await F(srcRes.path, !1) } catch (eF) {
+                    var libSrc = Wt(new RegExp("^\\s*" + String(srcRes.name || "AJ - Source").replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*") + "\\s*$", "i")) || Wt(/AJ\s*-?\s*Source|مصدر/i);
+                    if (!libSrc) {
+                        // آخر حل: نفس الموقرت بمجلد موقرتات بريمير الأساسي
+                        var stdMg = r.join(n.homedir(), "Library", "Application Support", "Adobe", "Common", "Motion Graphics Templates", String(srcRes.name || "AJ - Source") + ".mogrt");
+                        if (!e.existsSync(stdMg)) throw eF;
+                        libSrc = { file: stdMg }
+                    }
+                    srcInfo = libSrc.menus && libSrc.menus.length ? libSrc : await F(libSrc.file || libSrc.path, !1)
+                }
+                var iconMenu = (srcInfo.menus || []).filter(function(mm) {
                         return /ايقون|أيقون|icon/i.test(String(mm.label || ""))
                     })[0] || (srcInfo.menus || [])[0],
                     plat = pe(q.link);
@@ -6428,7 +7710,8 @@
                     pauses = [];
                     for (var pwi2 = 1; pwi2 < ptWords.length; pwi2++) {
                         var pGap2 = ptWords[pwi2].s - ptWords[pwi2 - 1].e;
-                        pGap2 >= .08 && pauses.push(ptWords[pwi2 - 1].e - pOff + pGap2 / 2)
+                        var pm2 = pGap2 >= .08 ? mapT(ptWords[pwi2 - 1].e + pGap2 / 2) : null;
+                        null != pm2 && pauses.push(pm2)
                     }
                     f("قريت ترانسكربت بريمير (" + ptWords.length + " كلمة، " + pauses.length + " سكتة) — الكابشن رح يتقص عندها. (افتراض: صدّرته من الكليب المصدر الكامل بالـ Source Monitor — إذا طلع التوقيت مزاح، قولّي عشان أعدّل الافتراض)", "ok")
                 }
@@ -6442,14 +7725,17 @@
                 usedMMS = !1;
             try {
                 await new Promise(function(resolve, reject) {
-                    var ff = Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]) || "ffmpeg";
+                    var ff = ffFind() || "ffmpeg";
                     a.execFile(ff, ["-v", "error", "-y", "-i", vr.path, "-ss", String(c.quoteVideo.tFrom), "-to", String(c.quoteVideo.tTo), "-ac", "1", "-ar", "16000", "-f", "wav", pauseWav], function(err) {
                         err ? reject(err) : resolve()
                     })
                 });
                 // MMS forced alignment (against our own known-correct script text) is far more precise than Whisper's own word
                 // timestamps, since Whisper is built to guess the transcript, not to time one we already trust — use it when installed and enabled.
-                if (mmsWanted()) {
+                // الضيف بيحكي لغة تانية والسكربت فيه ترجمة عربية: MMS بيحاذي نص بنفس لغة الصوت بس،
+                // فهون المحرك (Whisper) بيفرّغ الكلام بلغته الأصلية، ومنطابق الترجمة عليه
+                var qHasOrig = q.lines.some(function(l) { return l.orig }), engineBin = K();
+                if (!engineBin && !qHasOrig && mmsWanted()) {
                     var transcriptText = q.lines.map(function(l) { return l.text }).filter(Boolean).join(" ");
                     if (transcriptText.trim()) {
                         bst.textContent = "أحلّل سكتات الضيف بدقّة (MMS)…";
@@ -6462,9 +7748,8 @@
                     }
                 }
                 if (!pWords || !pWords.length) {
-                    var engineBin = K();
                     if (engineBin) {
-                        bst.textContent = "أحلّل سكتات الضيف…";
+                        bst.textContent = "أسمع كلام الضيف وأطابقه مع الترجمة…";
                         var pauseJson = r.join(n.tmpdir(), "SubtitleBuilder_QuotePause_" + Date.now() + ".json"),
                             // اقتباس بيحتاج دقة أعلى من فيديوغراف (مطابقة سكتات على مستوى الكلمة بلغات مختلفة)،
                             // فبنستخدم دايماً large-v3 هون بدل ما ناخد موديل تبويب فيديوغراف (o-model) اللي ممكن
@@ -6473,10 +7758,10 @@
                             pMlx = "mlx" === (i("o-engine") ? i("o-engine").value : "") && "darwin" === process.platform;
                         try {
                             try {
-                                await nt(engineBin, pauseWav, null, pauseJson, pModel, null, pMlx, null, 12e4)
+                                await nt(engineBin, pauseWav, null, pauseJson, pModel, function(pc) { bst.textContent = "أسمع كلام الضيف… " + pc }, pMlx, null, 6e5, "auto")
                             } catch (eAlign) {
                                 if (!pMlx) throw eAlign;
-                                await nt(engineBin, pauseWav, null, pauseJson, pModel, null, !1, null, 12e4)
+                                await nt(engineBin, pauseWav, null, pauseJson, pModel, null, !1, null, 6e5, "auto")
                             }
                             pWords = SubAlign.flatten(JSON.parse(e.readFileSync(pauseJson, "utf8")))
                         } finally {
@@ -6484,13 +7769,23 @@
                                 e.unlinkSync(pauseJson)
                             } catch (t) {}
                         }
-                    } else if (!usedMMS) f("محرك المطابقة المحلي غير مثبّت — رح أبني الكابشن بالقسمة الحسابية العادية. ثبّت المحرك من إعدادات المطابقة لتفعيل ضبط السكتات.", "w")
+                    } else if (!usedMMS) f("محرك التعرّف على الكلام مش منزّل — الترجمة رح تنزل على توقيت السكربت. نزّله من زر «⬇️ تنزيل المحرك» بقسم الاقتباس.", "w")
+                }
+                if (pWords && pWords.length && !usedMMS) {
+                    // الترجمة العربية من السكربت ← على توقيت الكلام الفعلي
+                    var srcW = pWords.map(function(w) { return { t: w.t, s: c.quoteVideo.tFrom + w.s, e: c.quoteVideo.tFrom + w.e } }),
+                        rtL = SubQuote.retime(q.lines, srcW),
+                        rtN = { words: 0, snap: 0, script: 0 };
+                    rtL.forEach(function(l) { rtN[l.how] = (rtN[l.how] || 0) + 1 });
+                    q = Object.assign({}, q, { lines: rtL });
+                    f("طابقت الترجمة مع كلام الضيف: " + rtN.words + " جملة على الكلام بالحرف" + (rtN.snap ? "، " + rtN.snap + " على أقرب بداية كلام" : "") + (rtN.script ? "، " + rtN.script + " على توقيت السكربت" : "") + ".", rtN.words || rtN.snap ? "ok" : "w")
                 }
                 if (pWords && pWords.length) {
                     pauses = [];
                     for (var pwi = 1; pwi < pWords.length; pwi++) {
                         var pGap = pWords[pwi].s - pWords[pwi - 1].e;
-                        pGap >= .12 && pauses.push(pWords[pwi - 1].e + pGap / 2)
+                        var pm1 = pGap >= .12 ? mapT(c.quoteVideo.tFrom + pWords[pwi - 1].e + pGap / 2) : null;
+                        null != pm1 && pauses.push(pm1)
                     }
                     f("حلّلت سكتات الضيف بـ" + (usedMMS ? "MMS" : "المحرك المحلي") + " (" + pauses.length + " سكتة) — الكابشن رح يتقص عندها بدل القسمة الحسابية.", "ok")
                 }
@@ -6541,7 +7836,7 @@
                     if (wi + ph.length <= words.length) {
                         var ok = !0;
                         for (var k = 0; k < ph.length; k++)
-                            if (normAr(words[wi + k]) !== ph[k]) {
+                            if (normAr(String(words[wi + k]).replace(/[،,.؟?!:؛"«»”“]/g, "")) !== ph[k]) {
                                 ok = !1;
                                 break
                             }
@@ -6565,25 +7860,24 @@
             if (ln.start < 0) ln.start = 0;
             var end = ln.end;
             if (!(end > ln.start)) return;
-            var words = cleanPunct(ln.text).split(/\s+/).filter(Boolean);
+            // الكلمات بعلامات ترقيمها (عشان نفضّل القص بعد «،» و«.») — التنظيف بيصير على كل قطعة
+            var words = String(ln.text || "").split(/\s+/).filter(function(w) { return cleanPunct(w) });
             if (!words.length) return;
             // one full translated sentence per script line reads better broken into a few short, timed phrases
             // rather than one long caption cue sitting on screen for the whole span. Cap by word count AND
             // character count (whichever hits first) so a chunk is less likely to wrap to a second line —
             // but never split a known multi-word phrase (country/org/person names) across two chunks.
-            var atoms = atomizeWords(words),
-                wordTarget = 5,
-                charTarget = 30,
-                chunks = [],
-                cur = [],
-                curWords = 0,
-                curChars = 0;
-            atoms.forEach(function(atom) {
-                var atomChars = atom.join(" ").length,
-                    nextWords = curWords + atom.length,
-                    nextChars = curChars + (cur.length ? 1 : 0) + atomChars;
-                cur.length && (nextWords > wordTarget || nextChars > charTarget) ? (chunks.push(cur), cur = [atom], curWords = atom.length, curChars = atomChars) : (cur.push(atom), curWords = nextWords, curChars = nextChars)
-            }), cur.length && chunks.push(cur);
+            // تقسيم ذكي (sbChunkAtoms): أفضل قسمة للجملة كلها مش أول ما يمتلي السطر
+            // سطر واحد قصير ضمن المنطقة الآمنة بالفريم الطولي (34 حرف كان يطلع برّا). القيمة: sb.qmaxc
+            // وأسطر السكربت نفسها (المحرر بيكسر الجملة بسطر جديد) = نقاط قص إجبارية: «وثانيا بالطبع» | «وقف أي نوع…»
+            var QMX = Math.max(12, Math.min(40, parseInt(p("sb.qmaxc", "24"), 10) || 24)),
+                qOpt = { maxChars: QMX, maxWords: Math.max(3, Math.round(QMX / 4.6)), target: Math.round(QMX * .72) },
+                parts = ln.parts && ln.parts.length > 1 ? ln.parts : [ln.text],
+                atoms = atomizeWords(words), chunks = [];
+            parts.forEach(function(pt) {
+                var pw = String(pt || "").split(/\s+/).filter(function(w0) { return cleanPunct(w0) });
+                pw.length && (chunks = chunks.concat(sbChunkAtoms(atomizeWords(pw), qOpt)))
+            });
             chunks.length || (chunks = [
                 [words]
             ]);
@@ -6597,12 +7891,14 @@
                     cStart = tcur,
                     isLast = idx === chunks.length - 1,
                     cEnd = isLast ? end : Math.min(end, tcur + (end - ln.start) * share);
+                var spkKey = ln.spk || "";
                 isLast || (cEnd = Math.min(end - .15, Math.max(cStart + .3, snapToPause(cEnd, !1)))), cEnd <= cStart && (cEnd = cStart + .4), tcur = cEnd, cues.push({
                     start: cStart,
                     end: cEnd,
-                    text: chunkAtoms.map(function(a) {
+                    spk: spkKey,
+                    text: cleanPunct(chunkAtoms.map(function(a) {
                         return a.join(" ")
-                    }).join(" ")
+                    }).join(" "))
                 })
             })
         }
@@ -6619,18 +7915,64 @@
             if (!(rawEnd > ln0.start)) return;
             // سابتيتل script timestamps are absolute (relative to the full downloaded source), but the clip on the
             // sequence starts at 0 and only covers [tFrom, tTo] of that source — rebase onto the trimmed clip's time.
-            var ln = {
-                start: ln0.start - capOff,
-                end: rawEnd - capOff,
-                text: ln0.text
-            };
-            if (ln.end <= 0) return;
-            if (ln.start < 0) ln.start = 0;
-            if (tTo != null && ln.start >= tTo - capOff) return;
+            // الجملة لازم تبلش جوّا مقطع؛ نهايتها ما بتطلع برّا نفس المقطع
+            var sk = segAt(ln0.start);
+            if (sk < 0) {
+                // بدايتها بفراغ بين مقطعين (أو قبل الأول) بس آخرها جوّا مقطع — منبلّشها من أول هالمقطع
+                for (var k2 = 0; k2 < segs.length; k2++) if (segs[k2].from > ln0.start && segs[k2].from < rawEnd) { sk = k2; break }
+                if (sk < 0) return
+            }
+            var sg = segs[sk],
+                ln = {
+                    start: sg.at + Math.max(0, ln0.start - sg.from),
+                    end: sg.at + Math.min(sg.to - sg.from, rawEnd - sg.from),
+                    text: ln0.text,
+                    parts: ln0.parts,
+                    spk: ln0.spk || ""
+                };
+            if (!(ln.end > ln.start)) return;
             pushLineCues(ln)
         });
         if (!cues.length) return await setIO(), bst.textContent = "تم وضع الفيديو. ما في أسطر ترجمة صالحة للتراك.", void f("ما في أسطر ترجمة بحدود الفيديو المقصوص لأبنيها كتراك كابشن.", "w");
         if (!await ensureSeq("بناء تراك الترجمة")) return;
+        // السبتايتل بموقرت السبتايتل تبع الفيديوغراف (AJ_Subtitle): الضيف الأساسي (أكتر جمل بالسكربت) أبيض،
+        // وأي ضيف تاني (جمله أقل) أصفر. لو الموقرت مش موجود بالمكتبة منرجع لتراك الكابشن متل قبل.
+        var capW = w(p("sb.capmg", "")), capY = w(p("sb.capmg2", "")) || capW;
+        if (capW) {
+            var spkCount = {};
+            q.lines.forEach(function(l) { var k = l.spk || ""; spkCount[k] = (spkCount[k] || 0) + 1 });
+            // الجمل بدون اسم متحدث = الضيف الأساسي اللي بالعنوان
+            q.guestName && spkCount[q.guestName] && (spkCount[q.guestName] += spkCount[""] || 0, delete spkCount[""]);
+            var mainSpk = Object.keys(spkCount).sort(function(a2, b2) { return spkCount[b2] - spkCount[a2] })[0] || "",
+                isY = function(k) { k = k || ""; q.guestName && "" === k && spkCount[q.guestName] != null && (k = q.guestName); return k !== mainSpk },
+                capItem = function(cq) {
+                    var yel = isY(cq.spk), ci = xt(capW), mg, mn;
+                    if (ci >= 0) mg = capW, mn = capW.menus.map(function(t, e2) { return e2 === ci ? yel ? 1 : 0 : Math.max(0, (parseInt(t.def, 10) || 1) - 1) });
+                    else mg = yel ? capY : capW, mn = A(mg, 1);
+                    return {
+                        path: mg.file, label: _(mg, yel ? "capy" : "capw"), mname: mg.name, name: yel ? "Sub-Int" : "Sub",
+                        start: cq.start, end: cq.end, lines: [cleanPunct(cq.text)], menus: mn,
+                        menuNames: mg.menus.map(function(t) { return t.label }), textNames: mg.texts.map(function(t) { return t.label })
+                    }
+                },
+                capItems = cues.slice().sort(function(a2, b2) { return a2.start - b2.start }).map(capItem);
+            // ملاصقة: كل سبتايتل بيخلص بالظبط وين بيبلّش اللي بعده — بدون أي فراغ
+            for (var gq = 0; gq + 1 < capItems.length; gq++) {
+                var gp = capItems[gq + 1].start - capItems[gq].end;
+                gp > 0 && (capItems[gq].end = capItems[gq + 1].start), capItems[gq].end > capItems[gq + 1].start && (capItems[gq].end = capItems[gq + 1].start)
+            }
+            // تراك فاضي فوق الفيديو والجرافيكس (ما منكتب فوق شي موجود)
+            var capTrk = ttrack;
+            try { var lyq = await m("sb_layout", 1, 0, dur); lyq && lyq.ok && lyq.tracks && lyq.tracks[0] && (capTrk = lyq.tracks[0]) } catch (t) {}
+            bst.textContent = "أنزّل السبتايتل بموقرت " + capW.name + "…";
+            var cr = await m("sb_placeAll", capItems, capTrk),
+                cOk = cr && cr.ok && cr.results ? cr.results.filter(function(t) { return t.ok }).length : 0,
+                nY = capItems.filter(function(t) { return "Sub-Int" === t.name }).length;
+            if (cr && cr.ok) try { await m("sb_labelClips", cr.track, capItems.map(function(t) { return { start: t.start, label: t.label } })) } catch (t) {}
+            f("نزّلت " + cOk + " من " + capItems.length + " سبتايتل بموقرت «" + capW.name + "» على V" + (cr && cr.track || capTrk) + (nY ? " — " + (capItems.length - nY) + " أبيض (" + (mainSpk || q.guestName || "الضيف") + ") و" + nY + " أصفر (" + Object.keys(spkCount).filter(function(k) { return k !== mainSpk }).map(function(k) { return k || "بدون اسم" }).join("، ") + ")" : " (أبيض)") + "." + (cr && cr.error ? " خطأ: " + cr.error : ""), cOk === capItems.length ? "ok" : cOk ? "w" : "e");
+            return bst.textContent = "تم ✓ (فيديو + " + cOk + " سبتايتل)", void await setIO()
+        }
+        f("ما لقيت موقرت السبتايتل (AJ_Subtitle) بمكتبتك — رح أنزّل الترجمة كتراك كابشن متل قبل.", "w");
         bst.textContent = "أبني تراك كابشن للترجمة…";
         var info = await m("sb_info");
         if (!info || !info.ok) return bst.textContent = "تعذّر قراءة معلومات السيكونس.", void f("تعذّر قراءة الفريم ريت: " + (info && info.error || ""), "e");
@@ -6653,6 +7995,40 @@
             t.ok ? f("تم إنشاء تراك كابشن الترجمة (" + cues.length + " سطر). حدّد الستايل من لوحة Captions بالبريمير.", "ok") : f("تعذّر إنشاء تراك الكابشن: " + (t.error || "ملف SRT موجود في فولدر Subtitles بالمشروع، اسحبه للتايم لاين يدوياً إن لزم.") + " — المسار: " + srtPath, "e")
         }), bst.textContent = "تم ✓ (فيديو + تراك كابشن ترجمة)", await setIO()
     }
+    // زر «🗑️ حذف النصوص» للاقتباس (نفس زر الخام): بيمسح السكربت وكل الحقول المستخرجة وحالة التنزيل وصندوق السجل تحت
+    !function() {
+        var pb = i("q-parse"), row = pb && pb.closest(".actions");
+        if (!row || document.getElementById("q-clear")) return;
+        var btn = document.createElement("button");
+        btn.type = "button", btn.id = "q-clear", btn.className = "link", btn.textContent = "🗑️ حذف النصوص", row.appendChild(btn);
+        btn.onclick = function() {
+            ["q-text", "q-url", "q-title", "q-source", "q-location", "q-gname", "q-gtitle", "q-vfile"].forEach(function(id) { i(id) && (i(id).value = "") }); sbRawTableHide("q-text");
+            i("q-lines") && (i("q-lines").innerHTML = ""), i("q-n") && (i("q-n").textContent = "0");
+            ["q-state", "q-bstate"].forEach(function(id) { i(id) && (i(id).textContent = "") });
+            i("q-st2") && (i("q-st2").hidden = !0), i("q-st3") && (i("q-st3").hidden = !0);
+            var dl = i("q-dlst");
+            dl && dl.parentNode && dl.parentNode.remove();
+            c.quote = null, c.quoteVideo = null, c.quoteDl = null, c.quoteBuildWaiting = !1;
+            var logEl = i("log");
+            logEl && (logEl.innerHTML = "")
+        }
+    }();
+    // حالة محرك التعرّف على الكلام بقسم الاقتباس: منزّل ← بيكمّل؛ مش منزّل ← زر تنزيل
+    function sbQuoteEngineUi() {
+        var lab = i("q-pause-align") && i("q-pause-align").closest("label");
+        if (!lab) return;
+        lab.lastChild && 3 === lab.lastChild.nodeType && (lab.lastChild.textContent = " طابق الترجمة العربية مع كلام الضيف الفعلي (المحرك بيسمع الفيديو بلغته الأصلية، والترجمة من السكربت)");
+        var row = i("q-engine");
+        row || (row = document.createElement("div"), row.id = "q-engine", row.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;margin:4px 0 8px", lab.parentNode.insertBefore(row, lab.nextSibling));
+        var ok = !!K(), model = r.join(n.homedir(), ".cache", "huggingface", "hub", "models--mlx-community--whisper-large-v3-mlx");
+        row.innerHTML = ok ? '<span style="color:#7bd88f">✔ محرك التعرّف على الكلام منزّل' + (e.existsSync(model) ? "" : " (أول استعمال بينزّل نموذج اللغة ~3 جيجا)") + "</span>" : '<span style="color:#ffb347">⚠️ محرك التعرّف على الكلام مش منزّل — بدونه الترجمة بتنزل على توقيت السكربت</span><button id="q-engine-install" class="pill" type="button" style="background:#ffb347;color:#222">⬇️ تنزيل المحرك</button>';
+        ok || (i("q-engine-install").onclick = async function() {
+            this.disabled = !0, this.textContent = "جاري التنزيل… (دقائق)";
+            await yt(tt);
+            sbQuoteEngineUi()
+        })
+    }
+    setTimeout(sbQuoteEngineUi, 0);
     i("q-build") && (i("q-build").onclick = function() {
         yt(sbQuoteBuild)
     });
@@ -6771,7 +8147,7 @@
         if (!vid || !vid.path) return st.textContent = "ابنِ الاقتباس أولاً.", void f("اضغط «ابنِ الاقتباس على التايم لاين» أولاً عشان أعرف مسار الفيديو ومدى القص.", "w");
         if (!e.existsSync(vid.path)) return st.textContent = "ملف الفيديو غير موجود.", void f("ملف الفيديو غير موجود على القرص: " + vid.path, "e");
         out.textContent = "", st.textContent = "أستخرج الصوت…";
-        var ff = Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]) || "ffmpeg",
+        var ff = ffFind() || "ffmpeg",
             wav = r.join(n.tmpdir(), "SubtitleBuilder_QuoteAI_" + Date.now() + ".wav");
         try {
             await new Promise(function(resolve, reject) {
@@ -6949,7 +8325,7 @@
         function clearProject() {
             var mode = p("sb.mode", "vg");
             if ("quote" === mode) {
-                i("q-text") && (i("q-text").value = ""), i("q-url") && (i("q-url").value = ""), i("q-title") && (i("q-title").value = ""), i("q-source") && (i("q-source").value = ""), i("q-location") && (i("q-location").value = ""), i("q-gname") && (i("q-gname").value = ""), i("q-gtitle") && (i("q-gtitle").value = ""), i("q-vfile") && (i("q-vfile").value = ""), i("q-lines") && (i("q-lines").innerHTML = ""), i("q-n") && (i("q-n").textContent = "0"), i("q-state") && (i("q-state").textContent = ""), i("q-bstate") && (i("q-bstate").textContent = ""), i("q-st2") && (i("q-st2").hidden = !0), i("q-st3") && (i("q-st3").hidden = !0), c.quote = null, c.quoteVideo = null;
+                sbRawTableHide("q-text"), i("q-text") && (i("q-text").value = ""), i("q-url") && (i("q-url").value = ""), i("q-title") && (i("q-title").value = ""), i("q-source") && (i("q-source").value = ""), i("q-location") && (i("q-location").value = ""), i("q-gname") && (i("q-gname").value = ""), i("q-gtitle") && (i("q-gtitle").value = ""), i("q-vfile") && (i("q-vfile").value = ""), i("q-lines") && (i("q-lines").innerHTML = ""), i("q-n") && (i("q-n").textContent = "0"), i("q-state") && (i("q-state").textContent = ""), i("q-bstate") && (i("q-bstate").textContent = ""), i("q-st2") && (i("q-st2").hidden = !0), i("q-st3") && (i("q-st3").hidden = !0), c.quote = null, c.quoteVideo = null;
                 return
             }
             i("text") && (i("text").value = ""), i("gdoc-url") && (i("gdoc-url").value = ""), Jt(""), Y(""), c.guests = [], c.placed = {}, c.capTrack = 0, c.fullBuilt = !1, c.fullCaps = !1, c.exAudio = null, c.extrasDone = !1, c.editHist = [], R(), G(), it(), ct(), ut()
@@ -6984,7 +8360,7 @@
                 if (picked) {
                     saveCurrentToHistory();
                     if ("quote" === picked.mode) {
-                        i("q-text") && (i("q-text").value = picked.qtext || ""), picked.quote ? (c.quote = picked.quote, sbQuoteRender(picked.quote), i("q-state") && (i("q-state").textContent = "تم: " + (picked.quote.lines ? picked.quote.lines.length : 0) + " سطر ترجمة.")) : c.quote = null, applySettings(picked.settings), ee("quote"), f("استرجعت مشروع اقتباس سابق من السجلّ.", "ok");
+                        sbRawTableHide("q-text"), i("q-text") && (i("q-text").value = picked.qtext || ""), picked.quote ? (c.quote = picked.quote, sbQuoteRender(picked.quote), i("q-state") && (i("q-state").textContent = "تم: " + (picked.quote.lines ? picked.quote.lines.length : 0) + " سطر ترجمة.")) : c.quote = null, applySettings(picked.settings), ee("quote"), f("استرجعت مشروع اقتباس سابق من السجلّ.", "ok");
                         return
                     }
                     var txt = picked.raw || picked.text || "";

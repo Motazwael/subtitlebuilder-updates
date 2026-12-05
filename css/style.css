@@ -271,3 +271,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
    وإذا صار خطأ ومنع التحميل، بتبيّن لحالها بعد 3 ثواني. */
 html:not(.sb-ready) #modes, html:not(.sb-ready) [id^="view-"] { visibility:hidden; animation:sbShowLate 0s linear 3s forwards; }
 @keyframes sbShowLate { to { visibility:visible; } }
+
+/* ===== الفيديوغراف: الواجهة المبسّطة — الصوت + السكربت + زر «نفّذ» بس =====
+   (محتوى كل خطوة ممكن يكون جوّا .step-content القابل للطي، فمنغطي الحالتين) */
+#view-vg.vg-simple .step-content { display:block !important; }
+#view-vg.vg-simple #st1 .body > :not(h2):not(#audio-box):not(.step-content),
+#view-vg.vg-simple #st1 .step-content > :not(#audio-box),
+#view-vg.vg-simple #st2 label.chk,
+#view-vg.vg-simple #guest-fields,
+#view-vg.vg-simple #links-wrap,
+#view-vg.vg-simple #align,
+#view-vg.vg-simple #align-state,
+#view-vg.vg-simple #st3,
+#view-vg.vg-simple #st4 .body > :not(h2):not(.vg-simple-go):not(.step-content),
+#view-vg.vg-simple #st4 .step-content > :not(.vg-simple-go),
+#view-vg.vg-simple #st4 .vg-simple-go > :not(#magic) { display:none !important; }
+#view-vg.vg-simple #st4 .num { display:none; }
+#view-vg.vg-simple #magic { font-size:15px; padding:10px 22px; }
+#vg-mode { margin-inline-start:auto; }

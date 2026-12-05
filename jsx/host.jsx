@@ -64,10 +64,12 @@ function sb_listSequences() {
 }
 
 // duplicates a template sequence, names the copy and makes it the active sequence
-function sb_cloneSequence(srcId, newName, binName) {
+function sb_cloneSequence(srcId, newName, binName, srcName) {
   try {
-    var i, s, src = null, before = {};
-    for (i = 0; i < app.project.sequences.numSequences; i++) { s = app.project.sequences[i]; before[String(s.sequenceID)] = 1; if (String(s.sequenceID) === String(srcId)) src = s; }
+    var i, s, src = null, before = {}, byName = null;
+    for (i = 0; i < app.project.sequences.numSequences; i++) { s = app.project.sequences[i]; before[String(s.sequenceID)] = 1; if (String(s.sequenceID) === String(srcId)) src = s; if (srcName && String(s.name) === String(srcName) && !byName) byName = s; }
+    // القائمة قديمة (المشروع انفتح من جديد أو السيكونس انعمله نسخ/حذف) ← منلاقي القالب باسمه
+    if (!src && byName) src = byName;
     if (!src) return _sbJson({ ok: false, error: 'Template sequence not found.' });
     var okc = false; try { okc = src.clone(); } catch (e0) { return _sbJson({ ok: false, error: 'clone: ' + e0 }); }
     var made = null;
@@ -490,6 +492,66 @@ function sb_clipAt(trackNum, atSec) {
 }
 
 // opts (optional): { sync: true, stale: [startSeconds...] }  -> update clips already on the track instead of importing again
+// يحرّك نهاية كليب. للموقرتات/الجرافيك: بريمير ما بيحدّث الـ Out Point لحاله لما نغيّر end من السكربت،
+// فبيضل الكليب «مقصوص» على مدة القالب الأصلية وما بيقبل يتطوّل من اليمين. منظبط الـ Out Point قبل.
+function _sbSetEnd(ti, t) {
+  try {
+    var mg = false;
+    try { mg = ti.isMGT(); } catch (e0) {}
+    if (!mg) { try { mg = String(ti.name) === 'Graphic' || /\.mogrt$/i.test(String(ti.projectItem.getMediaPath())); } catch (e1) {} }
+    if (mg) {
+      var d = Number(t.ticks) - Number(ti.start.ticks);
+      if (d > 0) { var o = new Time(); o.ticks = String(Number(ti.inPoint.ticks) + d); ti.outPoint = o; }
+    }
+  } catch (e2) {}
+  ti.end = t;
+}
+
+// أول تراك فيديو من «from» وطالع ما فيه ولا كليب بين s و e (ثواني مطلقة)؛ إذا ما في، بيضيف تراك فوق. -1 إذا فشل.
+function _sbFreeTrack(seq, from, s, e) {
+  for (var t = from; t < seq.videoTracks.numTracks; t++) {
+    var tr = seq.videoTracks[t], busy = false;
+    for (var c = 0; c < tr.clips.numItems && !busy; c++) { var cl = tr.clips[c]; if (cl.start.seconds < e - 0.01 && cl.end.seconds > s + 0.01) busy = true; }
+    if (!busy) return t;
+  }
+  try { app.enableQE(); qe.project.getActiveSequence().addTracks(1, seq.videoTracks.numTracks, 0); } catch (eq) {}
+  seq = app.project.activeSequence;
+  return seq.videoTracks.numTracks > Math.max(from, 0) ? seq.videoTracks.numTracks - 1 : -1;
+}
+
+// n تراكات فيديو فاضية بين s و e (ثواني من بداية السيكونس) فوق آخر تراك فيه فيديو/صور (مش جرافيك)،
+// بالترتيب من تحت لفوق؛ تراك فيه لوغو أو شي تاني منتخطّاه، وإذا ما كفّوا منضيف تراكات.
+function _sbIsGfx(cl) {
+  try { if (cl.isMGT()) return true; } catch (e0) {}
+  try { if (String(cl.name) === 'Graphic') return true; } catch (e1) {}
+  try { if (/\.mogrt$/i.test(String(cl.projectItem.getMediaPath()))) return true; } catch (e2) {}
+  return false;
+}
+function sb_layout(n, s, e) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    var zero = _sbZero(seq), a = zero + Number(s), b = zero + Number(e), low = 0, t, c, cl;
+    var busy = function (tr) { for (var k = 0; k < tr.clips.numItems; k++) { var x = tr.clips[k]; if (x.start.seconds < b - 0.01 && x.end.seconds > a + 0.01) return true; } return false; };
+    for (t = 0; t < seq.videoTracks.numTracks; t++) {
+      var tr = seq.videoTracks[t];
+      for (c = 0; c < tr.clips.numItems; c++) { cl = tr.clips[c]; if (cl.start.seconds < b && cl.end.seconds > a && !_sbIsGfx(cl)) { low = t + 1; break; } }
+    }
+    var out = [], guard = 0;
+    for (t = low; out.length < n && guard < 60; guard++) {
+      seq = app.project.activeSequence;
+      if (t >= seq.videoTracks.numTracks) {
+        try { app.enableQE(); qe.project.getActiveSequence().addTracks(1, seq.videoTracks.numTracks, 0); } catch (eq) {}
+        seq = app.project.activeSequence;
+        if (t >= seq.videoTracks.numTracks) return _sbJson({ ok: false, error: 'ما قدرت أضيف تراكات فيديو', tracks: out });
+      }
+      if (!busy(seq.videoTracks[t])) out.push(t + 1);
+      t++;
+    }
+    return _sbJson({ ok: out.length === n, tracks: out });
+  } catch (e9) { return _sbJson({ ok: false, error: String(e9) }); }
+}
+
 function sb_placeAll(items, trackNum, opts) {
   try {
     var seq = app.project.activeSequence;
@@ -500,7 +562,10 @@ function sb_placeAll(items, trackNum, opts) {
       try { app.enableQE(); var qs = qe.project.getActiveSequence(); qs.addTracks(vt + 1 - seq.videoTracks.numTracks, seq.videoTracks.numTracks, 0); } catch (eq) {}
       if (vt + 1 > seq.videoTracks.numTracks) return _sbJson({ ok: false, error: 'التراك V' + (vt + 1) + ' غير موجود (السيكونس فيه ' + seq.videoTracks.numTracks + ' تراك فيديو). أضف تراكات أو غيّر رقم التراك.' });
     }
-    var results = [], labeled = {};
+    var results = [], labeled = {}, lvTrack = [];
+    // البداية والنهاية على شبكة الفريمات — وإلا بريمير بيقرّب كل وحدة لجهة وبيطلع فراغ فريم بين كليبين لازقين
+    var tpf = 0; try { tpf = Number(seq.timebase) || 0; } catch (eT) {}
+    var snapT = function (sec) { var tk = Math.round(sec * SB_TICKS); return String(tpf > 0 ? Math.round(tk / tpf) * tpf : tk); };
     if (opts && opts.sync && opts.stale) for (var sx = 0; sx < opts.stale.length; sx++) { try { var sc = _sbFindClip(seq.videoTracks[vt], opts.stale[sx], zero); if (sc) sc.remove(false, false); } catch (es) {} }
     for (var i = 0; i < items.length; i++) {
       var it = items[i], r = { name: it.name, ok: false, error: '', log: [], trimmed: false };
@@ -512,23 +577,39 @@ function sb_placeAll(items, trackNum, opts) {
           if (exc) { if (String(exc.name).indexOf(String(it.mname || it.name).split(' \u2014 ')[0]) === 0) { ti = exc; isNew = false; } else { try { exc.remove(false, false); } catch (er) {} } }
         }
         if (!ti) {
-          var ticks = String(Math.round((zero + it.start) * SB_TICKS));
-          ti = seq.importMGT(new File(it.path).fsName, ticks, vt, 0);
+          var ticks = snapT(zero + it.start), tv = vt;
+          // جزء «فوق بعض»: أول تراك فاضي فوق اللي قبله بهاد الوقت (ما منلمس تراك فيه لوغو أو غيره)، وإذا ما في منضيف تراك
+          if (it.trk > 0) {
+            tv = it.trk - 1;
+            if (tv + 1 > seq.videoTracks.numTracks) { try { app.enableQE(); qe.project.getActiveSequence().addTracks(tv + 1 - seq.videoTracks.numTracks, seq.videoTracks.numTracks, 0); } catch (eq3) {} seq = app.project.activeSequence; }
+            if (tv + 1 > seq.videoTracks.numTracks) tv = vt;
+          } else if (it.lv > 0) {
+            tv = _sbFreeTrack(seq, (lvTrack[it.lv - 1] != null ? lvTrack[it.lv - 1] : vt) + 1, zero + it.start, zero + (it.end != null ? it.end : it.start + 3));
+            if (tv < 0) tv = vt;
+          }
+          lvTrack[it.lv > 0 ? it.lv : 0] = tv;
+          ti = seq.importMGT(new File(it.path).fsName, ticks, tv, 0);
         }
         if (!ti) { r.error = 'importMGT returned nothing.'; results.push(r); continue; }
+        try { r.trk = tv + 1; r.at = ti.start.seconds - zero; r.nm = String(ti.name); } catch (eat) {}
         // it.end == null means "keep the template's own default/native duration" (e.g. a reporter-name
         // lower third that should just start at a given point and run its own built-in length) instead of
         // stretching/trimming it to a computed end time the way the title/source overlays do.
         if (it.end != null) try {
           var t = new Time();
-          t.ticks = String(Math.round((zero + it.end) * SB_TICKS));
-          ti.end = t;
+          t.ticks = snapT(zero + it.end);
+          _sbSetEnd(ti, t);
           r.trimmed = Math.abs(ti.end.seconds - (zero + it.end)) < 0.05;
         } catch (e1) { r.error = 'Could not set duration: ' + e1; }
         r.log = _sbFill(ti.getMGTComponent(), it.lines, it.menus, it.menuNames, it.textNames);
         if (isNew && it.label != null) { try { ti.projectItem.setColorLabel(it.label); r.lab = 'set ' + it.label + ' -> ' + ti.projectItem.getColorLabel(); } catch (e7) { r.lab = 'projectItem: ' + e7; try { ti.setColorLabel(it.label); r.lab += ' | ti ok'; } catch (e8) { r.lab += ' | ti: ' + e8; } } }
         if (isNew && it.dy) { try { var se = _sbShift(ti, it.dy); if (se) r.error = se; } catch (e5) { r.error = 'shift: ' + e5; } }
-        if (it.scaleAbs != null) { try { _sbMgtSetScale(ti.getMGTComponent(), Number(it.scaleAbs)); } catch (e6) {} }
+        if (it.scaleAbs != null) {
+          var sdn = false;
+          try { sdn = _sbMgtSetScale(ti.getMGTComponent(), Number(it.scaleAbs)); } catch (e6) {}
+          // قالب بلا Scale خاص فيه (متل 01 Down): منصغّره من Motion › Scale حتى يطلع بنفس حجم الباقي
+          if (!sdn) { try { for (var mc = 0; mc < ti.components.numItems; mc++) { var cm = ti.components[mc]; if (String(cm.matchName) !== 'AE.ADBE Motion') continue; for (var mp = 0; mp < cm.properties.numItems; mp++) if (String(cm.properties[mp].displayName) === 'Scale') { cm.properties[mp].setValue(Number(it.scaleAbs), true); break; } } } catch (e6b) {} }
+        }
         if (it.scale && it.scale < 99.5) { var sdone = false; try { sdone = _sbMgtScale(ti.getMGTComponent(), it.scale / 100); } catch (e4) {} if (!sdone) { try { var me = _sbMotion(ti, it.scale, it.ref); if (me) r.error = me; } catch (e3) { r.error = 'scale: ' + e3; } } }
         r.ok = true;
         for (var k = 0; k < r.log.length; k++) if (!r.log[k].ok) r.ok = false;
@@ -537,7 +618,8 @@ function sb_placeAll(items, trackNum, opts) {
     }
     var starts = [];
     try { var trk = seq.videoTracks[vt]; for (var q = 0; q < trk.clips.numItems; q++) starts.push(Math.round((trk.clips[q].start.seconds - zero) * 1000) / 1000); } catch (e6) {}
-    return _sbJson({ ok: true, track: vt + 1, results: results, starts: starts });
+    var sid = ''; try { sid = String(seq.sequenceID); } catch (esid) {}
+    return _sbJson({ ok: true, track: vt + 1, results: results, starts: starts, seq: sid });
   } catch (e) {
     return _sbJson({ ok: false, error: String(e) });
   }
@@ -987,7 +1069,7 @@ function sb_fillRaw(spec) {
     if (!noVideo) { try { try { seq.setInPoint(zero); seq.setOutPoint(zero + spec.end); } catch (ew) { seq.setInPoint(String(Math.round(zero * 254016000000))); seq.setOutPoint(String(Math.round((zero + spec.end) * 254016000000))); } } catch (ew2) {} }
     // overlays (AJA.png, black.png, adjustment layer ...) cut to the video length
     var cut = 0;
-    for (k = 0; k < overlays.length; k++) { try { overlays[k].end = T(spec.end); cut++; } catch (eo) {} }
+    for (k = 0; k < overlays.length; k++) { try { _sbSetEnd(overlays[k], T(spec.end)); cut++; } catch (eo) {} }
     return _sbJson({ ok: true, found: found, cut: cut, results: out, seen: found ? [] : seen.slice(0, 20) });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
@@ -1219,6 +1301,14 @@ function sb_fillQuote(spec) {
             var got = ''; try { got = _sbSetAny(fields[fj], val); } catch (e2) { got = 'ERROR: ' + e2; }
             r.log.push(String(fields[fj].displayName) + ' = ' + got);
           }
+          // «عدد الأسطر» بالموقرت لازم يساوي عدد الأسطر المعبّاية — وإلا بيطلع سطر فاضي بخلفيته (عنوان سطرين على قالب ٣)
+          var nUsed = 0;
+          for (var fu = 0; fu < fields.length; fu++) if (fu < vals.length && vals[fu] != null && String(vals[fu]).replace(/\s+/g, '') !== '') nUsed = fu + 1;
+          if (nUsed > 0) for (var pc = 0; pc < comp.properties.numItems; pc++) {
+            var pn = comp.properties[pc], dnn = '';
+            try { dnn = String(pn.displayName).replace(/\s+/g, ''); } catch (eD) { continue; }
+            if (dnn === 'عددالأسطر' || /^(?:number\s*of\s*)?lines$/i.test(dnn)) { try { pn.setValue(nUsed - 1, true); r.log.push('عدد الأسطر = ' + nUsed); } catch (eN) {} }
+          }
           r.ok = true;
         }
       } catch (e) { r.error = String(e); }
@@ -1328,8 +1418,68 @@ function sb_replaceLogo(track, clipName, newMogrtPath) {
     var err = '', newTi = null;
     try { newTi = seq.importMGT(new File(newMogrtPath).fsName, startTicks, vt, 0); } catch (e1) { err = String(e1); }
     if (!newTi) return _sbJson({ ok: false, error: 'importMGT failed for new logo: ' + err });
-    try { var t = new Time(); t.ticks = endTicks; newTi.end = t; } catch (eDur) {}
+    try { var t = new Time(); t.ticks = endTicks; _sbSetEnd(newTi, t); } catch (eDur) {}
     return _sbJson({ ok: true, name: String(newTi.name) });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
+// «نفّذ» من جديد: بيشيل الكليبات اللي نزّلتها المرة الماضية بس (نفس التراك + نفس البداية + نفس الاسم)
+function sb_removeBuilt(seqId, list) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    if (seqId && String(seq.sequenceID) !== String(seqId)) return _sbJson({ ok: true, removed: 0, other: true });
+    var zero = _sbZero(seq), n = 0;
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i], tr = seq.videoTracks[it.t - 1];
+      if (!tr) continue;
+      for (var c = tr.clips.numItems - 1; c >= 0; c--) {
+        var cl = tr.clips[c];
+        if (Math.abs(cl.start.seconds - zero - it.s) < 0.05 && String(cl.name) === String(it.n)) { try { cl.remove(false, false); n++; } catch (er) {} break; }
+      }
+    }
+    return _sbJson({ ok: true, removed: n });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
+// لوغو (موقرت) نسخته جوّا المشروع قديمة/خربانة (بيطلع مربع أبيض): منبدّله بنسخة جديدة من المكتبة بنفس المكان والمدة
+// والإعدادات (القائمة، أبيض/أسود، Motion، Opacity). wantSize = حجم project.aegraphic بالنسخة السليمة؛ النسخ المطابقة ما منلمسها.
+function sb_refreshLogo(namePrefix, libPath, wantSize) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    var done = 0, kept = 0, errs = [];
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+      var trk = seq.videoTracks[t];
+      for (var c = trk.clips.numItems - 1; c >= 0; c--) {
+        var ti = trk.clips[c];
+        if (String(ti.name).indexOf(namePrefix) !== 0) continue;
+        var mp = '', sz = -1;
+        try { mp = String(ti.projectItem.getMediaPath()); var ff = new File(mp); if (ff.exists) sz = ff.length; } catch (e0) {}
+        if (sz === Number(wantSize)) { kept++; continue; }
+        // نحفظ الإعدادات
+        var saved = [];
+        for (var i = 0; i < ti.components.numItems; i++) {
+          var cp = ti.components[i], mn = String(cp.matchName);
+          if (mn !== 'AE.ADBE Motion' && mn !== 'AE.ADBE Opacity' && mn.indexOf('Capsule') < 0) continue;
+          for (var j = 0; j < cp.properties.numItems; j++) { try { saved.push({ c: mn, n: String(cp.properties[j].displayName), j: j, v: cp.properties[j].getValue() }); } catch (e1) {} }
+        }
+        var st = ti.start.ticks, en = ti.end.ticks, newTi = null;
+        try { ti.remove(false, false); } catch (e2) { errs.push('remove: ' + e2); continue; }
+        try { newTi = seq.importMGT(new File(libPath).fsName, st, t, 0); } catch (e3) { errs.push('import: ' + e3); }
+        if (!newTi) continue;
+        try { var te = new Time(); te.ticks = en; _sbSetEnd(newTi, te); } catch (e4) {}
+        for (i = 0; i < newTi.components.numItems; i++) {
+          var nc = newTi.components[i], nmn = String(nc.matchName);
+          for (j = 0; j < nc.properties.numItems; j++) {
+            var pn = String(nc.properties[j].displayName);
+            for (var k = 0; k < saved.length; k++) if (saved[k].c === nmn && saved[k].n === pn && saved[k].j === j) { try { nc.properties[j].setValue(saved[k].v, true); } catch (e5) {} break; }
+          }
+        }
+        done++;
+      }
+    }
+    return _sbJson({ ok: true, replaced: done, kept: kept, errors: errs });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
@@ -1380,7 +1530,7 @@ function sb_resizeSelected(newDurSec, mode) {
       try { ti.start = t; } catch (e1) { return _sbJson({ ok: false, error: 'تعذّر تحريك بداية الكليب: ' + e1 }); }
     } else {
       t.seconds = curStart + nd;
-      try { ti.end = t; } catch (e2) { return _sbJson({ ok: false, error: 'تعذّر تحريك نهاية الكليب: ' + e2 }); }
+      try { _sbSetEnd(ti, t); } catch (e2) { return _sbJson({ ok: false, error: 'تعذّر تحريك نهاية الكليب: ' + e2 }); }
     }
     return _sbJson({ ok: true, name: String(ti.name), start: ti.start.seconds - zero, end: ti.end.seconds - zero, dur: ti.end.seconds - ti.start.seconds });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
@@ -1640,7 +1790,7 @@ function sb_rawSourceCopies(spec) {
       var nw = null;
       for (c = 0; c < tk.clips.numItems; c++) if (Math.abs(tk.clips[c].start.seconds - zero - s0) < 0.05) { nw = tk.clips[c]; break; }
       if (!nw) { r.error = 'ما انحطّت النسخة'; done.push(r); continue; }
-      try { nw.end = T(s1); } catch (ee) {}
+      try { _sbSetEnd(nw, T(s1)); } catch (ee) {}
       try { nw.name = String(base.name) + ' #' + (i + 2); } catch (en) {}
       try { nw.disabled = false; } catch (ed) {}
       if (x.icon != null && x.icon >= 0) { try { r.icon = _sbSetIcon(nw, x.icon); } catch (ei) { r.icon = 'icon: ' + ei; } }
@@ -1656,4 +1806,267 @@ function sb_rawSourceCopies(spec) {
     }
     return _sbJson({ ok: true, results: done, offset: off, dur: dur });
   } catch (e) { return _sbJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : '') }); }
+}
+
+// ---- القصة القصيرة: سيكونس منسوخ من الفيديوغراف، فيديو الوكالات مقصوص حسب التايم كود، ونصوص بالموقرتات ----
+// الموقرتات بتنسخ من نماذجها الموجودة بالقالب (أول 30 ثانية) بنفس ألوانها وخياراتها، والنماذج بتنشال من النسخة.
+// spec: { seqId, vTrack, bin, segs:[{t0,t1,role,lines,file,vin,offset,src}], lib:{strap,line,hl,src:{path,menus,menuNames,textNames}} }
+function _sbStoryTpl(seq) {
+  var res = {}, re = { strap: /text\s*strap/i, line: /text\s*line/i, hl: /highlight\s*0?1\s*up/i }, t, c, cl, k;
+  for (t = 0; t < seq.videoTracks.numTracks; t++) {
+    var tr = seq.videoTracks[t];
+    for (c = tr.clips.numItems - 1; c >= 0; c--) {
+      cl = tr.clips[c];
+      if (cl.start.seconds - _sbZero(seq) > 30) continue;
+      for (k in re) if (!res[k] && re[k].test(String(cl.name))) {
+        var vals = [];
+        try {
+          var comp = cl.getMGTComponent();
+          for (var i = 0; i < comp.properties.numItems; i++) {
+            var p = comp.properties[i], raw = '';
+            try { raw = String(p.getValue()); } catch (e1) { continue; }
+            if (/^-?\d+$|^true$|^false$/.test(raw)) vals.push({ name: String(p.displayName), v: raw });
+          }
+        } catch (e2) {}
+        res[k] = { pi: cl.projectItem, track: t, vals: vals, name: String(cl.name), clip: cl };
+      }
+    }
+  }
+  return res;
+}
+function _sbClipStartingAt(track, sec, name) {
+  for (var c = 0; c < track.clips.numItems; c++) { var cl = track.clips[c]; if (Math.abs(cl.start.seconds - sec) < 0.05 && (!name || String(cl.name) === name)) return cl; }
+  return null;
+}
+function _sbItemByPath(bin, fp, depth) {
+  if (depth > 6) return null;
+  for (var i = 0; i < bin.children.numItems; i++) {
+    var c = bin.children[i];
+    try {
+      if (c.type === 2) { var f = _sbItemByPath(c, fp, depth + 1); if (f) return f; }
+      else if (_sbNorm(String(c.getMediaPath() || '')) === fp) return c;
+    } catch (e) {}
+  }
+  return null;
+}
+function _sbSetScale(ti, v) {
+  for (var ci = 0; ci < ti.components.numItems; ci++) {
+    var cm = ti.components[ci];
+    if (String(cm.matchName) !== 'AE.ADBE Motion' && String(cm.displayName) !== 'Motion') continue;
+    for (var pi = 0; pi < cm.properties.numItems; pi++) if (String(cm.properties[pi].displayName) === 'Scale') { try { cm.properties[pi].setValue(v, true); } catch (e) {} return; }
+  }
+}
+function _sbSetPos(ti, x, y) {
+  for (var ci = 0; ci < ti.components.numItems; ci++) {
+    var cm = ti.components[ci];
+    if (String(cm.matchName) !== 'AE.ADBE Motion' && String(cm.displayName) !== 'Motion') continue;
+    for (var pi = 0; pi < cm.properties.numItems; pi++) if (String(cm.properties[pi].displayName) === 'Position') { try { cm.properties[pi].setValue([x, y], true); } catch (e) {} return; }
+  }
+}
+// فلاش الانتقال من منطقة القطع بالقالب: صوت «الانتقال» + الكليبات القصيرة اللي معه بنفس اللحظة (Adjustment / Color Matte)
+function _sbFlashGroup(seq) {
+  var anchor = null, T, t, c, cl;
+  for (t = 0; t < seq.audioTracks.numTracks && !anchor; t++) { T = seq.audioTracks[t]; for (c = 0; c < T.clips.numItems; c++) { cl = T.clips[c]; if (/الانتقال|transition|whoosh/i.test(String(cl.name)) && cl.end.seconds - cl.start.seconds < 2) { anchor = cl; break; } } }
+  if (!anchor) return null;
+  var a = anchor.start.seconds - 0.35, b = anchor.end.seconds + 0.35, out = [], s0 = 1e9;
+  function scan(tracks) {
+    for (var t2 = 0; t2 < tracks.numTracks; t2++) { var tr = tracks[t2]; for (var c2 = 0; c2 < tr.clips.numItems; c2++) { var x = tr.clips[c2]; if (x.start.seconds >= a && x.end.seconds <= b && x.end.seconds - x.start.seconds < 2) { out.push(x); s0 = Math.min(s0, x.start.seconds); } } }
+  }
+  scan(seq.videoTracks); scan(seq.audioTracks);
+  return { clips: out, start: s0, used: false };
+}
+function sb_storyBuild(spec) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    if (spec.seqId && String(seq.sequenceID) !== String(spec.seqId)) return _sbJson({ ok: false, error: 'السيكونس النشط مش نسخة القصة (' + seq.name + ').' });
+    var zero = _sbZero(seq), log = [], placed = [], i, k;
+    function tm(sec) { var t = new Time(); t.seconds = sec; return t; }
+    function tk(sec) { return String(Math.round((zero + sec) * SB_TICKS)); }
+    // 1) نماذج الموقرتات من القالب، وبعدين منشيلها من النسخة
+    var tpl = _sbStoryTpl(seq);
+    for (k in tpl) { log.push('قالب ' + k + ': ' + tpl[k].name + ' (V' + (tpl[k].track + 1) + ')'); try { tpl[k].clip.remove(false, false); } catch (er) { log.push('ما قدرت أشيل نموذج ' + tpl[k].name + ': ' + er); } }
+    // تراك المصدر: نفس تراك «Info Date» بالقالب إذا موجود
+    var srcTrack = -1;
+    for (var st = 0; st < seq.videoTracks.numTracks && srcTrack < 0; st++) { var trs = seq.videoTracks[st]; for (var sc = 0; sc < trs.clips.numItems; sc++) if (/info\s*date|source|مصدر/i.test(String(trs.clips[sc].name))) { srcTrack = st; break; } }
+    // 2) استيراد الملفات (مرة لكل ملف)
+    var items = {}, bin = _sbRootBin(String(spec.bin || 'قصة قصيرة'), true) || app.project.rootItem;
+    for (i = 0; i < spec.segs.length; i++) {
+      var fp = spec.segs[i].file;
+      if (!fp || items[fp]) continue;
+      var nf = _sbNorm(new File(fp).fsName), it = _sbItemByPath(app.project.rootItem, nf, 0);
+      if (!it) { try { app.project.importFiles([new File(fp).fsName], true, bin, false); } catch (ei) { log.push('استيراد فشل: ' + fp + ' ' + ei); } it = _sbItemByPath(bin, nf, 0) || _sbItemByPath(app.project.rootItem, nf, 0); }
+      items[fp] = it || null;
+      if (!it) log.push('ما لقيت الملف بالمشروع بعد الاستيراد: ' + fp);
+    }
+    var vt = Math.max(0, (Number(spec.vTrack) || 1) - 1), vtrack = seq.videoTracks[vt];
+    var FL = null;
+    for (i = 0; i < spec.segs.length; i++) {
+      var s = spec.segs[i], r = { i: i, video: '', mg: '', src: '' };
+      // 3) الفيديو: من التايم كود (+ مقدمة AFP)، وإذا خلص قبل النص منترك الباقي فاضي
+      var item = s.file ? items[s.file] : null;
+      if (item) {
+        try {
+          try { item.clearOutPoint(4); } catch (e0) {} try { item.clearInPoint(4); } catch (e00) {}
+          var total = 0; try { total = item.getOutPoint().seconds; } catch (et) {}
+          var a = (s.vin != null ? Number(s.vin) : 0) + (Number(s.offset) || 0), want = s.t1 - s.t0;
+          if (total > 0 && a >= total - 0.2) { r.video = 'التايم كود ' + a + 'ث بعد آخر الفيديو (' + Math.round(total) + 'ث) — أخدت من ' + (Number(s.offset) || 0) + 'ث'; a = Math.min(Number(s.offset) || 0, Math.max(0, total - 1)); }
+          var b = a + want; if (total > 0 && b > total) b = total;
+          item.setOutPoint(tm(b), 4); item.setInPoint(tm(a), 4); item.setOutPoint(tm(b), 4);
+          // صوت الوكالة على A2 (A1 للموسيقى): منقفل A1 لحظة الوضع فبريمير بينزل الصوت عالتراك اللي بعده
+          var a1 = seq.audioTracks.numTracks > 1 ? seq.audioTracks[0] : null, a1Was = false;
+          if (a1) { try { a1Was = a1.isLocked(); if (!a1Was) a1.setLocked(1); } catch (el1) { a1 = null; } }
+          try { vtrack.overwriteClip(item, zero + s.t0); } finally { if (a1 && !a1Was) { try { a1.setLocked(0); } catch (el2) {} } }
+          var got = _sbClipStartingAt(vtrack, zero + s.t0, String(item.name));
+          if (got) {
+            try { _sbFitVideo(seq, item, got); } catch (ef) {}
+            // فرق الفريمات بين الفيديو والسيكونس: منكمّل لآخر النص إذا الفيديو فيه
+            if (b - a >= want - 0.05 && got.end.seconds < zero + s.t1 - 0.001) {
+              try { got.end = tm(zero + s.t1); } catch (ee) {}
+              // والصوت المربوط معه كمان
+              for (var at2 = 0; at2 < seq.audioTracks.numTracks; at2++) { var ac = _sbClipStartingAt(seq.audioTracks[at2], zero + s.t0, String(item.name)); if (ac && ac.end.seconds < zero + s.t1 - 0.001) { try { ac.end = tm(zero + s.t1); } catch (ea) {} } }
+            }
+            r.vdur = got.end.seconds - got.start.seconds;
+          }
+          r.vin = a; r.vout = b; r.short = b - a < want - 0.05;
+          try { item.clearInPoint(4); item.clearOutPoint(4); } catch (e5) {}
+        } catch (ev) { r.video = 'فيديو: ' + ev; }
+      }
+      // فاصل: فلاش الانتقال تبع القالب بنصّه على بداية هالنص (بيتنقل من منطقة القطع مع تأثيراته)
+      if (s.brk) {
+        if (!FL) FL = _sbFlashGroup(seq) || { clips: [], used: true, none: true };
+        if (FL.none) r.flash = 'ما لقيت فلاش الانتقال بالقالب (صوت «الانتقال»)';
+        else if (FL.used) r.flash = 'الفلاش انستعمل لفاصل قبل — حطه بإيدك';
+        else {
+          var off = new Time(); off.seconds = (zero + s.t0 - 0.2) - FL.start;
+          var mv = 0; for (var fi = 0; fi < FL.clips.length; fi++) { try { FL.clips[fi].move(off); mv++; } catch (efm) {} }
+          FL.used = true; r.flash = 'ok ' + mv;
+        }
+      }
+      // 4) الموقرت
+      try {
+        var T = tpl[s.role], ti = null, trk = null;
+        if (T) {
+          trk = seq.videoTracks[T.track];
+          trk.overwriteClip(T.pi, zero + s.t0);
+          ti = _sbClipStartingAt(trk, zero + s.t0, T.name);
+        } else if (spec.lib && spec.lib[s.role]) {
+          var tv = vt + 5 < seq.videoTracks.numTracks ? vt + 5 : seq.videoTracks.numTracks - 1;
+          ti = seq.importMGT(new File(spec.lib[s.role]).fsName, tk(s.t0), tv, 0);
+        }
+        if (!ti) r.mg = 'ما نزل الموقرت';
+        else {
+          _sbSetEnd(ti, tm(zero + s.t1));
+          var comp = ti.getMGTComponent(), texts = [], n = s.lines.length, seen = {};
+          for (var q = 0; q < comp.properties.numItems; q++) {
+            var p = comp.properties[q], raw = '', dn = '';
+            try { raw = String(p.getValue()); dn = String(p.displayName); } catch (e1) { continue; }
+            if (_sbIsText(raw)) { texts.push(p); continue; }
+            if (/عدد\s*الأسطر|lines/i.test(dn)) { try { p.setValue(Math.max(0, Math.min(2, n - 1)), true); } catch (e2) {} continue; }
+            // باقي الخيارات (اللون، أبيض، التسطير…) زي نموذج القالب، بالترتيب لو الاسم مكرر.
+            // ألوان «Custom Color» أرقام كبيرة ما منلمسها. (if/else مش ternary متداخل: ExtendScript بيغلط فيه)
+            if (T) {
+              seen[dn] = (seen[dn] || 0) + 1;
+              var hit = 0, z;
+              for (z = 0; z < T.vals.length; z++) if (T.vals[z].name === dn && ++hit === seen[dn]) break;
+              if (z < T.vals.length) {
+                var v = T.vals[z].v, nv;
+                if (v === 'true') nv = true;
+                else if (v === 'false') nv = false;
+                else nv = Number(v);
+                if (typeof nv === 'boolean' || Math.abs(nv) < 1000) { try { if (String(p.getValue()) !== v) p.setValue(nv, true); } catch (e3) {} }
+              }
+            }
+          }
+          var bad = [];
+          if (s.role === 'hl') {
+            if (texts[0] && _sbSetText(texts[0], s.lines[0]) !== s.lines[0]) bad.push('Text');
+            // هايلايت طويل بيلمس أطراف الكادر: المحرر بيصغّره لـ83%
+            var hlLong = false; for (var hz = 0; hz < s.lines.length; hz++) if (String(s.lines[hz]).length > 17) hlLong = true;
+            if (hlLong) _sbSetScale(ti, 83);
+            // سطرين: هايلايت تاني فوقه على التراك اللي بعده، بيدخل بعده بشوي، والاتنين بمكانهم متل شغل المحرر
+            if (s.lines.length > 1 && T) {
+              _sbSetPos(ti, 0.5, 0.45);
+              var t2s = Math.min(s.t0 + 0.8, s.t1 - 1), tr2i = T.track + 1;
+              if (tr2i >= seq.videoTracks.numTracks) { try { app.enableQE(); qe.project.getActiveSequence().addTracks(1, seq.videoTracks.numTracks, 0); } catch (eq) {} seq = app.project.activeSequence; }
+              var trk2 = seq.videoTracks[Math.min(tr2i, seq.videoTracks.numTracks - 1)];
+              trk2.overwriteClip(T.pi, zero + t2s);
+              var ti2 = _sbClipStartingAt(trk2, zero + t2s, T.name);
+              if (!ti2) bad.push('السطر 2');
+              else {
+                _sbSetEnd(ti2, tm(zero + s.t1)); _sbSetPos(ti2, 0.5, 0.53); if (hlLong) _sbSetScale(ti2, 83);
+                var c2 = ti2.getMGTComponent();
+                for (var q2 = 0; q2 < c2.properties.numItems; q2++) { var p2 = c2.properties[q2], r2 = ''; try { r2 = String(p2.getValue()); } catch (e9) { continue; } if (_sbIsText(r2)) { if (_sbSetText(p2, s.lines[1]) !== s.lines[1]) bad.push('السطر 2'); break; } }
+              }
+            }
+          }
+          else for (var x = 0; x < texts.length; x++) { var want2 = x < n ? s.lines[x] : ''; var got2 = _sbSetText(texts[x], want2); if (got2 !== want2) bad.push('سطر ' + (x + 1)); }
+          r.mg = bad.length ? 'ما ثبت: ' + bad.join('، ') : 'ok';
+        }
+      } catch (em) { r.mg = 'موقرت: ' + em; }
+      // 5) المصدر
+      if (s.src && spec.lib && spec.lib.src && spec.lib.src.path) {
+        try {
+          var stv = srcTrack >= 0 ? srcTrack : seq.videoTracks.numTracks - 1;
+          var si = seq.importMGT(new File(spec.lib.src.path).fsName, tk(s.t0), stv, 0);
+          if (si) {
+            _sbSetEnd(si, tm(zero + s.t1));
+            var sl = _sbFill(si.getMGTComponent(), [s.src], spec.lib.src.menus || [], spec.lib.src.menuNames, spec.lib.src.textNames);
+            r.src = 'ok V' + (stv + 1);
+            for (var y = 0; y < sl.length; y++) if (!sl[y].ok) r.src = 'تحقق: ' + sl[y].name;
+          } else r.src = 'ما نزل';
+        } catch (es) { r.src = 'مصدر: ' + es; }
+      }
+      placed.push(r);
+    }
+    var end = 0; for (i = 0; i < spec.segs.length; i++) end = Math.max(end, spec.segs[i].t1);
+    try { seq.setInPoint(zero); seq.setOutPoint(zero + end); } catch (eio) {}
+    try { seq.setPlayerPosition(tk(0)); } catch (epp) {}
+    return _sbJson({ ok: true, log: log, placed: placed, end: end, tpl: (function () { var o = []; for (var kk in tpl) o.push(kk); return o; })() });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
+// ===== تتبّع وجه المتحدث: الفيديو العرضي بالفريم الطولي بيتحرّك أفقياً حتى يضل الوجه بالنص =====
+// spec: { track (1-based), start (ث على التايم لاين), srcW, shots: [{ from (ث بالمصدر), fx (0..1 من عرض المصدر، أو null = النص) }] }
+// كل لقطة (بين قطعين بالمونتاج) إلها موضع ثابت (Hold) — متل ما المحرر بيعمل بإيده.
+function sb_faceTrack(spec) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    var tr = seq.videoTracks[spec.track - 1];
+    if (!tr) return _sbJson({ ok: false, error: 'no track' });
+    var zero = _sbZero(seq);
+    var clip = null;
+    for (var c = 0; c < tr.clips.numItems; c++) { var it = tr.clips[c]; if (Math.abs(it.start.seconds - zero - spec.start) < 0.06) { clip = it; break; } }
+    if (!clip) return _sbJson({ ok: false, error: 'clip not found at ' + spec.start });
+    var mo = null;
+    for (var k = 0; k < clip.components.numItems; k++) { var cp = clip.components[k]; if (cp.displayName === 'Motion' || cp.matchName === 'AE.ADBE Motion') { mo = cp; break; } }
+    if (!mo) return _sbJson({ ok: false, error: 'no Motion' });
+    var pos = null, scl = null;
+    for (var p = 0; p < mo.properties.numItems; p++) { var pr = mo.properties[p]; if (pr.displayName === 'Position') pos = pr; else if (pr.displayName === 'Scale') scl = pr; }
+    if (!pos || !scl) return _sbJson({ ok: false, error: 'no Position/Scale' });
+    var W = seq.frameSizeHorizontal, sc = Number(scl.getValue()) / 100, Ws = spec.srcW * sc;
+    var cur = pos.getValue(), y = cur[1];
+    var maxOff = Math.max(0, (Ws - W) / 2 / W);
+    var xs = [];
+    for (var s = 0; s < spec.shots.length; s++) {
+      var fx = spec.shots[s].fx, P = 0.5;
+      if (fx !== null && fx !== undefined) P = 0.5 - (fx - 0.5) * Ws / W;
+      if (P > 0.5 + maxOff) P = 0.5 + maxOff;
+      if (P < 0.5 - maxOff) P = 0.5 - maxOff;
+      xs.push(P);
+    }
+    if (maxOff < 0.01) return _sbJson({ ok: true, keys: 0, note: 'video fits the frame width — nothing to track' });
+    if (xs.length === 1) { pos.setValue([xs[0], y], true); return _sbJson({ ok: true, keys: 0, x: xs }); }
+    var inS = clip.inPoint.seconds, log = [];
+    pos.setTimeVarying(true);
+    for (var s2 = 0; s2 < spec.shots.length; s2++) {
+      var t = new Time(); t.seconds = Math.max(inS, spec.shots[s2].from);
+      pos.addKey(t);
+      pos.setValueAtKey(t, [xs[s2], y], true);
+      try { pos.setInterpolationTypeAtKey(t, 4, true); } catch (eI) { log.push('interp ' + eI); }
+    }
+    var ks = []; try { var kk = pos.getKeys(); for (var q = 0; q < kk.length; q++) ks.push(Math.round(kk[q].seconds * 100) / 100); } catch (eK) {}
+    return _sbJson({ ok: true, keys: ks, x: xs, scale: sc, maxOff: maxOff, inPoint: inS, log: log });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
