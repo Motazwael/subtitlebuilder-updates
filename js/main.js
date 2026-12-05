@@ -924,15 +924,17 @@
 
     function Z(t, e, n) {
         return new Promise(function(r, i) {
+            // ويندوز: الفاصل «;» مش «:» — قبل كان أول مسار بالـ PATH (System32) يخرب، فالمثبّتات بتفتح نافذة وبتسكّر
             var o = Object.assign({}, process.env, {
-                    PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (process.env.PATH || ""),
+                    PATH: "win32" === process.platform ? wPyDirs().concat([process.env.PATH || ""]).join(";") : "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (process.env.PATH || ""),
                     HOMEBREW_NO_AUTO_UPDATE: "1",
                     HOMEBREW_NO_INSTALL_CLEANUP: "1",
                     PIP_DISABLE_PIP_VERSION_CHECK: "1",
                     PYTHONIOENCODING: "utf-8"
                 }),
                 s = a.spawn(t, e, {
-                    env: o
+                    env: o,
+                    windowsHide: !0
                 }),
                 c = "",
                 l = function(t) {
@@ -973,17 +975,57 @@
         }
     }
 
+    // مجلدات Python المعروفة على ويندوز — بعد التثبيت بريمير ما بيشوف الـ PATH الجديد لحد ما يرجع يفتح، فمنفتّش بإيدنا
+    function wPyDirs() {
+        if ("win32" !== process.platform) return [];
+        var out = [], la = process.env.LOCALAPPDATA || r.join(n.homedir(), "AppData", "Local"), pf = [process.env.ProgramFiles || "C:\\Program Files", process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)"];
+        [r.join(la, "Programs", "Python")].concat(pf).forEach(function(base) {
+            try { e.readdirSync(base).filter(function(d) { return /^Python3(1[0-9])\b/i.test(d) }).sort().reverse().forEach(function(d) { out.push(r.join(base, d)), out.push(r.join(base, d, "Scripts")) }) } catch (x) {}
+        });
+        return out
+    }
+    function wPyIsLauncher(py) { return /(^|[\\\/])py(\.exe)?$/i.test(String(py || "")) }
     function wPy() {
+        // أول إشي: python.exe حقيقي بمجلد معروف (مش اختصار متجر مايكروسوفت بـ WindowsApps)
+        var dirs = wPyDirs();
+        for (var d0 = 0; d0 < dirs.length; d0++) {
+            var cand = r.join(dirs[d0], "python.exe");
+            if (/Scripts$/i.test(dirs[d0]) || !e.existsSync(cand)) continue;
+            try { return a.execFileSync(cand, ["--version"], { stdio: "ignore", windowsHide: !0, timeout: 2e4 }), cand } catch (x) {}
+        }
         for (var t = [
                 ["py", ["-3", "--version"]],
                 ["python", ["--version"]],
                 ["python3", ["--version"]]
             ], e = 0; e < t.length; e++) try {
             return a.execFileSync(t[e][0], t[e][1], {
-                stdio: "ignore"
+                stdio: "ignore",
+                windowsHide: !0,
+                timeout: 2e4
             }), t[e][0]
         } catch (t) {}
         return ""
+    }
+    // تثبيت Python على ويندوز: المثبّت الرسمي من python.org للمستخدم الحالي (بلا صلاحيات مدير وبلا winget)، وإذا فشل منجرّب winget
+    async function wPyInstall(msg) {
+        msg = msg || function() {};
+        var ver = "3.11.9", arch = "arm64" === process.arch ? "arm64" : "amd64",
+            url = "https://www.python.org/ftp/python/" + ver + "/python-" + ver + "-" + arch + ".exe",
+            exe = r.join(n.tmpdir(), "sb_python_" + ver + "_" + arch + ".exe"), err1 = null;
+        try {
+            msg("بنزّل Python " + ver + " من python.org…");
+            e.existsSync(exe) || await At(url, exe, 0, function(pc) { msg("بنزّل Python… " + pc + "%") });
+            msg("بثبّت Python (دقيقة أو اتنين)…");
+            await Z(exe, ["/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_launcher=1", "InstallLauncherAllUsers=0", "Include_test=0", "Include_doc=0", "SimpleInstall=1"], msg)
+        } catch (x) { err1 = x }
+        var py = wPy();
+        if (py) return py;
+        if (wHas("winget")) {
+            msg("بجرّب عبر winget…");
+            try { await Z("winget", ["install", "-e", "--id", "Python.Python.3.11", "--scope", "user", "--silent", "--accept-package-agreements", "--accept-source-agreements"], msg) } catch (x) { err1 = err1 || x }
+            if (py = wPy()) return py
+        }
+        throw new Error("ما قدرت أثبّت Python" + (err1 ? ": " + String(err1.message || err1).split("\n").pop().slice(0, 160) : "") + " — نزّله يدوياً من python.org (فعّل «Add python.exe to PATH») وارجع اكبس «افحص من جديد».")
     }
     "win32" === process.platform && i("setup-cmd") && (i("setup-cmd").textContent = "winget install -e --id Python.Python.3.11\nwinget install -e --id Gyan.FFmpeg\npy -3 -m venv %USERPROFILE%\\collectpro-env\n%USERPROFILE%\\collectpro-env\\Scripts\\pip install -U stable-ts", i("setup") && i("setup").querySelector("p.muted") && (i("setup").querySelector("p.muted").textContent = "أو يدوياً: افتح PowerShell والصق الأوامر التالية مرة واحدة:"));
     async function tt() {
@@ -996,9 +1038,8 @@
                 var py = wPy();
                 if (py) f("الخطوة ١/٤: Python موجود.", "ok");
                 else {
-                    if (!wHas("winget")) throw new Error('Python غير مثبت، ولا يوجد winget على هذا الجهاز لتثبيته تلقائياً.\nنزّل Python من python.org (فعّل خيار "Add python.exe to PATH" أثناء التثبيت)، ثم أعد الضغط على الزر.');
-                    f("الخطوة ١/٤: تثبيت Python عبر winget (دقائق قليلة)…"), pt("تثبيت Python…"), await Z("winget", ["install", "-e", "--id", "Python.Python.3.11", "--silent", "--accept-package-agreements", "--accept-source-agreements"], pt);
-                    if (!(py = wPy())) throw new Error("تم تثبيت Python لكن لم أجده على PATH. أغلق بريمير وافتحه من جديد ثم أعد الضغط على الزر.")
+                    if (0) throw new Error('Python غير مثبت، ولا يوجد winget على هذا الجهاز لتثبيته تلقائياً.\nنزّل Python من python.org (فعّل خيار "Add python.exe to PATH" أثناء التثبيت)، ثم أعد الضغط على الزر.');
+                    f("الخطوة ١/٤: تثبيت Python (دقائق قليلة)…"), pt("تثبيت Python…"), py = await wPyInstall(pt);
                 }
                 wHas("ffmpeg") ? f("الخطوة ٢/٤: ffmpeg موجود.", "ok") : wHas("winget") ? (f("الخطوة ٢/٤: تثبيت ffmpeg عبر winget…"), pt("تثبيت ffmpeg…"), await Z("winget", ["install", "-e", "--id", "Gyan.FFmpeg", "--silent", "--accept-package-agreements", "--accept-source-agreements"], pt).catch(function() {
                     f("تعذّر تثبيت ffmpeg تلقائياً؛ المطابقة قد تفشل بدونه. ثبّته يدوياً إذا احتجت.", "w")
@@ -1006,7 +1047,7 @@
                 var c = r.join(n.homedir(), "collectpro-env"),
                     vpy = r.join(c, "Scripts", "python.exe"),
                     vpip = r.join(c, "Scripts", "pip.exe");
-                e.existsSync(vpy) ? f("الخطوة ٣/٤: البيئة موجودة.", "ok") : (f("الخطوة ٣/٤: إنشاء البيئة…"), pt("إنشاء البيئة…"), await Z(py, "py" === py ? ["-3", "-m", "venv", c] : ["-m", "venv", c], pt)), f("الخطوة ٤/٤: تثبيت أداة المطابقة (قد تأخذ دقائق، لا تغلق اللوحة)…"), pt("تثبيت المطابقة…"), await Z(vpip, ["install", "-U", "stable-ts"], pt);
+                e.existsSync(vpy) ? f("الخطوة ٣/٤: البيئة موجودة.", "ok") : (f("الخطوة ٣/٤: إنشاء البيئة…"), pt("إنشاء البيئة…"), await Z(py, wPyIsLauncher(py) ? ["-3", "-m", "venv", c] : ["-m", "venv", c], pt)), f("الخطوة ٤/٤: تثبيت أداة المطابقة (قد تأخذ دقائق، لا تغلق اللوحة)…"), pt("تثبيت المطابقة…"), await Z(vpip, ["install", "-U", "stable-ts"], pt);
                 if (!K()) throw new Error("انتهى التثبيت لكن الأداة لم تظهر. أرسل لي هذا السطر.");
                 et(), f("تم تثبيت المحرك. يمكنك الآن الضغط على «طابق النص مع الصوت». أول مطابقة تنزّل نموذج اللغة وقد تتأخر قليلاً.", "ok")
             } catch (t) {
@@ -3228,14 +3269,12 @@
     }, {
         id: "python", name: "Python 3.10+", need: "أساسي للمحركات", use: "تشغيل محرك التعرّف على الكلام ونموذج المحاذاة",
         check: async function() {
-            if ("win32" === process.platform) { var wp = wPy(); if (!wp) return { ok: !1 }; var wv = await sbExecOk(wp, "py" === wp ? ["-3", "--version"] : ["--version"]); return { ok: !0, note: wv || wp } }
+            if ("win32" === process.platform) { var wp = wPy(); if (!wp) return { ok: !1 }; var wv = await sbExecOk(wp, wPyIsLauncher(wp) ? ["-3", "--version"] : ["--version"]); return { ok: !0, note: wv || wp } }
             var py = findPython310Plus(); if (!py) return { ok: !1 }; var v = await sbExecOk(py, ["--version"]); return { ok: !0, note: v || py }
         },
         install: async function(msg) {
             if ("win32" === process.platform) {
-                if (!wHas("winget")) throw new Error("ما في winget — نزّل Python 3.11 من python.org (فعّل «Add python.exe to PATH»).");
-                msg("بنزّل Python عبر winget…");
-                return void await Z("winget", ["install", "-e", "--id", "Python.Python.3.11", "--silent", "--accept-package-agreements", "--accept-source-agreements"], msg)
+                return void await wPyInstall(msg)
             }
             var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
             if (!brew) throw new Error("لازم Homebrew أولاً (شوف سطر Homebrew).");
@@ -3244,7 +3283,12 @@
     }, {
         id: "engine", name: "محرك التعرّف على الكلام (Whisper / stable-ts)", need: "أساسي للمطابقة والاقتباس", use: "بيسمع الفيديو وبيعطي وقت كل كلمة — مطابقة الفيديوغراف وترجمة الاقتباس",
         check: async function() { var k = K(); if (!k) return { ok: !1 }; var mlx = e.existsSync(r.join(r.dirname(k), "mlx_whisper")); return { ok: !0, note: mlx ? "مع تسريع MLX" : "" } },
-        install: function() { return yt(tt) }
+        install: async function(msg) {
+            if (c.busy) throw new Error("الإضافة مشغولة بشغلة تانية — استنّى تخلص وارجع اكبس.");
+            msg("بثبّت المحرك (ممكن ياخد ٥–١٠ دقايق) — التفاصيل بالسجل تحت…");
+            await yt(tt);
+            if (!K()) throw new Error("ما انتهى تثبيت المحرك — شوف آخر رسالة حمرا بالسجل تحت (فشل التثبيت: …).")
+        }
     }, {
         id: "whisper", name: "نموذج اللغة Whisper large-v3 (MLX)", need: "أساسي للمطابقة والاقتباس", use: "النموذج اللي بيفهم الكلام (~3 جيجا، مرة وحدة)",
         check: async function() {
