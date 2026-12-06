@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=10
+// SB_THUMB_V=11
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -273,7 +273,21 @@
     var lines = P.lines || [], n = lines.length;
     if (!n) throw new Error('العنوان فاضي');
     if (n > 3) throw new Error('العنوان طويل (' + n + ' أسطر) — القالب بيستوعب لحد ٣');
+    // القالب فيه مجموعتين بس (2 LINE و 3 LINE): سطر واحد بينقسم لسطرين متوازنين
+    if (n === 1) {
+      var w1 = String(lines[0]).replace(/^\s+|\s+$/g, '').split(/\s+/);
+      if (w1.length < 2) throw new Error('العنوان كلمة وحدة — القالب بدّه سطرين على الأقل، زيد كلمة');
+      var bc = 1, bm = 1e9;
+      for (var c1 = 1; c1 < w1.length; c1++) { var m1 = Math.max(w1.slice(0, c1).join(' ').length, w1.slice(c1).join(' ').length); if (m1 < bm) { bm = m1; bc = c1; } }
+      lines = [w1.slice(0, bc).join(' '), w1.slice(bc).join(' ')]; n = 2;
+      log.push('one line -> 2: ' + lines.join(' / '));
+    }
     var g2 = findRe(grp, /^2\s*LINE/i), g3 = findRe(grp, /^3\s*LINE/i);
+    // نحفظ حالة الـ Clipping لكل طبقات المجموعتين قبل أي قياس: نسخ طبقة النص وحذفها بيفك قصّ الـ Invert عنها
+    // (وبيصير يقلب كل الألوان تحته — أزرق بيطلع أصفر). بالآخر منرجّعها متل ما كانت بالقالب.
+    var clipState = [];
+    var saveClip = function (g) { if (!g) return; for (var ci0 = 0; ci0 < g.layers.length; ci0++) { var C0 = g.layers[ci0]; if (C0.typename === 'ArtLayer') { try { clipState.push([C0, C0.grouped]); } catch (eC) {} } } };
+    saveClip(g2); saveClip(g3);
     var textOf = function (g) { if (!g) return null; for (var q = 0; q < g.layers.length; q++) if (g.layers[q].kind === LayerKind.TEXT) return g.layers[q]; return null; };
     // أسطر ما بتنكسر جوّا بوكس النص: نسخة من طبقة النص فيها السطر لحاله ومنشوف إذا طلع سطرين
     var tooLongIn = function (tl0, arr) {
@@ -315,8 +329,6 @@
     if (g3) g3.visible = lg === g3;
     // ===== النص =====
     // نحفظ حالة الـ Clipping لكل طبقة قبل أي تعديل ونرجّعها متل ما كانت (ما منغيّر ألوان القالب)
-    var clipState = [];
-    for (var ci0 = 0; ci0 < lg.layers.length; ci0++) { var C0 = lg.layers[ci0]; if (C0.typename === 'ArtLayer') { try { clipState.push([C0, C0.grouped]); } catch (eC) {} } }
     var tl = null, strips = [], greens = [];
     for (var i = 0; i < lg.layers.length; i++) {
       var L = lg.layers[i];
@@ -325,6 +337,14 @@
       else if (/rectangle|strip|شريط/i.test(L.name)) strips.push(L);
     }
     if (!tl) throw new Error('ما لقيت طبقة نص العنوان');
+    // بالقالب مجموعة السطرين مخفية وكل طبقاتها مخفية جوّاها (النص والـ Invert): لما نظهر المجموعة لازم نظهرهم كمان
+    tl.visible = true;
+    for (var vi = 0; vi < lg.layers.length; vi++) {
+      var VL2 = lg.layers[vi], isG = false, isS = false;
+      for (var gi = 0; gi < greens.length; gi++) if (greens[gi] === VL2) isG = true;
+      for (var si2 = 0; si2 < strips.length; si2++) if (strips[si2] === VL2) isS = true;
+      if (!isG && !isS) VL2.visible = true;
+    }
     strips.sort(function (a, b) { return bnd(a).t - bnd(b).t; });
     // ممنوع نغيّر أي شي بالهوية: لا حجم بوكس النص ولا حجم الخط ولا مكانه.
     // لو سطر أطول من البوكس (فوتوشوب بيكسره لسطرين) منوقف وما منحفظ شي — المستخدم بيقصّره.

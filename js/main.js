@@ -991,7 +991,11 @@
         if ("win32" !== process.platform) return [];
         var out = [], la = process.env.LOCALAPPDATA || r.join(n.homedir(), "AppData", "Local"), pf = [process.env.ProgramFiles || "C:\\Program Files", process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)"];
         [r.join(la, "Programs", "Python")].concat(pf).forEach(function(base) {
-            try { e.readdirSync(base).filter(function(d) { return /^Python3(1[0-9])\b/i.test(d) }).sort().reverse().forEach(function(d) { out.push(r.join(base, d)), out.push(r.join(base, d, "Scripts")) }) } catch (x) {}
+            try { e.readdirSync(base).filter(function(d) { return /^Python3(1[0-9])\b/i.test(d) }).sort(function(x, y) {
+                // المحرك (torch) بيشتغل مضمون على 3.10–3.13: منفضّلهم ولو في أحدث منزّل جنبهم
+                var vx = +(/^Python3(\d+)/i.exec(x) || [])[1], vy = +(/^Python3(\d+)/i.exec(y) || [])[1], sx = vx <= 13 ? 1 : 0, sy = vy <= 13 ? 1 : 0;
+                return sy - sx || vy - vx
+            }).forEach(function(d) { out.push(r.join(base, d)), out.push(r.join(base, d, "Scripts")) }) } catch (x) {}
         });
         return out
     }
@@ -1018,9 +1022,9 @@
         return ""
     }
     // تثبيت Python على ويندوز: المثبّت الرسمي من python.org للمستخدم الحالي (بلا صلاحيات مدير وبلا winget)، وإذا فشل منجرّب winget
-    async function wPyInstall(msg) {
+    async function wPyInstall(msg, verWant) {
         msg = msg || function() {};
-        var ver = "3.11.9", arch = "arm64" === process.arch ? "arm64" : "amd64",
+        var ver = verWant || "3.11.9", arch = "arm64" === process.arch ? "arm64" : "amd64",
             url = "https://www.python.org/ftp/python/" + ver + "/python-" + ver + "-" + arch + ".exe",
             exe = r.join(n.tmpdir(), "sb_python_" + ver + "_" + arch + ".exe"), err1 = null;
         try {
@@ -1033,7 +1037,7 @@
         if (py) return py;
         if (wHas("winget")) {
             msg("بجرّب عبر winget…");
-            try { await Z("winget", ["install", "-e", "--id", "Python.Python.3.11", "--scope", "user", "--silent", "--accept-package-agreements", "--accept-source-agreements"], msg) } catch (x) { err1 = err1 || x }
+            try { await Z("winget", ["install", "-e", "--id", "Python.Python." + ver.split(".").slice(0, 2).join("."), "--scope", "user", "--silent", "--accept-package-agreements", "--accept-source-agreements"], msg) } catch (x) { err1 = err1 || x }
             if (py = wPy()) return py
         }
         throw new Error("ما قدرت أثبّت Python" + (err1 ? ": " + String(err1.message || err1).split("\n").pop().slice(0, 160) : "") + " — نزّله يدوياً من python.org (فعّل «Add python.exe to PATH») وارجع اكبس «افحص من جديد».")
@@ -2930,7 +2934,8 @@
         if (/\n/.test(t0)) return t0.split(/\n/).map(function(x) { return x.replace(/\s+/g, " ").trim() }).filter(Boolean).slice(0, 3);
         var w = t0.replace(/\s+/g, " ").trim().split(" ").filter(Boolean), L = w.join(" ").length, maxC = d("raw-mxt", 22);
         if (!w.length) return [];
-        var k = Math.min(3, Math.max(1, Math.ceil(L / maxC)));
+        // قالب الثمبنيل أقل شي سطرين (مجموعة 2 LINE)
+        var k = Math.min(3, Math.max(w.length > 1 ? 2 : 1, Math.ceil(L / maxC)));
         if (k > w.length) k = w.length;
         var best = null, len = function(a, b) { return w.slice(a, b).join(" ").length };
         if (1 === k) return [w.join(" ")];
@@ -2987,7 +2992,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=10\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=11\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -3291,20 +3296,30 @@
         installLabel: function(st) { return st.ok ? "🔄 تحديث" : "⬇️ تنزيل" }, always: !0
     }, {
         id: "python", name: "Python 3.10+", need: "أساسي للمحركات", use: "تشغيل محرك التعرّف على الكلام ونموذج المحاذاة",
+        dep: "darwin" === process.platform ? ["brew"] : [],
         check: async function() {
-            if ("win32" === process.platform) { var wp = wPy(); if (!wp) return { ok: !1 }; var wv = await sbExecOk(wp, wPyIsLauncher(wp) ? ["-3", "--version"] : ["--version"]); return { ok: !0, note: wv || wp } }
-            var py = findPython310Plus(); if (!py) return { ok: !1 }; var v = await sbExecOk(py, ["--version"]); return { ok: !0, note: v || py }
+            var v = "", lat = await sbPyLatest();
+            if ("win32" === process.platform) { var wp = wPy(); if (!wp) return { ok: !1, latest: lat }; v = await sbExecOk(wp, wPyIsLauncher(wp) ? ["-3", "--version"] : ["--version"]) || "" }
+            else { var py = sbPyNewest() || findPython310Plus(); if (!py) return { ok: !1, latest: lat }; v = await sbExecOk(py, ["--version"]) || "" }
+            var cur = (/(\d+\.\d+\.\d+)/.exec(v) || [])[1] || "", old = !!(lat && cur && sbVerCmp(cur, lat) < 0);
+            return { ok: !0, latest: lat, outdated: old, note: (v || "Python") + (old ? " — في أحدث: " + lat : lat ? " — آخر إصدار" : "") }
         },
+        installLabel: function(st) { return st.ok ? st.outdated ? "🔄 تحديث لـ " + st.latest : "🔄 تحديث" : "⬇️ تنزيل" }, always: !0,
         install: async function(msg) {
-            if ("win32" === process.platform) {
-                return void await wPyInstall(msg)
-            }
+            var st = await this.check();
+            if (st.ok && !st.outdated) return void msg("✔ عندك آخر إصدار من Python" + (st.latest ? " (" + st.latest + ")" : ""));
+            var lat = st.latest;
+            if ("win32" === process.platform) return void await wPyInstall(msg, st.ok ? lat : null);
             var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
             if (!brew) throw new Error("لازم Homebrew أولاً (شوف سطر Homebrew).");
-            msg("بنزّل Python عبر Homebrew…"), await Z(brew, ["install", "python@3.12"], msg)
+            // الإصدار الجديد بينزل جنب القديم (python@3.X) — المحرك المنزّل بيضل شغّال على بايثونه
+            var mm = lat ? lat.split(".").slice(0, 2).join(".") : "3.12";
+            msg("بنزّل Python " + (lat || mm) + " عبر Homebrew…");
+            try { await Z(brew, ["install", "python@" + mm], msg) } catch (x) { if (!st.ok) throw x; msg("بحدّث Python عبر Homebrew…"), await Z(brew, ["upgrade", "python"], msg) }
+            try { await Z(brew, ["upgrade", "python@" + mm], msg) } catch (x) {}
         }
     }, {
-        id: "engine", name: "محرك التعرّف على الكلام (Whisper / stable-ts)", need: "أساسي للمطابقة والاقتباس", use: "بيسمع الفيديو وبيعطي وقت كل كلمة — مطابقة الفيديوغراف وترجمة الاقتباس",
+        id: "engine", dep: ["python"], name: "محرك التعرّف على الكلام (Whisper / stable-ts)", need: "أساسي للمطابقة والاقتباس", use: "بيسمع الفيديو وبيعطي وقت كل كلمة — مطابقة الفيديوغراف وترجمة الاقتباس",
         check: async function() { var k = K(); if (!k) return { ok: !1 }; var mlx = e.existsSync(r.join(r.dirname(k), "mlx_whisper")); return { ok: !0, note: mlx ? "مع تسريع MLX" : "" } },
         install: async function(msg) {
             if (c.busy) throw new Error("الإضافة مشغولة بشغلة تانية — استنّى تخلص وارجع اكبس.");
@@ -3313,7 +3328,7 @@
             if (!K()) throw new Error("ما انتهى تثبيت المحرك — شوف آخر رسالة حمرا بالسجل تحت (فشل التثبيت: …).")
         }
     }, {
-        id: "whisper", name: "نموذج اللغة Whisper large-v3 (MLX)", need: "أساسي للمطابقة والاقتباس", use: "النموذج اللي بيفهم الكلام (~3 جيجا، مرة وحدة)",
+        id: "whisper", dep: ["engine", "ffmpeg"], name: "نموذج اللغة Whisper large-v3 (MLX)", need: "أساسي للمطابقة والاقتباس", use: "النموذج اللي بيفهم الكلام (~3 جيجا، مرة وحدة)",
         check: async function() {
             // ويندوز: Whisper العادي بيحفظ النموذج بـ ~/.cache/whisper
             return "win32" === process.platform ? { ok: e.existsSync(r.join(n.homedir(), ".cache", "whisper", "large-v3.pt")) } : { ok: e.existsSync(SB_WHISPER_DIR) }
@@ -3331,7 +3346,7 @@
             }
         }
     }, {
-        id: "mms", name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", use: "توقيت أدق للكلمات بالفيديوغراف",
+        id: "mms", dep: ["python"], name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", use: "توقيت أدق للكلمات بالفيديوغراف",
         check: async function() { var py = mmsPaths().python; if (!e.existsSync(py)) return { ok: !1, note: "darwin" === process.platform ? "" : "التنزيل التلقائي على الماك بس" }; return { ok: null !== await sbExecOk(py, ["-c", "import torch, torchaudio, uroman, soundfile"], 6e4) } },
         install: function() { return installMMS() }, macInstall: !0
     }, {
@@ -3362,8 +3377,29 @@
         id: "gemini", name: "مفتاح Gemini", need: "اختياري", use: "الفحص الذكي للاقتباس (بيسمع ويقارن مع الترجمة)",
         check: async function() { return { ok: !!String(p("sb.geminikey", "")).trim(), note: String(p("sb.geminikey", "")).trim() ? "محفوظ" : "حطّه من قسم الاقتباس" } }
     }];
+    // ترتيب التنزيل حسب الأولوية: مدير البرامج ← Python ← ffmpeg ← yt-dlp ← المحرك ← النموذج ← الباقي
+    var SB_ENGINE_ORDER = ["brew", "winget", "python", "ffmpeg", "ytdlp", "engine", "whisper", "faces", "ps", "tpl", "mms", "gemini"];
+    function sbVerCmp(a, b) { a = String(a).split(".").map(Number), b = String(b).split(".").map(Number); for (var k = 0; k < 3; k++) { var d = (a[k] || 0) - (b[k] || 0); if (d) return d } return 0 }
+    var sbPyLat = null;
+    // آخر إصدار ثابت من python.org (مرة بالجلسة)
+    async function sbPyLatest() {
+        if (sbPyLat) return sbPyLat;
+        try {
+            var rs = await fetch("https://www.python.org/api/v2/downloads/release/?is_published=true&pre_release=false", { cache: "no-store" }), js = await rs.json();
+            var vs = js.map(function(x) { return (/^Python (3\.\d+\.\d+)$/.exec(x.name) || [])[1] }).filter(Boolean).sort(sbVerCmp);
+            sbPyLat = vs[vs.length - 1] || null
+        } catch (x) { console.log("[py] latest", x) }
+        return sbPyLat
+    }
+    // ماك: أحدث python3.X منزّل (لنعرض إصداره)
+    function sbPyNewest() {
+        var best = "", bv = 0;
+        ["/opt/homebrew/bin", "/usr/local/bin"].forEach(function(d) { try { e.readdirSync(d).forEach(function(f0) { var m0 = /^python3\.(\d+)$/.exec(f0); m0 && +m0[1] >= 10 && +m0[1] > bv && (bv = +m0[1], best = r.join(d, f0)) }) } catch (x) {} });
+        return best
+    }
     async function sbEnginesStatus() {
         var list = SB_ENGINES.filter(function(x) { return (!x.mac || "darwin" === process.platform) && (!x.win || "win32" === process.platform) }), out = [];
+        list.sort(function(a, b) { return SB_ENGINE_ORDER.indexOf(a.id) - SB_ENGINE_ORDER.indexOf(b.id) });
         for (var k = 0; k < list.length; k++) {
             var st;
             try { st = await list[k].check() } catch (x) { st = { ok: !1, note: String(x.message || x) } }
@@ -3384,16 +3420,37 @@
         box.onclick = function(ev) { ev.target === box && !busy && box.remove() }, $("eng-close").onclick = function() { box.remove() };
         var render = async function() {
             $("eng-list").textContent = "بفحص…";
-            var rows = await sbEnginesStatus(), html = "", miss = 0;
+            var rows = await sbEnginesStatus(), html = "", miss = 0, byId = {};
+            rows.forEach(function(rw) { byId[rw.eng.id] = rw });
+            var depMiss = function(rw) { return (rw.eng.dep || []).filter(function(d) { return byId[d] && !byId[d].st.ok }).map(function(d) { return byId[d].eng.name })[0] || "" };
             rows.forEach(function(rw, ix) {
-                var ok = rw.st.ok, opt = /اختياري/.test(rw.eng.need);
+                var ok = rw.st.ok, opt = /اختياري/.test(rw.eng.need), dm = depMiss(rw);
                 ok || opt || miss++;
                 var btn = "";
-                (rw.eng.install && (!rw.eng.macInstall || "darwin" === process.platform) && (!ok || rw.eng.always)) && (btn = '<button class="pill" data-eng="' + ix + '" style="' + (ok ? "" : "background:#ffb347;color:#222") + '">' + (rw.eng.installLabel ? rw.eng.installLabel(rw.st) : "⬇️ تنزيل") + "</button>");
+                (rw.eng.install && (!rw.eng.macInstall || "darwin" === process.platform) && (!ok || rw.eng.always)) && (btn = dm && !ok ? '<button class="pill" disabled style="opacity:.6">⏳ بعد «' + dm + "»</button>" : '<button class="pill" data-eng="' + ix + '" style="' + (ok ? "" : "background:#ffb347;color:#222") + '">' + (rw.eng.installLabel ? rw.eng.installLabel(rw.st) : "⬇️ تنزيل") + "</button>");
                 !ok && rw.eng.manual && (btn = '<button class="pill" data-copy="' + ix + '">' + (/^ms-windows-store:|^https?:/.test(rw.eng.manual) ? "↗ افتح صفحة التنزيل" : "📋 انسخ أمر التنزيل") + "</button>");
-                html += '<div style="border:1px solid #333;border-radius:8px;padding:8px;margin-bottom:6px;display:flex;gap:8px;align-items:center;justify-content:space-between"><div style="flex:1"><div><b>' + (ok ? "✅" : opt ? "⚪" : "❌") + " " + rw.eng.name + "</b>" + (rw.st.note ? ' <span style="opacity:.7;font-size:11px">(' + rw.st.note + ")</span>" : "") + '</div><div style="opacity:.75;font-size:11px">' + rw.eng.need + " — " + rw.eng.use + "</div></div>" + btn + "</div>"
+                html += '<div style="border:1px solid #333;border-radius:8px;padding:8px;margin-bottom:6px;display:flex;gap:8px;align-items:center;justify-content:space-between"><div style="flex:1"><div><b>' + (ix + 1) + ". " + (ok ? "✅" : opt ? "⚪" : "❌") + " " + rw.eng.name + "</b>" + (rw.st.note ? ' <span style="opacity:.7;font-size:11px">(' + rw.st.note + ")</span>" : "") + '</div><div style="opacity:.75;font-size:11px">' + rw.eng.need + " — " + rw.eng.use + "</div></div>" + btn + "</div>"
             });
-            $("eng-list").innerHTML = (miss ? '<div style="color:#ffb347;margin-bottom:8px">ناقص ' + miss + " — نزّلهم من الأزرار تحت.</div>" : '<div style="color:#7bd88f;margin-bottom:8px">✔ كل الأساسي موجود.</div>') + html;
+            $("eng-list").innerHTML = (miss ? '<div style="color:#ffb347;margin-bottom:8px">ناقص ' + miss + ' — نزّلهم بالترتيب (من فوق لتحت) أو دوس <button class="pill" id="eng-all" style="background:#ffb347;color:#222">⬇️ نزّل كل الناقص بالترتيب</button></div>' : '<div style="color:#7bd88f;margin-bottom:8px">✔ كل الأساسي موجود.</div>') + html;
+            // كل الناقص الأساسي واحد ورا التاني بالترتيب، ومنوقف عند أول فشل (اللي بعده بيعتمد عليه)
+            $("eng-all") && ($("eng-all").onclick = async function() {
+                if (busy) return;
+                busy = !0, this.disabled = !0;
+                try {
+                    for (var q = 0; q < rows.length; q++) {
+                        var rw = rows[q];
+                        if (rw.st.ok || /اختياري/.test(rw.eng.need) || !rw.eng.install || rw.eng.macInstall && "darwin" !== process.platform) continue;
+                        var dm2 = (rw.eng.dep || []).filter(function(d) { return byId[d] && !byId[d].st.ok })[0];
+                        if (dm2) throw new Error("لازم «" + byId[dm2].eng.name + "» أول — نزّله يدوياً وارجع اكبس");
+                        msg("جاري " + (q + 1) + ": " + rw.eng.name + "…");
+                        await rw.eng.install(msg);
+                        rw.st = await rw.eng.check();
+                        if (!rw.st.ok) throw new Error("ما اكتمل: " + rw.eng.name);
+                        f("🔧 " + rw.eng.name + ": تم", "ok")
+                    }
+                    msg("✔ خلص تنزيل الناقص")
+                } catch (err) { msg(String(err.message || err), !0), f("🔧 " + (err.message || err), "e") } finally { busy = !1, render() }
+            });
             [].forEach.call($("eng-list").querySelectorAll("[data-eng]"), function(b) {
                 b.onclick = async function() {
                     if (busy) return;
