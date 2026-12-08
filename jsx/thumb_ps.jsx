@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=11
+// SB_THUMB_V=12
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -121,6 +121,12 @@
   }
 
   // تحديد الشخص من ملف اللقطة نفسه (كامل — مش بس الجزء اللي جوّا الكانفس) ← حدود الجسم + حدود الراس (أعلى ١٥٪ من الجسم — بدون كتاف)
+  // حجم ملف الصورة الأصلي بالبكسل
+  function imgSize(path) {
+    var cur = app.activeDocument, fd = null;
+    try { fd = app.open(new File(path)); var o = { W: px(fd.width), H: px(fd.height) }; fd.close(SaveOptions.DONOTSAVECHANGES); app.activeDocument = cur; return o; }
+    catch (e) { try { if (fd) fd.close(SaveOptions.DONOTSAVECHANGES); } catch (e2) {} try { app.activeDocument = cur; } catch (e3) {} return null; }
+  }
   function subjectInFile(path) {
     var cur = app.activeDocument, fd = null;
     try {
@@ -169,22 +175,16 @@
     var c = { x: (pb.l + pb.r) / 2, y: (pb.t + pb.b) / 2 };
     var at = function (v, z, ax) { return c[ax] + (v - c[ax]) * z; };
     // تكبير: الأساس لو الشخص صغير، وبعدين زيادة لحد ما الراس يقدر يوصل للنص (أقصى ١.٤)
-    var z0 = sh < ah * 0.5 ? Math.min(1.4, (ah * 0.55) / sh) : 1, z = z0, dx = 0, lo, hi, want;
-    for (var zz = z0; zz <= 1.4001; zz += 0.05) {
-      z = zz;
-      want = cxA - at(cxT, z, 'x');
-      lo = SL.r - at(pb.r, z, 'x'); hi = SL.l - at(pb.l, z, 'x');
-      dx = Math.max(lo, Math.min(hi, want));
-      if (Math.abs(want - dx) <= aw * 0.01) break;
-    }
-    if (z > 1.001) ph.resize(z * 100, z * 100, AnchorPosition.MIDDLECENTER);
-    var pb2 = bnd(ph), sT = at(S.t, z, 'y'), sB = at(S.b, z, 'y');
-    lo = SL.r - pb2.r; hi = SL.l - pb2.l; dx = Math.max(lo, Math.min(hi, cxA - at(cxT, z, 'x')));
+    // ممنوع تكبير أو تصغير: بس تحريك. والصورة ما بتطلع عن حدود الأرتبورد لو بتغطيه
+    var z = 1, lo, hi;
+    var pb2 = bnd(ph), sT = S.t, sB = S.b;
+    var clampMv = function (v, a0, a1, b0, b1) { return (b1 - b0) >= (a1 - a0) ? Math.max(a1 - b1, Math.min(a0 - b0, v)) : (a0 + a1) / 2 - (b0 + b1) / 2; };
+    var dx = clampMv(cxA - cxT, SL.l, SL.r, pb2.l, pb2.r);
     // عمودي: لو الشخص أقصر من الكادر، راسه تحت الحافة بـ ٨٪
     var dy = (sB - sT) < ah * 0.92 ? (SL.t + ah * 0.08) - sT : 0;
-    dy = Math.max(SL.b - pb2.b, Math.min(SL.t - pb2.t, dy));
+    dy = clampMv(dy, SL.t, SL.b, pb2.t, pb2.b);
     ph.translate(Math.round(dx), Math.round(dy));
-    var miss = Math.round(cxA - (at(cxT, z, 'x') + dx));
+    var miss = Math.round(cxA - (cxT + dx));
     return 'subject(' + how + ') head ' + Math.round(tgt.l) + '-' + Math.round(tgt.r) + ' moved ' + Math.round(dx) + ',' + Math.round(dy) + (z > 1.001 ? ' zoom ' + z.toFixed(2) : '') + (miss ? ' off ' + miss + 'px (طرف اللقطة)' : ' centred');
   }
 
@@ -250,17 +250,23 @@
       // المساحة المخصصة للصورة = الأرتبورد كامل (حدود طبقة الصورة المخفية بالقالب مش موثوقة)
       var SL = AB;
       aw = SL.r - SL.l; ah = SL.b - SL.t;
-      var sc = Math.max(aw / pw, ah / phh) * 100 * (P.zoom || 1);
-      ph.resize(sc, sc, AnchorPosition.MIDDLECENTER);
-      pb = bnd(ph);
-      var fx = (P.focusX == null ? 0.5 : P.focusX);
-      ph.translate((SL.l + aw / 2) - (pb.l + pb.r) / 2, (SL.t + ah / 2) - (pb.t + pb.b) / 2);
+      // ممنوع نغيّر حجم الصورة: بترجع لحجمها الأصلي بالبكسل (فوتوشوب ممكن يصغّرها لحاله وقت الـ Place)
+      var nat = imgSize(P.frame), sc = nat ? nat.W / pw * 100 : 100;
+      if (Math.abs(sc - 100) > 0.01) ph.resize(sc, sc, AnchorPosition.MIDDLECENTER);
       // آخر شي: نضمن إنها بنفس مكان صورة القالب بالترتيب (مش فوق العناوين)
       try {
         if (oldPhoto) ph.move(oldPhoto, ElementPlacement.PLACEBEFORE);
         else ph.move(ab.layers[ab.layers.length - 1], ElementPlacement.PLACEAFTER);
       } catch (eMv) { log.push('move: ' + eMv); }
       if (mine) mine.remove(); else if (oldPhoto) oldPhoto.visible = false;
+      // التوسيط بعد النقل لجوّا الأرتبورد (النقل ممكن يزيح الطبقة)
+      // (حدود الطبقة بعد النقل أحياناً بتكون قديمة — منقيس ومنصحّح لحد ما تركب بالظبط)
+      for (var ci = 0; ci < 4; ci++) {
+        pb = bnd(ph);
+        var cdx = Math.round((SL.l + aw / 2) - (pb.l + pb.r) / 2), cdy = Math.round((SL.t + ah / 2) - (pb.t + pb.b) / 2);
+        if (!cdx && !cdy) break;
+        ph.translate(cdx, cdy);
+      }
       log.push('photo placed, scale ' + Math.round(sc) + '%');
       if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
     }

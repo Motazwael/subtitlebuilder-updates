@@ -1012,13 +1012,13 @@
                 ["py", ["-3", "--version"]],
                 ["python", ["--version"]],
                 ["python3", ["--version"]]
-            ], e = 0; e < t.length; e++) try {
-            return a.execFileSync(t[e][0], t[e][1], {
+            ], ti = 0; ti < t.length; ti++) try {
+            return a.execFileSync(t[ti][0], t[ti][1], {
                 stdio: "ignore",
                 windowsHide: !0,
                 timeout: 2e4
-            }), t[e][0]
-        } catch (t) {}
+            }), t[ti][0]
+        } catch (x) {}
         return ""
     }
     // تثبيت Python على ويندوز: المثبّت الرسمي من python.org للمستخدم الحالي (بلا صلاحيات مدير وبلا winget)، وإذا فشل منجرّب winget
@@ -2992,7 +2992,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=11\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=12\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
