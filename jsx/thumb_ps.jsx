@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=12
+// SB_THUMB_V=13
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -189,13 +189,24 @@
   }
 
   function exportJpg(doc, AB, out) {
-    var dup2 = doc.duplicate('sb_thumb_tmp', false);
-    app.activeDocument = dup2;
-    dup2.flatten();
-    dup2.crop([UnitValue(AB.l, 'px'), UnitValue(AB.t, 'px'), UnitValue(AB.r, 'px'), UnitValue(AB.b, 'px')]);
+    // فوتوشوب بيوسّع/بيزيح الكانفس بملفات الأرتبوردات (النسخ والدمج)، فالقص بإحداثيات قديمة كان يطلع جنب الستوري.
+    // هلّق: حدود الأرتبورد من نفس الملف وقت التصدير، ونسخ مدموج (Copy Merged) للمنطقة لملف جديد بحجمها بالظبط
+    var ab0 = find(doc, 'Thumbnail story 01'), R = ab0 ? artboardRect(doc, ab0) : AB;
+    var W = Math.round(R.r - R.l), H = Math.round(R.b - R.t);
+    app.activeDocument = doc;
+    doc.selection.select([[R.l, R.t], [R.r, R.t], [R.r, R.b], [R.l, R.b]]);
+    doc.selection.copy(true);
+    doc.selection.deselect();
+    var nd = app.documents.add(UnitValue(W, 'px'), UnitValue(H, 'px'), doc.resolution, 'sb_thumb_tmp', NewDocumentMode.RGB, DocumentFill.WHITE);
+    app.activeDocument = nd;
+    nd.paste();
+    var pl = nd.activeLayer, pb2 = bnd(pl);
+    // اللصق بيوسّط؛ منرجّعه لمكانه بالظبط (زاوية فوق شمال)
+    pl.translate(-pb2.l, -pb2.t);
+    nd.flatten();
     var jo = new JPEGSaveOptions(); jo.quality = 12; jo.embedColorProfile = true;
-    dup2.saveAs(new File(out), jo, true);
-    dup2.close(SaveOptions.DONOTSAVECHANGES);
+    nd.saveAs(new File(out), jo, true);
+    nd.close(SaveOptions.DONOTSAVECHANGES);
     app.activeDocument = doc;
   }
 
@@ -251,7 +262,9 @@
       var SL = AB;
       aw = SL.r - SL.l; ah = SL.b - SL.t;
       // ممنوع نغيّر حجم الصورة: بترجع لحجمها الأصلي بالبكسل (فوتوشوب ممكن يصغّرها لحاله وقت الـ Place)
+      // إلا إذا أصغر من الأرتبورد (لقطة بريمير 720p مثلاً): منكبّرها لأقل حجم بيعبّي الأرتبورد بدون فراغ أبيض
       var nat = imgSize(P.frame), sc = nat ? nat.W / pw * 100 : 100;
+      if (nat && (nat.W < aw || nat.H < ah)) sc = Math.max(aw / nat.W, ah / nat.H) * nat.W / pw * 100;
       if (Math.abs(sc - 100) > 0.01) ph.resize(sc, sc, AnchorPosition.MIDDLECENTER);
       // آخر شي: نضمن إنها بنفس مكان صورة القالب بالترتيب (مش فوق العناوين)
       try {
