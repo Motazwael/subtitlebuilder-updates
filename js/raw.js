@@ -113,10 +113,10 @@
             cur = blank(),
             field = null,
             buf = [],
-            pendPick = null;
+            pendPick = null, pendZoom = !1;
 
         function pushRange(fr, to) {
-            cur.ranges.push([fr, to, pendPick]), pendPick = null;
+            cur.ranges.push([fr, to, pendPick, pendZoom]), pendPick = null, pendZoom = !1;
             if (null == cur.from) cur.from = fr, cur.to = to
         }
 
@@ -162,7 +162,7 @@
                         var clone = {};
                         for (var k in cur) if ("ranges" !== k && "urls" !== k && "urlIdx" !== k && "srcBy" !== k) clone[k] = cur[k];
                         clone.source = srcFor(ui);
-                        clone.url = u, clone.from = rr[0], clone.to = rr[1], clone.pick = rr[2] || "", records.push(clone)
+                        clone.url = u, clone.from = rr[0], clone.to = rr[1], clone.pick = rr[2] || "", clone.zoom = !!rr[3], records.push(clone)
                     })
                 })
             }
@@ -216,7 +216,15 @@
                     });
                     return
                 }
-                !dateLikeRe.test(ln) && b(ln) // سطر وقت صريح (مدى قص) تحت خانة اللينك — أي شي تاني مش رابط ولا وقت ولا تاريخ، نتجاهله
+                // «00:30 - 00:36 (زووم أكثر على المشهد)»: المدى بياخد علامة زووم
+                pendZoom = /زو+م|zoom|تكبير|كبّ?ر|قرّ?ب/i.test(ln);
+                if (!dateLikeRe.test(ln) && b(ln)) return;
+                pendZoom = !1;
+                // تعليمات مكتوبة تحت اللينك («موسيقى - احذف صوت الفيديو الأصلي») = ملاحظات، مش ضايعة.
+                // الفواصل («……»، «هـــوك»، «وبعدها ..») ما إلها معنى
+                var plainLn = ln.replace(/ـ/g, "").replace(/[.…\s:：\-–—_*•]+/g, " ").trim();
+                if (plainLn.length >= 4 && /[\u0600-\u06FF]/.test(plainLn) && !/^(هوك|hook|وبعدها|بعدها|ثم|بعدين|بعد ذلك|الفيديو|فيديو)$/i.test(plainLn)) cur.notes = (cur.notes ? cur.notes + "\n" : "") + ln.trim()
+                false && b(ln) // سطر وقت صريح (مدى قص) تحت خانة اللينك — أي شي تاني مش رابط ولا وقت ولا تاريخ، نتجاهله
             });
             pendPick && pushRange(null, null) // اسم فيديو بدون مدى = الفيديو كامل
         }

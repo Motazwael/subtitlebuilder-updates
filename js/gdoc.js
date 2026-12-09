@@ -21,7 +21,8 @@
     }
 
     function n(t, n) {
-        var c = t.match(/<p[\s\S]*?<\/p>|<li[\s\S]*?<\/li>/gi) || [t],
+        // كل فقرة سطر، والروابط/النص اللي برّا الفقرات ما بيضيعوا
+        var c = [String(t).replace(/<\/?(?:p|li)(?:\s[^>]*)?>/gi, "<br>")],
             o = [];
         return c.forEach(function(t) {
             var c = t.replace(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, function(t, c, o) {
@@ -53,7 +54,8 @@
             }
             return n
         },
-        toText: function(t) {
+        toText: function(t, opt) {
+            opt = opt || {};
             var dia = function(s) {
                 return String(s).replace(/[ـً-ٰٟ]/g, "").replace(/\s+/g, " ").trim()
             };
@@ -62,36 +64,68 @@
             var r = (e.reduce(function(t, e) {
                     return e.length > t.length ? e : t
                 }, "").match(/<tr[\s\S]*?<\/tr>/gi) || []).map(function(t) {
-                    return (t.match(/<td[\s\S]*?<\/td>|<th[\s\S]*?<\/th>/gi) || []).map(function(t) {
-                        return t
-                    })
+                    return t.match(/<td[\s\S]*?<\/td>|<th[\s\S]*?<\/th>/gi) || []
                 }),
-                c = 0,
-                o = 1,
-                cFound = !1,
-                oFound = !1,
-                headerIdx = -1;
-            r.slice(0, 3).forEach(function(t, ri) {
-                t.forEach(function(t, e) {
-                    var r = dia(n(t, !1).join(" "));
-                    /^النص$/.test(r) && (c = e, cFound = !0, headerIdx = ri), /الخام/.test(r) && (o = e, oFound = !0, headerIdx = ri)
+                SS = typeof SubScript !== "undefined" ? SubScript : typeof window !== "undefined" ? window.SubScript : null,
+                srcOf = function(s) { try { return SS && SS.srcLabel ? SS.srcLabel(s) : "" } catch (x) { return "" } },
+                isUrl = function(s) { return /^https?:\/\//i.test(s) },
+                isTC = function(s) { return /^[\d.:+\-–—\s]+$/.test(s) && /\d\s*[:.]\s*\d/.test(s) },
+                isNum = function(s) { return /^[\d٠-٩]{1,3}[.)-]?$/.test(s) },
+                c = -1, o = -1, nt = -1, nc = -1, headerIdx = -1;
+            // أعمدة الجدول من عناوينها: النص/التعليق الصوتي، الخامة البصرية، الملاحظات (ما بتنقرا أبداً)
+            r.slice(0, 3).forEach(function(row, ri) {
+                // صف العناوين واحد بس (أول صف فيه عنوان) — خلية ملاحظة بصف تحته ما بتصير عنوان
+                if (headerIdx >= 0 && ri !== headerIdx) return;
+                row.forEach(function(cell, ci) {
+                    var h = dia(n(cell, !1).join(" "));
+                    if (h.length > 40) return;
+                    /^(النص|نص|التعليق الصوتي|التعليق|نص التعليق|نص التعليق الصوتي|الفويس|الفويس اوفر|فويس اوفر|voice ?over|vo|السكربت|المحتوى)$/i.test(h) ? (c = ci, headerIdx = ri) : /الخام|المادة البصرية|المواد البصرية|معادل|بصري|الفيديو|الصور|المشاهد|visual|footage/i.test(h) ? (o = ci, headerIdx = ri) : /ملاحظ|notes?$|توجيه|إخراج|اخراج/i.test(h) && (nt = ci, headerIdx = ri)
                 })
             });
-            var i = [];
-            return r.forEach(function(t, ri) {
-                if (ri === headerIdx) return;
-                var textCells = t[c] ? n(t[c], !1) : [];
-                textCells.forEach(function(t) {
-                    i.push(t)
+            // عمود الترقيم: أغلب خلاياه رقم لحاله
+            var body = r.filter(function(row, ri) { return ri !== headerIdx });
+            if (body.length) for (var ci = 0; ci < 2; ci++) {
+                var k = body.filter(function(row) { return row[ci] && isNum(dia(n(row[ci], !1).join(" "))) }).length;
+                if (k >= Math.max(2, body.length * .5)) { nc = ci; break }
+            }
+            // ما في عنوان للنص: أطول عمود نص (غير الترقيم والخامة والملاحظات)
+            if (c < 0) {
+                var best = -1, bl = -1;
+                (r[headerIdx + 1] || r[0] || []).forEach(function(x, ci) {
+                    if (ci === nc || ci === o || ci === nt) return;
+                    var L = 0;
+                    body.forEach(function(row) { row[ci] && n(row[ci], !1).forEach(function(s) { isUrl(s) || (L += s.length) }) });
+                    L > bl && (bl = L, best = ci)
                 });
-                var textJoined = dia(textCells.join(" "));
-                if (c === o) return;
-                (t[o] ? n(t[o], !0) : []).forEach(function(t) {
-                    if (textJoined && dia(t) === textJoined) return;
-                    var same = /^(نفسه|نفس الخامة|مكرر)$/.test(dia(t));
-                    if (!oFound && !same && !/^https?:\/\//i.test(t)) return;
-                    i.push(same ? "@@SAME@@" : t)
-                })
+                c = best < 0 ? 0 : best
+            }
+            var i = [];
+            return r.forEach(function(row, ri) {
+                if (ri === headerIdx) return;
+                if (nc >= 0 && row[nc]) {
+                    var num = dia(n(row[nc], !1).join(" "));
+                    isNum(num) && i.push(num.replace(/[.)-]$/, ""))
+                }
+                var textCells = row[c] ? n(row[c], !1) : [];
+                textCells.forEach(function(s) { i.push(s) });
+                var textJoined = dia(textCells.join(" ")), srcs = [], rest = [];
+                // الخامة: الروابط والتايم كود و«نفسه» واسم المصدر بس — أي وصف تاني ما بينقرا كتعليق
+                row.forEach(function(cell, ci) {
+                    if (ci === c || ci === nc) return;
+                    var vis = ci === o || o < 0 && ci !== nt;
+                    n(cell, !0).forEach(function(s) {
+                        var d = dia(s);
+                        if (textJoined && d === textJoined) return;
+                        if (isUrl(s) || isTC(s)) return void(opt.story ? rest : i).push(s);
+                        if (!vis) return;
+                        // القصة القصيرة: ما في «+» ولا «نفسه»، والمصدر قبل الرابط (المحلل بياخده للنص اللي فوقه)
+                        if (opt.story) return void(srcOf(s) && srcs.push(s));
+                        if (/^[+\s]+$/.test(s)) return void i.push("+");
+                        if (/^(نفسه|نفس الخامة|مكرر)$/.test(d)) return void i.push("@@SAME@@");
+                        srcOf(s) && i.push(s)
+                    })
+                });
+                opt.story && (i.push.apply(i, srcs), i.push.apply(i, rest))
             }), i.join("\n")
         },
         docId: function(t) {

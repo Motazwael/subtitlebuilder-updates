@@ -7,7 +7,7 @@
     var URL_RE = /^https?:\/\/\S+/i,
         TC_RE = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/,
         NUM_RE = /^[\d٠-٩]{1,3}[.)-]?$/,
-        HEAD_RE = /^(النص|الخامة البصرية|الخامات البصرية|ملاحظات|الملاحظات)$/,
+        HEAD_RE = /^(النص|الخامة البصرية|الخامات البصرية|ملاحظات|الملاحظات|ملاحظة|الملاحظة|معادل بصري|المعادل البصري|الخامة|الخامات)$/,
         SKIP_RE = /^فاصل$/,
         SOURCES = [
             [/^(رويترز|رويتر|reuters)$/i, "رويترز"],
@@ -46,12 +46,29 @@
         if (!m) return null;
         return m[3] != null ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]);
     }
+    // «00:28 - 00:34» / «من 00:28 إلى 00:34» / «00:28»
+    function tcRange(s) {
+        var t = toEn(String(s)).replace(/^من\s*/, "").trim(), one = tcSec(t.replace(/\s+/g, ""));
+        if (one != null) return { s: one, e: null };
+        var m = /^(\d{1,2}:\d{1,2}(?::\d{1,2})?)\s*(?:-|–|—|إلى|الى|لـ|ل|to)\s*(\d{1,2}:\d{1,2}(?::\d{1,2})?)$/i.exec(t);
+        if (!m) return null;
+        var a = tcSec(m[1]), b = tcSec(m[2]);
+        return a == null ? null : { s: a, e: b != null && b > a ? b : null };
+    }
     function toEn(s) { return String(s).replace(/[٠-٩]/g, function (c) { return c.charCodeAt(0) - 1632; }); }
 
     // مفاتيح الملف من رابط الوكالة (حتى نلاقيه بالمجلد)
     function urlKeys(u) {
         var k = [], m, d = u;
         try { d = decodeURIComponent(u); } catch (e) {}
+        // رويترز كونكت: معرّف الكليب مرمّز base64 بالرابط (dGFn… = «tag:reuters.com,…:newsml_…»)
+        var b64 = d.match(/\/(dGFn[A-Za-z0-9_-]{16,})/g) || [];
+        b64.forEach(function (x) {
+            try {
+                var dec = typeof atob === "function" ? atob(x.slice(1).replace(/-/g, "+").replace(/_/g, "/")) : Buffer.from(x.slice(1), "base64").toString("binary");
+                d += " " + dec;
+            } catch (e) {}
+        });
         if ((m = /newsml_([A-Za-z0-9]+)/.exec(d))) {
             k.push(m[1]);
             // ملف رويترز بيجي باسم تاني للبادئة (RW… → LWD…، VA… → LVA001…) بس الرقم نفسه: منطابق عالرقم
@@ -62,7 +79,11 @@
         if ((m = /doc-([a-z0-9]{5,})/i.exec(d))) k.push("doc-" + m[1], m[1]);
         if ((m = /afp\.com\.(\d{8}T\d{6}Z)/i.exec(d))) k.push(m[1]);
         if ((m = /\/(\d{6,})(?:[\/?#]|$)/.exec(d))) k.push(m[1]);
-        return k;
+        if ((m = /shutterstock\.com\/[^?#]*?-(\d{6,})(?:[\/?#]|$)/i.exec(d))) k.push(m[1]);
+        if ((m = /newsroom\.ap\.org\/.*?\/([0-9a-f]{32})(?:[\/?#]|$)/i.exec(d))) k.push(m[1]);
+        if ((m = /drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{20,})/.exec(d))) k.push(m[1]);
+        // بدون تكرار
+        return k.filter(function (x, i) { return k.indexOf(x) === i; });
     }
     function agency(u) {
         var h = String(u).replace(/^https?:\/\//i, "").split(/[\/?#]/)[0].replace(/^www\./, "").toLowerCase();
@@ -79,17 +100,21 @@
         var out = { title: [], blocks: [], segs: [] }, body = 0;
         // عنوان الثمبنيل: الأسطر تحت «عنوان ثمبنيل» لحد أول عنوان جدول
         for (i = 0; i < lines.length; i++) {
-            if (/^عنوان\s*(ال)?(ثمبنيل|ثمبنييل|الصورة|thumbnail)\s*:?$/i.test(lines[i])) {
-                for (var j = i + 1; j < lines.length && !HEAD_RE.test(lines[j]) && !NUM_RE.test(toEn(lines[j])); j++) if (lines[j]) out.title.push(lines[j]);
+            if (!out.title.length && /^(ال)?عنوان\s*((ال)?(ثمبنيل|ثمبنييل|الصورة|thumbnail))?\s*:?$/i.test(lines[i])) {
+                for (var j = i + 1; j < lines.length && !HEAD_RE.test(lines[j]) && !NUM_RE.test(toEn(lines[j])) && !/^(ال)?(كابشن|caption)\s*:?$/i.test(lines[j]); j++) if (lines[j]) out.title.push(lines[j]);
+            }
+            if (!out.caption && /^(ال)?(كابشن|caption)\s*:?$/i.test(lines[i])) {
+                for (var j2 = i + 1; j2 < lines.length && !lines[j2]; j2++);
+                lines[j2] && !/^(ال)?عنوان/.test(lines[j2]) && (out.caption = lines[j2]);
             }
             if (HEAD_RE.test(lines[i])) body = i + 1;
         }
         // ما في عناوين جدول: من أول رقم لحاله
         if (!body) for (i = 0; i < lines.length; i++) if (NUM_RE.test(toEn(lines[i]))) { body = i; break; }
-        var blk = null, seg = null;
+        var blk = null, seg = null, tgt = null;
         function newSeg() {
-            seg = { block: blk.n, sub: blk.segs.length, lines: [], src: "", url: "", tc: null, tcText: "" };
-            blk.segs.push(seg);
+            seg = { block: blk.n, sub: blk.segs.length, lines: [], src: "", url: "", tc: null, tcEnd: null, tcText: "" };
+            blk.segs.push(seg); tgt = seg;
             return seg;
         }
         for (i = body; i < lines.length; i++) {
@@ -100,19 +125,23 @@
             if (!blk) continue;
             if (SKIP_RE.test(s)) { blk.skip = true; continue; }
             if (URL_RE.test(s)) {
+                // رابط تاني لنفس النص (بدون نص جديد بيناتهم) = لقطة تانية لنفس الجملة، مش مقطع فاضي
+                if (seg && seg.url && seg.lines.length) { (seg.alts = seg.alts || []).push(tgt = { url: s.split(/\s+/)[0], tc: null, tcEnd: null, tcText: "" }); continue; }
                 if (!seg || seg.url) newSeg();
-                seg.url = s.split(/\s+/)[0];
+                seg.url = s.split(/\s+/)[0]; tgt = seg;
                 continue;
             }
-            var tc = tcSec(toEn(s).replace(/\s+/g, ""));
-            if (tc != null) {
+            var tr = tcRange(s);
+            if (tr) {
                 if (!seg) newSeg();
-                if (seg.tc == null) { seg.tc = tc; seg.tcText = s; }
+                // التايم كود لآخر رابط قبله
+                var tt = tgt || seg;
+                if (tt.tc == null) { tt.tc = tr.s; tt.tcEnd = tr.e; tt.tcText = s; }
                 continue;
             }
             var src = srcOf(s);
             if (src && seg && !seg.url && seg.tc == null && seg.lines.length) { seg.src = src; continue; }
-            if (!seg || seg.url || seg.tc != null) newSeg();
+            if (!seg || seg.url || seg.tc != null || seg.alts) newSeg();
             seg.lines.push(s);
         }
         var alt = 0, brk = false;
@@ -124,6 +153,7 @@
                 x.role = k === 0 ? (alt++ % 2 === 0 ? "strap" : "line") : "hl";
                 x.agency = x.url ? agency(x.url) : "";
                 x.keys = x.url ? urlKeys(x.url) : [];
+                (x.alts || []).forEach(function (a) { a.agency = agency(a.url); a.keys = urlKeys(a.url); });
                 x.text = x.lines.join(" ");
                 if (brk) { x.brk = true; brk = false; }
                 out.segs.push(x);
@@ -169,28 +199,49 @@
         return best;
     }
 
-    // الهايلايت سطر واحد بالموقرت؛ سطرين = هايلايتين فوق بعض (متل شغل المحرر). أكتر من سطرين منوزّعهم على اتنين
-    var HL_MAX = 22;
+    // الهايلايت قطعة وحدة دايماً (سطر واحد بالموقرت) — ما في هايلايتين فوق بعض.
+    // النص الطويل بينقسم لهايلايتين ورا بعض (needSplit)، مش فوق بعض
+    var HL_MAX = 22, HL_ONE = 32;
     function hlLines(lines) {
-        var all = lines.join(" ");
-        if (lines.length === 1 && all.length <= HL_MAX) return [all];
-        if (lines.length === 2 && lines[0].length <= HL_MAX + 4 && lines[1].length <= HL_MAX + 4) return lines.slice();
-        return balance(all.split(" "), 2);
+        return [lines.join(" ").replace(/\s+/g, " ").trim()];
     }
     // نص طويل ما بيساعه موقرت واحد → صفّين (لقطتين) متل ما المحرر بيعمل
     function needSplit(role, lines) {
         var all = lines.join(" ");
-        if (role === "hl") return all.length > HL_MAX * 2;
-        return all.length > 60 && lines.some(function (l) { return l.length > 24; });
+        if (role === "hl") return all.length > HL_ONE;
+        // ستراب/لاين طويل أكتر من اللازم → سلايدين ورا بعض
+        return all.replace(/\s+/g, " ").length > SPLIT_AT;
     }
+    var SPLIT_AT = 50;
+    // نص طويل → نصّين: أقرب قص للنص بمكان طبيعي («…وزارة الخزانة الأمريكية | إلى…»):
+    // ما منقص بعد حرف جر/عطف، ولا بين اسم والمضاف إليه أو صفته، ولا بعد رقم. سطر جديد بالسكربت = مكان مفضّل
     function splitHalves(lines) {
-        if (lines.length >= 2) {
-            var best = 1, bd = 1e9, tot = lines.join(" ").length;
-            for (var k = 1; k < lines.length; k++) { var d = Math.abs(lines.slice(0, k).join(" ").length - tot / 2); if (d < bd) { bd = d; best = k; } }
-            return [lines.slice(0, best), lines.slice(best)];
+        var words = [], brk = {};
+        lines.forEach(function (l, li) { String(l).split(/\s+/).filter(Boolean).forEach(function (w) { words.push(w); }); li < lines.length - 1 && (brk[words.length] = 1); });
+        if (words.length < 2) return [lines.slice(), []].filter(function (x) { return x.length; });
+        var nrm = function (w) { return String(w || "").replace(/[ً-ْٰـ]/g, "").replace(/[أإآ]/g, "ا").replace(/[^؀-ۿA-Za-z0-9%]/g, ""); };
+        var tot = words.join(" ").length, best = 1, bs = 1e9;
+        for (var k = 1; k < words.length; k++) {
+            var L = words.slice(0, k).join(" ").length, a = words[k - 1], b = words[k], al = nrm(a), bf = nrm(b), sc = Math.abs(L - (tot - L - 1));
+            /[،,.؛;:!?؟]["»”]?$/.test(a) && (sc -= 14);
+            WEAK.test(al) && (sc += 40);
+            /^(اكثر|اقل|نحو|حوالي|بنسبة|لمن|ممن|كل|بعض|هذا|هذه|ذلك|تلك|عدد|ابرز)$/.test(al) && (sc += 30);
+            /^\d/.test(al) && !/^(و|ب|ل|في|من|على|الى|عن)/.test(bf) && (sc += 30);
+            // «وزارة | الخزانة»، «الخزانة | الأمريكية»: إضافة أو صفة
+            /^ال/.test(bf) && !/^(التي|الذي|الذين|اللواتي|اللاتي)$/.test(bf) && (sc += /^ال/.test(al) || /ة$|ات$/.test(al) ? 30 : 12);
+            /ة$/.test(al) && !/^ال/.test(bf) && /(ية|ة)$/.test(bf) && (sc += 30);
+            /ً$|اً$/.test(b) && (sc += 24);
+            // «ناقلة نفط | إيرانية»: صفة نسبة بتلحق الاسم
+            !/^(ال|و|ب|ل|ف)/.test(bf) && /ية$/.test(bf) && (sc += 26);
+            // «ناقلة | نفط»: إضافة نكرة
+            /ة$/.test(al) && !/^(ال|و|ب|ل|ف|ك)/.test(bf) && !/^(في|من|على|الى|عن|مع|قبالة|بعد|قبل|خلال|منذ|حيث|التي|الذي)$/.test(bf) && (sc += 20);
+            // بداية طبيعية للنص التاني
+            /^(و\S{2,}|في|من|الى|على|عن|مع|بعد|قبل|خلال|منذ|حيث|التي|الذي|الذين|لكن|بينما|عندما|إلى)$/.test(bf) && (sc -= 8);
+            brk[k] && (sc -= 10);
+            sc < bs && (bs = sc, best = k);
         }
-        var h = balance(lines[0].split(" "), 2);
-        return [[h[0]], [h[1]]];
+        var A = words.slice(0, best).join(" "), B = words.slice(best).join(" ");
+        return [[A], [B]];
     }
 
     g.SubStory = { hlLines: hlLines, needSplit: needSplit, splitHalves: splitHalves, balance: balance,  parse: parse, readSec: readSec, strapLines: strapLines, urlKeys: urlKeys, agency: agency };

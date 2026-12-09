@@ -928,6 +928,21 @@ function sb_placeRaw(clips, trackNum, startSec, opts) {
           }
           if (!got) { tr2 = seq.videoTracks[vt]; for (k = 0; k < tr2.clips.numItems; k++) { var cl2 = tr2.clips[k]; if (Math.abs(cl2.start.seconds - (at + zero)) < 0.15) { got = cl2; break; } } }
           if (got && c.fit) { try { r.log.push(_sbFitVideo(seq, item, got, c.scale)); } catch (ef) { r.log.push('fit: ' + ef); } }
+          // «زووم» بالسكربت: منكبّر فوق ملء الكادر
+          if (got && c.zoom) {
+            try {
+              for (var zc = 0; zc < got.components.numItems; zc++) { var zcm = got.components[zc]; if (String(zcm.matchName) === 'AE.ADBE Motion' || String(zcm.displayName) === 'Motion') { for (var zk = 0; zk < zcm.properties.numItems; zk++) if (String(zcm.properties[zk].displayName) === 'Scale') { var zv = Number(zcm.properties[zk].getValue()) || 100; zcm.properties[zk].setValue(zv * Number(c.zoom), true); r.log.push('zoom ' + Math.round(zv * Number(c.zoom))); } break; } }
+            } catch (ez) { r.log.push('zoom: ' + ez); }
+          }
+          // «احذف صوت الفيديو الأصلي»: منشيل صوت الكليب (الموسيقى من القالب بتضل)
+          if (got && c.mute) {
+            var mutedN = 0;
+            for (var mat = 0; mat < seq.audioTracks.numTracks; mat++) {
+              var atr = seq.audioTracks[mat];
+              for (var mak = atr.clips.numItems - 1; mak >= 0; mak--) { var acl = atr.clips[mak]; if (Math.abs(acl.start.seconds - (at + zero)) < 0.15 && String(acl.name) === String(item.name)) { try { acl.remove(false, false); mutedN++; } catch (erm) {} } }
+            }
+            r.log.push('شلت صوت الفيديو (' + mutedN + ')'); r.muted = mutedN;
+          }
           if (got) { r.dur = got.end.seconds - got.start.seconds; r.ok = true; } else { r.dur = b - a; r.ok = !r.error; r.log.push('لم أستطع قراءة الكليب بعد وضعه؛ افترضت مدته ' + (Math.round((b - a) * 10) / 10) + ' ث. تأكد منه على التايم لاين.'); }
         }
         try { item.clearInPoint(4); item.clearOutPoint(4); } catch (e5) {}
@@ -1943,7 +1958,9 @@ function sb_storyBuild(spec) {
           FL.used = true; r.flash = 'ok ' + mv;
         }
       }
-      // 4) الموقرت
+      // 4) الموقرت — «تكملة»: لقطة تانية لنفس الجملة، النص نازل من اللقطة اللي قبلها وممدود لآخرها
+      var mgE = s.mgEnd != null ? Number(s.mgEnd) : s.t1;
+      if (s.cont) { r.mg = 'تكملة'; placed.push(r); continue; }
       try {
         var T = tpl[s.role], ti = null, trk = null;
         if (T) {
@@ -1956,7 +1973,7 @@ function sb_storyBuild(spec) {
         }
         if (!ti) r.mg = 'ما نزل الموقرت';
         else {
-          _sbSetEnd(ti, tm(zero + s.t1));
+          _sbSetEnd(ti, tm(zero + mgE));
           var comp = ti.getMGTComponent(), texts = [], n = s.lines.length, seen = {};
           for (var q = 0; q < comp.properties.numItems; q++) {
             var p = comp.properties[q], raw = '', dn = '';
@@ -1987,14 +2004,14 @@ function sb_storyBuild(spec) {
             // سطرين: هايلايت تاني فوقه على التراك اللي بعده، بيدخل بعده بشوي، والاتنين بمكانهم متل شغل المحرر
             if (s.lines.length > 1 && T) {
               _sbSetPos(ti, 0.5, 0.45);
-              var t2s = Math.min(s.t0 + 0.8, s.t1 - 1), tr2i = T.track + 1;
+              var t2s = Math.min(s.t0 + 0.8, mgE - 1), tr2i = T.track + 1;
               if (tr2i >= seq.videoTracks.numTracks) { try { app.enableQE(); qe.project.getActiveSequence().addTracks(1, seq.videoTracks.numTracks, 0); } catch (eq) {} seq = app.project.activeSequence; }
               var trk2 = seq.videoTracks[Math.min(tr2i, seq.videoTracks.numTracks - 1)];
               trk2.overwriteClip(T.pi, zero + t2s);
               var ti2 = _sbClipStartingAt(trk2, zero + t2s, T.name);
               if (!ti2) bad.push('السطر 2');
               else {
-                _sbSetEnd(ti2, tm(zero + s.t1)); _sbSetPos(ti2, 0.5, 0.53); if (hlLong) _sbSetScale(ti2, 83);
+                _sbSetEnd(ti2, tm(zero + mgE)); _sbSetPos(ti2, 0.5, 0.53); if (hlLong) _sbSetScale(ti2, 83);
                 var c2 = ti2.getMGTComponent();
                 for (var q2 = 0; q2 < c2.properties.numItems; q2++) { var p2 = c2.properties[q2], r2 = ''; try { r2 = String(p2.getValue()); } catch (e9) { continue; } if (_sbIsText(r2)) { if (_sbSetText(p2, s.lines[1]) !== s.lines[1]) bad.push('السطر 2'); break; } }
               }
@@ -2010,7 +2027,7 @@ function sb_storyBuild(spec) {
           var stv = srcTrack >= 0 ? srcTrack : seq.videoTracks.numTracks - 1;
           var si = seq.importMGT(new File(spec.lib.src.path).fsName, tk(s.t0), stv, 0);
           if (si) {
-            _sbSetEnd(si, tm(zero + s.t1));
+            _sbSetEnd(si, tm(zero + mgE));
             var sl = _sbFill(si.getMGTComponent(), [s.src], spec.lib.src.menus || [], spec.lib.src.menuNames, spec.lib.src.textNames);
             r.src = 'ok V' + (stv + 1);
             for (var y = 0; y < sl.length; y++) if (!sl[y].ok) r.src = 'تحقق: ' + sl[y].name;

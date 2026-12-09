@@ -58,7 +58,7 @@
             [/^(يو\s*إس\s*إيه\s*توداي|usa\s*today)/i, "يو إس إيه توداي"],
             [/^(لوس\s*أنجلوس\s*تايمز|لوس\s*انجلوس\s*تايمز|la\s*times|los\s*angeles\s*times)/i, "لوس أنجلوس تايمز"]
         ],
-        c = /^(نيوز|news|عربية|الإخبارية|تي|في|tv|برس|بريس|لندن|واشنطن|باريس|-|–|—)$/i;
+        c = /^(نيوز|news|عربية|الإخبارية|تي|في|tv|برس|بريس|لندن|واشنطن|باريس|جورنال|جورنل|journal|-|–|—)$/i;
 
     function a(s) {
         var t = String(s).replace(/[\u064B-\u0652\u0640]/g, "").trim(),
@@ -77,7 +77,7 @@
         if (e && t.split(/\s+/).length <= 8) return t;
         return ""
     }
-    var f = /^(تر[اأ]?ن[زس]ي?شن|transition|ستينغر|ستنغر|stinger|لوغو|لوجو|logo|فاصل|بامبر|bumper|ميوزك|موسيقى|music|sfx|مؤثر(?:ات)?\s+صوتي(?:ة)?|fade|فيد|سكرول|scroll|ملاحظة|ملاحظات|أرشيف|ارشيف)(?=\s|$|[:：.\-])/i,
+    var f = /^(تر[اأ]?ن[زس]ي?شن|transition|ستينغر|ستنغر|stinger|لوغو|لوجو|logo|فاصل|بامبر|bumper|ميوزك|موسيقى|music|sfx|مؤثر(?:ات)?\s+صوتي(?:ة)?|fade|فيد|سكرول|scroll|ملاحظة|ملاحظات|أرشيف|ارشيف|تصميم|كاميرا|التركيز|استمرار)(?=\s|$|[:：.\-])/i,
         p = /(?:^|\s)[\[\(\{<]?\s*(?:تر[اأ]?ن[زس]ي?[شص]ن|تر[اأ]?ن[زس]ي?شن|transition|ستين?غر|stinger|sfx|bumper|بامبر)\s*[\]\)\}>]?\s*[:：\-]?(?=\s|$)|[\[\(\{<]\s*فاصل(?:\s*(?:إعلاني|اعلاني))?\s*[\]\)\}>]/gi,
         h = function(s) {
             return s.replace(p, " ").replace(/\s{2,}/g, " ").trim()
@@ -134,7 +134,10 @@
                     // seg = بداية آخر مقطع نص بعد حد قاسي (منستخدمه لو طلع إنه المقطع كان اقتباس مقابلة).
                     brk = !1,
                     hard = !0,
-                    seg = null;
+                    seg = null,
+                    // سكربت جدول مرقّم (1، 2، 3…): كل اللي بعد الرابط لحد رقم الصف الجاي = عمود الملاحظات، مش تعليق صوتي
+                    numbered = o.filter(function(s) { return /^[\d٠-٩]{1,2}$/.test(s) }).length >= 3,
+                    afterLink = !1;
                 var isTC = function(s) {
                         return /^[\d.:+\-–—\s]+$/.test(s) && /\d\s*[:.]\s*\d/.test(s)
                     },
@@ -234,13 +237,13 @@
                         continue
                     }
                     if (m(z)) {
-                        j ? A() : L(), brk = !0, hard = !0;
+                        j ? A() : L(), brk = !0, hard = !0, afterLink = numbered;
                         continue
                     }
                     if (/^(فيديو|فيديوهات|صورة|صور|ملاحظة)$/.test(z)) continue;
                     // رقم الصف بجدول السكربت (1، 2، 13…) لحاله بسطر = فاصل بين الصفوف، مش نص مقروء
                     if (/^[\d٠-٩]{1,2}$/.test(z)) {
-                        L(), brk = !0, hard = !0;
+                        L(), brk = !0, hard = !0, afterLink = !1;
                         continue
                     }
                     if (isTC(z)) {
@@ -261,6 +264,11 @@
                                 q && $.tcs.push(60 * +q[1] + +q[2])
                             } continue
                     }
+                    // بعد الرابط بالصف نفسه (سكربت مرقّم): ملاحظات المحرر — ما بتنقرا
+                    if (afterLink && !j) {
+                        brk = !0, hard = !0;
+                        continue
+                    }
                     // سطر ملاحظات: لاصق مباشرة تحت الرابط (عمود الملاحظات بالجدول)
                     if (i > 0 && m(o[i - 1]) && v(z) <= 4 && !j) continue;
                     var G = a(z) || (t[z.toLowerCase()] && v(z) <= 2 ? t[z.toLowerCase()] : "");
@@ -271,7 +279,7 @@
                         var pv = i - 1;
                         for (; pv >= 0 && "" === o[pv];) pv--;
                         var nn = nextLine(i);
-                        pv >= 0 && !m(o[pv]) && !isTC(o[pv]) && !g(o[pv]) && !/^[\d٠-٩]{1,2}$/.test(o[pv]) && nn && (m(nn) || isTC(nn)) && !g(z) && !/[.!؟?،,:]$/.test(z) && !/^(في|من|على|إلى|الى|عن|مع|منذ|بعد|قبل|حتى|ثم|أو|او)(\s|$)/.test(z) && (G = z)
+                        pv >= 0 && !m(o[pv]) && !isTC(o[pv]) && !g(o[pv]) && !/^[\d٠-٩]{1,2}$/.test(o[pv]) && nn && (m(nn) || isTC(nn)) && !g(z) && !/[.!؟?،,:]$/.test(z) && !/^(في|من|على|إلى|الى|عن|مع|منذ|بعد|قبل|حتى|ثم|أو|او)(\s|$)/.test(z) && !/^و/.test(z) && (G = z)
                     }
                     if (G) {
                         j || (E = G, L()), w = !0, brk = !0;
@@ -311,8 +319,14 @@
                     $ = !1,
                     S = [],
                     k = /^(الخامة البصرية|فيديو|صورة|ملاحظات|النص|الوقت|المصدر)$/;
+                var numbered = u.filter(function(s) { return /^[\d٠-٩]{1,2}$/.test(s) }).length >= 3,
+                    afterLink = !1;
                 for (t = 0; t < u.length; t++)
                     if (i = u[t]) {
+                        if (numbered && /^[\d٠-٩]{1,2}$/.test(i)) {
+                            f = [], afterLink = !1, p = null;
+                            continue
+                        }
                         var y = l;
                         if (l = !1, m(i)) {
                             var B = i.split(/\s+/)[0],
@@ -325,7 +339,7 @@
                                     social: x.test(w(B)),
                                     interview: $
                                 };
-                            c[B] = 1, o.push(E), p = E, h = E, f = [], b = !1, $ = !1, S = [], v = !1
+                            c[B] = 1, o.push(E), p = E, h = E, f = [], b = !1, $ = !1, S = [], v = !1, afterLink = numbered
                         } else if (d(i)) {
                             if (/^[+\s]+$/.test(i)) continue;
                             if ($) {
@@ -344,7 +358,7 @@
                                 };
                                 o.push(F), p = F, v = !1, f = []
                             } else h && b && h.tcs.indexOf(i) < 0 && h.tcs.length < 6 && h.tcs.push(i)
-                        } else n.test(i) || r.test(i) ? (p = null, $ = !0, S = []) : k.test(i) ? p = null : i === e || y && /^(نفسه|نفس الخامة|مكرر)$/.test(i) ? (v = !0, p = null) : a(i) ? (l = !0, p = null) : g(i) ? p = null : $ || (p = null, (b = i.split(/\s+/).length <= 1) || f.push(i), f.length > 4 && f.shift())
+                        } else n.test(i) || r.test(i) ? (p = null, $ = !0, S = []) : k.test(i) ? p = null : i === e || y && /^(نفسه|نفس الخامة|مكرر)$/.test(i) ? (v = !0, p = null) : a(i) ? (l = !0, p = null) : g(i) ? p = null : afterLink ? p = null : $ || (p = null, (b = i.split(/\s+/).length <= 1) || f.push(i), f.length > 4 && f.shift())
                     } return o
             },
             srcLabel: a,
