@@ -104,7 +104,7 @@
     }
 
     function blank() {
-        return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [], urlIdx: [], srcBy: null }
+        return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [], urlIdx: [], srcBy: null, urlSrc: [] }
     }
 
     function p(e) {
@@ -153,6 +153,8 @@
                 var urlList = cur.urls.length > 1 ? cur.urls : [cur.url];
                 // «فيديو 1 / فيديو 2» تحت المصدر: كل رابط بياخد مصدره حسب رقمه (أو ترتيبه)
                 var srcFor = function (ui) {
+                    // «المصدر: …» مكتوب تحت كل رابط بخانة اللينك = مصدر هالرابط بالذات
+                    if (cur.urlSrc[ui]) return cur.urlSrc[ui];
                     if (!cur.srcBy) return cur.source;
                     var ix = cur.urlIdx[ui] || ui + 1;
                     return cur.srcBy[ix] || cur.source
@@ -160,7 +162,7 @@
                 rangeList.forEach(function (rr) {
                     urlList.forEach(function (u, ui) {
                         var clone = {};
-                        for (var k in cur) if ("ranges" !== k && "urls" !== k && "urlIdx" !== k && "srcBy" !== k) clone[k] = cur[k];
+                        for (var k in cur) if ("ranges" !== k && "urls" !== k && "urlIdx" !== k && "srcBy" !== k && "urlSrc" !== k) clone[k] = cur[k];
                         clone.source = srcFor(ui);
                         clone.url = u, clone.from = rr[0], clone.to = rr[1], clone.pick = rr[2] || "", clone.zoom = !!rr[3], records.push(clone)
                     })
@@ -183,6 +185,12 @@
                 if (!ln) return;
                 var lab = /^\u0001(\d+)$/.exec(ln);
                 if (lab) { pendIdx = +lab[1]; return }
+                // «المصدر: X» جوّا خانة اللينك: مصدر آخر رابط انكتب فوقه
+                if ("\u0002" === ln.charAt(0)) {
+                    var sv = ln.slice(1).replace(mdLinkRe, "$1").replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
+                    if (sv && !noSourceRe.test(sv) && !platformOnly.test(sv) && cur.urls.length) cur.urlSrc[cur.urls.length - 1] = sv, cur.source || (cur.source = sv);
+                    return
+                }
                 // رقم لحاله (١-٢ خانة) والسطر الجاي رابط = رقم الفيديو، مش وقت قص
                 if (!folderBlock && /^\d{1,2}$/.test(ln.trim())) {
                     for (var nx = lx + 1; nx < ls.length && !ls[nx]; nx++);
@@ -306,7 +314,8 @@
                 // بس قبل ما نسكره: لازم نتأكد إنه ما في عنوان حقل معروف جاي لاحقاً بباقي السكربت —
                 // لأنه لو في، يعني قيمة الحقل هاد بس مكتوبة بعد أسطر فاضية (مثلاً "المصدر" وبعده
                 // سطرين فاضيين وبعدين اسم المصدر)، وسكر الحقل هون بيضيّع القيمة هاي بالكامل.
-                if (++blankRun >= 2 && field && !buf.length && m(cur)) {
+                // الكابشن استثناء: المحرر كتير بيترك سطور فاضية بين «الكابشن» ونصّه، والنص اللي بعده هو الكابشن نفسه
+                if (++blankRun >= 2 && field && "caption" !== field && !buf.length && m(cur)) {
                     var hasFutureHeader = false;
                     for (var lj = li + 1; lj < lines.length; lj++) if (lines[lj] && c(lines[lj])) { hasFutureHeader = true; break }
                     if (!hasFutureHeader) field = null
@@ -330,6 +339,9 @@
             if (dm) { if (!cur.date) cur.date = formatDateLike(dm[1].trim()); continue }
 
             var hdr = c(raw);
+            // «المصدر: X» بنفس السطر تحت رابط بخانة اللينك = مصدر هالرابط، والخانة بتضل مفتوحة لباقي الروابط
+            if (hdr && "src" === hdr.key && hdr.val && "link" === field && buf.some(function (x) { return t.lastIndex = 0, t.test(x) })) { t.lastIndex = 0; buf.push("\u0002" + hdr.val); continue }
+            t.lastIndex = 0;
             if (hdr) { setField(hdr.key, hdr.val); continue }
 
             if (field) { buf.push(raw); continue }
