@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=15
+// SB_THUMB_V=16
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -428,10 +428,32 @@
     if (P.outJpg) exportJpg(doc, AB, P.outJpg);
     // نسخة PSD من الشغل (بطبقاتها) جنب الـ JPG — «as copy» حتى القالب نفسه ما يتغيّر
     if (P.outPsd) {
+      // الستوري بس: نسخة من الملف، منشيل منها كل شي غير Artboard الستوري (لوحة الـ HD ومربعات الألوان)
+      var sd = null;
       try {
+        sd = doc.duplicate('sb_story_psd', false);
+        app.activeDocument = sd;
+        for (var q = sd.layers.length - 1; q >= 0; q--) {
+          var lq = sd.layers[q];
+          if (lq.name === 'Thumbnail story 01') continue;
+          (function unl(L) { try { L.allLocked = false; } catch (e1) {} try { L.positionLocked = false; L.transparentPixelsLocked = false; L.pixelsLocked = false; } catch (e2) {} if (L.layers) for (var z = 0; z < L.layers.length; z++) unl(L.layers[z]); })(lq);
+          try { lq.remove(); } catch (eRm) {
+            // Artboard ما بينشال بـ remove() — منحدّده ومنمسحه بأمر Delete
+            try {
+              select(sd, lq);
+              var dd = new ActionDescriptor(), rf = new ActionReference();
+              rf.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum')); dd.putReference(sTID('null'), rf);
+              executeAction(sTID('delete'), dd, DialogModes.NO);
+            } catch (eRm2) { log.push('psd: could not remove ' + lq.name + ': ' + eRm2); }
+          }
+        }
+        var sab = find(sd, 'Thumbnail story 01'), SR = sab ? artboardRect(sd, sab) : AB;
+        try { sd.crop([UnitValue(SR.l, 'px'), UnitValue(SR.t, 'px'), UnitValue(SR.r, 'px'), UnitValue(SR.b, 'px')]); } catch (eCr) { log.push('psd crop: ' + eCr); }
         var so = new PhotoshopSaveOptions(); so.layers = true; so.embedColorProfile = true; so.maximizeCompatibility = true;
-        doc.saveAs(new File(P.outPsd), so, true);
+        sd.saveAs(new File(P.outPsd), so, true);
       } catch (eP) { log.push('psd save failed: ' + eP); }
+      try { if (sd) sd.close(SaveOptions.DONOTSAVECHANGES); } catch (eSc) {}
+      app.activeDocument = doc;
     }
     if (!P.keepOpen) doc.close(SaveOptions.DONOTSAVECHANGES);
     app.preferences.rulerUnits = prevUnits;
