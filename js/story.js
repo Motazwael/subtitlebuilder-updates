@@ -5,7 +5,13 @@
 (function (g) {
     "use strict";
     var URL_RE = /^https?:\/\/\S+/i,
-        TC_RE = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/,
+        TC_RE = /^(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?$/,
+        // ملاحظات المحرر (عمود «ملاحظات» لما ينلصق كنص عادي): ما بتنكتب على الشاشة
+        NOTE_RE = /^(لصعوبة|يمكن|يُمكن|ممكن|التقاط|العودة|الرجوع|استخدام|نستخدم|استخدم|خذ|ناخد|ناخذ|مع مراعاة|اختيار|اختر|تصوير|لقطة|لقطات|صورة من|صور من|الاستفادة|يفضل|يُفضل|نفضل|مراعاة|انتبه|ملاحظة\s*:)/,
+        // تعريف الضيف تحت كلامه: «الاسم: …» / «الصفة: …» / «تعريف الضيف: الاسم - الصفة»
+        GUEST_RE = /^(تعريف(\s*الضيف|\s*المتحدث)?|الضيف|المتحدث|الاسم|اسم\s*الضيف)\s*[:：]\s*(.+)$/,
+        GTITLE_RE = /^(الصفة|صفته|صفتها|المنصب|التعريف)\s*[:：]\s*(.+)$/,
+        INT_RE = /^[(\[]?\s*(مقابلة|ساوند|سوند|sot|صوت\s*الضيف|كلام\s*الضيف)\s*[)\]]?\s*:?$/i,
         NUM_RE = /^[\d٠-٩]{1,3}[.)-]?$/,
         HEAD_RE = /^(النص|الخامة البصرية|الخامات البصرية|ملاحظات|الملاحظات|ملاحظة|الملاحظة|معادل بصري|المعادل البصري|الخامة|الخامات)$/,
         SKIP_RE = /^فاصل$/,
@@ -30,6 +36,7 @@
             [/^(التايمز|ذا\s*تايمز|the\s*times)$/i, "التايمز"],
             [/^(تلغراف|التلغراف|telegraph)$/i, "التلغراف"],
             [/^(الأناضول|الاناضول|anadolu)$/i, "الأناضول"],
+            [/^(لايت\s*هاوس\s*ريبورتس|لايتهاوس\s*ريبورتس|lighthouse\s*reports)$/i, "لايت هاوس ريبورتس"],
             [/^(مواقع\s*التواصل(\s*الاجتماعي)?|منصة\s*إكس|إكس|تلغرام|تيليغرام)$/i, null]
         ];
 
@@ -100,7 +107,7 @@
         var out = { title: [], blocks: [], segs: [] }, body = 0;
         // عنوان الثمبنيل: الأسطر تحت «عنوان ثمبنيل» لحد أول عنوان جدول
         for (i = 0; i < lines.length; i++) {
-            if (!out.title.length && /^(ال)?عنوان\s*((ال)?(ثمبنيل|ثمبنييل|الصورة|thumbnail))?\s*:?$/i.test(lines[i])) {
+            if (!out.title.length && /^(ال)?عنوان\s*((ال)?(ثمبنيل|ثمبنييل|ثمبنال|الصورة|thumbnail))?\s*(ال)?(مقترح|المقترح)?\s*:?$/i.test(lines[i])) {
                 for (var j = i + 1; j < lines.length && !HEAD_RE.test(lines[j]) && !NUM_RE.test(toEn(lines[j])) && !/^(ال)?(كابشن|caption)\s*:?$/i.test(lines[j]); j++) if (lines[j]) out.title.push(lines[j]);
             }
             if (!out.caption && /^(ال)?(كابشن|caption)\s*:?$/i.test(lines[i])) {
@@ -113,7 +120,7 @@
         if (!body) for (i = 0; i < lines.length; i++) if (NUM_RE.test(toEn(lines[i]))) { body = i; break; }
         var blk = null, seg = null, tgt = null;
         function newSeg() {
-            seg = { block: blk.n, sub: blk.segs.length, lines: [], src: "", url: "", tc: null, tcEnd: null, tcText: "" };
+            seg = { block: blk.n, sub: blk.segs.length, lines: [], src: "", url: "", tc: null, tcEnd: null, tcText: "", notes: [] };
             blk.segs.push(seg); tgt = seg;
             return seg;
         }
@@ -124,7 +131,21 @@
             if (NUM_RE.test(toEn(s))) { blk = { n: parseInt(toEn(s), 10), segs: [], skip: false }; out.blocks.push(blk); seg = null; continue; }
             if (!blk) continue;
             if (SKIP_RE.test(s)) { blk.skip = true; continue; }
+            if (INT_RE.test(s)) { blk.int = true; continue; }
+            var gm = GUEST_RE.exec(s), gt = GTITLE_RE.exec(s);
+            if (gm || gt) {
+                blk.guest = blk.guest || { name: "", title: "" };
+                if (gt) blk.guest.title = gt[2].trim();
+                else {
+                    var gv = gm[3].trim(), sp = /^(.+?)\s+[-–—|]\s+(.+)$/.exec(gv);
+                    sp ? (blk.guest.name = sp[1].trim(), blk.guest.title = blk.guest.title || sp[2].trim()) : (blk.guest.name = gv);
+                }
+                continue;
+            }
+            if (NOTE_RE.test(s) && blk.segs.length) { (seg || blk.segs[blk.segs.length - 1]).notes.push(s); blk.noteLast = true; continue; }
             if (URL_RE.test(s)) {
+                // رابط بعد ملاحظة («يمكن الاستفادة من الصورة بهالرابط») = لقطة بديلة لنفس النص
+                if (blk.noteLast && seg && seg.url && seg.lines.length) { blk.noteLast = false; (seg.alts = seg.alts || []).push(tgt = { url: s.split(/\s+/)[0], tc: null, tcEnd: null, tcText: "" }); continue; }
                 // رابط تاني لنفس النص (بدون نص جديد بيناتهم) = لقطة تانية لنفس الجملة، مش مقطع فاضي
                 if (seg && seg.url && seg.lines.length) { (seg.alts = seg.alts || []).push(tgt = { url: s.split(/\s+/)[0], tc: null, tcEnd: null, tcText: "" }); continue; }
                 if (!seg || seg.url) newSeg();
@@ -137,20 +158,28 @@
                 // التايم كود لآخر رابط قبله
                 var tt = tgt || seg;
                 if (tt.tc == null) { tt.tc = tr.s; tt.tcEnd = tr.e; tt.tcText = s; }
+                // «00.16» بسطر و«00.26» بالسطر اللي بعده = من … لـ …
+                else if (tt.tcEnd == null && tr.e == null && tr.s > tt.tc) { tt.tcEnd = tr.s; tt.tcText += " - " + s; }
                 continue;
             }
             var src = srcOf(s);
             if (src && seg && !seg.url && seg.tc == null && seg.lines.length) { seg.src = src; continue; }
+            blk.noteLast = false;
             if (!seg || seg.url || seg.tc != null || seg.alts) newSeg();
             seg.lines.push(s);
         }
-        var alt = 0, brk = false;
+        var alt = 0, brk = false, prevMain = "";
         out.blocks.forEach(function (b) {
+            // مقابلة: البلوك اللي قبله بيخلص بـ«:» («والرئيس أحمد الشرع يعلق بتأثر:») أو مكتوب «مقابلة»
+            var m0 = b.segs.filter(function (x) { return x.lines.length; })[0];
+            if (m0 && !b.skip && (b.int || /[:：]\s*$/.test(prevMain))) b.int = true;
+            m0 && (prevMain = m0.lines.join(" "));
             // «فاصل»: ما بينكتب، بس النص اللي بعده بيبلّش بفلاش الانتقال تبع القالب
             if (b.skip && !b.segs.some(function (x) { return x.lines.length; })) { brk = true; return; }
             b.segs.forEach(function (x, k) {
                 if (!x.lines.length) return;
-                x.role = k === 0 ? (alt++ % 2 === 0 ? "strap" : "line") : "hl";
+                x.role = k === 0 ? (b.int ? "int" : alt++ % 2 === 0 ? "strap" : "line") : "hl";
+                if (k === 0 && b.int) { x.guest = b.guest && b.guest.name ? b.guest : null; x.lines = x.lines.map(function (l) { return l.replace(/^[«"“]+|[»"”]+$/g, ""); }); }
                 x.agency = x.url ? agency(x.url) : "";
                 x.keys = x.url ? urlKeys(x.url) : [];
                 (x.alts || []).forEach(function (a) { a.agency = agency(a.url); a.keys = urlKeys(a.url); });

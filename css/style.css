@@ -289,3 +289,8 @@ html:not(.sb-ready) #modes, html:not(.sb-ready) [id^="view-"] { visibility:hidde
 #view-vg.vg-simple #st4 .num { display:none; }
 #view-vg.vg-simple #magic { font-size:15px; padding:10px 22px; }
 #vg-mode { margin-inline-start:auto; }
+
+/* كل النوافذ المنبثقة: لو أطول من اللوحة بتنزل بالرول جوّاها (بدون ما ينقص شي من فوق أو تحت)، والخلفية ما بتتحرك */
+#ref-modal, #thumb-modal, #eng-modal, .sb-dlfail-overlay, #sb-settings-overlay { overflow-y:auto !important; overscroll-behavior:contain; align-items:flex-start !important; padding:12px 8px !important; box-sizing:border-box; }
+#ref-modal > div, #thumb-modal > div, #eng-modal > div, .sb-dlfail-overlay > .sb-dlfail-card, #sb-settings-overlay > #sb-settings-modal { margin:auto; flex:none; }
+html.sb-modal-open, html.sb-modal-open body { overflow:hidden !important; }

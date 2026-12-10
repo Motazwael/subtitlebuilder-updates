@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=13
+// SB_THUMB_V=14
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -245,7 +245,7 @@
     if (!ab) throw new Error('ما لقيت Artboard اسمه «Thumbnail story 01» بالقالب');
     var AB = artboardRect(doc, ab);
     // ===== الصورة =====
-    var mine = null;
+    var mine = null, place = null;
     // طبقة الصورة بالقالب: بالاسم (photo/صورة) وإلا آخر طبقة عادية تحت بالأرتبورد — مكانها المخصص
     var oldPhoto = mine || findPhotoSlot(ab);
     if (P.frame) {
@@ -281,7 +281,20 @@
         ph.translate(cdx, cdy);
       }
       log.push('photo placed, scale ' + Math.round(sc) + '%');
-      if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
+      // شاشة المعاينة باللوحة: المستخدم حدّد مكان الصورة وحجمها بالظبط (بكسل الأرتبورد) — بدل السنتر التلقائي
+      if (P.rect && P.rect.w > 0) {
+        var rb = bnd(ph), rsc = P.rect.w / Math.max(1, rb.r - rb.l) * 100;
+        if (Math.abs(rsc - 100) > 0.01) ph.resize(rsc, rsc, AnchorPosition.MIDDLECENTER);
+        for (var ri = 0; ri < 4; ri++) {
+          rb = bnd(ph);
+          var rdx = Math.round(SL.l + P.rect.l - rb.l), rdy = Math.round(SL.t + P.rect.t - rb.t);
+          if (!rdx && !rdy) break;
+          ph.translate(rdx, rdy);
+        }
+        log.push('photo rect ' + Math.round(P.rect.l) + ',' + Math.round(P.rect.t) + ' ' + Math.round(P.rect.w) + 'x' + Math.round(P.rect.h));
+      } else if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
+      var fb = bnd(ph);
+      place = { l: fb.l - SL.l, t: fb.t - SL.t, w: fb.r - fb.l, h: fb.b - fb.t, aw: aw, ah: ah };
     }
     // ===== المنصة: أزرق (الرئيسية) أو أحمر (الآن) =====
     var gBlue = findRe(ab, /ازرق|BLUE/i), gRed = findRe(ab, /احمر|RED/i);
@@ -415,7 +428,7 @@
     if (P.outJpg) exportJpg(doc, AB, P.outJpg);
     if (!P.keepOpen) doc.close(SaveOptions.DONOTSAVECHANGES);
     app.preferences.rulerUnits = prevUnits;
-    done({ ok: true, lines: n, strips: used, jpg: P.outJpg, split: lines });
+    done({ ok: true, lines: n, strips: used, jpg: P.outJpg, split: lines, place: place });
   } catch (e) {
     // الشغل اللي ما خلص بيتسكّر بدون حفظ (ما بيضل شي معدّل مفتوح بالفوتوشوب)
     try { if (doc) doc.close(SaveOptions.DONOTSAVECHANGES); } catch (eX) {}

@@ -2872,12 +2872,14 @@
         }
     }
 
+    // زر الإحالة جنب زر البناء بكل نوع مادة (خام، فيديوغراف/سبتايتل، اقتباس، قصة قصيرة) — بالنسختين
     function refButton() {
-        if (!isKimo() || document.getElementById("ref-open")) return;
-        var anchor = i("raw-now") || i("raw-build");
-        if (!anchor) return;
-        var bt = document.createElement("button");
-        bt.id = "ref-open", bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#ffb347;color:#222", bt.textContent = "➕ إضافة الإحالة", bt.onclick = refPopup, anchor.parentNode.insertBefore(bt, anchor.nextSibling)
+        [["ref-open", i("raw-now") || i("raw-build")], ["ref-open-sub", i("build")], ["ref-open-q", i("q-build")], ["ref-open-st", i("st-build")]].forEach(function(z) {
+            var anchor = z[1];
+            if (!anchor || document.getElementById(z[0])) return;
+            var bt = document.createElement("button");
+            bt.id = z[0], bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#ffb347;color:#222", bt.textContent = "➕ إضافة الإحالة", bt.onclick = refPopup, anchor.parentNode.insertBefore(bt, anchor.nextSibling)
+        })
     }
     setTimeout(refButton, 0);
 
@@ -2992,7 +2994,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=13\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=14\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -3025,8 +3027,18 @@
         (res.log || []).forEach(function(x) { console.log("[thumb]", x) });
         if (res.manual) { h("sb.thumbman", JSON.stringify({ doc: res.doc, jpg: res.jpg })); return res }
         if (res.fromOpen) { try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {} return res }
-        h("sb.thumblast", JSON.stringify({ jpg: res.jpg, template: params.template, lines: params.lines, now: params.now, center: params.center }));
-        try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {}
+        // اللقطة بتنسخ لمكان ثابت حتى شاشة المعاينة تقدر ترجع تحرّكها/تكبّرها بعدين (الـ tmp ممكن ينمسح)
+        var keepFr = "";
+        try {
+            if (params.frame && e.existsSync(params.frame)) {
+                var kd = r.join(n.homedir(), ".subtitlebuilder", "thumb");
+                e.mkdirSync(kd, { recursive: !0 });
+                keepFr = r.join(kd, "last_frame" + (r.extname(params.frame) || ".png").toLowerCase());
+                r.resolve(keepFr) !== r.resolve(params.frame) && e.copyFileSync(params.frame, keepFr)
+            }
+        } catch (t) { keepFr = "" }
+        h("sb.thumblast", JSON.stringify({ jpg: params.draft || res.jpg, draft: params.draft ? res.jpg : "", template: params.template, lines: res.split || params.lines, now: params.now, center: params.center, frame: keepFr, place: res.place || null }));
+        if (!params.quiet && !params.draft) try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {}
         return res
     }
     // تغيير الصورة: ما في PSD — منرجع نعمل نفس آخر ثمبنيل (نفس العنوان والألوان) من القالب باللقطة الجديدة وفوق نفس الـ JPG
@@ -3038,8 +3050,30 @@
         if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
         var g = await thumbGrab(msg);
         var subjS = last.center !== !1 ? await sbDetectPerson(g.frame, msg) : null;
-        return thumbPS({ template: tpl, outJpg: last.jpg, frame: g.frame, lines: last.lines, now: !!last.now, center: last.center !== !1, subject: subjS }, g.tmp, msg)
+        return thumbPS({ template: tpl, outJpg: r.join(g.tmp, "draft.jpg"), draft: last.jpg, frame: g.frame, lines: last.lines, now: !!last.now, center: last.center !== !1, subject: subjS }, g.tmp, msg)
     }
+    // شاشة المعاينة: نفس آخر ثمبنيل (نفس اللقطة والعنوان) بس الصورة بالمكان والحجم اللي حدّده المستخدم، وفوق نفس الـ JPG
+    async function thumbApplyRect(rect, msg) {
+        var last = {};
+        try { last = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
+        if (!last.jpg || !last.frame || !e.existsSync(last.frame)) throw new Error("ما في ثمبنيل سابق أعدّل عليه — اعمل واحد أول");
+        var tpl = last.template && e.existsSync(last.template) ? last.template : thumbTpl(!1);
+        if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
+        var tmp = r.join(n.tmpdir(), "sb_thumb_" + Date.now());
+        e.mkdirSync(tmp, { recursive: !0 });
+        e.mkdirSync(r.dirname(last.jpg), { recursive: !0 });
+        var res = await thumbPS({ template: tpl, outJpg: last.jpg, frame: last.frame, lines: last.lines, now: !!last.now, center: last.center !== !1, rect: rect, keepLines: !0, quiet: !last.draft }, tmp, msg);
+        res.firstSave = !!last.draft;
+        return res
+    }
+    // المتصفح ما بيعرض PSD/TIFF/HEIC — منعمل نسخة JPG للمعاينة بس (على الماك بـ sips)
+    async function thumbPreviewSrc(fp) {
+        if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(fp)) return fp;
+        if ("darwin" !== process.platform) return "";
+        var out = r.join(n.homedir(), ".subtitlebuilder", "thumb", "last_frame_preview.jpg");
+        try { await thumbExec("sips", ["-s", "format", "jpeg", "-Z", "2000", fp, "--out", out], 6e4); return e.existsSync(out) ? out : "" } catch (x) { return "" }
+    }
+    function fileUrl(fp) { var u = String(fp).replace(/\\/g, "/"); /^[A-Za-z]:/.test(u) && (u = "/" + u); return "file://" + encodeURI(u).replace(/#/g, "%23").replace(/\?/g, "%3F") }
     // صورة من الجهاز بدل لقطة البريمير — منحتاج بس اسم السيكونس ومكان المشروع لفولدر الحفظ
     async function thumbFromFile(file) {
         var tmp = r.join(n.tmpdir(), "sb_thumb_" + Date.now());
@@ -3149,20 +3183,21 @@
             seqName = clean(g.seq),
             proj = String(fr.project || ""),
             outDir = r.join(proj ? r.dirname(proj) : r.join(n.homedir(), "Desktop"), seqName || "Thumbnail");
-        e.mkdirSync(outDir, { recursive: !0 });
+        opt.manual && e.mkdirSync(outDir, { recursive: !0 }); // غير هيك الفولدر بينعمل وقت «طبّق واحفظ»
         var base = seqName || (lines.join(" ").replace(/[\\\/:*?"<>|]/g, " ").replace(/[ـ]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "thumbnail") + (now ? " الآن" : ""),
             outJpg = r.join(outDir, base + ".jpg");
         for (var k = 2; e.existsSync(outJpg); k++) outJpg = r.join(outDir, base + " " + k + ".jpg");
         var subj = null;
         if (opt.center !== !1) { msg("بدوّر على الشخص الأساسي باللقطة…"); subj = await sbDetectPerson(g.frame, msg) }
-        return thumbPS({ template: tpl, outJpg: outJpg, frame: g.frame, lines: lines, now: !!now, manual: !!opt.manual, docName: base, center: opt.center !== !1, subject: subj }, g.tmp, msg)
+        // المعاينة بس: الـ JPG بينكتب بالـ tmp، وبمكانه الحقيقي لما المستخدم يضغط «طبّق واحفظ»
+        return thumbPS({ template: tpl, outJpg: opt.manual ? outJpg : r.join(g.tmp, "draft.jpg"), draft: opt.manual ? "" : outJpg, frame: g.frame, lines: lines, now: !!now, manual: !!opt.manual, docName: base, center: opt.center !== !1, subject: subj }, g.tmp, msg)
     }
     function thumbPopup(src) {
         var old = document.getElementById("thumb-modal");
         old && old.remove();
         var box = document.createElement("div");
         box.id = "thumb-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">حط رأس التشغيل على اللقطة اللي بدك ياها. كل سطر هون = شريط بالثمبنيل (لحد ٣ أسطر).</div><textarea id="th-lines" dir="rtl" rows="3" style="width:100%;box-sizing:border-box;font-size:15px;margin-bottom:8px"></textarea><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label></div><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-center" checked> 🧍 سنتر الشخص بالصورة تلقائياً</label></div><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px"><button id="th-pic" class="pill" title="بدل لقطة البريمير">🖼️ صورة من الجهاز</button><span id="th-picn" style="opacity:.8"></span></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-go" class="pill primary">اعمل الثمبنيل</button><button id="th-man" class="pill" title="بيعمل الثمبنيل وبيفتحه بالفوتوشوب لتعدّل عليه بإيدك">✏️ تعديل يدوي</button><button id="th-mansave" class="pill" title="بعد ما تخلص تعديلك بالفوتوشوب: بيصدّر JPG منه" style="display:none">💾 حفظ JPG من التعديل</button><button id="th-swap" class="pill" title="بيعيد آخر ثمبنيل عملته باللقطة الجديدة وفوق نفس الـ JPG">🔄 تغيير الصورة</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">حط رأس التشغيل على اللقطة اللي بدك ياها. كل سطر هون = شريط بالثمبنيل (لحد ٣ أسطر).</div><textarea id="th-lines" dir="rtl" rows="3" style="width:100%;box-sizing:border-box;font-size:15px;margin-bottom:8px"></textarea><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label></div><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-center" checked> 🧍 سنتر الشخص بالصورة تلقائياً</label></div><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px"><button id="th-pic" class="pill" title="بدل لقطة البريمير">🖼️ صورة من الجهاز</button><span id="th-picn" style="opacity:.8"></span></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div id="th-ed" style="display:none;gap:10px;align-items:flex-start;margin-bottom:10px;padding:8px;border:1px solid #333;border-radius:8px;background:#181818"><div id="th-pv" title="اسحب لتحرّك الصورة · عجلة الماوس للزوم" style="position:relative;overflow:hidden;flex:none;background:#000;border-radius:4px;cursor:grab;touch-action:none"><img id="th-res" draggable="false" style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fr" draggable="false" style="position:absolute;display:none;max-width:none;user-select:none"><div id="th-pvn" style="position:absolute;left:0;right:0;bottom:0;font-size:10px;text-align:center;background:rgba(0,0,0,.55);padding:2px"></div></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;font-size:12px"><b style="color:#7cc4ff">🖼️ تعديل الصورة</b><div id="th-edn" style="opacity:.7;font-size:11px;word-break:break-all"></div><label style="display:flex;gap:6px;align-items:center">🔍<input type="range" id="th-z" dir="ltr" min="100" max="300" step="1" value="100" style="flex:1;direction:ltr"><span id="th-zv" style="min-width:36px">100%</span></label><div style="display:grid;grid-template-columns:repeat(3,34px);gap:3px;justify-content:center" dir="ltr"><span></span><button class="pill" id="th-up" title="لفوق">⬆</button><span></span><button class="pill" id="th-lt" title="لليسار">⬅</button><button class="pill" id="th-ctr" title="رجّع زي ما كانت">↺</button><button class="pill" id="th-rt" title="لليمين">➡</button><span></span><button class="pill" id="th-dn" title="لتحت">⬇</button><span></span></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-zm" title="صغّر">➖</button><button class="pill" id="th-zp" title="كبّر">➕</button><button class="pill primary" id="th-apply" disabled>✔ طبّق</button></div></div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-go" class="pill primary">اعمل الثمبنيل</button><button id="th-man" class="pill" title="بيعمل الثمبنيل وبيفتحه بالفوتوشوب لتعدّل عليه بإيدك">✏️ تعديل يدوي</button><button id="th-mansave" class="pill" title="بعد ما تخلص تعديلك بالفوتوشوب: بيصدّر JPG منه" style="display:none">💾 حفظ JPG من التعديل</button><button id="th-swap" class="pill" title="بيعيد آخر ثمبنيل عملته باللقطة الجديدة وفوق نفس الـ JPG">🔄 تغيير الصورة</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
         var $ = function(x) { return document.getElementById(x) },
             msg = function(t, bad) { $("th-msg").textContent = t, $("th-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
             showTpl = function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (مش موجود — اختاره)") };
@@ -3194,6 +3229,89 @@
             $("th-lines").value || ($("th-lines").value = g.title ? thumbSplit(g.title).join("\n") : ""), $("th-now").checked = !1; // دايماً اللون الأصلي (الأزرق) — «الآن» بس لما المستخدم يأشّرها بإيده
             g.title || msg("ما لقيت عنوان بالكروت — اكتبه هون.", !0)
         });
+        // ===== شاشة المعاينة: زوم وتحريك الصورة جوّا الثمبنيل =====
+        // المعاينة الحية = اللقطة نفسها بنفس المكان والحجم اللي حطها فيه الفوتوشوب (بكسل الأرتبورد)؛ «طبّق» بيعيد الثمبنيل بالفوتوشوب فوق نفس الـ JPG
+        var ED = null, edCmp = function(o) { return o ? { l: +o.l, t: +o.t, w: +o.w, h: +o.h } : null };
+        var edLast = function() { var L = {}; try { L = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {} return L };
+        var edDraw = function() {
+            if (!ED) return;
+            var k = ED.bw / ED.aw, R = ED.r, fr = $("th-fr");
+            fr.style.left = R.l * k + "px", fr.style.top = R.t * k + "px", fr.style.width = R.w * k + "px", fr.style.height = R.h * k + "px";
+            var dirty = JSON.stringify(R) !== JSON.stringify(ED.saved), unsaved = dirty || ED.draft;
+            fr.style.display = dirty ? "" : "none", $("th-res").style.display = dirty ? "none" : "";
+            $("th-pvn").textContent = unsaved ? "معاينة — مش محفوظة لسا" : "الثمبنيل المحفوظ";
+            $("th-pvn").style.color = unsaved ? "#ffb347" : "#7bd88f";
+            $("th-apply").textContent = ED.draft ? "💾 طبّق واحفظ" : "✔ طبّق";
+            $("th-apply").disabled = !unsaved || ED.busy;
+            var z = Math.round(R.w / ED.wmin * 100);
+            $("th-z").value = z, $("th-zv").textContent = z + "%"
+        };
+        var edClamp = function() {
+            var R = ED.r;
+            R.w = Math.max(ED.wmin, Math.min(ED.wmax, R.w)), R.h = R.w / ED.ar;
+            // الصورة لازم تضل مغطية الثمبنيل كامل (بدون فراغ)
+            R.l = Math.min(0, Math.max(ED.aw - R.w, R.l)), R.t = Math.min(0, Math.max(ED.ah - R.h, R.t))
+        };
+        var edZoom = function(w, cx, cy) {
+            if (!ED) return;
+            var R = ED.r, f;
+            null == cx && (cx = ED.aw / 2, cy = ED.ah / 2);
+            w = Math.max(ED.wmin, Math.min(ED.wmax, w)), f = w / R.w;
+            R.l = cx - (cx - R.l) * f, R.t = cy - (cy - R.t) * f, R.w = w, R.h = w / ED.ar;
+            edClamp(), edDraw()
+        };
+        var edMove = function(dx, dy) { if (!ED) return; ED.r.l += dx, ED.r.t += dy, edClamp(), edDraw() };
+        var edOpen = async function() {
+            var L = edLast(), P0 = L.place;
+            if (!L.jpg || !P0 || !(P0.w > 0) || !P0.aw || !L.frame || !e.existsSync(L.frame) || !e.existsSync(L.draft && e.existsSync(L.draft) ? L.draft : L.jpg)) { $("th-ed").style.display = "none", ED = null; return }
+            var src = await thumbPreviewSrc(L.frame);
+            if (!src) { $("th-ed").style.display = "none", ED = null; return }
+            var bw = 170, bh = Math.round(bw * P0.ah / P0.aw);
+            bh > 300 && (bh = 300, bw = Math.round(bh * P0.aw / P0.ah));
+            ED = { draft: !(!L.draft || !e.existsSync(L.draft)), aw: +P0.aw, ah: +P0.ah, bw: bw, ar: P0.w / P0.h, r: edCmp(P0), saved: edCmp(P0), busy: !1 };
+            ED.wmin = Math.max(ED.aw, ED.ah * ED.ar);
+            // الفوتوشوب ممكن يكون حاططها أصغر من «أقل زوم» بكسر بكسل — منخلي المحفوظ هو المرجع
+            ED.wmin = Math.min(ED.wmin, ED.r.w), ED.wmax = Math.max(ED.wmin * 3, ED.r.w * 2);
+            $("th-z").max = String(Math.round(ED.wmax / ED.wmin * 100));
+            var pv = $("th-pv");
+            pv.style.width = bw + "px", pv.style.height = bh + "px";
+            $("th-res").src = fileUrl(ED.draft ? L.draft : L.jpg) + "?t=" + Date.now(), $("th-fr").src = fileUrl(src) + "?t=" + Date.now();
+            $("th-edn").textContent = r.basename(L.jpg);
+            $("th-ed").style.display = "flex", edDraw()
+        };
+        (function() {
+            var pv = $("th-pv"), drag = null;
+            pv.onmousedown = function(ev) { if (!ED) return; ev.preventDefault(), drag = { x: ev.clientX, y: ev.clientY }, pv.style.cursor = "grabbing" };
+            var mv = function(ev) { if (!drag || !ED) return; var k = ED.aw / ED.bw; edMove((ev.clientX - drag.x) * k, (ev.clientY - drag.y) * k), drag = { x: ev.clientX, y: ev.clientY } },
+                up = function() { drag = null, pv.style.cursor = "grab" };
+            box.addEventListener("mousemove", mv), box.addEventListener("mouseup", up), box.addEventListener("mouseleave", up);
+            pv.onwheel = function(ev) {
+                if (!ED) return;
+                ev.preventDefault();
+                var bb = pv.getBoundingClientRect(), k = ED.aw / ED.bw;
+                edZoom(ED.r.w * (ev.deltaY < 0 ? 1.05 : 1 / 1.05), (ev.clientX - bb.left) * k, (ev.clientY - bb.top) * k)
+            };
+            $("th-z").oninput = function() { ED && edZoom(ED.wmin * this.value / 100) };
+            $("th-zp").onclick = function() { ED && edZoom(ED.r.w * 1.1) }, $("th-zm").onclick = function() { ED && edZoom(ED.r.w / 1.1) };
+            var st = function() { return ED ? ED.aw * 0.03 : 0 };
+            // يمين = الصورة بتتحرك لليمين
+            $("th-lt").onclick = function() { edMove(-st(), 0) }, $("th-rt").onclick = function() { edMove(st(), 0) };
+            $("th-up").onclick = function() { edMove(0, -st()) }, $("th-dn").onclick = function() { edMove(0, st()) };
+            $("th-ctr").onclick = function() { ED && (ED.r = edCmp(ED.saved), edDraw()) };
+            $("th-apply").onclick = async function() {
+                if (!ED || ED.busy) return;
+                ED.busy = !0, edDraw(), $("th-go").disabled = !0;
+                var R = edCmp(ED.r);
+                try {
+                    var res = await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg);
+                    res.firstSave ? (msg("✔ انحفظ: " + r.basename(res.jpg) + " (فتحتلك الفولدر)"), f("📸 الثمبنيل انحفظ: " + res.jpg, "ok"), telCount("thumb")) : (msg("✔ عدّلت الصورة: " + r.basename(res.jpg)), f("📸 عدّلت صورة الثمبنيل: " + res.jpg, "ok"));
+                    ED.busy = !1, await edOpen()
+                } catch (err) {
+                    msg(String(err.message || err), !0), f("📸 تعديل الصورة: " + (err.message || err), "e"), ED && (ED.busy = !1, edDraw())
+                } finally { $("th-go").disabled = !1 }
+            }
+        })();
+        edOpen();
         var lastInfo = function() {
             var L = {};
             try { L = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
@@ -3205,7 +3323,7 @@
             bt.disabled = !0, $("th-go").disabled = !0;
             try {
                 var res = await thumbSwap(msg);
-                msg("✔ بدّلت الصورة: " + r.basename(res.jpg)), f("📸 بدّلت صورة الثمبنيل: " + res.jpg, "ok")
+                msg("✔ المعاينة جاهزة باللقطة الجديدة — زبّط الصورة واضغط «💾 طبّق واحفظ»"), edOpen()
             } catch (err) {
                 msg(String(err.message || err), !0), f("📸 تغيير الصورة: " + (err.message || err), "e")
             } finally { bt.disabled = !1, $("th-go").disabled = !1, lastInfo() }
@@ -3242,7 +3360,7 @@
             go.disabled = !0;
             try {
                 var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo });
-                msg("✔ جاهز: " + r.basename(res.jpg) + " (فتحتلك الفولدر)"), f("📸 الثمبنيل جاهز: " + res.jpg, "ok"), telCount("thumb")
+                msg("✔ المعاينة جاهزة — زبّط الصورة تحت واضغط «💾 طبّق واحفظ» (لسا ما انحفظ شي)"), edOpen()
             } catch (err) {
                 msg(String(err.message || err), !0), f("📸 الثمبنيل: " + (err.message || err), "e")
             } finally { go.disabled = !1 }
@@ -3500,7 +3618,7 @@
                 f(t.message, "e")
             } finally {
                 c.busy = !1, ut();
-                if (window.__sbHit) { var hk = window.__sbHit; window.__sbHit = ""; telCount(hk) }
+                if (window.__sbHit) { var hk = window.__sbHit; window.__sbHit = ""; telCount(hk); refAuto() }
             }
         }
     }
@@ -4265,7 +4383,23 @@
         // على ويندوز ffFind ممكن يرجّع "ffmpeg" (من الـ PATH) بلا مسار — وقتها yt-dlp بيلاقيه لحاله
         return t ? ["-S", "vcodec:h264,res,acodec:m4a", "-f", "bv*+ba/b", "--merge-output-format", "mp4"].concat(/[\\\/]/.test(t) ? ["--ffmpeg-location", r.dirname(t)] : []) : ["-f", "b[ext=mp4][vcodec^=avc]/b[ext=mp4]/b"]
     }
+    // ملف «فيديو» طلع صورة (درايف فيه صورة ملتقطة PNG/JPG): منصلّح امتداده وما منحوّله — بريمير بيحطه كصورة ثابتة
+    function sbImgFix(t) {
+        try {
+            var fd = e.openSync(t, "r"), b = Buffer.alloc(12);
+            e.readSync(fd, b, 0, 12, 0), e.closeSync(fd);
+            var ext = 0x89 === b[0] && 0x50 === b[1] && 0x4e === b[2] ? ".png" : 0xff === b[0] && 0xd8 === b[1] ? ".jpg" : "GIF8" === b.toString("latin1", 0, 4) ? ".gif" : "RIFF" === b.toString("latin1", 0, 4) && "WEBP" === b.toString("latin1", 8, 12) ? ".webp" : "";
+            if (!ext) return "";
+            if (r.extname(t).toLowerCase() === ext) return t;
+            var np = t.replace(/\.[^.\/\\]*$/, "") + ext;
+            e.renameSync(t, np);
+            try { var h2 = t.replace(/\.mp4$/i, ".h264.mp4"); e.existsSync(h2) && 0 === e.statSync(h2).size && e.unlinkSync(h2) } catch (x) {}
+            return np
+        } catch (x) { return "" }
+    }
     async function Ft(t, n, i) {
+        var im0 = sbImgFix(t);
+        if (im0) return i && i("صورة (مش فيديو) — بتنحط كصورة ثابتة"), im0;
         if (!n) return t;
         var o = /[\\\/]/.test(n) ? r.join(r.dirname(n), "win32" === process.platform ? "ffprobe.exe" : "ffprobe") : "ffprobe";
         if (/[\\\/]/.test(o) && !e.existsSync(o)) return t;
@@ -5577,8 +5711,8 @@
     // سكربت بدون تعليق صوتي: النصوص بموقرتات Text Strap v.3 / Text Line v.1 (بالتناوب) و AJ_Highlight 01 UP (المقاطع الفرعية)،
     // والمصدر بموقرت المصدر تبع الفيديوغراف. الفيديو من مجلد الوكالات مقصوص حسب التايم كود.
     var ST = { rows: [], files: [], title: [] },
-        ST_MEDIA = /\.(mp4|mov|mxf|m4v|avi|mkv|webm|mts)$/i,
-        ST_ROLE = { strap: "ستراب", line: "تكست لاين", hl: "هايلايت" };
+        ST_MEDIA = /\.(mp4|mov|mxf|m4v|avi|mkv|webm|mts|png|jpe?g|webp)$/i,
+        ST_ROLE = { strap: "ستراب", line: "تكست لاين", hl: "هايلايت", int: "مقابلة" };
 
     function sbStoryLoad() {
         return window.SubStory ? Promise.resolve() : new Promise(function(res) {
@@ -5622,7 +5756,59 @@
         return out.sort(function(a, b) { return a.name.localeCompare(b.name) })
     }
 
+    // روابط سوشال ميديا / درايف / يوتيوب / تيليغرام: الإضافة بتنزّلها لحالها (yt-dlp) أول ما ينلصق السكربت.
+    // نفس الرابط مكرر ببلوكات مختلفة = تنزيل واحد، وكل بلوك بياخد التايم كود تبعه من نفس الملف.
+    function sbStoryDirect(u) {
+        var hs = String(u || "").replace(/^https?:\/\//i, "").split(/[\/?#]/)[0].replace(/^www\.|^m\./, "").toLowerCase();
+        return /(^|\.)(facebook\.com|fb\.watch|fb\.com|instagram\.com|twitter\.com|x\.com|t\.co|tiktok\.com|youtube\.com|youtu\.be|t\.me|telegram\.me|vimeo\.com|drive\.google\.com)$/i.test(hs)
+    }
+    function sbStoryDlFile(u) {
+        var mp = {};
+        try { mp = JSON.parse(p("sb.dlmap", "{}")) || {} } catch (x) {}
+        var fp = mp[u + "#v1"] || mp[u];
+        return fp && e.existsSync(fp) ? fp : ""
+    }
+    var STA = { busy: {}, st: {}, fail: {} };
+    function sbStoryAutoDl() {
+        var urls = [];
+        // اللي فشل قبل ما منعيد نجرّبه مع كل لصقة — بيضل معلّم ✖ وزر «الناقص من الوكالات» بيفتحله صفحته
+        var mk = 0;
+        ST.rows.forEach(function(rw) { rw.url && !rw.file && STA.fail[rw.url] && (rw.dl = "✖ ما نزل — نزّله بإيدك (زر الناقص بيفتحلك صفحته)", mk++) });
+        mk && sbStoryRender();
+        ST.rows.forEach(function(rw) { rw.url && !rw.file && sbStoryDirect(rw.url) && !STA.busy[rw.url] && !STA.fail[rw.url] && !sbStoryDlFile(rw.url) && urls.indexOf(rw.url) < 0 && urls.push(rw.url) });
+        if (!urls.length) return;
+        f("بنزّل " + urls.length + " فيديو سوشال/درايف للقصة لحالي (كل رابط مرة وحدة حتى لو متكرر)…", "ok");
+        urls.forEach(function(u) {
+            var st = document.createElement("span"), bl = ST.rows.filter(function(rw) { return rw.url === u }).map(function(rw) { return rw.block }).filter(function(b, k, A) { return A.indexOf(b) === k });
+            ST.rows.forEach(function(rw) { rw.url === u && !rw.file && (rw.dl = "⏳ بالدور للتنزيل…") });
+            st.__set = function() { var tx = st.textContent; ST.rows.forEach(function(rw) { rw.url === u && !rw.file && (rw.dl = "⏳ " + tx) }); sbStoryDlCell(u) };
+            new MutationObserver(st.__set).observe(st, { childList: !0, characterData: !0, subtree: !0 });
+            STA.st[u] = st, STA.busy[u] = Se({ url: u, from: null, to: null, pi: 1, pick: "", _st: st }, !0).then(function(res) {
+                var fp = res && res.file;
+                if (!fp || !e.existsSync(fp)) throw new Error(st.textContent || "ما نزل");
+                ST.rows.forEach(function(rw) { rw.url === u && (rw.dl = ""), rw.url === u && !rw.fileManual && (rw.file = fp, rw.suggested = !1) });
+                ST.files.some(function(x) { return x.path === fp }) || ST.files.push({ path: fp, name: r.basename(fp), size: 0, mt: Date.now() });
+                f("✔ القصة — البلوك " + bl.join("، ") + ": نزل " + r.basename(fp), "ok"), sbStoryRender()
+            }).catch(function(err) {
+                STA.fail[u] = 1, ST.rows.forEach(function(rw) { rw.url === u && !rw.file && (rw.dl = "✖ ما نزل — نزّله بإيدك (زر الناقص بيفتحلك صفحته)") }), sbStoryRender();
+                f("القصة — البلوك " + bl.join("، ") + ": ما قدرت أنزّل " + u + " — " + String(err && err.message || err).slice(0, 160) + " (نزّله بإيدك واختاره من الجدول)", "w")
+            }).then(function() { delete STA.busy[u] })
+        })
+    }
+
+    function sbStoryDlCell(u) {
+        var box = i("st-table");
+        box && ST.rows.forEach(function(rw, k) {
+            if (rw.url !== u) return;
+            var c0 = box.querySelector('tr[data-k="' + k + '"] .st-dl');
+            c0 && (c0.textContent = rw.dl || "")
+        })
+    }
+
     function sbStoryMatch(row, urlNo) {
+        // نزّلته الإضافة قبل (سوشال/درايف)
+        var dl0 = row.url && sbStoryDirect(row.url) ? sbStoryDlFile(row.url) : "";
+        if (dl0) { ST.files.some(function(x) { return x.path === dl0 }) || ST.files.push({ path: dl0, name: r.basename(dl0), size: 0, mt: 0 }); return dl0 }
         var keys = (row.keys || []).map(function(k) { return String(k).toLowerCase() }).filter(function(k) { return k.length >= 5 });
         var hit = ST.files.filter(function(f) {
             var nm = f.name.toLowerCase();
@@ -5645,7 +5831,7 @@
         ST.rows.forEach(function(rw) { rw.file && (used[rw.file] = 1) });
         var byAg = {};
         ST.rows.forEach(function(rw) {
-            if (rw.file || !rw.url || rw.fileManual) return;
+            if (rw.file || !rw.url || rw.fileManual || sbStoryDirect(rw.url)) return;
             var g = byAg[rw.agency] = byAg[rw.agency] || { urls: [] };
             g.urls.indexOf(rw.url) < 0 && g.urls.push(rw.url)
         });
@@ -5705,16 +5891,19 @@
             // تعديل النوع من المستخدم (محفوظ على النص الكامل) بينطبق قبل قرار التقسيم
             var edS = sbStoryEdits()[s.block + "|" + s.text] || {}, role0 = edS.role || s.role;
             // رابطين لنفس الجملة (بدون نص بيناتهم) = لقطتين: النص بينقسم عليهم، وكل لقطة برابطها وتوقيتها
-            var mats = [{ url: s.url, keys: s.keys, agency: s.agency, tc: s.tc, tcEnd: s.tcEnd }].concat(s.alts || []).slice(0, 2);
+            var mats = [{ url: s.url, keys: s.keys, agency: s.agency, tc: s.tc, tcEnd: s.tcEnd }].concat("int" === role0 ? [] : s.alts || []).slice(0, 2);
             // الجملة ما بتنقسم: نفس النص فوق اللقطتين (التانية «تكملة» بدون موقرت جديد)
-            var parts = mats.length > 1 ? [s.lines, s.lines] : SubStory.needSplit(role0, s.lines) ? SubStory.splitHalves(s.lines) : [s.lines], tcAcc = s.tc;
+            var parts = mats.length > 1 ? [s.lines, s.lines] : "int" === role0 ? [s.lines] : SubStory.needSplit(role0, s.lines) ? SubStory.splitHalves(s.lines) : [s.lines], tcAcc = s.tc;
             parts.forEach(function(pl, pi) {
                 var mt = mats.length > 1 ? mats[Math.min(pi, mats.length - 1)] : mats[0], own = mats.length > 1,
                     txt = pl.join(" "), row = {
                     block: s.block, sub: s.sub, part: parts.length > 1 ? pi + 1 : 0, role: role0, src: s.src, url: mt.url, keys: mt.keys, agency: mt.agency,
                     tc: own ? mt.tc : pi && null != tcAcc ? tcAcc : 0 === pi ? s.tc : null, brk: !pi && !!s.brk,
-                    lines: "hl" === role0 ? SubStory.hlLines(pl) : SubStory.strapLines(pl), dur: SubStory.readSec(txt)
+                    lines: "hl" === role0 ? SubStory.hlLines(pl) : "int" === role0 ? pl.slice() : SubStory.strapLines(pl), dur: SubStory.readSec(txt),
+                    guest: s.guest || null, notes: (s.notes || []).join(" · ")
                 };
+                // مقابلة بدون مدة مكتوبة: وقت الكلام تقريباً (كلمتين بالثانية)
+                "int" === role0 && (row.dur = Math.max(3, Math.round(txt.split(/\s+/).length / 2 * 10) / 10));
                 // «00:28 - 00:34»: المحرر حدد طول اللقطة
                 var te = own ? mt.tcEnd : parts.length === 1 ? s.tcEnd : null;
                 own && (row.dur = Math.max(2, Math.round(row.dur / 2 * 10) / 10), pi && (row.cont = !0, txt += " #" + (pi + 1)));
@@ -5722,12 +5911,17 @@
                 own || null != tcAcc && (tcAcc = (pi ? tcAcc : s.tc) + row.dur);
                 row.urlNo = urlNo[row.url], row.orig = txt, row.file = sbStoryMatch(row, row.urlNo);
                 var ed = sbStoryEdits()[sbStoryKey(row)];
-                ed && Object.keys(ed).forEach(function(k) { "file" === k ? ed.file && ST.files.some(function(f) { return f.path === ed.file }) && (row.file = ed.file, row.fileManual = !0) : row[k] = ed[k] });
+                ed && Object.keys(ed).forEach(function(k) {
+                    if ("file" !== k) return void(row[k] = ed[k]);
+                    // الملف اللي اخترته بيرجع حتى لو مش بمجلد القصة (انت حافظه بفولدر تاني)
+                    var ef = ed.file && sbStoryDir(ed.file);
+                    ef && e.existsSync(ef) && (ST.files.some(function(f) { return f.path === ef }) || ST.files.push({ path: ef, name: r.basename(ef), size: 0, mt: 0 }), row.file = ef, row.fileManual = !0)
+                });
                 // تغيير النوع لهايلايت/ستراب بعدين: الأسطر بتنعاد حسب الموقرت
                 ST.rows.push(row)
             })
         });
-        sbStorySuggest(), sbStoryRender()
+        sbStorySuggest(), sbStoryRender(), sbStoryAutoDl()
     }
 
     function sbStoryRescan() {
@@ -5760,13 +5954,13 @@
             }, sb2.appendChild(ok2), sum.appendChild(sb2)
         }
         box.innerHTML = '<table class="st-tbl" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th>#</th><th>الموقرت</th><th>النص</th><th>المصدر</th><th>الفيديو</th><th>من</th><th>المدة</th></tr></thead><tbody>' + ST.rows.map(function(rw, k) {
-            return '<tr data-k="' + k + '" style="border-top:1px solid #444;vertical-align:top"><td class="muted">' + (rw.brk ? '<div title="فلاش الانتقال (فاصل) قبل هالنص">⚡</div>' : "") + rw.block + (rw.sub ? "." + rw.sub : "") + (rw.part ? "<br>ج" + rw.part : "") + '</td><td><select data-f="role"' + (rw.cont ? " disabled" : "") + '>' + ["strap", "line", "hl"].map(function(o) { return '<option value="' + o + '"' + (o === rw.role ? " selected" : "") + ">" + ST_ROLE[o] + "</option>" }).join("") + '</select></td><td>' + (rw.cont ? '<div class="muted" title="لقطة تانية لنفس الجملة — النص اللي فوق ممدود عليها">↳ تكملة نفس النص (لقطة تانية)</div>' : '<textarea data-f="lines" dir="rtl" rows="' + Math.max(1, rw.lines.length) + '" style="width:100%;min-width:150px">' + esc(rw.lines.join("\n")) + '</textarea>') + '</td><td><input data-f="src" dir="auto" style="width:80px" value="' + esc(rw.src) + '"></td><td><select data-f="file" style="max-width:150px' + (rw.suggested ? ";border:1px dashed #4ea3ff" : rw.file ? "" : ";border-color:#e0a000") + '">' + fopts(rw.file) + "</select>" + (rw.suggested ? '<div style="font-size:10px;color:#4ea3ff">مقترح حسب ترتيب التنزيل</div>' : "") + (rw.url ? '<div class="muted" style="font-size:10px">' + esc(rw.agency) + ("afp" === rw.agency ? " (+7ث مقدمة)" : "") + "</div>" : "") + '</td><td><input data-f="tc" dir="ltr" style="width:44px" placeholder="أي" value="' + esc(sbStoryFmt(rw.tc)) + '"></td><td><input data-f="dur" type="number" step="0.1" min="1" dir="ltr" style="width:48px" value="' + rw.dur + '"></td></tr>'
+            return '<tr data-k="' + k + '" style="border-top:1px solid #444;vertical-align:top"><td class="muted">' + (rw.brk ? '<div title="فلاش الانتقال (فاصل) قبل هالنص">⚡</div>' : "") + rw.block + (rw.sub ? "." + rw.sub : "") + (rw.part ? "<br>ج" + rw.part : "") + '</td><td><select data-f="role"' + (rw.cont ? " disabled" : "") + '>' + ["strap", "line", "hl", "int"].map(function(o) { return '<option value="' + o + '"' + (o === rw.role ? " selected" : "") + ">" + ST_ROLE[o] + "</option>" }).join("") + '</select></td><td>' + (rw.cont ? '<div class="muted" title="لقطة تانية لنفس الجملة — النص اللي فوق ممدود عليها">↳ تكملة نفس النص (لقطة تانية)</div>' : '<textarea data-f="lines" dir="rtl" rows="' + Math.max(1, rw.lines.length) + '" style="width:100%;min-width:150px">' + esc(rw.lines.join("\n")) + '</textarea>') + ("int" === rw.role ? '<div class="muted" style="font-size:11px">🎙️ صوت الفيديو الأصلي + سبتايتل' + (rw.guest && rw.guest.name ? " · الاسم: " + esc(rw.guest.name) + (rw.guest.title ? " — " + esc(rw.guest.title) : "") : " · بدون اسم (ما في تعريف ضيف)") + "</div>" : "") + (rw.notes ? '<div class="muted" style="font-size:11px" title="ملاحظة المحرر — ما بتنكتب على الشاشة">📝 ' + esc(rw.notes) + "</div>" : "") + '</td><td><input data-f="src" dir="auto" style="width:80px" value="' + esc(rw.src) + '"></td><td><select data-f="file" style="max-width:150px' + (rw.suggested ? ";border:1px dashed #4ea3ff" : rw.file ? "" : ";border-color:#e0a000") + '">' + fopts(rw.file) + "</select>" + '<div class="st-dl muted" style="font-size:10px;max-width:150px">' + esc(rw.file ? "" : rw.dl || "") + "</div>" + (rw.suggested ? '<div style="font-size:10px;color:#4ea3ff">مقترح حسب ترتيب التنزيل</div>' : "") + (rw.url ? '<div class="muted" style="font-size:10px">' + esc(rw.agency) + ("afp" === rw.agency ? " (+7ث مقدمة)" : "") + "</div>" : "") + '</td><td><input data-f="tc" dir="ltr" style="width:44px" placeholder="أي" value="' + esc(sbStoryFmt(rw.tc)) + '"></td><td><input data-f="dur" type="number" step="0.1" min="1" dir="ltr" style="width:48px" value="' + rw.dur + '"></td></tr>'
         }).join("") + "</tbody></table>";
         box.querySelectorAll("[data-f]").forEach(function(el) {
             el.onchange = function() {
                 var rw = ST.rows[+el.closest("tr").getAttribute("data-k")], f2 = el.getAttribute("data-f");
                 "lines" === f2 ? rw.lines = el.value.split(/\n/).map(function(s) { return s.trim() }).filter(Boolean) : "dur" === f2 ? rw.dur = Math.max(1, parseFloat(el.value) || rw.dur) : "tc" === f2 ? rw.tc = sbStoryTc(el.value) : "file" === f2 ? (rw.file = el.value, rw.fileManual = !0) : rw[f2] = el.value;
-                "role" === f2 && (rw.lines = "hl" === rw.role ? SubStory.hlLines(rw.lines) : SubStory.strapLines(rw.lines), sbStorySave(rw, "lines"));
+                "role" === f2 && "int" !== rw.role && (rw.lines = "hl" === rw.role ? SubStory.hlLines(rw.lines) : SubStory.strapLines(rw.lines), sbStorySave(rw, "lines"));
                 "file" === f2 && (rw.suggested = !1);
                 sbStorySave(rw, f2);
                 // نفس الرابط مكرر: نفس الملف لكل مقاطعه
@@ -5780,15 +5974,59 @@
     // ونحن بنلقط الملف الجديد من مجلد التنزيلات، بنحط مفتاح الرابط باسمه وبننقله لمجلد القصة — هيك الربط أكيد مش تخمين.
     var STD = { on: !1, q: [], cur: null, timer: null, snap: {}, at: 0 };
     function sbStoryDlDir() { return sbStoryDir(p("sb.story.dldir", "") || r.join(n.homedir(), "Downloads")) }
-    function sbStoryDlList() {
-        var d = sbStoryDlDir(), out = [];
+    // وين ممكن ينحفظ الملف: مجلد التنزيلات، سطح المكتب، مجلدات كروم (التنزيل الافتراضي وآخر «حفظ باسم» بكل بروفايل)،
+    // مجلد القصة، ومجلدات المشروع وحواليه (لو حفظته بفولدر تاني جنب الشغل)
+    function sbChromeDirs() {
+        var out = [], base = "win32" === process.platform ? r.join(process.env.LOCALAPPDATA || r.join(n.homedir(), "AppData", "Local"), "Google", "Chrome", "User Data") : r.join(n.homedir(), "Library", "Application Support", "Google", "Chrome");
         try {
-            e.readdirSync(d).forEach(function(nm) {
-                if (/^\./.test(nm)) return;
-                try { var st2 = e.statSync(r.join(d, nm)); st2.isFile() && out.push({ p: r.join(d, nm), f: nm, size: st2.size, mt: st2.mtimeMs }) } catch (x) {}
+            e.readdirSync(base).forEach(function(pf) {
+                if (!/^(Default|Profile )/.test(pf)) return;
+                try {
+                    var d = JSON.parse(e.readFileSync(r.join(base, pf, "Preferences"), "utf8"));
+                    [d.download && d.download.default_directory, d.savefile && d.savefile.default_directory].forEach(function(x) { x && out.indexOf(x) < 0 && out.push(x) })
+                } catch (x) {}
             })
         } catch (x) {}
         return out
+    }
+    function sbStoryWatch() {
+        var W = [], add = function(d, depth) { d && !W.some(function(w) { return w.d === d }) && e.existsSync(d) && W.push({ d: d, depth: depth }) };
+        add(sbStoryDlDir(), 0), add(r.join(n.homedir(), "Desktop"), 0), add(r.join(n.homedir(), "Downloads"), 0);
+        (STD.chrome || []).forEach(function(d) { add(d, 0) });
+        add(sbStoryDir(i("st-dir") && i("st-dir").value), 1);
+        // مجلد المشروع وأبوه وجدّه، لعمق فولدرين
+        // (ما منطلع لجذر الهارد — هاد كبير وبيبطّئ)
+        for (var pd = STD.proj || "", k = 0; pd && k < 3 && pd.split(/[\\\/]/).filter(Boolean).length > 2; k++, pd = r.dirname(pd)) add(pd, k ? 2 : 1);
+        return W
+    }
+    function sbStoryDlList() {
+        var out = [], seen = {};
+        sbStoryWatch().forEach(function(w) {
+            (function walk(d, depth) {
+                var ls = [];
+                try { ls = e.readdirSync(d, { withFileTypes: !0 }) } catch (x) { return }
+                ls.forEach(function(de) {
+                    var nm = de.name;
+                    if (/^\./.test(nm) || /^(node_modules|\$RECYCLE\.BIN|Library|Adobe Premiere Pro Auto-Save)$/i.test(nm)) return;
+                    var fp = r.join(d, nm), st2;
+                    if (de.isDirectory()) return void(depth > 0 && walk(fp, depth - 1));
+                    // بس ملفات الميديا وملفات التنزيل الناقصة
+                    if (seen[fp] || !(ST_MEDIA.test(nm) || /\.(crdownload|download|part|tmp|partial)$/i.test(nm))) return;
+                    try { st2 = e.statSync(fp) } catch (x) { return }
+                    seen[fp] = 1, out.push({ p: fp, f: nm, size: st2.size, mt: st2.mtimeMs })
+                })
+            })(w.d, w.depth)
+        });
+        return out
+    }
+    // ملف موجود أصلاً (أو انحفظ بأي مكان) اسمه فيه معرّف الرابط
+    function sbStoryKeyHit(files, it) {
+        var ks = (it.keys || []).map(function(k) { return String(k).toLowerCase() }).filter(function(k) { return k.length >= 6 });
+        if (!ks.length) return null;
+        return files.filter(function(x) {
+            var nm = x.f.toLowerCase();
+            return ST_MEDIA.test(x.f) && ks.some(function(k) { return nm.indexOf(k) > -1 })
+        }).sort(function(a, b) { return b.mt - a.mt })[0] || null
     }
     function sbStoryDlUi(t, kind) {
         var el = i("st-dl");
@@ -5803,46 +6041,74 @@
             e.copyFileSync(src, dst), e.unlinkSync(src)
         }
     }
+    // نربط الملف بالبلوك: لو بمجلد التنزيلات بننقله لمجلد القصة، ولو انت حافظه بفولدر تاني بنتركه مكانه
+    function sbStoryTake(it, fp, how) {
+        try {
+            var dst = fp, dir = sbStoryDir(i("st-dir").value), from = r.dirname(fp);
+            // بس من مجلد التنزيلات العادي؛ أي فولدر تاني انت اخترته بيضل الملف فيه
+            var dl = [sbStoryDlDir(), r.join(n.homedir(), "Downloads")];
+            if (dir && dl.indexOf(from) > -1 && from !== dir) {
+                e.existsSync(dir) || e.mkdirSync(dir, { recursive: !0 });
+                dst = r.join(dir, ("0" + it.n).slice(-2) + "_" + (it.key || "clip") + "__" + r.basename(fp)), sbStoryMove(fp, dst)
+            }
+            f("البلوك " + it.label + (how ? " (" + how + ")" : "") + ": " + r.basename(dst) + (dst !== fp ? " ← نقلته لمجلد القصة" : " — من " + from), "ok");
+            ST.files.some(function(x) { return x.path === dst }) || ST.files.push({ path: dst, name: r.basename(dst), size: 0, mt: Date.now() });
+            ST.rows.forEach(function(rw) { rw.url === it.url && (rw.file = dst, rw.dl = "", rw.fileManual = !0, rw.suggested = !1, sbStorySave(rw, "file")) }), sbStoryRender()
+        } catch (x) { f("ما قدرت أربط الملف: " + x, "e") }
+    }
     function sbStoryDlNext() {
         if (!STD.on) return;
+        STD.timer && clearInterval(STD.timer), STD.timer = null;
         var it = STD.q.shift();
         if (!it) return sbStoryDlStop("خلص تنزيل خامات الوكالات."), void sbStoryRescan();
-        STD.cur = it, STD.snap = {}, STD.at = Date.now();
-        sbStoryDlList().forEach(function(x) { STD.snap[x.p] = x.size + ":" + x.mt });
-        sbStoryDlUi("(" + it.n + "/" + STD.total + ") فتحت رابط البلوك " + it.label + " بكروم — اكبس Download، وأنا بلقط الملف لحالي…");
+        STD.cur = it, STD.snap = {}, STD.at = Date.now(), STD.n = 0;
+        var files = sbStoryDlList(), had = sbStoryKeyHit(files, it);
+        // نزّلته قبل وحافظه بأي فولدر من اللي منراقبها: منربطه بدون ما نفتح كروم
+        if (had) return sbStoryTake(it, had.p, "كان نازل"), void sbStoryDlNext();
+        files.forEach(function(x) { STD.snap[x.p] = x.size + ":" + x.mt });
+        sbStoryDlUi("(" + it.n + "/" + STD.total + ") فتحت رابط البلوك " + it.label + " بكروم — اكبس Download، وأنا بلقط الملف لحالي (لو حفظته بمكان غريب دوس «📂 اختار الملف»)…");
         if ("win32" === process.platform) a.exec('start "" chrome "' + it.url.replace(/"/g, "") + '"', function(x) { x && Ct(it.url) });
         else a.execFile("open", ["-a", "Google Chrome", it.url], function(x) { x && Ct(it.url) });
-        STD.timer && clearInterval(STD.timer), STD.timer = setInterval(sbStoryDlPoll, 1e3)
+        STD.timer = setInterval(sbStoryDlPoll, 1500)
     }
     function sbStoryDlPoll() {
         var it = STD.cur;
         if (!it) return;
+        ++STD.n % 8 || (STD.chrome = sbChromeDirs());
         var files = sbStoryDlList(), busy = files.some(function(x) { return /\.(crdownload|download|part|tmp|partial)$/i.test(x.f) && x.mt >= STD.at - 2e3 });
-        var fresh = files.filter(function(x) { return ST_MEDIA.test(x.f) && STD.snap[x.p] !== x.size + ":" + x.mt && x.mt >= STD.at - 2e3 }).sort(function(x, y) { return y.mt - x.mt })[0];
+        var nw = files.filter(function(x) { return ST_MEDIA.test(x.f) && STD.snap[x.p] !== x.size + ":" + x.mt && x.mt >= STD.at - 2e3 });
+        var fresh = sbStoryKeyHit(nw, it) || nw.sort(function(x, y) { return y.mt - x.mt })[0];
         if (!fresh || busy) return;
-        // ننطر الحجم يثبت ثانيتين
+        // ننطر الحجم يثبت
         if (it.last !== fresh.p + ":" + fresh.size) return void(it.last = fresh.p + ":" + fresh.size, it.stable = 0);
         if (++it.stable < 2) return;
-        clearInterval(STD.timer), STD.timer = null;
-        try {
-            var dir = sbStoryDir(i("st-dir").value);
-            e.existsSync(dir) || e.mkdirSync(dir, { recursive: !0 });
-            var base = ("0" + it.n).slice(-2) + "_" + (it.key || "clip") + "__" + fresh.f, dst = r.join(dir, base);
-            sbStoryMove(fresh.p, dst), f("البلوك " + it.label + ": " + fresh.f + " ← " + base, "ok");
-            ST.files = sbStoryFiles(dir), ST.rows.forEach(function(rw) { rw.url === it.url && (rw.file = dst, rw.fileManual = !0, rw.suggested = !1, sbStorySave(rw, "file")) }), sbStoryRender()
-        } catch (x) { f("ما قدرت أنقل الملف: " + x, "e") }
-        sbStoryDlNext()
+        sbStoryTake(it, fresh.p), sbStoryDlNext()
     }
-    function sbStoryDlStart() {
+    function sbStoryDlPick() {
+        var it = STD.cur;
+        if (!it) return void f("ما في رابط شغّال هلّق — دوس «الناقص من الوكالات» أول.", "w");
+        var rr = window.cep.fs.showOpenDialog(!1, !1, "اختار ملف البلوك " + it.label, STD.proj || "", ["mp4", "mov", "mxf", "m4v", "avi", "mkv", "jpg", "jpeg", "png", "webp"]);
+        // الماك بيرجّع file:///… مرمّز — منحوّله لمسار عادي
+        rr && rr.data && rr.data.length && (sbStoryTake(it, sbStoryDir(rr.data[0]), "اخترته بإيدك"), sbStoryDlNext())
+    }
+    async function sbStoryDlStart() {
         if (STD.on) return;
         var dir = sbStoryDir(i("st-dir").value);
-        if (!dir) return void f("اختار مجلد فيديوهات القصة أول (الملفات بتنحط فيه).", "w");
-        var seen = {}, q = [];
+        // ما في مجلد مختار: منحط الخامات بمجلد 01_Video جنب المشروع (نفس مكان تنزيلات السوشال)
+        try { var inf0 = await m("sb_info"); STD.proj = inf0 && inf0.ok && inf0.projectPath ? r.dirname(inf0.projectPath) : "" } catch (x) { STD.proj = "" }
+        STD.chrome = sbChromeDirs();
+        if (!dir) {
+            dir = (await vgDest()).dir, i("st-dir").value = dir, sbStoryRescan();
+            f("ما كان في مجلد للقصة — رح حط الخامات بـ " + dir, "ok")
+        }
+        var seen = {}, q = [], wait = 0;
         ST.rows.forEach(function(rw) {
-            if (!rw.url || seen[rw.url] || rw.file && !rw.suggested) return;
-            seen[rw.url] = 1, q.push({ url: rw.url, key: (rw.keys || [])[0] || "", label: rw.block + (rw.sub ? "." + rw.sub : ""), n: rw.urlNo || q.length + 1 })
+            if (!rw.url || seen[rw.url] || rw.file && !rw.suggested && e.existsSync(rw.file)) return;
+            // سوشال/درايف: بتنزل لحالها؛ اللي فشل منها بنفتحله صفحته بكروم لتنزّله بإيدك
+            if (sbStoryDirect(rw.url) && !STA.fail[rw.url]) return void(seen[rw.url] = 1, STA.busy[rw.url] ? wait++ : sbStoryAutoDl());
+            seen[rw.url] = 1, q.push({ url: rw.url, key: (rw.keys || [])[0] || "", keys: rw.keys || [], label: rw.block + (rw.sub ? "." + rw.sub : ""), n: rw.urlNo || q.length + 1 })
         });
-        if (!q.length) return void f("كل الروابط إلها ملفات — ما في شي ناقص.", "ok");
+        if (!q.length) return void f(wait ? "في " + wait + " رابط سوشال/درايف لسا عم ينزل لحاله — نطّر، واللي بيفشل منها بيفتحلك صفحته بكروم لما تكبس الزر مرة تانية." : "كل الروابط إلها ملفات — ما في شي ناقص.", "ok");
         STD.on = !0, STD.q = q, STD.total = q.length, f("رح أفتح " + q.length + " رابط واحد ورا التاني. التنزيلات من: " + sbStoryDlDir()), sbStoryDlNext()
     }
 
@@ -5880,7 +6146,7 @@
             var inf = await m("sb_info"), fps = inf && inf.ok && inf.fps || 25, fr = function(x) { return Math.round(x * fps) / fps }, t = 0;
             var segs = ST.rows.map(function(rw) {
                 var t0 = fr(t), t1 = fr(t + rw.dur);
-                return t = t1, { t0: t0, t1: t1, role: rw.role, lines: "hl" === rw.role ? [rw.lines.join(" ")] : rw.lines, file: rw.file || "", vin: rw.tc, offset: "afp" === rw.agency ? 7 : 0, src: (rw.src || "").trim(), brk: !!rw.brk, cont: !!rw.cont }
+                return t = t1, { t0: t0, t1: t1, role: rw.role, lines: "hl" === rw.role ? [rw.lines.join(" ")] : rw.lines, file: rw.file || "", vin: rw.tc, offset: "afp" === rw.agency ? 7 : 0, src: "int" === rw.role ? "" : (rw.src || "").trim(), brk: !!rw.brk, cont: !!rw.cont }
             });
             // النص بيضل ممدود فوق لقطات «التكملة» اللي بعده
             for (var sgi = segs.length - 1, nxE = null; sgi >= 0; sgi--) segs[sgi].cont ? nxE = Math.max(nxE || 0, segs[sgi].t1) : (null != nxE && (segs[sgi].mgEnd = nxE), nxE = null);
@@ -5909,8 +6175,11 @@
                 s.src && pr.src && !/^ok/.test(pr.src) && f(tag + "المصدر: " + pr.src, "w");
                 pr.flash && f(tag + (/^ok/.test(pr.flash) ? "حطيت فلاش الانتقال (فاصل) قبله." : "الفاصل: " + pr.flash), /^ok/.test(pr.flash) ? "ok" : "w")
             });
+            var nInt = segs.filter(function(s) { return "int" === s.role }).length;
+            nInt && await sbStoryInts(segs, fps);
             f("خلصت القصة القصيرة: " + segs.length + " نص، المدة " + sbStoryFmt(res.end) + (bad ? " — في " + bad + " نص بدها تحقق." : "."), bad ? "w" : "ok");
-            try { window.__sbHit = "story" } catch (x) {}
+            try { window.__sbHit = ""; telCount("story") } catch (x) {}
+            await refAuto();
         } catch (er) {
             f("خطأ: " + er, "e")
         } finally {
@@ -5918,11 +6187,62 @@
         }
     }
 
+    // مقابلات القصة: الفيديو بصوته الأصلي (نزل مع البناء)، والكلام سبتايتل بموقرت مقابلات الفيديوغراف،
+    // واسم الضيف وصفته بموقرت الاسم بس إذا مكتوب تعريفه تحت كلامه بالسكربت
+    async function sbStoryInts(segs, fps) {
+        var fr = function(x) { return Math.round(x * fps) / fps },
+            capW = w(p("sb.capmg", "")), capY = w(p("sb.capmg2", "")) || capW, nmE = w(p("sb.namemg", ""));
+        if (!capW && !capY) return void f("القصة: في مقابلة بس ما في موقرت سبتايتل مختار بإعدادات الفيديوغراف — ما نزلت ترجمتها.", "w");
+        var cc = i("o-capcolor") ? i("o-capcolor").value : p("sb.capcolor", "split"), yel = "white" !== cc,
+            ci = capW ? xt(capW) : -1, mg = ci >= 0 ? capW : yel ? capY : capW,
+            mn = ci >= 0 ? capW.menus.map(function(m0, k) { return k === ci ? yel ? 1 : 0 : Math.max(0, (parseInt(m0.def, 10) || 1) - 1) }) : A(mg, 1),
+            QMX = Math.max(12, Math.min(40, parseInt(p("sb.qmaxc", "24"), 10) || 24)),
+            qOpt = { maxChars: QMX, maxWords: Math.max(3, Math.round(QMX / 4.6)), target: Math.round(QMX * .72) },
+            subs = [], names = [], lo = 1e9, hi = 0, noName = 0;
+        var nb = nmE ? A(nmE, nmE.texts.length > 1 ? 2 : 1) : [], nv = nmE ? xt(nmE) : -1;
+        nmE && nv >= 0 && nmE.menus[nv].options.forEach(function(o, k) { /[اأآ]زرق|blue/i.test(o) && !(nmE.pick && null != nmE.pick[nv]) && (nb[nv] = k) });
+        segs.forEach(function(s, k) {
+            if ("int" !== s.role) return;
+            var rw = ST.rows[k], words = (rw.lines || s.lines).join(" ").split(/\s+/).filter(Boolean);
+            if (!words.length) return;
+            var chunks = sbChunkAtoms(words.map(function(x) { return [x] }), qOpt).map(function(ca) { return ca.map(function(a) { return a.join(" ") }).join(" ") }),
+                L = chunks.map(function(tx) { return tx.replace(/[ً-ْٰـ،,.؛;:!?؟"«»]/g, "").length + 1 }),
+                tot = L.reduce(function(a, b) { return a + b }, 0) || 1, t = s.t0, span = s.t1 - s.t0;
+            lo = Math.min(lo, s.t0), hi = Math.max(hi, s.t1);
+            chunks.forEach(function(tx, j) {
+                var en = j === chunks.length - 1 ? s.t1 : fr(t + span * L[j] / tot);
+                subs.push({ path: mg.file, label: _(mg, yel ? "capy" : "capw"), mname: mg.name, name: "Sub-Int", start: fr(t), end: en, lines: [tx.replace(/[.،,؛:]+$/, "")], menus: mn,
+                    menuNames: mg.menus.map(function(x) { return x.label }), textNames: mg.texts.map(function(x) { return x.label }) });
+                t = en
+            });
+            if (!rw.guest || !rw.guest.name) return;
+            if (!nmE) return void noName++;
+            var a0 = fr(s.t0 + Math.max(0, Math.min(d("o-namedelay", 2), span - 1.4))), b0 = fr(Math.min(s.t1 - .2, a0 + 5));
+            b0 - a0 >= 1 && names.push({ path: nmE.file, label: _(nmE, "name"), mname: nmE.name, name: nmE.name + " — " + rw.guest.name, start: a0, end: b0,
+                lines: nmE.texts.length > 1 ? [rw.guest.name, rw.guest.title || " "] : [rw.guest.name], menus: nb,
+                menuNames: nmE.menus.map(function(x) { return x.label }), textNames: nmE.texts.map(function(x) { return x.label }) })
+        });
+        if (!subs.length) return;
+        var ly = null;
+        try { ly = await m("sb_layout", names.length ? 2 : 1, lo, hi) } catch (x) {}
+        var tS = ly && ly.tracks && ly.tracks[0] || 0, tN = ly && ly.tracks && ly.tracks[1] || 0;
+        f("بنزّل سبتايتل المقابلات (" + subs.length + ") بموقرت «" + mg.name + "»…");
+        var cr = await m("sb_placeAll", subs, tS), ok = cr && cr.ok && cr.results ? cr.results.filter(function(x) { return x.ok }).length : 0;
+        if (cr && cr.ok) try { await m("sb_labelClips", cr.track, subs.map(function(x) { return { start: x.start, label: x.label } })) } catch (x) {}
+        f("المقابلات: نزل " + ok + " من " + subs.length + " سبتايتل على V" + (cr && cr.track || tS) + (cr && cr.ok ? "" : " — " + (cr && cr.error || "")), ok === subs.length ? "ok" : "w");
+        if (names.length) {
+            var nr = await m("sb_placeAll", names, tN), nok = nr && nr.ok && nr.results ? nr.results.filter(function(x) { return x.ok }).length : 0;
+            if (nr && nr.ok) try { await m("sb_labelClips", nr.track, names.map(function(x) { return { start: x.start, label: x.label } })) } catch (x) {}
+            f("اسم الضيف: نزل " + nok + " من " + names.length + " على V" + (nr && nr.track || tN), nok === names.length ? "ok" : "w")
+        }
+        noName && f("في تعريف ضيف بالسكربت بس ما في موقرت اسم مختار بإعدادات الفيديوغراف — ما نزل الاسم.", "w")
+    }
+
     function sbStoryInit() {
         var v = i("view-reel"), btn = document.querySelector('#modes button[data-mode="reel"]');
         btn && (btn.textContent = "قصة قصيرة");
         if (!v || i("st-text")) return;
-        v.classList.remove("soon"), v.innerHTML = '<h2>قصة قصيرة</h2><p class="muted" style="margin-top:0">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" style="width:100%" placeholder="الصق سكربت القصة القصيرة هون (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">القالب</label><select id="st-tpl" style="flex:1"></select><button type="button" id="st-tpl-r" title="تحديث">⟳</button></div><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">مجلد فيديوهات الوكالات</label><input id="st-dir" dir="ltr" style="flex:1" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b">📁 اختر</button><button type="button" id="st-dir-r" title="إعادة فحص المجلد">⟳</button></div><div style="display:flex;gap:6px;align-items:center;margin:6px 0"><button type="button" id="st-dlgo">⬇️ نزّل الناقص من الوكالات</button><span class="muted" style="font-size:11px">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" style="display:none;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px solid #4ea3ff;border-radius:6px"><span class="t" style="flex:1"></span><button type="button" id="st-dlskip">⏭️ تخطّي</button><button type="button" id="st-dlstop">⏹️ وقف</button></div><div id="st-sum" class="muted" style="margin:4px 0"></div><div id="st-table" style="overflow:auto;max-height:420px"></div><div style="display:flex;gap:6px;margin-top:8px"><button type="button" id="st-build" class="primary">🎬 ابنِ القصة</button><button type="button" id="st-clear">🗑️ حذف النصوص</button></div>';
+        v.classList.remove("soon"), v.innerHTML = '<h2>قصة قصيرة</h2><p class="muted" style="margin-top:0">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" style="width:100%" placeholder="الصق سكربت القصة القصيرة هون (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">القالب</label><select id="st-tpl" style="flex:1"></select><button type="button" id="st-tpl-r" title="تحديث">⟳</button></div><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">مجلد فيديوهات الوكالات</label><input id="st-dir" dir="ltr" style="flex:1" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b">📁 اختر</button><button type="button" id="st-dir-r" title="إعادة فحص المجلد">⟳</button></div><div style="display:flex;gap:6px;align-items:center;margin:6px 0"><button type="button" id="st-dlgo">⬇️ نزّل الناقص من الوكالات</button><span class="muted" style="font-size:11px">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" style="display:none;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px solid #4ea3ff;border-radius:6px"><span class="t" style="flex:1"></span><button type="button" id="st-dlpick">📂 اختار الملف</button><button type="button" id="st-dlskip">⏭️ تخطّي</button><button type="button" id="st-dlstop">⏹️ وقف</button></div><div id="st-sum" class="muted" style="margin:4px 0"></div><div id="st-table" style="overflow:auto;max-height:420px"></div><div style="display:flex;gap:6px;margin-top:8px"><button type="button" id="st-build" class="primary">🎬 ابنِ القصة</button><button type="button" id="st-clear">🗑️ حذف النصوص</button></div>';
         i("st-text").value = p("sb.story.text", ""), i("st-dir").value = p("sb.story.dir", "");
         var tmr = null;
         sbTablePaste("st-text");
@@ -5932,8 +6252,8 @@
             var rr = window.cep.fs.showOpenDialog(!1, !0, "مجلد فيديوهات الوكالات", i("st-dir").value || "");
             rr && rr.data && rr.data.length && (i("st-dir").value = rr.data[0], sbStoryRescan())
         };
-        i("st-tpl-r").onclick = sbStoryTplPopulate, i("st-build").onclick = sbStoryBuild;
-        i("st-dlgo").onclick = sbStoryDlStart, i("st-dlstop").onclick = function() { sbStoryDlStop("وقفت التنزيل.") }, i("st-dlskip").onclick = function() { STD.cur && f("تخطّيت البلوك " + STD.cur.label, "w"), STD.timer && clearInterval(STD.timer), sbStoryDlNext() };
+        i("st-tpl-r").onclick = sbStoryTplPopulate, i("st-build").onclick = sbStoryBuild, refButton();
+        i("st-dlgo").onclick = sbStoryDlStart, i("st-dlpick").onclick = sbStoryDlPick, i("st-dlstop").onclick = function() { sbStoryDlStop("وقفت التنزيل.") }, i("st-dlskip").onclick = function() { STD.cur && f("تخطّيت البلوك " + STD.cur.label, "w"), STD.timer && clearInterval(STD.timer), sbStoryDlNext() };
         i("st-clear").onclick = function() {
             sbRawTableHide("st-text"), i("st-text").value = "", h("sb.story.text", ""), h("sb.story.edits", "{}"), h("sb.story.sugok", "{}"), ST.rows = [], ST.title = [], sbStoryRender(), i("log") && (i("log").innerHTML = "")
         };
@@ -6730,7 +7050,7 @@
                     yt(function() {
                         return Ce(c.rawLastSeqId)
                     }).then(function() {
-                        sbForceRepaint(), isKimo() && refAuto()
+                        sbForceRepaint()
                     })
                 } catch (err) {
                     sbForceRepaint(), f("تعذّر استخدام الملف المختار: " + String(err.message || err).slice(0, 200), "e")
@@ -7358,9 +7678,7 @@
             location: ""
         }), re(), ke()
     }, i("raw-build").onclick = function() {
-        yt(Ce).then(function() {
-            isKimo() && refAuto()
-        })
+        yt(Ce)
     }, i("raw-dltest") && (i("raw-dltest").onclick = function() {
         yt(_e)
     }), i("raw-apply") && (i("raw-apply").onclick = function() {
@@ -7442,7 +7760,7 @@
                     rr = await m("sb_setMogrtMenu", logoInfo.track, logoInfo.name, "menu\\s*control|قائمة|شعار", useLogoIdx);
                 rr && rr.ok ? f('بدّلت الشعار إلى "AJA Now" (خيار رقم ' + useLogoIdx + (logoIdx >= 0 ? " — من قراءة خيارات الموقرت" : " — الافتراضي") + ").", "ok") : f("تعذّر تبديل الشعار: " + (rr && rr.error || "غير معروف") + ". إذا رقم ١ مش الصحيح، غيّره بحقل «رقم خيار شعار AJA Now» بإعدادات الخام.", "w")
             }
-            if (isKimo()) try {
+            try {
                 await refSwapRed()
             } catch (te) {
                 f("تبديل الإحالة: " + te.message, "w")
@@ -9391,3 +9709,11 @@
 
     sbApplyLang(sbCurLang);
 }();
+
+// قفل رول الخلفية طول ما في نافذة منبثقة مفتوحة (Chrome 99 بالـ CEP ما بيدعم :has)
+(function () {
+    var SEL = "#ref-modal,#thumb-modal,#eng-modal,.sb-dlfail-overlay,#sb-settings-overlay:not([hidden])";
+    function chk() { document.documentElement.classList.toggle("sb-modal-open", !!document.querySelector(SEL)) }
+    function start() { chk(), new MutationObserver(chk).observe(document.body, { childList: !0, subtree: !0, attributes: !0, attributeFilter: ["hidden"] }) }
+    document.body ? start() : document.addEventListener("DOMContentLoaded", start)
+})();

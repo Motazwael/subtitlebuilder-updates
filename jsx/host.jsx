@@ -1925,6 +1925,9 @@ function sb_storyBuild(spec) {
           try { item.clearOutPoint(4); } catch (e0) {} try { item.clearInPoint(4); } catch (e00) {}
           var total = 0; try { total = item.getOutPoint().seconds; } catch (et) {}
           var a = (s.vin != null ? Number(s.vin) : 0) + (Number(s.offset) || 0), want = s.t1 - s.t0;
+          // صورة (سكرينشوت تدوينة…): ثابتة من أولها بطول النص كامل
+          var isImg = /\.(png|jpe?g|webp|gif|bmp|tiff?|heic)$/i.test(String(s.file));
+          if (isImg) { a = 0; total = 0; }
           if (total > 0 && a >= total - 0.2) { r.video = 'التايم كود ' + a + 'ث بعد آخر الفيديو (' + Math.round(total) + 'ث) — أخدت من ' + (Number(s.offset) || 0) + 'ث'; a = Math.min(Number(s.offset) || 0, Math.max(0, total - 1)); }
           var b = a + want; if (total > 0 && b > total) b = total;
           item.setOutPoint(tm(b), 4); item.setInPoint(tm(a), 4); item.setOutPoint(tm(b), 4);
@@ -1936,7 +1939,7 @@ function sb_storyBuild(spec) {
           if (got) {
             try { _sbFitVideo(seq, item, got); } catch (ef) {}
             // فرق الفريمات بين الفيديو والسيكونس: منكمّل لآخر النص إذا الفيديو فيه
-            if (b - a >= want - 0.05 && got.end.seconds < zero + s.t1 - 0.001) {
+            if ((isImg || b - a >= want - 0.05) && got.end.seconds < zero + s.t1 - 0.001) {
               try { got.end = tm(zero + s.t1); } catch (ee) {}
               // والصوت المربوط معه كمان
               for (var at2 = 0; at2 < seq.audioTracks.numTracks; at2++) { var ac = _sbClipStartingAt(seq.audioTracks[at2], zero + s.t0, String(item.name)); if (ac && ac.end.seconds < zero + s.t1 - 0.001) { try { ac.end = tm(zero + s.t1); } catch (ea) {} } }
@@ -1961,6 +1964,8 @@ function sb_storyBuild(spec) {
       // 4) الموقرت — «تكملة»: لقطة تانية لنفس الجملة، النص نازل من اللقطة اللي قبلها وممدود لآخرها
       var mgE = s.mgEnd != null ? Number(s.mgEnd) : s.t1;
       if (s.cont) { r.mg = 'تكملة'; placed.push(r); continue; }
+      // مقابلة: الفيديو بصوته بس — السبتايتل واسم الضيف بينزلوا من البانل بموقرتات الفيديوغراف
+      if (s.role === 'int') { r.mg = 'ok'; placed.push(r); continue; }
       try {
         var T = tpl[s.role], ti = null, trk = null;
         if (T) {
