@@ -229,6 +229,8 @@
             pendPick && pushRange(null, null) // اسم فيديو بدون مدى = الفيديو كامل
         }
 
+        var srcNoteRe = /^\s*(?:رجاء|الرجاء|يرجى|يُرجى|نرجو|ارجو|أرجو|ملاحظة|ملاحظه|تنويه|انتبه|مهم|please|note)(?:\s|[:：،,]|$)|(?:إ|ا)بقاء|طوال|طيلة|طول (?:مدة )?الفيديو|كامل الفيديو|(?:^|\s)(?:يجب|لازم|خلي|خلّي)\s/i;
+        var srcFullRe = /طوال|طيلة|طول (?:مدة )?(?:ال)?فيديو|كامل (?:ال)?فيديو|(?:لآخر|لاخر|لأخر|حتى (?:نهاية|آخر|اخر)) (?:ال)?فيديو/i;
         function commitField() {
             if (!field || !buf.length) { buf = []; return }
             var key = field, v;
@@ -242,6 +244,14 @@
                 v = buf.join(" ").replace(/^[\s\-–—_•*·:：|]+/, "").trim();
                 if (v && !noSourceRe.test(v)) cur.location = v
             } else if ("src" === key) {
+                // تعليمات المحرر تحت المصدر («رجاء إبقاء المصدر طوال الفيديو») مش جزء من اسم المصدر — بتروح للملاحظات
+                buf = buf.filter(function (ln) {
+                    if (/^\u0001\d+$/.test(ln) || !srcNoteRe.test(ln)) return !0;
+                    cur.notes = (cur.notes ? cur.notes + "\n" : "") + ln.trim();
+                    // «إبقاء المصدر طوال الفيديو» تحت المصدر = موقرت المصدر لآخر الفيديو
+                    srcFullRe.test(ln) && (cur.srcFull = !0);
+                    return !1
+                });
                 // مصادر مرقّمة: سطر «\u0001N» (من «فيديو N») أو رقم لحاله = بداية مصدر الفيديو N
                 if (buf.some(function (ln) { return /^\u0001\d+$/.test(ln) })) {
                     var by = {}, curN = 0;

@@ -841,7 +841,26 @@ function _sbRootBin(name, create) {
 // (inSec/outSec); returns where every clip really starts and how long it is so the panel can lay the titles over it.
 
 // scale a video clip so its width fills the sequence frame (his raw template: 720x1280 -> Scale 150); `force` overrides with a fixed percent
+// فيديوهات فيسبوك/سوشال أحياناً فيها Sample Aspect غريب (مثلاً 4320:4321 = مربع تقريباً) والبريمير بيقراه غلط:
+// بياخد نسبة العرض للطول (596/1280 = 0.466) كأنها شكل البكسل، فبينضغط الفيديو بالعرض. بس هاي الحالة منصلّحها (← 1).
+// بكسل عريض حقيقي (X مثلاً 960x1080 بـ 2:1 = 16:9) ما منلمسه.
+function _sbFixPar(item) {
+  try {
+    var fi = item.getFootageInterpretation(), par = Number(fi && fi.pixelAspectRatio), wh = _sbMediaWH(item);
+    var mistaken = wh.w > 0 && wh.h > 0 && wh.w !== wh.h && (Math.abs(par - wh.w / wh.h) < 0.01 || Math.abs(par - wh.h / wh.w) < 0.01);
+    if (par > 0 && Math.abs(par - 1) > 0.02 && mistaken) { fi.pixelAspectRatio = 1; item.setFootageInterpretation(fi); return 'PAR ' + Math.round(par * 1000) / 1000 + ' -> 1'; }
+  } catch (e) {}
+  return '';
+}
+function _sbMediaWH(item) {
+  var md = ''; try { md = String(item.getProjectMetadata()); } catch (e0) {}
+  var m = /Column\.Intrinsic\.VideoInfo>\s*(\d+)\s*x\s*(\d+)/i.exec(md);
+  if (m) return { w: Number(m[1]), h: Number(m[2]) };
+  var mw = /Column\.Intrinsic\.MediaWidth>\s*(\d+)/i.exec(md), mh = /Column\.Intrinsic\.MediaHeight>\s*(\d+)/i.exec(md);
+  return mw && mh ? { w: Number(mw[1]), h: Number(mh[1]) } : { w: 0, h: 0 };
+}
 function _sbFitVideo(seq, item, clip, force) {
+  var parNote = _sbFixPar(item);
   var w = 0, h = 0, md = '';
   try { md = String(item.getProjectMetadata()); } catch (e0) {}
   var m = /Column\.Intrinsic\.VideoInfo>\s*(\d+)\s*x\s*(\d+)/i.exec(md);
@@ -855,12 +874,16 @@ function _sbFitVideo(seq, item, clip, force) {
   try { fh = Number(seq.frameSizeVertical) || 1920; } catch (e1b) {}
   // "fill frame" = cover both dimensions (no letterbox/pillarbox), so scale by whichever ratio is larger — not width alone,
   // which under-scales landscape footage (e.g. a 16:9 interview) dropped into a vertical sequence.
-  var pct = force ? Number(force) : (w > 0 && h > 0 ? Math.max(fw / w, fh / h) * 100 : 0);
+  var parNow = 1; try { parNow = Number(item.getFootageInterpretation().pixelAspectRatio) || 1; } catch (ep) {}
+  var dw = w * parNow; // العرض اللي بيبيّن فعلياً (بكسل عريض = أعرض)
+  var pct = force ? Number(force) : (dw > 0 && h > 0 ? Math.max(fw / dw, fh / h) * 100 : 0);
   if (!pct) return 'size unknown, scale untouched. metadata: ' + md.replace(/[\r\n]+/g, ' ').slice(0, 300);
   for (var i = 0; i < clip.components.numItems; i++) {
     var c = clip.components[i];
     if (String(c.matchName) === 'AE.ADBE Motion' || String(c.displayName) === 'Motion') {
-      for (var k = 0; k < c.properties.numItems; k++) if (String(c.properties[k].displayName) === 'Scale') { c.properties[k].setValue(pct, true); return 'scale ' + Math.round(pct * 10) / 10 + ' (' + w + 'x' + h + ' -> ' + fw + 'x' + fh + ')'; }
+      // «Uniform Scale» لازم يكون مفعّل (وإلا العرض والطول بيتمطّوا كل واحد لحاله)
+      for (var u = 0; u < c.properties.numItems; u++) if (/^Uniform Scale$/.test(String(c.properties[u].displayName))) { try { c.properties[u].getValue() || c.properties[u].setValue(true, true); } catch (eu) {} }
+      for (var k = 0; k < c.properties.numItems; k++) if (/^Scale( Height)?$/.test(String(c.properties[k].displayName))) { c.properties[k].setValue(pct, true); return (parNote ? parNote + ', ' : '') + 'scale ' + Math.round(pct * 10) / 10 + ' (' + w + 'x' + h + ' -> ' + fw + 'x' + fh + ')'; }
     }
   }
   return 'Motion/Scale not found';
@@ -928,6 +951,7 @@ function sb_placeRaw(clips, trackNum, startSec, opts) {
           }
           if (!got) { tr2 = seq.videoTracks[vt]; for (k = 0; k < tr2.clips.numItems; k++) { var cl2 = tr2.clips[k]; if (Math.abs(cl2.start.seconds - (at + zero)) < 0.15) { got = cl2; break; } } }
           if (got && c.fit) { try { r.log.push(_sbFitVideo(seq, item, got, c.scale)); } catch (ef) { r.log.push('fit: ' + ef); } }
+          else if (got) { var pn = _sbFixPar(item); pn && r.log.push(pn); }
           // «زووم» بالسكربت: منكبّر فوق ملء الكادر
           if (got && c.zoom) {
             try {
@@ -986,6 +1010,40 @@ function sb_rawTemplatePaths() {
 // Fills the raw-footage template that already sits on the active sequence (his AJ - RAW Title 1 / Title 2 RAW / Source / Location Date / Info Date clips):
 // writes the texts, sets the timing, stretches the long overlay clips to the video length, removes the clips that would be empty.
 // spec: { sw, end, title:[l1,l2], sub:[l1,l2], loc, src, date }   (seconds from the sequence start)
+// يمطّ كليب (موقرت) لحد endAbs (ثواني مطلقة). إذا نفس التراك فيه شي بالطريق، بينقله لأول تراك فاضي تحته
+// (وإلا فوقه) بنفس الموقرت ونفس القيم، وبيشيل القديم. بيرجّع { ti, note }.
+function _sbStretchToEnd(seq, ti, t, endAbs) {
+  var st = ti.start.seconds, k, c;
+  var free = function (tk, skip) {
+    var tr = seq.videoTracks[tk];
+    for (c = 0; c < tr.clips.numItems; c++) { var cl = tr.clips[c]; if (skip && cl.nodeId === skip.nodeId && cl.start.seconds === skip.start.seconds) continue; if (cl.start.seconds < endAbs - 0.01 && cl.end.seconds > st + 0.01) return false; }
+    return true;
+  };
+  var endT = new Time(); endT.seconds = endAbs;
+  if (free(t, ti)) { _sbSetEnd(ti, endT); return { ti: ti, note: 'src to end (V' + (t + 1) + ')' }; }
+  var tgt = -1;
+  for (k = t - 1; k >= 1 && tgt < 0; k--) if (free(k)) tgt = k;
+  for (k = t + 1; k < seq.videoTracks.numTracks && tgt < 0; k++) if (free(k)) tgt = k;
+  if (tgt < 0) { tgt = _sbFreeTrack(seq, t + 1, st, endAbs); seq = app.project.activeSequence; }
+  if (tgt < 0) return { ti: ti, note: 'src: no free track' };
+  var path = String(ti.projectItem.getMediaPath()), vals = [], comp = ti.getMGTComponent(), i;
+  for (i = 0; i < comp.properties.numItems; i++) { try { vals.push(comp.properties[i].getValue()); } catch (eV) { vals.push(null); } }
+  var dis = false; try { dis = ti.disabled; } catch (eD) {}
+  var nt = null;
+  // نفس عنصر الموقرت من المشروع (overwriteClip) — importMGT ما بيقبل ملفات .aegraphic اللي جوّا المشروع
+  var tr = seq.videoTracks[tgt], findNew = function () { for (c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - st) < 0.02) return tr.clips[c]; return null; };
+  try { tr.overwriteClip(ti.projectItem, st); } catch (eO) {}
+  nt = findNew();
+  if (!nt && /\.mogrt$/i.test(path)) { try { nt = seq.importMGT(path, String(Math.round(st * SB_TICKS)), tgt, 0); } catch (eI) {} nt = nt || findNew(); }
+  if (!nt) return { ti: ti, note: 'src: import failed' };
+  var nc = nt.getMGTComponent();
+  for (i = 0; i < nc.properties.numItems && i < vals.length; i++) { if (vals[i] === null) continue; try { nc.properties[i].setValue(vals[i], true); } catch (eS) {} }
+  _sbSetEnd(nt, endT);
+  try { nt.disabled = dis; } catch (eD2) {}
+  ti.remove(false, false);
+  return { ti: nt, note: 'src moved V' + (t + 1) + '→V' + (tgt + 1) + ' to end' };
+}
+
 function sb_fillRaw(spec) {
   try {
     var seq = app.project.activeSequence;
@@ -1076,6 +1134,9 @@ function sb_fillRaw(spec) {
           // "date" (Info Date) ما منطفيه هون أبداً — لو وصلنا هون أصلاً معناها عندنا تاريخ حقيقي
           // (غير هيك كان انطفى وطلع من الدالة بالأعلى لما want كانت فاضية)، فما في داعي داعي نطفيه
           // ثاني مرة بس لأنه مفتاح "تعطيل الشريط السفلي" العام مفعّل — المحرر طلب التاريخ فعلياً.
+          // المحرر طلب «إبقاء المصدر طوال الفيديو»: الاستثناء الوحيد — موقرت المصدر بينشدّ لآخر الفيديو
+          // لو بعده على نفس التراك في كليب (Location Date)، المصدر بينزل عالتراك اللي تحته (أول تراك فاضي) وبيكمل للآخر
+          if (key === 'src' && spec.srcFull && !noVideo) { try { var mv = _sbStretchToEnd(seq, ti, t, zero + spec.end); ti = mv.ti; r.note = mv.note; } catch (eF) { r.note = 'src extend: ' + eF; } }
           if ((key === 'loc' && spec.disableLow) || (key === 'src' && spec.disableSrc)) { try { ti.disabled = true; r.note = 'disabled'; } catch (ed2) { r.note = 'could not disable'; } }
         } catch (e) { r.ok = false; r.note = String(e); }
         out.push(r);
@@ -2124,5 +2185,25 @@ function sb_faceTrack(spec) {
       pieces++;
     }
     return _sbJson({ ok: true, cuts: cutN, pieces: pieces, keys: keysN, x: xs, scale: sc, maxOff: maxOff, log: log });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
+// مجلد مادة تغيّر اسمه (زدنا العنوان): كل ملف بالمشروع جوّا المسار القديم بيتأشّر عالمسار الجديد
+function sb_relinkPrefix(oldDir, newDir) {
+  try {
+    var n = 0, fail = 0, sep = oldDir.indexOf('\\') >= 0 ? '\\' : '/';
+    var pre = oldDir + sep;
+    (function walk(bin, depth) {
+      if (depth > 10) return;
+      for (var i = 0; i < bin.children.numItems; i++) {
+        var c = bin.children[i];
+        try {
+          if (c.type === 2) { walk(c, depth + 1); continue; }
+          var p = ''; try { p = String(c.getMediaPath() || ''); } catch (e1) {}
+          if (p && p.indexOf(pre) === 0) { try { c.changeMediaPath(newDir + sep + p.substring(pre.length), true); n++; } catch (e2) { fail++; } }
+        } catch (e3) {}
+      }
+    })(app.project.rootItem, 0);
+    return _sbJson({ ok: true, n: n, fail: fail });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }

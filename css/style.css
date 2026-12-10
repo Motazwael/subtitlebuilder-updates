@@ -291,6 +291,9 @@ html:not(.sb-ready) #modes, html:not(.sb-ready) [id^="view-"] { visibility:hidde
 #vg-mode { margin-inline-start:auto; }
 
 /* كل النوافذ المنبثقة: لو أطول من اللوحة بتنزل بالرول جوّاها (بدون ما ينقص شي من فوق أو تحت)، والخلفية ما بتتحرك */
-#ref-modal, #thumb-modal, #eng-modal, .sb-dlfail-overlay, #sb-settings-overlay { overflow-y:auto !important; overscroll-behavior:contain; align-items:flex-start !important; padding:12px 8px !important; box-sizing:border-box; }
-#ref-modal > div, #thumb-modal > div, #eng-modal > div, .sb-dlfail-overlay > .sb-dlfail-card, #sb-settings-overlay > #sb-settings-modal { margin:auto; flex:none; }
+#day-modal, #ref-modal, #thumb-modal, #eng-modal, .sb-dlfail-overlay, #sb-settings-overlay { overflow-y:auto !important; overscroll-behavior:contain; align-items:flex-start !important; padding:12px 8px !important; box-sizing:border-box; }
+#day-modal > div, #ref-modal > div, #thumb-modal > div, #eng-modal > div, .sb-dlfail-overlay > .sb-dlfail-card, #sb-settings-overlay > #sb-settings-modal { margin:auto; flex:none; }
 html.sb-modal-open, html.sb-modal-open body { overflow:hidden !important; }
+
+/* زر «المحركات» جنب ⚙️ عاليسار (بنسخة كيمو العنوان بالنص وكان يطلع فوقه) */
+header #eng-open { margin-inline-start:auto; }
