@@ -8670,6 +8670,53 @@
             var ws = (list || []).map(function(w) { var s0 = mapT(off + w.s), e0 = mapT(off + w.e); return null != s0 && null != e0 && e0 >= s0 ? { s: s0, e: e0 } : null }).filter(Boolean).sort(function(a, b) { return a.s - b.s });
             qWords = ws.length >= 2 ? ws : null
         };
+        // نشاط الكلام من الصوت نفسه (علو الصوت كل 10 ملي ثانية): المحرك (Whisper) بيبلع السكتة جوّا الكلمة اللي
+        // بعدها، فبتبيّن الكلمة إنها بلّشت لما بلّشت السكتة. من الصوت منعرف وين رجع الحكي فعلاً.
+        var qVad = null;
+        function sbVadWav(file) {
+            var b = e.readFileSync(file), off = 12, dataOff = -1, dataLen = 0;
+            while (off + 8 <= b.length) {
+                var id = b.toString("ascii", off, off + 4), sz = b.readUInt32LE(off + 4);
+                if ("data" === id) { dataOff = off + 8, dataLen = Math.min(sz, b.length - off - 8); break }
+                off += 8 + sz + (sz & 1)
+            }
+            if (dataOff < 0) return null;
+            var N = Math.floor(dataLen / 2), F = 160, nf = Math.floor(N / F), db = new Float64Array(nf);
+            for (var fi = 0; fi < nf; fi++) {
+                var acc = 0;
+                for (var k = 0; k < F; k++) { var v = b.readInt16LE(dataOff + 2 * (fi * F + k)); acc += v * v }
+                db[fi] = 20 * Math.log10(Math.sqrt(acc / F) + 1)
+            }
+            if (nf < 20) return null;
+            var srt = Array.prototype.slice.call(db).sort(function(x, y) { return x - y }), fl = srt[Math.floor(.1 * nf)], pk = srt[Math.floor(.95 * nf)];
+            if (pk - fl < 8) return null;
+            var th = fl + .35 * (pk - fl), sp = [];
+            for (fi = 0; fi < nf; fi++) sp.push(db[fi] > th);
+            var fix = function(val, minLen) {
+                for (var i0 = 0; i0 < nf;) {
+                    var j0 = i0;
+                    while (j0 < nf && sp[j0] === sp[i0]) j0++;
+                    sp[i0] === val && j0 - i0 < minLen && i0 > 0 && j0 < nf && sp.fill(!val, i0, j0);
+                    i0 = j0
+                }
+            };
+            fix(!1, 6), fix(!0, 6);
+            var segs0 = [];
+            for (fi = 0; fi < nf;) { var j1 = fi; while (j1 < nf && sp[j1] === sp[fi]) j1++; sp[fi] && segs0.push({ s: fi / 100, e: j1 / 100 }); fi = j1 }
+            return segs0.length ? segs0 : null
+        }
+        // كلمة بادئة (أو مخلّصة) جوّا سكتة ← بدايتها (نهايتها) على حافة الكلام الفعلية
+        function sbClampWords(ws, vad) {
+            return ws.map(function(w) {
+                var ov = vad.filter(function(v) { return v.e > w.s && v.s < w.e });
+                if (!ov.length) return w;
+                var s1 = ov[0].s > w.s ? ov[0].s : w.s, e1 = ov[ov.length - 1].e < w.e ? ov[ov.length - 1].e : w.e;
+                if (!(e1 > s1)) return w;
+                var o = {};
+                for (var k in w) o[k] = w[k];
+                return o.s = s1, o.e = e1, o
+            })
+        }
         var pauses = null,
             ptPath = (i("q-ptranscript") && i("q-ptranscript").value || "").trim();
         if (ptPath && e.existsSync(ptPath)) {
@@ -8705,6 +8752,8 @@
                         err ? reject(err) : resolve()
                     })
                 });
+                var vadRel = null;
+                try { vadRel = sbVadWav(pauseWav), vadRel && (qVad = vadRel.map(function(v) { return { s: c.quoteVideo.tFrom + v.s, e: c.quoteVideo.tFrom + v.e } })) } catch (eVad) { vadRel = null }
                 // MMS forced alignment (against our own known-correct script text) is far more precise than Whisper's own word
                 // timestamps, since Whisper is built to guess the transcript, not to time one we already trust — use it when installed and enabled.
                 // الضيف بيحكي لغة تانية والسكربت فيه ترجمة عربية: MMS بيحاذي نص بنفس لغة الصوت بس،
@@ -8746,6 +8795,7 @@
                         }
                     } else if (!usedMMS) f("محرك التعرّف على الكلام مش منزّل — الترجمة رح تنزل على توقيت السكربت. نزّله من زر «⬇️ تنزيل المحرك» بقسم الاقتباس.", "w")
                 }
+                pWords && pWords.length && vadRel && (pWords = sbClampWords(pWords, vadRel));
                 if (pWords && pWords.length && !usedMMS) {
                     // الترجمة العربية من السكربت ← على توقيت الكلام الفعلي
                     var srcW = pWords.map(function(w) { return { t: w.t, s: c.quoteVideo.tFrom + w.s, e: c.quoteVideo.tFrom + w.e, b: w.b } }),
@@ -8908,20 +8958,21 @@
             var chLen = function(ca) { return ca.reduce(function(n2, a2) { return n2 + a2.join(" ").replace(/[ً-ْٰـ،,.؛;:!?؟"«»]/g, "").length + 1 }, 0) },
                 totalWords = chunks.reduce(function(n2, ca) { return n2 + chLen(ca) }, 0) || 1,
                 tcur = ln.start;
+            // أي قطعة بتبلّش جملة جديدة من السكربت (سطر جديد عند المحرر)
+            var newPart = [];
+            parts.forEach(function(pt, pk) {
+                var pw = String(pt || "").split(/\s+/).filter(function(w0) { return cleanPunct(w0) });
+                if (!pw.length) return;
+                var nC = sbChunkAtoms(atomizeWords(pw), qOpt).length;
+                for (var ci0 = 0; ci0 < nC; ci0++) newPart.push(ci0 === 0 && pk > 0);
+            });
+            newPart.length !== chunks.length && (newPart = chunks.map(function() { return !1 }));
             // كلمات الضيف معروفة: كل سبتايتل بيبلّش مع أول كلمة بيحكيها فيه (مش بنسبة الحروف ولا بنص السكتة)
             if (qWords && chunks.length) {
-                var newPart = [], pi0 = 0;
-                parts.forEach(function(pt, pk) {
-                    var pw = String(pt || "").split(/\s+/).filter(function(w0) { return cleanPunct(w0) });
-                    if (!pw.length) return;
-                    var nC = sbChunkAtoms(atomizeWords(pw), qOpt).length;
-                    for (var ci0 = 0; ci0 < nC; ci0++) newPart.push(ci0 === 0 && pk > 0);
-                });
-                newPart.length !== chunks.length && (newPart = chunks.map(function() { return !1 }));
                 var placed = sbPlaceChunks(ln.start, end, chunks.map(chLen), newPart, qWords);
                 if (placed) {
                     placed.forEach(function(pc, idx) {
-                        cues.push({ start: pc.s, end: pc.e, spk: ln.spk || "", text: cleanPunct(chunks[idx].map(function(a) { return a.join(" ") }).join(" ")) })
+                        cues.push({ start: pc.s, end: pc.e, spk: ln.spk || "", sb: 0 === idx || newPart[idx], text: cleanPunct(chunks[idx].map(function(a) { return a.join(" ") }).join(" ")) })
                     });
                     return
                 }
@@ -8937,6 +8988,7 @@
                     start: cStart,
                     end: cEnd,
                     spk: spkKey,
+                    sb: 0 === idx || newPart[idx],
                     text: cleanPunct(chunkAtoms.map(function(a) {
                         return a.join(" ")
                     }).join(" "))
@@ -8974,6 +9026,27 @@
             if (!(ln.end > ln.start)) return;
             pushLineCues(ln)
         });
+        // تصحيح أخير من الصوت: سبتايتل بادئ جوّا سكتة بيستنى لحد ما يرجع الحكي؛ وبداية جملة جديدة بادئة على
+        // شوية نفَس/صوت قصير قبل كلام حقيقي بعد سكتة واضحة ← على بداية هالكلام. (ما منقدّم أي سبتايتل لورا أبداً)
+        if (qVad && cues.length) try {
+            var vs = qVad.map(function(v) { return { s: mapT(v.s), e: mapT(v.e) } }).filter(function(v) { return null != v.s && null != v.e && v.e > v.s }).sort(function(x, y) { return x.s - y.s });
+            var LEADV = .1, movedV = 0;
+            var inSp = function(t) { return vs.some(function(v) { return t >= v.s && t < v.e }) };
+            var voiced = function(t0, t1) { var acc = 0; vs.forEach(function(v) { acc += Math.max(0, Math.min(t1, v.e) - Math.max(t0, v.s)) }); return acc };
+            cues.sort(function(x, y) { return x.start - y.start });
+            cues.forEach(function(cq, ix) {
+                var t = cq.start, cand = t, k;
+                if (!inSp(t)) for (k = 0; k < vs.length; k++) if (vs[k].s > t) { vs[k].s - t <= 2 && (cand = vs[k].s - LEADV); break }
+                if (cq.sb) for (k = 1; k < vs.length; k++) {
+                    if (vs[k].s <= t) continue;
+                    if (vs[k].s - t > 1.8) break;
+                    if (vs[k].s - vs[k - 1].e >= .3 && voiced(t, vs[k].s) < .4) { cand = Math.max(cand, vs[k].s - LEADV); break }
+                }
+                var lim = Math.min(cq.end - .3, ix + 1 < cues.length ? cues[ix + 1].start - .3 : 1e9);
+                cand > t + .02 && cand <= lim && (cq.start = cand, movedV++)
+            });
+            movedV && f("ضبطت بداية " + movedV + " سبتايتل على رجوع الكلام الفعلي بالصوت (بعد السكتات).", "ok")
+        } catch (eSnap) {}
         if (!cues.length) return await setIO(), bst.textContent = "تم وضع الفيديو. ما في أسطر ترجمة صالحة للتراك.", void f("ما في أسطر ترجمة بحدود الفيديو المقصوص لأبنيها كتراك كابشن.", "w");
         if (!await ensureSeq("بناء تراك الترجمة")) return;
         // السبتايتل بموقرت السبتايتل تبع الفيديوغراف (AJ_Subtitle): الضيف الأساسي (أكتر جمل بالسكربت) أبيض،
