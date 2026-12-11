@@ -162,6 +162,59 @@ def norm(b, W, H):
     x, y, w, h = b
     return {"cx": (x + w / 2.0) / W, "cy": (y + h / 2.0) / H, "bw": float(w) / W, "bh": float(h) / H}
 
+_HOG = None
+def hog():
+    global _HOG
+    if _HOG is None:
+        _HOG = cv2.HOGDescriptor()
+        _HOG.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
+    return _HOG
+
+def people(small):
+    """كاشف أشخاص (واقفين، جسم كامل تقريباً) مدمج بـ OpenCV. بيرجع [(box, score)]."""
+    try:
+        rects, w = hog().detectMultiScale(small, winStride=(4, 4), padding=(8, 8), scale=1.05)
+    except Exception:
+        return []
+    w = np.array(w).reshape(-1)
+    return [(tuple(int(v) for v in r), float(sc)) for r, sc in zip(rects, w)]
+
+def color_hist(img, b):
+    """بصمة ألوان (لبس المذيع) من نص المربع — بتفرّقه عن أي شخص تاني حتى لو تغيّر حجمه."""
+    x, y, w, h = b
+    x0, y0 = int(x + w * 0.25), int(y + h * 0.25)
+    x1, y1 = int(x + w * 0.75), int(y + h * 0.75)
+    H, W = img.shape[:2]
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W, max(x0 + 2, x1)), min(H, max(y0 + 2, y1))
+    hsv = cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
+    hh = cv2.calcHist([hsv], [0, 1], None, [30, 32], [0, 180, 0, 256])
+    cv2.normalize(hh, hh, 1, 0, cv2.NORM_L1)
+    return hh
+
+def cdist(a, b):
+    return float(cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA))
+
+def person_ratio(small, box):
+    """مكان مربع المستخدم نسبةً لجسم الشخص كامل (من كاشف الأشخاص) — منستخدمه لنرسم نفس
+    المربع على المذيع لما نلاقيه بلقطة تانية بحجم مختلف."""
+    bx, by, bw, bh = box
+    cx, cy = bx + bw / 2.0, by + bh / 2.0
+    best = None
+    for (x, y, w, h), sc in people(small):
+        if x <= cx <= x + w and y <= cy <= y + h and (best is None or sc > best[1]): best = ((x, y, w, h), sc)
+    if not best: return None
+    x, y, w, h = best[0]
+    return ((bx - x) / float(w), (by - y) / float(h), bw / float(w), bh / float(h))
+
+def find_by_people(small, ref_hist, ratio):
+    best = (9.0, None)
+    for (x, y, w, h), sc in people(small):
+        if sc < 0.8: continue
+        b = (x + ratio[0] * w, y + ratio[1] * h, ratio[2] * w, ratio[3] * h)
+        d = cdist(ref_hist, color_hist(small, b))
+        if d < best[0]: best = (d, b)
+    return best
+
 def find_presenter(small, tpls):
     """يدوّر على المذيع بكل الفريم بمطابقة القوالب بأحجام مختلفة. بيرجع (score, box)."""
     g = gray_of(small)
@@ -259,6 +312,10 @@ def cmd_track(cfg_path):
     def rec(idx, small, box, st, sc, shot):
         H, W = small.shape[:2]
         d = norm(box, W, H); d.update({"t": idx / fps, "st": st, "sc": round(sc, 3), "shot": shot})
+        if idx % 5 == 0 or st == "init":
+            # هل اللي عم نلحقه لسا هو المذيع؟ (لو الكاميرا دخلت جوّا الشاشة والمذيع طلع من الكادر،
+            # المتتبع بيعلق على شي تاني — بصمة الألوان بتكشف هالشي)
+            d["cd"] = round(cdist(ref_hist, color_hist(small, box)), 3)
         res[idx] = d
         tick()
 
@@ -318,6 +375,8 @@ def cmd_track(cfg_path):
     H, W = small.shape[:2]
     box0 = clamp_box((bx[0] * W, bx[1] * H, bx[2] * W, bx[3] * H), W, H)
     tpls = [gray_of(small)[box0[1]:box0[1] + box0[3], box0[0]:box0[0] + box0[2]]]
+    ref_hist = color_hist(small, box0)
+    ratio = person_ratio(small, box0)
     shot_info = []
     for k in order:
         a, b = shots[k]
@@ -328,12 +387,19 @@ def cmd_track(cfg_path):
             continue
         # لقطة تانية: هل المذيع فيها؟ منجرّب بأولها وبنصّها
         best = (-1.0, None, None, None)
-        for idx in sorted(set([min(b, a + int(fps * 0.2)), (a + b) // 2])):
+        probes = sorted(set([min(b, a + int(fps * 0.2)), (a + 3 * b) // 4 if b - a > fps else a, (a + b) // 2]))
+        for idx in probes:
             sm = read_small(idx)
             if sm is None: continue
-            sc, bb = find_presenter(sm, tpls[-4:])
+            if ratio is not None:
+                d, bb = find_by_people(sm, ref_hist, ratio)
+                sc = 1.0 - d if bb is not None and d < 0.55 else -1.0
+            else:
+                sc, bb = find_presenter(sm, tpls[-4:])
+                # احتياطي بالقالب: لازم كمان الألوان تطابق
+                if bb is not None and cdist(ref_hist, color_hist(sm, clamp_box(bb, W, H))) > 0.55: sc = -1.0
             if sc > best[0]: best = (sc, bb, idx, sm)
-        if best[1] is not None and best[0] >= 0.6:
+        if best[1] is not None and best[0] >= (0.45 if ratio is not None else 0.6):
             lt = track_shot(k, best[2], best[3], clamp_box(best[1], W, H))
             if len(tpls) < 6: tpls.append(lt)
             shot_info.append({"i": k, "a": a, "b": b, "mode": "track", "found": round(best[0], 3)})
@@ -343,7 +409,16 @@ def cmd_track(cfg_path):
                 res[idx] = {"t": idx / fps, "st": "skip", "shot": k, "cx": None, "cy": None, "bw": 0, "bh": 0, "sc": 0, "gx": 0.0, "gy": 0.0}
                 tick()
             shot_info.append({"i": k, "a": a, "b": b, "mode": "skip", "found": round(max(best[0], 0), 3)})
-    frames = [res[k] for k in sorted(res.keys())]
+    # الفريمات اللي المتتبع فيها علق على شي مش المذيع (بصمة الألوان بعيدة) بتنحسب ضايعة،
+    # فالكادر بيضل ثابت على آخر مكان صح بدل ما يلحق الشي الغلط
+    keys_sorted = sorted(res.keys())
+    lastcd = None
+    for k in keys_sorted:
+        f = res[k]
+        if f.get("st") == "skip": lastcd = None; continue
+        if "cd" in f: lastcd = f["cd"]
+        if lastcd is not None and lastcd > 0.62 and f["st"] != "init": f["st"] = "lost"
+    frames = [res[k] for k in keys_sorted]
     thumbs.sort(key=lambda o: o["t"])
     shot_info.sort(key=lambda o: o["a"])
     for sh in shot_info: sh["t0"], sh["t1"] = sh["a"] / fps, sh["b"] / fps
