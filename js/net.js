@@ -680,7 +680,17 @@
             }
             // كيفريم على كل فريم من فريمات السيكونس بالضبط — مسافات متساوية بتعطي حركة ناعمة بدون تقطيع.
             // الأوقات محسوبة جوّا اللقطة بس، فما في خلط بين آخر فريم من لقطة وأول فريم من اللي بعدها.
-            for (var tt = t0; tt < tEnd; tt += step) keys.push([tt, lerpAt(sts, sx, tt) / W, lerpAt(sts, sy, tt) / H]);
+            // الكيفريمات على فريمات السيكونس نفسها (محسوبة من بداية الكليب)، والقيمة = مكان الكادر للفريم
+            // اللي بريمير بيعرضه من الفيديو بهاللحظة. لما يكون الفيديو 25 والسيكونس 30، بريمير بيكرر فريم كل 6؛
+            // هيك الكادر كمان بيثبت على الفريم المكرر، بدل ما يتحرك والصورة واقفة (هاد اللي كان يعمل رجّة للخلف).
+            var sf = c.fps || tr.fps, vf = tr.fps, base = c.inPoint || 0, sameRate = Math.abs(sf - vf) < 0.01;
+            var kst = sameRate ? Math.round(step * sf) : 1;
+            for (var m = Math.ceil((t0 - base) * sf - 1e-6); ; m += kst) {
+                var tt = base + m / sf;
+                if (tt >= tEnd) break;
+                var tv = Math.floor(tt * vf + 1e-3) / vf;
+                keys.push([tt, lerpAt(sts, sx, tv) / W, lerpAt(sts, sy, tv) / H]);
+            }
             var lk = keys[keys.length - 1];
             if (lk[0] < ts[sg.i1] - 1e-6) keys.push([ts[sg.i1], sx[sx.length - 1] / W, sy[sy.length - 1] / H]);
         });
