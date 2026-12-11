@@ -6472,3 +6472,16 @@
 
     sbApplyLang(sbCurLang);
 }();
+
+// تبويب «شبكات» التجريبي (تتبع المذيع): بينحمّل بس إذا ملف js/net.js موجود فعلاً بمجلد الإضافة.
+// هاد الملف مش ضمن ملفات التحديث التلقائي، فالنسخ اللي ما انحط فيها يدوياً ما بيتغير فيها شي.
+! function() {
+    try {
+        var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
+        "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
+        if (!fs.existsSync(pa.join(pa.dirname(p), "js", "net.js"))) return;
+        var s = document.createElement("script");
+        s.src = "js/net.js";
+        document.body.appendChild(s)
+    } catch (t) {}
+}();

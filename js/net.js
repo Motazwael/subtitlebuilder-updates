@@ -1,0 +1,690 @@
+// تبويب «شبكات» — تتبع المذيع وإبقاؤه بنص الكادر (ريل 9:16 من فيديو FHD مثلاً).
+// تجريبي: هاد الملف (ومعه jsx/net.jsx و py/sbtrack.py) مش موجود بقائمة ملفات التحديث التلقائي،
+// فما بيوصل لحدا إلا اللي ينسخه يدوياً. main.js بيحمّله بس إذا لقاه موجود.
+(function () {
+    "use strict";
+    if (window.__sbNet) return;
+    window.__sbNet = 1;
+
+    var fs = require("fs"), path = require("path"), os = require("os"), cp = require("child_process");
+    var csi = new CSInterface();
+    var IS_WIN = "win32" === process.platform;
+
+    var extRoot = (function () {
+        try {
+            var p = decodeURIComponent(window.location.pathname);
+            IS_WIN && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
+            return path.dirname(p);
+        } catch (e) { return ""; }
+    })();
+    var PY_SCRIPT = path.join(extRoot, "py", "sbtrack.py");
+    var JSX_FILE = path.join(extRoot, "jsx", "net.jsx").replace(/\\/g, "/");
+    var VENV = path.join(os.homedir(), ".sb_track_venv");
+    var VPY = path.join(VENV, IS_WIN ? "Scripts" : "bin", IS_WIN ? "python.exe" : "python3");
+
+    // ---------------------------------------------------------------- أدوات عامة
+    function $(id) { return document.getElementById(id); }
+    function ls(k, d) { try { var v = localStorage.getItem("sb.net." + k); return v == null ? d : v; } catch (e) { return d; } }
+    function lsSet(k, v) { try { localStorage.setItem("sb.net." + k, String(v)); } catch (e) {} }
+    function log(msg, cls) {
+        var box = $("sn-log");
+        if (!box) return;
+        var d = document.createElement("div");
+        d.className = cls === "e" ? "sn-e" : cls === "w" ? "sn-w" : cls === "ok" ? "sn-ok" : "muted";
+        d.textContent = msg;
+        box.insertBefore(d, box.firstChild);
+        while (box.childNodes.length > 40) box.removeChild(box.lastChild);
+    }
+    function fmt(sec) {
+        if (sec == null || !isFinite(sec)) return "";
+        var m = Math.floor(sec / 60), s = sec - 60 * m;
+        return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1);
+    }
+
+    function jsx(fn, arg) {
+        return new Promise(function (res) {
+            var call = '$.evalFile("' + JSX_FILE.replace(/"/g, '\\"') + '");' + fn + "(" + (arg === undefined ? "" : JSON.stringify(arg)) + ")";
+            csi.evalScript(call, function (r) {
+                try { res(JSON.parse(r)); } catch (e) { res({ ok: false, error: "رد غير مفهوم من بريمير: " + String(r).slice(0, 200) }); }
+            });
+        });
+    }
+
+    var running = null; // العملية الشغالة حالياً (عشان زر الإلغاء)
+    function run(cmd, args, onLine) {
+        return new Promise(function (resolve, reject) {
+            var env = Object.assign({}, process.env, {
+                PATH: (IS_WIN ? "" : "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:") + (process.env.PATH || ""),
+                PYTHONIOENCODING: "utf-8", PIP_DISABLE_PIP_VERSION_CHECK: "1", HOMEBREW_NO_AUTO_UPDATE: "1"
+            });
+            var p;
+            try { p = cp.spawn(cmd, args, { env: env, windowsHide: true }); } catch (e) { return reject(e); }
+            running = p;
+            var out = "", tail = "", part = "";
+            function feed(chunk, isOut) {
+                var s = chunk.toString();
+                tail = (tail + s).slice(-2000);
+                if (isOut) out += s;
+                part += s;
+                var lines = part.split(/\r?\n/); part = lines.pop();
+                lines.forEach(function (ln) { ln && onLine && onLine(ln); });
+            }
+            p.stdout.on("data", function (c) { feed(c, true); });
+            p.stderr.on("data", function (c) { feed(c, false); });
+            p.on("error", function (e) { running = null; reject(e); });
+            p.on("close", function (code) {
+                running = null;
+                if (code === 0) resolve(out);
+                else { var e = new Error(code === null ? "انلغت العملية." : tail.split(/\r?\n/).filter(Boolean).slice(-4).join("\n")); e.out = out; reject(e); }
+            });
+        });
+    }
+    function lastJson(out) {
+        var lines = String(out || "").split(/\r?\n/).filter(function (l) { return /^\s*\{/.test(l); });
+        for (var i = lines.length - 1; i >= 0; i--) { try { return JSON.parse(lines[i]); } catch (e) {} }
+        return null;
+    }
+    async function py(args, onProgress) {
+        var out;
+        try {
+            out = await run(VPY, ["-u", PY_SCRIPT].concat(args), function (ln) {
+                var m = /^PROGRESS\s+([\d.]+)/.exec(ln);
+                if (m && onProgress) onProgress(Number(m[1]));
+            });
+        } catch (e) {
+            var j0 = lastJson(e.out);
+            throw new Error(j0 && j0.error ? j0.error : e.message);
+        }
+        var j = lastJson(out);
+        if (!j) throw new Error("محرك التتبع ما رجّع نتيجة.");
+        if (!j.ok) throw new Error(j.error || "فشل غير معروف");
+        return j;
+    }
+
+    // ---------------------------------------------------------------- تثبيت المحرك
+    function exists(p) { try { return fs.existsSync(p); } catch (e) { return false; } }
+    async function pyVersionOk(cmd, pre) {
+        try {
+            var o = await run(cmd, (pre || []).concat(["-c", "import sys;print('%d.%d'%sys.version_info[:2])"]));
+            var m = /(\d+)\.(\d+)/.exec(o);
+            return m && (Number(m[1]) > 3 || (Number(m[1]) === 3 && Number(m[2]) >= 9));
+        } catch (e) { return false; }
+    }
+    async function findBasePython() {
+        var c = [];
+        if (IS_WIN) {
+            var la = process.env.LOCALAPPDATA || "";
+            ["313", "312", "311", "310", "39"].forEach(function (v) {
+                c.push({ cmd: path.join(la, "Programs", "Python", "Python" + v, "python.exe") });
+                c.push({ cmd: "C:\\Program Files\\Python" + v + "\\python.exe" });
+            });
+            c.push({ cmd: "py", pre: ["-3"] });
+            c.push({ cmd: "python" });
+        } else {
+            ["/opt/homebrew/bin/python3", "/usr/local/bin/python3"].forEach(function (p) { c.push({ cmd: p }); });
+            try {
+                var fw = "/Library/Frameworks/Python.framework/Versions";
+                fs.readdirSync(fw).sort().reverse().forEach(function (v) { c.push({ cmd: path.join(fw, v, "bin", "python3") }); });
+            } catch (e) {}
+            c.push({ cmd: "/usr/bin/python3" });
+        }
+        for (var i = 0; i < c.length; i++) {
+            if (path.isAbsolute(c[i].cmd) && !exists(c[i].cmd)) continue;
+            if (await pyVersionOk(c[i].cmd, c[i].pre)) return c[i];
+        }
+        return null;
+    }
+    var engineOk = false;
+    async function checkEngine(quiet) {
+        engineOk = false;
+        if (!exists(PY_SCRIPT)) { setEnv("ملف المحرك py/sbtrack.py مش موجود بمجلد الإضافة. انسخه مع js/net.js.", "e", false); return false; }
+        if (!exists(VPY)) { setEnv("أداة التتبع (Python + OpenCV) مش مثبتة على هاد الجهاز بعد.", "w", true); return false; }
+        try {
+            var j = await py(["check"]);
+            engineOk = true;
+            setEnv("✓ محرك التتبع جاهز (OpenCV " + j.cv + ")", "ok", false);
+            return true;
+        } catch (e) {
+            setEnv("محرك التتبع موجود بس فيه مشكلة: " + e.message.slice(0, 160) + " — أعد التثبيت.", "w", true);
+            return false;
+        }
+    }
+    function setEnv(msg, cls, showInstall) {
+        var s = $("sn-env"); if (s) { s.textContent = msg; s.className = cls === "ok" ? "sn-ok" : cls === "e" ? "sn-e" : "sn-w"; }
+        var b = $("sn-install"); if (b) b.hidden = !showInstall;
+    }
+    async function install() {
+        var btn = $("sn-install");
+        btn.disabled = true;
+        var step = function (m) { setEnv("جارِ التثبيت: " + m, "w", true); };
+        try {
+            step("البحث عن Python…");
+            var base = await findBasePython();
+            if (!base) {
+                if (IS_WIN) {
+                    step("تثبيت Python عبر winget (مرة واحدة)…");
+                    try { await run("winget", ["install", "-e", "--id", "Python.Python.3.12", "--silent", "--accept-package-agreements", "--accept-source-agreements"]); } catch (e) {}
+                } else {
+                    var brew = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].filter(exists)[0];
+                    if (brew) { step("تثبيت Python عبر Homebrew (مرة واحدة)…"); await run(brew, ["install", "python@3.12"]); }
+                }
+                base = await findBasePython();
+            }
+            if (!base) throw new Error(IS_WIN ? "ما لقيت Python 3.9 أو أحدث. نزّله من python.org (فعّل خيار Add to PATH) وأعد الضغط." : "ما لقيت Python 3.9 أو أحدث. نزّله من python.org وأعد الضغط.");
+            if (!exists(VPY)) {
+                step("إنشاء بيئة خاصة بالتتبع…");
+                await run(base.cmd, (base.pre || []).concat(["-m", "venv", VENV]));
+            }
+            step("تحضير pip…");
+            await run(VPY, ["-m", "pip", "install", "--upgrade", "pip"]);
+            step("تنزيل OpenCV (حوالي 50 ميغا)…");
+            await run(VPY, ["-m", "pip", "install", "--upgrade", "numpy", "opencv-contrib-python-headless"], function (ln) { step("OpenCV — " + ln.slice(0, 70)); });
+            await checkEngine();
+            engineOk && log("✓ تم تثبيت أداة التتبع.", "ok");
+        } catch (e) {
+            setEnv("فشل التثبيت: " + String(e.message || e).slice(0, 300), "e", true);
+        } finally { btn.disabled = false; }
+    }
+
+    // ---------------------------------------------------------------- الحالة
+    var S = {
+        clip: null,      // معلومات الكليب من بريمير
+        frameImg: null,  // صورة الفريم المختار لرسم المربع
+        frameT: null,    // وقته (ثواني ميديا)
+        box: null,       // [x,y,w,h] نسبي
+        track: null,     // نتيجة التتبع {fps,w,h,frames[],thumbs[]}
+        thumbImgs: {},
+        calc: null,      // نتيجة حساب المسار الحالي
+        tmp: null,
+        orig: null
+    };
+    function tmpDir() {
+        if (!S.tmp) { S.tmp = path.join(os.tmpdir(), "sb_net_" + Date.now()); try { fs.mkdirSync(S.tmp, { recursive: true }); } catch (e) {} }
+        return S.tmp;
+    }
+
+    // ---------------------------------------------------------------- الواجهة
+    var CSS = "" +
+        "#view-net .sn-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}" +
+        "#view-net .sn-row label{display:flex;gap:6px;align-items:center;font-size:12px}" +
+        "#view-net .sn-grid{display:grid;grid-template-columns:auto 1fr auto;gap:6px 8px;align-items:center;font-size:12px;margin:6px 0}" +
+        "#view-net .sn-grid input[type=range]{width:100%}" +
+        "#view-net .sn-v{min-width:44px;text-align:center;color:var(--muted)}" +
+        "#view-net canvas{display:block;background:#000;border:1px solid var(--line);border-radius:8px;max-width:100%}" +
+        "#sn-draw{cursor:crosshair;width:100%}" +
+        "#view-net .sn-prev{display:flex;gap:8px;align-items:flex-start}" +
+        "#sn-full{flex:1;min-width:0;width:100%}" +
+        "#sn-out{width:30%;flex:none}" +
+        "#view-net .sn-ok{color:var(--ok);font-size:12px}#view-net .sn-w{color:var(--warn);font-size:12px}#view-net .sn-e{color:var(--err);font-size:12px}" +
+        "#sn-log{max-height:160px;overflow:auto;margin-top:6px}#sn-log div{padding:2px 0;border-bottom:1px solid var(--line)}" +
+        "#sn-lost .sn-lr{display:flex;gap:6px;align-items:center;font-size:12px;margin:3px 0}" +
+        "#view-net .sn-hint{font-size:11px;color:var(--muted);margin:4px 0}" +
+        "#view-net .sn-tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:6px;background:var(--accent);color:var(--on-accent);margin-inline-start:6px;vertical-align:middle}";
+
+    var HTML = '' +
+        '<div class="step"><div class="num">١</div><div class="body"><h2>الكليب<span class="sn-tag">تجريبي</span></h2>' +
+        '<div class="sn-hint">حط فيديو المذيع (FHD) على سيكونس الريل، كليك عليه مرة على التايم لاين، وبعدين اضغط الزر.</div>' +
+        '<div class="sn-row"><button class="pill primary" id="sn-read">اقرأ الكليب المحدد</button><span id="sn-clip" class="muted"></span></div>' +
+        '<div class="sn-row"><span id="sn-env" class="muted">جارِ فحص محرك التتبع…</span><button class="pill" id="sn-install" hidden>⬇ ثبّت أداة التتبع</button></div>' +
+        '</div></div>' +
+
+        '<div class="step"><div class="num">٢</div><div class="body"><h2>حدد المذيع</h2>' +
+        '<div class="sn-hint">اختار فريم واضح فيه المذيع، وارسم مربع حوالين وجهه وكتافه (مش الجسم كامل، ولا الخلفية).</div>' +
+        '<div class="sn-grid"><span>الفريم</span><input type="range" id="sn-ft" min="0" max="1" step="0.04" value="0"><span class="sn-v" id="sn-ftv"></span></div>' +
+        '<canvas id="sn-draw" width="640" height="360"></canvas>' +
+        '<div class="sn-row"><button class="pill" id="sn-ph">الفريم عند رأس التشغيل</button>' +
+        '<label>الدقة <select id="sn-q"><option value="480">سريع</option><option value="640">متوازن</option><option value="960">دقيق</option></select></label></div>' +
+        '<div class="sn-row"><button class="pill primary" id="sn-track">▶ ابدأ التتبع</button><button class="pill" id="sn-fix" disabled title="يكمّل التتبع من الفريم الحالي للأمام بالمربع الجديد">صحّح من هالفريم للأمام</button><button class="pill danger" id="sn-cancel" hidden>إلغاء</button></div>' +
+        '<div class="pbar" id="sn-bar" hidden><div class="pbar-fill" id="sn-bar-fill" style="width:0"></div></div>' +
+        '<div id="sn-lost"></div>' +
+        '</div></div>' +
+
+        '<div class="step"><div class="num">٣</div><div class="body"><h2>الإطار والحركة</h2>' +
+        '<div class="sn-prev"><canvas id="sn-full" width="480" height="270"></canvas><canvas id="sn-out" width="135" height="240"></canvas></div>' +
+        '<div class="sn-grid"><button class="pill" id="sn-play">▶</button><input type="range" id="sn-scrub" min="0" max="1" step="0.01" value="0"><span class="sn-v" id="sn-scrubv"></span></div>' +
+        '<div class="sn-grid">' +
+        '<span>زوم إضافي</span><input type="range" id="sn-zoom" min="100" max="250" step="1"><span class="sn-v" id="sn-zoomv"></span>' +
+        '<span>مكان المذيع ↔</span><input type="range" id="sn-tx" min="20" max="80" step="1"><span class="sn-v" id="sn-txv"></span>' +
+        '<span>مكان المذيع ↕</span><input type="range" id="sn-ty" min="20" max="80" step="1"><span class="sn-v" id="sn-tyv"></span>' +
+        '<span>النعومة</span><input type="range" id="sn-smooth" min="0" max="2" step="0.05"><span class="sn-v" id="sn-smoothv"></span>' +
+        '<span>منطقة الثبات</span><input type="range" id="sn-dz" min="0" max="25" step="0.5"><span class="sn-v" id="sn-dzv"></span>' +
+        '</div>' +
+        '<div class="sn-row"><label>اتجاه اللحاق <select id="sn-axes"><option value="xy">أفقي وعمودي</option><option value="x">أفقي بس</option><option value="y">عمودي بس</option></select></label>' +
+        '<label>دقة الكيفريمات <select id="sn-tol"><option value="0.5">عالية</option><option value="1.5">متوسطة</option><option value="4">قليلة</option></select></label></div>' +
+        '<div class="sn-hint">النعومة: كل ما زادت، حركة الكاميرا بتصير أهدى وأبطأ. منطقة الثبات: الكادر ما بيتحرك إلا إذا طلع المذيع عن هالمسافة من النص (متل مصوّر حقيقي، مش لاحقه بكل حركة).</div>' +
+        '<div class="sn-row muted" id="sn-stats"></div>' +
+        '</div></div>' +
+
+        '<div class="step"><div class="num">٤</div><div class="body"><h2>تطبيق</h2>' +
+        '<div class="sn-row"><button class="pill primary" id="sn-apply" disabled>طبّق على الكليب</button><button class="pill" id="sn-reset" disabled>رجّع الكليب لأصله</button></div>' +
+        '<div class="sn-hint">بيحط كيفريمات Position (وقيمة Scale) على الكليب نفسه. لازم يكون «Scale to Frame Size» مطفي على الكليب.</div>' +
+        '<div id="sn-log"></div>' +
+        '</div></div>';
+
+    function mount() {
+        var modes = $("modes");
+        if (!modes) return false;
+        var st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
+        var btn = document.createElement("button");
+        btn.setAttribute("data-mode", "net");
+        btn.textContent = "شبكات";
+        var q = modes.querySelector('button[data-mode="quote"]');
+        q && q.nextSibling ? modes.insertBefore(btn, q.nextSibling) : modes.appendChild(btn);
+
+        var ref = $("view-quote") || $("view-raw") || $("view-vg");
+        var view = document.createElement("section");
+        view.id = "view-net"; view.hidden = true; view.innerHTML = HTML;
+        if (ref && ref.parentNode) ref.parentNode.insertBefore(view, ref.nextSibling); else document.body.appendChild(view);
+
+        function others(show) {
+            ["vg", "reel", "raw", "quote"].forEach(function (m) { var v = $("view-" + m); v && (v.hidden = true); });
+            Array.prototype.forEach.call(modes.querySelectorAll("button"), function (b) { b.classList.toggle("on", b === btn); });
+        }
+        btn.addEventListener("click", function () { others(); view.hidden = false; });
+        Array.prototype.forEach.call(modes.querySelectorAll("button"), function (b) {
+            if (b !== btn) b.addEventListener("click", function () { view.hidden = true; btn.classList.remove("on"); });
+        });
+        bind();
+        checkEngine(true);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- رسم المربع
+    var drawCv, dctx, drag = null;
+    function drawFrame() {
+        if (!drawCv) return;
+        var img = S.frameImg;
+        if (img) {
+            drawCv.width = img.naturalWidth; drawCv.height = img.naturalHeight;
+            dctx.drawImage(img, 0, 0);
+        } else {
+            dctx.fillStyle = "#000"; dctx.fillRect(0, 0, drawCv.width, drawCv.height);
+            dctx.fillStyle = "#777"; dctx.font = "16px sans-serif"; dctx.textAlign = "center";
+            dctx.fillText("اقرأ الكليب أولاً", drawCv.width / 2, drawCv.height / 2);
+            return;
+        }
+        var b = drag ? drag.box : S.box;
+        if (b) {
+            var W = drawCv.width, H = drawCv.height, lw = Math.max(2, W / 300);
+            dctx.fillStyle = "rgba(0,0,0,.45)";
+            dctx.fillRect(0, 0, W, b[1] * H); dctx.fillRect(0, (b[1] + b[3]) * H, W, H);
+            dctx.fillRect(0, b[1] * H, b[0] * W, b[3] * H); dctx.fillRect((b[0] + b[2]) * W, b[1] * H, W, b[3] * H);
+            dctx.strokeStyle = "#3dd68c"; dctx.lineWidth = lw;
+            dctx.strokeRect(b[0] * W, b[1] * H, b[2] * W, b[3] * H);
+            dctx.beginPath(); var cx = (b[0] + b[2] / 2) * W, cy = (b[1] + b[3] / 2) * H;
+            dctx.moveTo(cx - 3 * lw, cy); dctx.lineTo(cx + 3 * lw, cy); dctx.moveTo(cx, cy - 3 * lw); dctx.lineTo(cx, cy + 3 * lw); dctx.stroke();
+        }
+    }
+    function evPt(e) {
+        var r = drawCv.getBoundingClientRect();
+        return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+    }
+    function bindDraw() {
+        drawCv = $("sn-draw"); dctx = drawCv.getContext("2d");
+        drawCv.addEventListener("mousedown", function (e) {
+            if (!S.frameImg) return;
+            var p = evPt(e); drag = { a: p, box: null };
+        });
+        window.addEventListener("mousemove", function (e) {
+            if (!drag) return;
+            var p = evPt(e), a = drag.a;
+            drag.box = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.abs(p[0] - a[0]), Math.abs(p[1] - a[1])];
+            drawFrame();
+        });
+        window.addEventListener("mouseup", function () {
+            if (!drag) return;
+            if (drag.box && drag.box[2] > 0.01 && drag.box[3] > 0.01) S.box = drag.box;
+            drag = null; drawFrame();
+        });
+    }
+    function loadImg(file) {
+        return new Promise(function (res, rej) {
+            var im = new Image();
+            im.onload = function () { res(im); };
+            im.onerror = function () { rej(new Error("تعذّر عرض الصورة")); };
+            im.src = "file://" + (IS_WIN ? "/" : "") + file.replace(/\\/g, "/") + "?" + Date.now();
+        });
+    }
+    var frameReq = 0;
+    async function grabFrame(t) {
+        if (!S.clip || !engineOk) return;
+        var my = ++frameReq;
+        var f = path.join(tmpDir(), "frame_" + my + ".jpg");
+        $("sn-ftv").textContent = fmt(t - S.clip.inPoint);
+        try {
+            await py(["frame", S.clip.path, String(t), f, "960"]);
+            if (my !== frameReq) return;
+            S.frameImg = await loadImg(f); S.frameT = t;
+            drawFrame();
+        } catch (e) { log("تعذّر جلب الفريم: " + e.message, "e"); }
+    }
+
+    // ---------------------------------------------------------------- قراءة الكليب
+    async function readClip() {
+        var c = await jsx("sbn_clipInfo");
+        if (!c || !c.ok) return log(c && c.error || "تعذّر قراءة الكليب", "e");
+        if (Math.abs(c.speed - 1) > 0.001 || c.reversed) return log("الكليب عليه تغيير سرعة (" + Math.round(c.speed * 100) + "%). التتبع حالياً بيشتغل على كليبات بسرعة 100% بس.", "e");
+        S.clip = c; S.track = null; S.calc = null; S.box = null; S.thumbImgs = {};
+        S.orig = { pos: c.pos, scale: c.scale };
+        lsSet("orig." + (c.nodeId || c.path), JSON.stringify(S.orig));
+        if (!c.mediaW || !c.mediaH) {
+            try { var inf = await py(["info", c.path]); c.mediaW = inf.w; c.mediaH = inf.h; } catch (e) {}
+        }
+        $("sn-clip").textContent = c.name + " — " + c.mediaW + "×" + c.mediaH + " على " + c.seqW + "×" + c.seqH + " — مدته " + fmt(c.outPoint - c.inPoint);
+        c.keyed && log("تنبيه: الكليب عليه كيفريمات Position من قبل، رح تنمسح لما تطبّق.", "w");
+        var ft = $("sn-ft");
+        ft.min = c.inPoint; ft.max = Math.max(c.inPoint, c.outPoint - 1 / c.fps); ft.step = 1 / c.fps;
+        var t = c.inPoint + (c.playhead - c.start);
+        if (!(c.playhead >= c.start && c.playhead < c.end)) t = c.inPoint;
+        ft.value = t;
+        $("sn-apply").disabled = true; $("sn-fix").disabled = true; $("sn-reset").disabled = false;
+        $("sn-lost").innerHTML = "";
+        if (!engineOk) await checkEngine();
+        await grabFrame(t);
+        drawPreview();
+    }
+
+    // ---------------------------------------------------------------- التتبع
+    async function doTrack(fromHere) {
+        if (!S.clip) return log("اقرأ الكليب أولاً.", "w");
+        if (!engineOk) return log("ثبّت أداة التتبع أولاً.", "w");
+        if (!S.box) return log("ارسم مربع حوالين المذيع على الفريم أولاً.", "w");
+        var c = S.clip, t1 = c.outPoint - 1 / c.fps;
+        var t0 = fromHere ? S.frameT : c.inPoint;
+        var out = path.join(tmpDir(), "track_" + Date.now() + ".json");
+        var cfg = { video: c.path, t0: t0, t1: t1, tInit: S.frameT, box: S.box, analysis: Number($("sn-q").value), thumbs: path.join(tmpDir(), "th"), thumbEvery: 0.2, out: out };
+        var cfgFile = path.join(tmpDir(), "cfg.json");
+        fs.writeFileSync(cfgFile, JSON.stringify(cfg), "utf8");
+        var bar = $("sn-bar"), fill = $("sn-bar-fill");
+        bar.hidden = false; fill.style.width = "0";
+        $("sn-track").disabled = true; $("sn-fix").disabled = true; $("sn-cancel").hidden = false;
+        var t = Date.now();
+        try {
+            var j = await py(["track", cfgFile], function (p) { fill.style.width = Math.round(p * 100) + "%"; });
+            var data = JSON.parse(fs.readFileSync(out, "utf8"));
+            if (fromHere && S.track) {
+                // دمج: نحتفظ باللي قبل نقطة التصحيح ونستبدل اللي بعدها
+                var cut = t0 - 0.5 / data.fps;
+                S.track.frames = S.track.frames.filter(function (f) { return f.t < cut; }).concat(data.frames);
+                S.track.thumbs = S.track.thumbs.filter(function (f) { return f.t < cut; }).concat(data.thumbs);
+            } else S.track = data;
+            S.thumbImgs = {};
+            log("✓ خلص التتبع: " + j.count + " فريم في " + Math.round((Date.now() - t) / 1000) + " ث" + (j.lost ? " — ضاع بـ " + j.lost + " فريم (شوف القائمة تحت)." : "."), j.lost ? "w" : "ok");
+            listLost();
+            var sc = $("sn-scrub"); sc.min = c.inPoint; sc.max = t1; sc.step = 0.04; sc.value = S.frameT;
+            recalc();
+            $("sn-apply").disabled = false; $("sn-fix").disabled = false;
+        } catch (e) {
+            log("فشل التتبع: " + e.message, "e");
+        } finally {
+            bar.hidden = true; $("sn-track").disabled = false; $("sn-cancel").hidden = true;
+            if (S.track) $("sn-fix").disabled = false;
+        }
+    }
+    function listLost() {
+        var box = $("sn-lost"); box.innerHTML = "";
+        if (!S.track) return;
+        var fr = S.track.frames, ranges = [], cur = null;
+        fr.forEach(function (f) {
+            if (f.st === "lost") { if (!cur) cur = { a: f.t, b: f.t, n: 0 }; cur.b = f.t; cur.n++; }
+            else if (cur) { cur.n >= 3 && ranges.push(cur); cur = null; }
+        });
+        cur && cur.n >= 3 && ranges.push(cur);
+        if (!ranges.length) return;
+        var h = document.createElement("div"); h.className = "sn-w";
+        h.textContent = "أماكن ضاع فيها التتبع (الحركة فيها مقدّرة). ارسم مربع جديد عندها واضغط «صحّح»:";
+        box.appendChild(h);
+        ranges.slice(0, 12).forEach(function (r) {
+            var row = document.createElement("div"); row.className = "sn-lr";
+            row.innerHTML = '<span></span><button class="link">روح لهون</button>';
+            row.firstChild.textContent = fmt(r.a - S.clip.inPoint) + " ← " + fmt(r.b - S.clip.inPoint);
+            row.lastChild.onclick = function () {
+                $("sn-ft").value = r.a; grabFrame(r.a);
+                jsx("sbn_seek", S.clip.start + (r.a - S.clip.inPoint));
+            };
+            box.appendChild(row);
+        });
+    }
+
+    // ---------------------------------------------------------------- حساب المسار
+    function settings() {
+        return {
+            zoom: Number($("sn-zoom").value) / 100,
+            tx: Number($("sn-tx").value) / 100, ty: Number($("sn-ty").value) / 100,
+            smooth: Number($("sn-smooth").value), dz: Number($("sn-dz").value) / 100,
+            axes: $("sn-axes").value, tol: Number($("sn-tol").value)
+        };
+    }
+    function interpMissing(a, ok) {
+        var n = a.length, i, j, k, out = a.slice();
+        var first = -1; for (i = 0; i < n; i++) if (ok[i]) { first = i; break; }
+        if (first < 0) return out;
+        for (i = 0; i < first; i++) out[i] = a[first];
+        for (i = first; i < n;) {
+            if (ok[i]) { i++; continue; }
+            j = i; while (j < n && !ok[j]) j++;
+            var L = out[i - 1];
+            if (j >= n) { for (k = i; k < n; k++) out[k] = L; break; }
+            var R = a[j];
+            for (k = i; k < j; k++) out[k] = L + (R - L) * (k - i + 1) / (j - i + 1);
+            i = j;
+        }
+        return out;
+    }
+    function median(a, r) {
+        var n = a.length, out = new Array(n);
+        for (var i = 0; i < n; i++) {
+            var w = a.slice(Math.max(0, i - r), Math.min(n, i + r + 1)).sort(function (x, y) { return x - y; });
+            out[i] = w[w.length >> 1];
+        }
+        return out;
+    }
+    function gauss(a, sigma) {
+        if (!(sigma > 0.3)) return a.slice();
+        var r = Math.ceil(sigma * 3), k = [], i, j;
+        for (i = -r; i <= r; i++) k.push(Math.exp(-(i * i) / (2 * sigma * sigma)));
+        var n = a.length, out = new Array(n);
+        for (i = 0; i < n; i++) {
+            var s = 0, ws = 0;
+            for (j = -r; j <= r; j++) { var q = i + j; if (q < 0 || q >= n) continue; s += a[q] * k[j + r]; ws += k[j + r]; }
+            out[i] = s / ws;
+        }
+        return out;
+    }
+    function deadZone(a, dz) {
+        if (!(dz > 0)) return a.slice();
+        var c = a[0], out = new Array(a.length);
+        for (var i = 0; i < a.length; i++) {
+            var d = a[i] - c;
+            if (d > dz) c = a[i] - dz; else if (d < -dz) c = a[i] + dz;
+            out[i] = c;
+        }
+        return out;
+    }
+    // تبسيط المسار (Douglas–Peucker على الزمن): بيشيل الكيفريمات اللي الخط بين جيرانها بيمر قريب منها
+    function simplify(ts, xs, ys, tol) {
+        var n = ts.length, keep = new Uint8Array(n);
+        keep[0] = keep[n - 1] = 1;
+        var stack = [[0, n - 1]];
+        while (stack.length) {
+            var seg = stack.pop(), a = seg[0], b = seg[1], best = -1, bi = -1;
+            for (var i = a + 1; i < b; i++) {
+                var f = (ts[i] - ts[a]) / ((ts[b] - ts[a]) || 1);
+                var d = Math.max(Math.abs(xs[a] + (xs[b] - xs[a]) * f - xs[i]), Math.abs(ys[a] + (ys[b] - ys[a]) * f - ys[i]));
+                if (d > best) { best = d; bi = i; }
+            }
+            if (best > tol) { keep[bi] = 1; stack.push([a, bi], [bi, b]); }
+        }
+        var out = [];
+        for (var k = 0; k < n; k++) keep[k] && out.push(k);
+        return out;
+    }
+    function recalc() {
+        var tr = S.track, c = S.clip;
+        var st = settings();
+        ["zoom", "tx", "ty", "smooth", "dz"].forEach(function (k) { lsSet(k, $("sn-" + k).value); });
+        lsSet("axes", st.axes); lsSet("tol", st.tol);
+        $("sn-zoomv").textContent = Math.round(st.zoom * 100) + "%";
+        $("sn-txv").textContent = Math.round(st.tx * 100) + "%";
+        $("sn-tyv").textContent = Math.round(st.ty * 100) + "%";
+        $("sn-smoothv").textContent = st.smooth.toFixed(2) + "ث";
+        $("sn-dzv").textContent = st.dz ? (st.dz * 100).toFixed(1) + "%" : "بدون";
+        if (!tr || !c) return;
+
+        var fr = tr.frames, n = fr.length;
+        var W = c.seqW, H = c.seqH, w = c.mediaW || tr.w, h = c.mediaH || tr.h;
+        var s = Math.max(W / w, H / h) * st.zoom;
+        var ok = fr.map(function (f) { return f.st !== "lost"; });
+        var u = median(interpMissing(fr.map(function (f) { return f.cx; }), ok), 2);
+        var v = median(interpMissing(fr.map(function (f) { return f.cy; }), ok), 2);
+        var xmin = W - s * w / 2, xmax = s * w / 2, ymin = H - s * h / 2, ymax = s * h / 2;
+        function clx(x) { return xmin > xmax ? W / 2 : Math.min(xmax, Math.max(xmin, x)); }
+        function cly(y) { return ymin > ymax ? H / 2 : Math.min(ymax, Math.max(ymin, y)); }
+        var px = u.map(function (q) { return st.tx * W - s * (q * w - w / 2); });
+        var pyv = v.map(function (q) { return st.ty * H - s * (q * h - h / 2); });
+        // القص قبل الثبات: لو المذيع وصل لطرف الفيديو، الكاميرا بتوقف عند الطرف بدل ما تطلع سواد
+        px = px.map(clx); pyv = pyv.map(cly);
+        var sig = st.smooth * tr.fps;
+        px = gauss(deadZone(px, st.dz * W), sig).map(clx);
+        pyv = gauss(deadZone(pyv, st.dz * H), sig).map(cly);
+        if (st.axes === "x") { var my = pyv.reduce(function (a, b) { return a + b; }, 0) / n; pyv = pyv.map(function () { return cly(my); }); }
+        if (st.axes === "y") { var mx = px.reduce(function (a, b) { return a + b; }, 0) / n; px = px.map(function () { return clx(mx); }); }
+        var ts = fr.map(function (f) { return f.t; });
+        var idx = simplify(ts, px, pyv, st.tol);
+        S.calc = { s: s, w: w, h: h, W: W, H: H, px: px, py: pyv, ts: ts, keys: idx.map(function (i) { return [ts[i], px[i] / W, pyv[i] / H]; }) };
+        var lost = ok.filter(function (x) { return !x; }).length;
+        $("sn-stats").textContent = "Scale " + (s * 100).toFixed(1) + "% — " + S.calc.keys.length + " كيفريم" + (lost ? " — " + lost + " فريم مقدّر" : "");
+        drawPreview();
+    }
+
+    // ---------------------------------------------------------------- المعاينة
+    function nearestIdx(arr, t, key) {
+        var lo = 0, hi = arr.length - 1;
+        if (hi < 0) return -1;
+        while (hi - lo > 1) { var m = (lo + hi) >> 1; (key ? arr[m][key] : arr[m]) < t ? lo = m : hi = m; }
+        var a = key ? arr[lo][key] : arr[lo], b = key ? arr[hi][key] : arr[hi];
+        return Math.abs(a - t) <= Math.abs(b - t) ? lo : hi;
+    }
+    function thumbAt(t) {
+        var th = S.track && S.track.thumbs;
+        if (!th || !th.length) return null;
+        var i = nearestIdx(th, t, "t"), o = th[i];
+        var im = S.thumbImgs[o.file];
+        if (!im) {
+            im = S.thumbImgs[o.file] = new Image();
+            im.onload = function () { drawPreview(); };
+            im.src = "file://" + (IS_WIN ? "/" : "") + o.file.replace(/\\/g, "/");
+        }
+        return im.complete && im.naturalWidth ? im : null;
+    }
+    function drawPreview() {
+        var full = $("sn-full"), outc = $("sn-out");
+        if (!full || !outc) return;
+        var c = S.clip, k = S.calc;
+        if (c && c.seqW && c.seqH) { outc.width = Math.round(240 * c.seqW / c.seqH); outc.height = 240; }
+        var fc = full.getContext("2d"), oc = outc.getContext("2d");
+        fc.fillStyle = "#000"; fc.fillRect(0, 0, full.width, full.height);
+        oc.fillStyle = "#000"; oc.fillRect(0, 0, outc.width, outc.height);
+        if (!k || !S.track) return;
+        var t = Number($("sn-scrub").value);
+        $("sn-scrubv").textContent = fmt(t - c.inPoint);
+        var im = thumbAt(t);
+        if (im) {
+            full.height = Math.round(full.width * im.naturalHeight / im.naturalWidth);
+            fc.drawImage(im, 0, 0, full.width, full.height);
+        }
+        var i = nearestIdx(k.ts, t), f = S.track.frames[i];
+        var FW = full.width, FH = full.height;
+        // المنطقة اللي رح تبين بالسيكونس (بإحداثيات الميديا النسبية)
+        var vx = ((0 - k.px[i]) / k.s + k.w / 2) / k.w, vy = ((0 - k.py[i]) / k.s + k.h / 2) / k.h;
+        var vw = (k.W / k.s) / k.w, vh = (k.H / k.s) / k.h;
+        fc.fillStyle = "rgba(0,0,0,.55)";
+        fc.fillRect(0, 0, vx * FW, FH); fc.fillRect((vx + vw) * FW, 0, FW, FH);
+        fc.fillRect(vx * FW, 0, vw * FW, vy * FH); fc.fillRect(vx * FW, (vy + vh) * FH, vw * FW, FH);
+        fc.strokeStyle = "#fff"; fc.lineWidth = 2; fc.strokeRect(vx * FW, vy * FH, vw * FW, vh * FH);
+        if (f) {
+            fc.strokeStyle = f.st === "lost" ? "#ff6b6b" : f.st === "reacq" ? "#f5c451" : "#3dd68c";
+            fc.lineWidth = 1.5;
+            fc.strokeRect((f.cx - f.bw / 2) * FW, (f.cy - f.bh / 2) * FH, f.bw * FW, f.bh * FH);
+        }
+        if (im) oc.drawImage(im, vx * im.naturalWidth, vy * im.naturalHeight, vw * im.naturalWidth, vh * im.naturalHeight, 0, 0, outc.width, outc.height);
+        // خط الثلث العلوي كمرجع لمكان العيون
+        oc.strokeStyle = "rgba(255,255,255,.25)"; oc.lineWidth = 1;
+        oc.beginPath(); oc.moveTo(0, outc.height / 3); oc.lineTo(outc.width, outc.height / 3); oc.moveTo(outc.width / 2, 0); oc.lineTo(outc.width / 2, outc.height); oc.stroke();
+    }
+    var playT = null;
+    function togglePlay() {
+        var b = $("sn-play"), sc = $("sn-scrub");
+        if (playT) { clearInterval(playT); playT = null; b.textContent = "▶"; return; }
+        if (!S.calc) return;
+        b.textContent = "❚❚";
+        var last = Date.now();
+        if (Number(sc.value) >= Number(sc.max) - 0.05) sc.value = sc.min;
+        playT = setInterval(function () {
+            var now = Date.now(), nv = Number(sc.value) + (now - last) / 1000; last = now;
+            if (nv >= Number(sc.max)) { nv = Number(sc.max); togglePlay(); }
+            sc.value = nv; drawPreview();
+        }, 40);
+    }
+
+    // ---------------------------------------------------------------- التطبيق
+    async function apply() {
+        if (!S.calc || !S.clip) return;
+        var c = S.clip, k = S.calc;
+        var posPixels = !!(c.pos && (Math.abs(c.pos[0]) > 2 || Math.abs(c.pos[1]) > 2));
+        $("sn-apply").disabled = true;
+        log("جارِ وضع " + k.keys.length + " كيفريم…", "muted");
+        var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels });
+        $("sn-apply").disabled = false;
+        if (!r || !r.ok) return log("فشل التطبيق: " + (r && r.error || ""), "e");
+        log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%. شغّل السيكونس وتأكد.", "ok");
+        r.errors && r.errors.length && log("بعض الكيفريمات ما انحطت: " + r.errors.join(" | "), "w");
+    }
+    async function reset() {
+        var c = S.clip; if (!c) return;
+        var o = S.orig;
+        try { o = JSON.parse(ls("orig." + (c.nodeId || c.path), "null")) || o; } catch (e) {}
+        var r = await jsx("sbn_reset", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, pos: o && o.pos, scale: o && o.scale });
+        r && r.ok ? log("✓ رجع الكليب متل ما كان قبل التتبع.", "ok") : log("تعذّر الإرجاع: " + (r && r.error || ""), "e");
+    }
+
+    // ---------------------------------------------------------------- الربط
+    function bind() {
+        bindDraw(); drawFrame();
+        $("sn-zoom").value = ls("zoom", "100"); $("sn-tx").value = ls("tx", "50"); $("sn-ty").value = ls("ty", "50");
+        $("sn-smooth").value = ls("smooth", "0.6"); $("sn-dz").value = ls("dz", "4");
+        $("sn-axes").value = ls("axes", "xy"); $("sn-tol").value = ls("tol", "1.5"); $("sn-q").value = ls("q", "640");
+        ["sn-zoom", "sn-tx", "sn-ty", "sn-smooth", "sn-dz"].forEach(function (id) { $(id).addEventListener("input", recalc); });
+        ["sn-axes", "sn-tol"].forEach(function (id) { $(id).addEventListener("change", recalc); });
+        $("sn-q").addEventListener("change", function () { lsSet("q", this.value); });
+        $("sn-read").onclick = function () { readClip().catch(function (e) { log(e.message, "e"); }); };
+        $("sn-install").onclick = install;
+        var ftT = null;
+        $("sn-ft").addEventListener("input", function () {
+            var t = Number(this.value);
+            S.clip && ($("sn-ftv").textContent = fmt(t - S.clip.inPoint));
+            clearTimeout(ftT); ftT = setTimeout(function () { grabFrame(t); }, 250);
+        });
+        $("sn-ph").onclick = async function () {
+            var c = await jsx("sbn_clipInfo");
+            if (!c || !c.ok || !S.clip) return;
+            var t = S.clip.inPoint + (c.playhead - S.clip.start);
+            if (t < S.clip.inPoint || t > S.clip.outPoint) return log("رأس التشغيل مش فوق الكليب.", "w");
+            $("sn-ft").value = t; grabFrame(t);
+        };
+        $("sn-track").onclick = function () { doTrack(false); };
+        $("sn-fix").onclick = function () { doTrack(true); };
+        $("sn-cancel").onclick = function () { try { running && running.kill(); } catch (e) {} };
+        $("sn-scrub").addEventListener("input", drawPreview);
+        $("sn-play").onclick = togglePlay;
+        $("sn-apply").onclick = apply;
+        $("sn-reset").onclick = reset;
+        recalc();
+    }
+
+    window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame };
+
+    if (!mount()) {
+        var tries = 0, iv = setInterval(function () { if (mount() || ++tries > 20) clearInterval(iv); }, 300);
+    }
+})();
