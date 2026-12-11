@@ -9409,6 +9409,49 @@
         // position:absolute بمنتصف العرض تماماً) بغض النظر عن عرض العناصر المجاورة.
         var hdr = document.querySelector("header");
         if (hdr) hdr.classList.add("kimo-header");
+        // العنوان بالنص (position:absolute) — لما اللوحة تضيق بنصغّر خط العنوان والاسم تحته
+        // على قد المساحة الفاضية بين العناصر اللي على جنبيه، عشان ما يركبوا على بعض
+        var logo = hdr && hdr.querySelector(".logo"), au = logo && logo.querySelector(".author");
+        if (h1 && logo) {
+            var H0 = parseFloat(getComputedStyle(h1).fontSize) || 19, A0 = au ? parseFloat(getComputedStyle(au).fontSize) || 10 : 0;
+            var fit = function () {
+                try {
+                    h1.style.fontSize = H0 + "px"; au && (au.style.fontSize = A0 + "px", au.style.letterSpacing = "");
+                    logo.style.left = ""; logo.style.width = ""; logo.style.whiteSpace = "";
+                    // المساحة الفاضية الحقيقية: بين أقرب عنصر من اليسار وأقرب عنصر من اليمين (بنفس مستوى العنوان)
+                    var hr = hdr.getBoundingClientRect(), lr = logo.getBoundingClientRect(), hc = hr.left + hr.width / 2, L = hr.left, R = hr.right;
+                    Array.prototype.forEach.call(hdr.querySelectorAll("*"), function (el) {
+                        if (logo.contains(el) || el.contains(logo)) return;
+                        var r = el.getBoundingClientRect();
+                        if (!r.width || !r.height || r.bottom <= lr.top || r.top >= lr.bottom) return;
+                        if (el.children.length && !/^(BUTTON|A|IMG|SVG|INPUT|SELECT|LABEL)$/i.test(el.tagName)) return;
+                        (r.left + r.right) / 2 < hc ? L = Math.max(L, r.right) : R = Math.min(R, r.left);
+                    });
+                    var avail = Math.max(40, R - L - 16);
+                    logo.style.left = ((L + R) / 2 - hr.left).toFixed(1) + "px";
+                    // أكبر خط بيساع بسطر واحد (لحد 12px)؛ إذا ما ساع، سطرين كحد أقصى بأكبر خط ممكن (لحد 8px)
+                    var sz, done = false, rg = document.createRange();
+                    var nLines = function () { rg.selectNodeContents(h1); var tops = {}; Array.prototype.forEach.call(rg.getClientRects(), function (q) { q.width && (tops[Math.round(q.top)] = 1) }); return Object.keys(tops).length || 1 };
+                    var fitsH = function (lines) { return h1.scrollWidth <= avail + 0.5 && nLines() <= lines };
+                    for (sz = H0; sz >= 12; sz -= 0.5) { h1.style.fontSize = sz + "px"; if (fitsH(1)) { done = true; break } }
+                    if (!done) {
+                        logo.style.whiteSpace = "normal"; logo.style.width = avail.toFixed(0) + "px";
+                        for (sz = Math.min(H0, 15); sz >= 8; sz -= 0.5) { h1.style.fontSize = sz + "px"; if (fitsH(2)) break }
+                    }
+                    if (au) {
+                        au.style.whiteSpace = "nowrap";
+                        for (var as = A0, ls = 0.25; as >= 6; as -= 0.5, ls = Math.max(0.05, ls - 0.03)) {
+                            au.style.fontSize = as + "px"; au.style.letterSpacing = ls + "em";
+                            if (au.scrollWidth <= avail + 0.5) break;
+                        }
+                    }
+                } catch (e2) {}
+            };
+            fit(); setTimeout(fit, 300); setTimeout(fit, 1500);
+            window.addEventListener("resize", fit);
+            try { new ResizeObserver(fit).observe(hdr) } catch (e3) {}
+            try { document.fonts && document.fonts.ready.then(fit) } catch (e4) {}
+        }
     } catch (e) {}
 }();
 
