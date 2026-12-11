@@ -118,6 +118,32 @@ class Follower(object):
             return self.box, "reacq", float(score)
         return self.box, "lost", float(max(score, 0))
 
+def gray_of(img):
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+def gmotion(g0, g1, box):
+    """حركة الكاميرا بين فريمين: إزاحة الخلفية (بكسل) من g0 لـ g1، مع استبعاد مربع المذيع
+    (مكبّر شوي) عشان حركته هو ما تنحسب كحركة كاميرا. بيرجع (dx, dy, عدد النقاط)."""
+    H, W = g0.shape[:2]
+    mask = np.full((H, W), 255, np.uint8)
+    if box is not None:
+        x, y, w, h = box
+        mx, my = int(w * 0.35), int(h * 0.25)
+        mask[max(0, y - my):min(H, y + h + my), max(0, x - mx):min(W, x + w + mx)] = 0
+    p0 = cv2.goodFeaturesToTrack(g0, maxCorners=250, qualityLevel=0.01, minDistance=8, mask=mask, blockSize=7)
+    if p0 is None or len(p0) < 8: return 0.0, 0.0, 0
+    p1, st, _ = cv2.calcOpticalFlowPyrLK(g0, g1, p0, None, winSize=(21, 21), maxLevel=3)
+    if p1 is None: return 0.0, 0.0, 0
+    good = st.reshape(-1) == 1
+    a, b = p0.reshape(-1, 2)[good], p1.reshape(-1, 2)[good]
+    if len(a) < 8: return 0.0, 0.0, 0
+    m, inl = cv2.estimateAffinePartial2D(a, b, method=cv2.RANSAC, ransacReprojThreshold=2.0)
+    if inl is not None and int(inl.sum()) >= 8:
+        sel = inl.reshape(-1) == 1
+        a, b = a[sel], b[sel]
+    d = np.median(b - a, axis=0)
+    return float(d[0]), float(d[1]), int(len(a))
+
 def cmd_info(path):
     cap = open_video(path)
     out(dict(ok=True, **video_info(cap)))
@@ -179,18 +205,24 @@ def cmd_track(cfg_path):
     box0 = clamp_box((bx[0] * W, bx[1] * H, bx[2] * W, bx[3] * H), W, H)
     fol = Follower(small, box0)
     record(fi, small, fol.box, "init", 1.0)
+    gInit = gray_of(small); gPrev = gInit
     for idx in range(fi + 1, f1 + 1):
         ok, fr = cap.read()
         if not ok: break
         small, _ = resize_max(fr, max_side)
+        g = gray_of(small)
+        dx, dy, npt = gmotion(gPrev, g, fol.box)
         b, st, sc = fol.step(small)
         record(idx, small, b, st, sc)
+        res[idx]["gx"], res[idx]["gy"], res[idx]["gn"] = dx / W, dy / H, npt
+        gPrev = g
     # ---- للخلف (لو المربع انرسم بنص الكليب) — بدفعات عشان ما نعبّي الذاكرة
     if fi > f0:
         seek(cap, fi)
         ok, fr = cap.read()
         small, _ = resize_max(fr, max_side)
         fol = Follower(small, box0)
+        gNext = gInit
         end = fi - 1
         CH = 120
         while end >= f0:
@@ -202,8 +234,13 @@ def cmd_track(cfg_path):
                 if not ok: break
                 buf.append(resize_max(fr, max_side)[0])
             for k in range(len(buf) - 1, -1, -1):
+                g = gray_of(buf[k])
+                dx, dy, npt = gmotion(g, gNext, fol.box)
+                nx = res.get(start + k + 1)
+                if nx is not None: nx["gx"], nx["gy"], nx["gn"] = dx / W, dy / H, npt
                 b, st, sc = fol.step(buf[k])
                 record(start + k, buf[k], b, st, sc)
+                gNext = g
             end = start - 1
     frames = [res[k] for k in sorted(res.keys())]
     thumbs.sort(key=lambda o: o["t"])

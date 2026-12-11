@@ -261,8 +261,9 @@
         '<span>منطقة الثبات</span><input type="range" id="sn-dz" min="0" max="25" step="0.5"><span class="sn-v" id="sn-dzv"></span>' +
         '</div>' +
         '<div class="sn-row"><label>اتجاه اللحاق <select id="sn-axes"><option value="xy">أفقي وعمودي</option><option value="x">أفقي بس</option><option value="y">عمودي بس</option></select></label>' +
-        '<label>دقة الكيفريمات <select id="sn-tol"><option value="0.5">عالية</option><option value="1.5">متوسطة</option><option value="4">قليلة</option></select></label></div>' +
-        '<div class="sn-hint">النعومة: كل ما زادت، حركة الكاميرا بتصير أهدى وأبطأ. منطقة الثبات: الكادر ما بيتحرك إلا إذا طلع المذيع عن هالمسافة من النص (متل مصوّر حقيقي، مش لاحقه بكل حركة).</div>' +
+        '<label>الكيفريمات <select id="sn-tol"><option value="f1">كل فريم (الأنعم)</option><option value="f2">كل فريمين</option><option value="rdp">مبسّطة (أقل عدد)</option></select></label>' +
+        '<label>تثبيت اهتزاز الكاميرا <select id="sn-stab"><option value="0">بدون</option><option value="0.35">خفيف</option><option value="0.7">متوسط</option><option value="1.4">قوي</option></select></label></div>' +
+        '<div class="sn-hint">تثبيت الاهتزاز: بيلغي رجفة إيد المصوّر (الخلفية كلها بترجف)، لأن الزوم بيكبّر الرجفة. لو ظل في رجفة فوق وتحت، زيد الزوم الإضافي شوي (مثلاً 108%) عشان يصير في مساحة يتحرك فيها.</div><div class="sn-hint">النعومة: كل ما زادت، حركة الكاميرا بتصير أهدى وأبطأ. منطقة الثبات: الكادر ما بيتحرك إلا إذا طلع المذيع عن هالمسافة من النص (متل مصوّر حقيقي، مش لاحقه بكل حركة).</div>' +
         '<div class="sn-row muted" id="sn-stats"></div>' +
         '</div></div>' +
 
@@ -500,7 +501,7 @@
             zoom: Number($("sn-zoom").value) / 100,
             tx: Number($("sn-tx").value) / 100, ty: Number($("sn-ty").value) / 100,
             smooth: Number($("sn-smooth").value), dz: Number($("sn-dz").value) / 100,
-            axes: $("sn-axes").value, tol: Number($("sn-tol").value)
+            axes: $("sn-axes").value, tol: $("sn-tol").value, stab: Number($("sn-stab").value)
         };
     }
     function interpMissing(a, ok) {
@@ -567,11 +568,19 @@
         for (var k = 0; k < n; k++) keep[k] && out.push(k);
         return out;
     }
+    function lerpAt(ts, a, t) {
+        var lo = 0, hi = ts.length - 1;
+        if (t <= ts[0]) return a[0];
+        if (t >= ts[hi]) return a[hi];
+        while (hi - lo > 1) { var m = (lo + hi) >> 1; ts[m] <= t ? lo = m : hi = m; }
+        var f = (t - ts[lo]) / ((ts[hi] - ts[lo]) || 1);
+        return a[lo] + (a[hi] - a[lo]) * f;
+    }
     function recalc() {
         var tr = S.track, c = S.clip;
         var st = settings();
         ["zoom", "tx", "ty", "smooth", "dz"].forEach(function (k) { lsSet(k, $("sn-" + k).value); });
-        lsSet("axes", st.axes); lsSet("tol", st.tol);
+        lsSet("axes", st.axes); lsSet("tol2", st.tol); lsSet("stab", st.stab);
         $("sn-zoomv").textContent = Math.round(st.zoom * 100) + "%";
         $("sn-txv").textContent = Math.round(st.tx * 100) + "%";
         $("sn-tyv").textContent = Math.round(st.ty * 100) + "%";
@@ -585,6 +594,17 @@
         var ok = fr.map(function (f) { return f.st !== "lost"; });
         var u = median(interpMissing(fr.map(function (f) { return f.cx; }), ok), 2);
         var v = median(interpMissing(fr.map(function (f) { return f.cy; }), ok), 2);
+        // حركة الكاميرا: مجموع إزاحة الخلفية من فريم لفريم (نسبي من الميديا). الرجفة = الحركة ناقص نسختها الناعمة.
+        var jx = new Array(n), jy = new Array(n);
+        if (st.stab > 0) {
+            var dx = [], dy = [], ax = 0, ay = 0;
+            fr.forEach(function (f, i) { if (i) { ax += f.gx || 0; ay += f.gy || 0; } dx.push(ax); dy.push(ay); });
+            var gsx = gauss(dx, st.stab * tr.fps), gsy = gauss(dy, st.stab * tr.fps);
+            for (var q = 0; q < n; q++) { jx[q] = dx[q] - gsx[q]; jy[q] = dy[q] - gsy[q]; }
+        } else for (var q2 = 0; q2 < n; q2++) jx[q2] = jy[q2] = 0;
+        // مكان المذيع بعد شيل الرجفة (هيك اللحاق ما بيتبع رجفة الكاميرا)
+        u = u.map(function (x, i) { return x - jx[i]; });
+        v = v.map(function (y, i) { return y - jy[i]; });
         var xmin = W - s * w / 2, xmax = s * w / 2, ymin = H - s * h / 2, ymax = s * h / 2;
         function clx(x) { return xmin > xmax ? W / 2 : Math.min(xmax, Math.max(xmin, x)); }
         function cly(y) { return ymin > ymax ? H / 2 : Math.min(ymax, Math.max(ymin, y)); }
@@ -593,15 +613,36 @@
         // القص قبل الثبات: لو المذيع وصل لطرف الفيديو، الكاميرا بتوقف عند الطرف بدل ما تطلع سواد
         px = px.map(clx); pyv = pyv.map(cly);
         var sig = st.smooth * tr.fps;
-        px = gauss(deadZone(px, st.dz * W), sig).map(clx);
-        pyv = gauss(deadZone(pyv, st.dz * H), sig).map(cly);
-        if (st.axes === "x") { var my = pyv.reduce(function (a, b) { return a + b; }, 0) / n; pyv = pyv.map(function () { return cly(my); }); }
-        if (st.axes === "y") { var mx = px.reduce(function (a, b) { return a + b; }, 0) / n; px = px.map(function () { return clx(mx); }); }
+        px = gauss(deadZone(px, st.dz * W), sig);
+        pyv = gauss(deadZone(pyv, st.dz * H), sig);
+        if (st.axes === "x") { var my = pyv.reduce(function (a, b) { return a + b; }, 0) / n; pyv = pyv.map(function () { return my; }); }
+        if (st.axes === "y") { var mx = px.reduce(function (a, b) { return a + b; }, 0) / n; px = px.map(function () { return mx; }); }
+        // نرجّع عكس الرجفة على الكليب كله (الخلفية والمذيع) — هاد هو التثبيت.
+        // منحجز هامش قد أكبر رجفة عن الأطراف، وإلا لما يكون الكادر لازق بالطرف ما بيضل مكان يثبّت فيه.
+        var ax2 = 0, ay2 = 0;
+        for (var r = 0; r < n; r++) { ax2 = Math.max(ax2, Math.abs(s * w * jx[r])); ay2 = Math.max(ay2, Math.abs(s * h * jy[r])); }
+        function inset(a, lo, hi, m) { m = Math.min(m, Math.max(0, (hi - lo) / 2)); return lo > hi ? a : a.map(function (x) { return Math.min(hi - m, Math.max(lo + m, x)); }); }
+        px = inset(px, xmin, xmax, ax2); pyv = inset(pyv, ymin, ymax, ay2);
+        px = px.map(function (x, i) { return clx(x - s * w * jx[i]); });
+        pyv = pyv.map(function (y, i) { return cly(y - s * h * jy[i]); });
         var ts = fr.map(function (f) { return f.t; });
-        var idx = simplify(ts, px, pyv, st.tol);
-        S.calc = { s: s, w: w, h: h, W: W, H: H, px: px, py: pyv, ts: ts, keys: idx.map(function (i) { return [ts[i], px[i] / W, pyv[i] / H]; }) };
+        var keys;
+        if (st.tol === "rdp") {
+            keys = simplify(ts, px, pyv, 1.0).map(function (i) { return [ts[i], px[i] / W, pyv[i] / H]; });
+        } else {
+            // كيفريم على كل فريم من فريمات السيكونس بالضبط (مش فريمات الفيديو) — مسافات متساوية بتعطي حركة ناعمة بدون تقطيع
+            var step = (st.tol === "f2" ? 2 : 1) / (c.fps || tr.fps);
+            keys = [];
+            for (var tt = ts[0]; tt <= ts[n - 1] + 1e-6; tt += step) keys.push([tt, lerpAt(ts, px, tt) / W, lerpAt(ts, pyv, tt) / H]);
+            var lastK = keys[keys.length - 1];
+            if (!lastK || lastK[0] < ts[n - 1] - 1e-6) keys.push([ts[n - 1], px[n - 1] / W, pyv[n - 1] / H]);
+        }
+        S.calc = { s: s, w: w, h: h, W: W, H: H, px: px, py: pyv, ts: ts, keys: keys };
         var lost = ok.filter(function (x) { return !x; }).length;
-        $("sn-stats").textContent = "Scale " + (s * 100).toFixed(1) + "% — " + S.calc.keys.length + " كيفريم" + (lost ? " — " + lost + " فريم مقدّر" : "");
+        var stabNote = st.stab > 0 && ay2 > 1 && (ymax - ymin) < 2 * ay2 ? " — الرجفة العمودية ما بتنشال على هالزوم: زيد الزوم الإضافي لـ 108% تقريباً" : "";
+        stabNote += st.stab > 0 && ax2 > 1 && (xmax - xmin) < 2 * ax2 ? " — الرجفة الأفقية ما بتنشال على هالزوم: زيد الزوم الإضافي" : "";
+        var fpsNote = c.fps && Math.abs(c.fps - tr.fps) > 0.05 ? " — الفيديو " + tr.fps.toFixed(2) + " فريم/ث والسيكونس " + c.fps.toFixed(2) : "";
+        $("sn-stats").textContent = "Scale " + (s * 100).toFixed(1) + "% — " + S.calc.keys.length + " كيفريم" + (lost ? " — " + lost + " فريم مقدّر" : "") + fpsNote + stabNote;
         drawPreview();
     }
 
@@ -701,9 +742,9 @@
         bindDraw(); drawFrame();
         $("sn-zoom").value = ls("zoom", "100"); $("sn-tx").value = ls("tx", "50"); $("sn-ty").value = ls("ty", "50");
         $("sn-smooth").value = ls("smooth", "0.6"); $("sn-dz").value = ls("dz", "4");
-        $("sn-axes").value = ls("axes", "xy"); $("sn-tol").value = ls("tol", "1.5"); $("sn-q").value = ls("q", "640");
+        $("sn-axes").value = ls("axes", "xy"); $("sn-tol").value = ls("tol2", "f1"); $("sn-stab").value = ls("stab", "0.7"); $("sn-q").value = ls("q", "640");
         ["sn-zoom", "sn-tx", "sn-ty", "sn-smooth", "sn-dz"].forEach(function (id) { $(id).addEventListener("input", recalc); });
-        ["sn-axes", "sn-tol"].forEach(function (id) { $(id).addEventListener("change", recalc); });
+        ["sn-axes", "sn-tol", "sn-stab"].forEach(function (id) { $(id).addEventListener("change", recalc); });
         $("sn-q").addEventListener("change", function () { lsSet("q", this.value); });
         $("sn-read").onclick = function () { readClip().catch(function (e) { clipMsg("خطأ: " + (e && e.message || e), "e"); }); };
         $("sn-install").onclick = install;
