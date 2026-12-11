@@ -211,10 +211,73 @@
             var w1 = knownSpeaker(s);
             return w1 ? { who: w1, rest: "" } : null;
         }
+        // ===== اسم بين قوسين بعد التوقيت «[00:00 - 00:11] (بنيامين نتنياهو)» = مين بيحكي بهالمقطع (مش من الكلام) =====
+        // وإذا فيه أكتر من اسم «(ينون ماغال وبنيامين نتنياهو)»: كل سطر أصلي «ינון מגל: …» بيحدد مين بيحكي الجملة اللي بعده
+        function splitNames(s) {
+            var out0 = [];
+            String(s).split(/\s*(?:[،,&+\/]|\band\b)\s*/i).forEach(function (x) {
+                x = x.trim(); if (!x) return;
+                var re = /\s+و\s*(?=[ء-ي])/g, mw, done = false;
+                while (!done && (mw = re.exec(x))) {
+                    var a = x.slice(0, mw.index).trim(), b = x.slice(re.lastIndex).trim();
+                    if (knownSpeaker(b) || a.split(/\s+/).length >= 2 && b.split(/\s+/).length >= 2) { out0.push(a, b); done = true; }
+                }
+                done || out0.push(x);
+            });
+            return out0;
+        }
+        function parenSpeakers(s) {
+            var pm = /^[\s\]\)]*[\(\[]\s*([^()\[\]]{2,90}?)\s*[\)\]]\s*$/.exec(s);
+            if (!pm || !arabicPart(pm[1]) || NON_AR_ARABIC_SCRIPT.test(pm[1])) return null;
+            var nm = splitNames(pm[1]);
+            if (!nm.length || nm.length > 4 || nm.some(function (x) { return x.split(/\s+/).length > 4; })) return null;
+            if (nm.length === 1 && !knownSpeaker(nm[0]) && nm[0].split(/\s+/).length < 2) return null; // «(يضحك)» مش اسم
+            return nm.map(function (x) { return knownSpeaker(x) || x; });
+        }
+        // هيكل الحروف الساكنة (عبري/لاتيني/عربي) حتى نطابق «נתניהו:» مع «بنيامين نتنياهو»
+        var HEB = { "ב": "ب", "ג": "G", "ד": "د", "ז": "ز", "ח": "ح", "ט": "ت", "כ": "G", "ך": "G", "ל": "ل", "מ": "م", "ם": "م", "נ": "ن", "ן": "ن", "ס": "س", "פ": "ف", "ף": "ف", "צ": "ص", "ץ": "ص", "ק": "G", "ר": "ر", "ש": "ش", "ת": "ت" };
+        var LAT = { b: "ب", p: "ب", t: "ت", d: "د", g: "G", k: "G", q: "G", c: "G", j: "G", f: "ف", v: "ف", l: "ل", m: "م", n: "ن", r: "ر", s: "س", z: "ز", x: "Gس" };
+        function skel(w) {
+            w = String(w).toLowerCase().replace(/sh|ch/g, "ش").replace(/th/g, "ت").replace(/kh/g, "ح");
+            var o = "";
+            for (var ci = 0; ci < w.length; ci++) {
+                var c = w[ci];
+                if (HEB[c]) o += HEB[c];
+                else if (LAT[c]) o += LAT[c];
+                else if (/[جغقك]/.test(c)) o += "G";
+                else if (c === "ط") o += "ت";
+                else if (/[بتثحخدذرزسشصضظعفلمن]/.test(c)) o += c;
+                else if (c === "ش") o += c;
+            }
+            return o;
+        }
+        function lcs(a, b) {
+            var p0 = [], k1, k2;
+            for (k2 = 0; k2 <= b.length; k2++) p0.push(0);
+            for (k1 = 1; k1 <= a.length; k1++) { var p1 = [0]; for (k2 = 1; k2 <= b.length; k2++) p1.push(a[k1 - 1] === b[k2 - 1] ? p0[k2 - 1] + 1 : Math.max(p0[k2], p1[k2 - 1])); p0 = p1; }
+            return p0[b.length];
+        }
+        function nameScore(pre, nm) {
+            var best = 0;
+            String(pre).split(/\s+/).forEach(function (a) {
+                a = skel(a); if (a.length < 2) return;
+                String(nm).split(/\s+/).forEach(function (b) { b = skel(b); b.length >= 2 && (best = Math.max(best, lcs(a, b) / Math.max(a.length, b.length))); });
+            });
+            return best;
+        }
         function parseCues(bl) {
-            var cur = null, spk = "", spkRange = false;
+            var cur = null, spk = "", spkRange = false, multi = null, preMap = {}, preOrder = [];
             var close = function () { if (cur) { var pts = cur.text.map(function (x) { return String(x).replace(/\s+/g, " ").trim(); }).filter(Boolean); pts.length > 1 && (cur.parts = pts); cur.text = cur.text.join(" ").replace(/\s+/g, " ").trim(); cur.orig ? cur.orig = cur.orig.join(" ").replace(/\s+/g, " ").trim() : delete cur.orig; if (cur.text) out.lines.push(cur); } cur = null; };
-            var open = function (st, en) { close(); cur = { start: st, text: [] }; if (en != null) cur.end = en; if (spk) cur.spk = spk; };
+            var open = function (st, en, sub) { var root = sub && cur ? cur.rg || cur : null; close(); cur = { start: st, text: [] }; if (en != null) cur.end = en; if (spk) cur.spk = spk; if (root) { cur.rg = root; (root.kids = root.kids || []).push(cur); } };
+            // مين من أسماء المقطع صاحب البادئة «ינון מגל:» — أقرب اسم بالحروف، وإذا ما بان: بترتيب ظهورهم
+            var whoPre = function (pre) {
+                var key = pre.replace(/\s+/g, " ").trim();
+                if (preMap[key]) return preMap[key];
+                var best = null, bs = 0;
+                multi.forEach(function (nm) { var sc = nameScore(key, nm); sc > bs && (bs = sc, best = nm); });
+                if (bs < 0.5) { preOrder.indexOf(key) < 0 && preOrder.push(key); best = multi[Math.min(multi.length - 1, preOrder.indexOf(key))]; }
+                return preMap[key] = best;
+            };
             for (var bi = 0; bi < bl.length; bi++) {
                 var ln = normDigits(bl[bi] || "").trim();
                 if (!ln || SKIP.test(ln)) continue;
@@ -240,14 +303,31 @@
                         // «— المحاور» بعد المدى لهاد المقطع بس؛ المقطع اللي بعده بلا اسم = رجع للضيف
                         var rsp = "";
                         if (sm && arabicPart(sm[1]) && sm[1].trim().split(/\s+/).length <= 4) { rsp = knownSpeaker(sm[1]) || sm[1].trim(); pieces[pi + 1].txt = ""; }
-                        spkRange && (spk = ""), spkRange = !!rsp, rsp && (spk = rsp);
+                        spkRange && (spk = ""), spkRange = !!rsp, rsp && (spk = rsp), multi = null, preMap = {}, preOrder = [];
                         open(pc.st, pc.en);
                         continue;
                     }
                     var tx = String(pc.txt || "").replace(/^[\s:：\-–—|]+/, "").trim();
                     if (!tx || isLangLine(tx)) continue;
+                    // «(الاسم)» أول شي بعد التوقيت = المتحدث بهالمقطع
+                    if (cur && cur.start != null && !cur.text.length && !cur.orig) {
+                        var ps = parenSpeakers(tx);
+                        if (ps) {
+                            var gN = ps.filter(function (x) { return out.guestName && normName(x) === normName(out.guestName); })[0];
+                            spk = gN || ps[0], spkRange = true, cur.spk = spk, multi = ps.length > 1 ? ps : null, preMap = {}, preOrder = [];
+                            continue;
+                        }
+                    }
+                    // مقطع فيه أكتر من متحدث: «ינון מגל: …» بالسطر الأصلي ← الجمل اللي بعده إله
+                    var pf = multi && !arabicPart(tx) && /^([^:：]{2,30})[:：]\s*(.*)$/.exec(tx);
+                    if (pf && pf[1].trim().split(/\s+/).length <= 3) {
+                        spk = whoPre(pf[1]);
+                        if (cur) { if (cur.text.length) open(null, null, !0); cur.spk = spk; }
+                        tx = pf[2] || "";
+                        if (!tx) continue;
+                    }
                     var sp = speakerOf(tx);
-                    if (sp) { spk = sp.who, spkRange = false; if (cur) { if (cur.text.length) open(null); cur.spk = spk; } tx = sp.rest; if (!tx) continue; }
+                    if (sp) { spk = sp.who, spkRange = false; if (cur) { if (cur.text.length) open(null, null, !0); cur.spk = spk; } tx = sp.rest; if (!tx) continue; }
                     // سطر فيه حرف فارسي/أردو (ک ی پ چ گ…) = سطر اللغة الأصلية كامل — كلماته متل العربي فما منقسمه
                     // سطر اللغة الأصلية ما بيدخل بالنص العربي، بس منحفظه (orig) لنطابق الجملة مع كلام الضيف الفعلي
                     var keepOrig = function () { cur && !isLangLine(tx) && (cur.orig = cur.orig || []).push(tx); };
@@ -260,6 +340,17 @@
                 }
             }
             close();
+            // جمل انقسمت جوّا مقطع واحد (كل متحدث جملته): منوزّع وقت المقطع عليهم حسب طول الكلام (المطابقة مع الصوت بتضبطه بعدين)
+            out.lines.forEach(function (r0) {
+                if (!r0.kids) return;
+                var grp = [r0].concat(r0.kids.filter(function (k0) { return out.lines.indexOf(k0) >= 0; }));
+                if (r0.start != null && r0.end != null && grp.length > 1) {
+                    var tot = 0, acc = 0, dur = r0.end - r0.start;
+                    grp.forEach(function (x) { tot += x.text.replace(/\s+/g, "").length || 1; });
+                    grp.forEach(function (x) { var c0 = x.text.replace(/\s+/g, "").length || 1; x.start = r0.start + dur * acc / tot; acc += c0; x.end = r0.start + dur * acc / tot; });
+                }
+            });
+            out.lines.forEach(function (x) { delete x.rg; delete x.kids; });
             // جملة بدون وقت (بعد «الاسم:» بنص جملة) بتاخد وقت اللي قبلها كبداية مؤقتة
             for (var q = 0; q < out.lines.length; q++) if (out.lines[q].start == null && q > 0) out.lines[q].start = out.lines[q - 1].end != null ? out.lines[q - 1].end : out.lines[q - 1].start;
         }
