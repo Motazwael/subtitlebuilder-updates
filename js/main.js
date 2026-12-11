@@ -9398,7 +9398,7 @@
     try {
         if (!document.getElementById("brand-logo")) return; // مش نسخة كيمو
         var h1 = document.querySelector("header h1");
-        if (h1) h1.textContent = "منشئ الخام";
+        if (h1) h1.textContent = "غرفة الأخبار الرقمية DNR";
         // شرائح "الصوت / المطابقة / الموقرتات" مالها داعي بنسخة كيمو (خام بس) — نشيلها
         // بهاد النسخة تحديداً وما منأثر على النسخة الرسمية (reel/quote) يلي لسا محتاجتها.
         var chips = document.getElementById("chips");
@@ -9443,6 +9443,14 @@
         if (!p) return;
         p.childNodes.forEach(function (node) {
             if (node.nodeType === 3) node.textContent = node.textContent.replace(/\s*[·•]?\s*(ELBANA|KEMOO)\s*/gi, " ").replace(/\s+/g, " ").trim() + " ";
+        });
+        // «(الخام فقط)» جنب الاسم انشالت — سواء كانت نص عادي أو بعنصر لحالها
+        var walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT, null, false), tn, hit = [];
+        while ((tn = walk.nextNode())) /الخام\s*فقط|Raw\s*only/i.test(tn.textContent) && hit.push(tn);
+        hit.forEach(function (n) {
+            n.textContent = n.textContent.replace(/[\s·•\-–—|]*[(（]?\s*(?:الخام\s*فقط|Raw\s*only)\s*[)）]?/gi, "").replace(/\s+$/, " ");
+            var el = n.parentNode;
+            while (el && el !== p && !el.textContent.trim()) { var up = el.parentNode; el.remove(); el = up; }
         });
     } catch (e) {}
 }();
