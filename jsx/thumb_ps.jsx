@@ -5,12 +5,14 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=17
+// SB_THUMB_V=18
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
   var P = null, log = [], resFile = null, doc = null, GUIDES = null;
+  var SQ_RESTORE = null;
   function done(o) {
+    try { if (SQ_RESTORE) SQ_RESTORE(); } catch (eR) {}
     o.log = log;
     if (GUIDES) o.guides = GUIDES;
     if (resFile) { resFile.encoding = 'UTF-8'; resFile.open('w'); resFile.write(json(o)); resFile.close(); }
@@ -218,6 +220,9 @@
     resFile = new File(P.result);
     app.displayDialogs = DialogModes.NO;
     var prevUnits = app.preferences.rulerUnits; app.preferences.rulerUnits = Units.PIXELS;
+    // «Smart Quotes» بالفوتوشوب بيقلب " لـ « » مع النص العربي — منطفيها وقت الكتابة ومنرجّعها زي ما كانت بالآخر
+    var prevSQ = null; try { prevSQ = app.preferences.smartQuotes; app.preferences.smartQuotes = false; } catch (eSQ) {}
+    SQ_RESTORE = function () { try { if (prevSQ !== null) app.preferences.smartQuotes = prevSQ; } catch (eSQ2) {} };
     // حفظ JPG من ملف التعديل اليدوي المفتوح بالفوتوشوب (بدون ما نسكّره)
     if (P.exportOpen) {
       var ed = null, en;
@@ -317,6 +322,8 @@
     if (gBlue) gBlue.visible = !P.now;
     if (gRed) gRed.visible = !!P.now;
     var lines = P.lines || [], n = lines.length;
+    // علامات التنصيص دايماً "…" (« » “ ” „ ‟ ‘ ’ ← ")
+    for (var qi = 0; qi < n; qi++) lines[qi] = String(lines[qi]).replace(/[\u00AB\u00BB\u201C\u201D\u201E\u201F\u2033\uFF02\u301D\u301E]/g, '"').replace(/\u2018([^\u2018\u2019\n]+)\u2019/g, '"$1"');
     if (!n) throw new Error('العنوان فاضي');
     if (n > 3) throw new Error('العنوان طويل (' + n + ' أسطر) — القالب بيستوعب لحد ٣');
     // القالب فيه مجموعتين بس (2 LINE و 3 LINE): سطر واحد بينقسم لسطرين متوازنين

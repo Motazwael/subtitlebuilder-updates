@@ -297,3 +297,5 @@ html.sb-modal-open, html.sb-modal-open body { overflow:hidden !important; }
 
 /* زر «المحركات» جنب ⚙️ عاليسار (بنسخة كيمو العنوان بالنص وكان يطلع فوقه) */
 header #eng-open { margin-inline-start:auto; }
+/* أسهم تحريك صورة الثمبنيل: دواير والسهم بالنص تماماً */
+#th-up, #th-dn, #th-lt, #th-rt, #th-ctr { display:inline-flex; align-items:center; justify-content:center; padding:0; width:100%; aspect-ratio:1/1; line-height:1; text-align:center; font-size:15px; }
