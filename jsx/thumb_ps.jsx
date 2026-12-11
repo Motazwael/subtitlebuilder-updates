@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=21
+// SB_THUMB_V=22
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -495,8 +495,8 @@
         var needInv = fin[si] === 'c' ? !baseLight : baseLight;
         if (!needInv) continue;
         var b2 = bnd(strips[si]);
-        var top = si === 0 ? b2.t - 80 : (bnd(strips[si - 1]).b + b2.t) / 2;
-        var bot = si >= fin.length - 1 ? b2.b + 80 : (b2.b + bnd(strips[si + 1]).t) / 2;
+        // حزمة السطر = حدود شريطه هو بس (النص جوّاه) — ما بتعتمد على الشرائط اللي حواليه
+        var top = b2.t - 6, bot = b2.b + 6;
         var L3 = b2.l - 400, R3 = b2.r + 400;
         doc.selection.select([[L3, top], [R3, top], [R3, bot], [L3, bot]], bandSel ? SelectionType.EXTEND : SelectionType.REPLACE);
         bandSel = true;
@@ -507,11 +507,20 @@
       var mk2 = new ActionDescriptor(), rm2 = new ActionReference(); rm2.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID('Msk '));
       mk2.putClass(cTID('Nw  '), cTID('Chnl')); mk2.putReference(cTID('At  '), rm2); mk2.putEnumerated(cTID('Usng'), cTID('UsrM'), cTID(bandSel ? 'RvlS' : 'HdAl'));
       executeAction(cTID('Mk  '), mk2, DialogModes.NO);
+      // تحقق: الماسك الجديد كتحديد ← حدوده بالسجل
+      try {
+        var dq = new ActionDescriptor(), rq = new ActionReference(), rq2 = new ActionReference();
+        rq.putProperty(cTID('Chnl'), cTID('fsel')); dq.putReference(cTID('null'), rq);
+        rq2.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID('Msk ')); dq.putReference(cTID('T   '), rq2);
+        executeAction(cTID('setd'), dq, DialogModes.NO);
+        var mb = doc.selection.bounds; out.push('mask y ' + Math.round(px(mb[1])) + '-' + Math.round(px(mb[3])));
+      } catch (eQ) { out.push(bandSel ? 'mask check: ' + eQ : 'mask: none'); }
       try { doc.selection.deselect(); } catch (eD2) {}
+      for (si = 0; si < fin.length; si++) { var bq = bnd(strips[si]); out.push('S' + (si + 1) + ' y ' + Math.round(bq.t) + '-' + Math.round(bq.b)); }
       for (si = 0; si < fin.length; si++) out.push('text ' + (si + 1) + ' ' + fin[si] + ((fin[si] === 'c' ? !baseLight : baseLight) ? ' inverted' : ' plain'));
       return out.join(', ');
     };
-    if (P.colors && P.colors.length) { try { log.push(stripColors()); } catch (eSC) { log.push('colors err ' + eSC); } }
+    if (P.colors && P.colors.length) { try { log.push('colors: ' + stripColors()); } catch (eSC) { log.push('colors err ' + eSC + (eSC.line ? ' @' + eSC.line : '')); } }
     // القطع الخضرا: أدوات قياس بس — بتنخفى قبل التصدير
     for (i = 0; i < greens.length; i++) greens[i].visible = false;
     // ===== تصدير JPG للستوري بس (بدون PSD) =====
