@@ -10188,7 +10188,7 @@
 // ملفات جديدة زي js/net.js (نفس مشكلة سكربت الفوتوشوب، شوف thumbEnsure). فهون main.js بينزّل ملفات «شبكات»
 // بنفسه إذا ناقصة أو أقدم من المطلوب (SB_NET_V)، وبعدين بيشغّلها.
 ! function() {
-    var NEED = 1, FILES = ["js/net.js", "jsx/net.jsx", "js/sbtrack.py"];
+    var NEED = 2, FILES = ["js/net.js", "jsx/net.jsx", "js/sbtrack.py"];
     function run(text) {
         var s = document.createElement("script");
         text ? s.textContent = text : s.src = "js/net.js";

@@ -69,7 +69,8 @@ function _snFind(seq, ref) {
 }
 function _snTime(sec) { var t = new Time(); t.seconds = sec; return t; }
 
-function sbn_clipInfo() {
+function sbn_clipInfo(spec) {
+  var any = !!(spec && spec.any);
   try {
     var seq = app.project.activeSequence;
     if (!seq) return _snJson({ ok: false, error: '\u0645\u0627 \u0641\u064a \u0633\u064a\u0643\u0648\u0646\u0633 \u0645\u0641\u062a\u0648\u062d.' });
@@ -81,15 +82,15 @@ function sbn_clipInfo() {
         var tr = seq.videoTracks[t];
         for (c = 0; c < tr.clips.numItems; c++) {
           var x = tr.clips[c];
-          if (Math.abs(x.start.seconds - sel[s].start.seconds) < 0.001 && String(x.name) === String(sel[s].name) && x.projectItem) { ti = x; trackIdx = t; break; }
+          if (Math.abs(x.start.seconds - sel[s].start.seconds) < 0.001 && String(x.name) === String(sel[s].name) && (x.projectItem || any)) { ti = x; trackIdx = t; break; }
         }
       }
     }
     if (!ti) return _snJson({ ok: false, error: '\u062d\u062f\u062f \u0643\u0644\u064a\u0628 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0639\u0644\u0649 \u0627\u0644\u062a\u0627\u064a\u0645 \u0644\u0627\u064a\u0646 (\u0643\u0644\u064a\u0643 \u0648\u0627\u062d\u062f \u0639\u0644\u064a\u0647) \u0648\u0628\u0639\u062f\u064a\u0646 \u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631.' });
     var item = ti.projectItem, path = '';
     try { path = String(item.getMediaPath() || ''); } catch (ep) {}
-    if (!path) return _snJson({ ok: false, error: '\u0627\u0644\u0643\u0644\u064a\u0628 \u0627\u0644\u0645\u062d\u062f\u062f \u0645\u0627 \u0625\u0644\u0647 \u0645\u0644\u0641 \u0645\u064a\u062f\u064a\u0627 (\u064a\u0645\u0643\u0646 \u0646\u0650\u0633\u062a \u0623\u0648 \u0645\u0648\u0642\u0631\u062a). \u062d\u062f\u062f \u0643\u0644\u064a\u0628 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0646\u0641\u0633\u0647.' });
-    var sz = _snMediaSize(item), zero = _snZero(seq);
+    if (!path && !any) return _snJson({ ok: false, error: '\u0627\u0644\u0643\u0644\u064a\u0628 \u0627\u0644\u0645\u062d\u062f\u062f \u0645\u0627 \u0625\u0644\u0647 \u0645\u0644\u0641 \u0645\u064a\u062f\u064a\u0627 (\u064a\u0645\u0643\u0646 \u0646\u0650\u0633\u062a \u0623\u0648 \u0645\u0648\u0642\u0631\u062a). \u062d\u062f\u062f \u0643\u0644\u064a\u0628 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0646\u0641\u0633\u0647.' });
+    var sz = item ? _snMediaSize(item) : [0, 0], zero = _snZero(seq);
     var speed = 1; try { speed = Number(ti.getSpeed()); } catch (es) {}
     var rev = false; try { rev = !!ti.isSpeedReversed(); } catch (er) {}
     var mo = _snMotion(ti), pos = null, scl = null, keyed = false;
@@ -126,7 +127,7 @@ function sbn_apply(spec) {
     var up = _snParam(mo, ['Uniform Scale', '\u062a\u062d\u062c\u064a\u0645 \u0645\u0646\u062a\u0638\u0645'], 3);
     var W = Number(seq.frameSizeHorizontal), H = Number(seq.frameSizeVertical);
     function val(x, y) { return spec.posPixels ? [x * W, y * H] : [x, y]; }
-    try { if (up) up.setValue(true, true); } catch (eu) {}
+    try { if (up && !spec.keepScale) up.setValue(true, true); } catch (eu) {}
     if (spec.scale != null) { try { sp.setTimeVarying(false); } catch (e0) {} sp.setValue(Number(spec.scale), true); }
     // \u0646\u0645\u0633\u062d \u0623\u064a \u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a Position \u0642\u062f\u064a\u0645\u0629 \u0648\u0646\u0628\u062f\u0623 \u0645\u0646 \u062c\u062f\u064a\u062f
     try { pp.setTimeVarying(false); } catch (e1) {}

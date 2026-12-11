@@ -5,6 +5,7 @@
 #   python sbtrack.py info  <video>
 #   python sbtrack.py frame <video> <sec> <out.jpg> [maxSide]
 #   python sbtrack.py track <config.json>
+#   python sbtrack.py point <config.json>   (تراك عنصر بالفيديوغراف)
 # كل الإحداثيات بالمخرجات نسبية (0..1) من عرض/ارتفاع الفيديو كما يظهر (بعد التدوير).
 import sys, os, json, math
 
@@ -429,12 +430,168 @@ def cmd_track(cfg_path):
          "skipped": sum(1 for x in shot_info if x["mode"] == "skip"),
          "lost": sum(1 for f in frames if f["st"] == "lost")})
 
+# ===================================================================== تراك نقطة (تبويب الفيديوغراف)
+# عنصر (كلمة/أيقونة) بيمشي مع شي بالفيديو متل Track بالأفتر: Optical Flow لنقاط جوّا المربع (دقة أجزاء البكسل)
+# + تصحيح خفيف من صورة الشي الأصلية حتى ما ينجرف + إعادة التقاط لما يضيع. النعومة بتنعمل باللوحة.
+def _subpix_peak(res, loc):
+    x, y = loc
+    dx = dy = 0.0
+    if 0 < x < res.shape[1] - 1:
+        a, b, c = res[y, x - 1], res[y, x], res[y, x + 1]; den = a - 2 * b + c
+        if abs(den) > 1e-9: dx = 0.5 * (a - c) / den
+    if 0 < y < res.shape[0] - 1:
+        a, b, c = res[y - 1, x], res[y, x], res[y + 1, x]; den = a - 2 * b + c
+        if abs(den) > 1e-9: dy = 0.5 * (a - c) / den
+    return x + max(-1, min(1, dx)), y + max(-1, min(1, dy))
+
+class PointTracker(object):
+    def __init__(self, g, cx, cy, w, h):
+        self.H, self.W = g.shape[:2]
+        self.w, self.h = max(12.0, w), max(12.0, h)
+        self.cx, self.cy = cx, cy
+        self.tpl0 = self._patch(g)
+        self.tplB = self.tpl0
+        self.good = 0
+
+    def _patch(self, g):
+        x0 = int(round(self.cx - self.w / 2)); y0 = int(round(self.cy - self.h / 2))
+        x0 = max(0, min(self.W - int(self.w), x0)); y0 = max(0, min(self.H - int(self.h), y0))
+        return g[y0:y0 + int(self.h), x0:x0 + int(self.w)].copy()
+
+    def _match(self, g, r):
+        best = (-1.0, None)
+        for tpl in (self.tplB, self.tpl0):
+            # القالب بحجم الشي الحالي (لو قرّب أو بعّد)
+            if abs(self.w / tpl.shape[1] - 1) > 0.03 or abs(self.h / tpl.shape[0] - 1) > 0.03:
+                tpl = cv2.resize(tpl, (max(8, int(round(self.w))), max(8, int(round(self.h)))), interpolation=cv2.INTER_LINEAR)
+            th, tw = tpl.shape[:2]
+            sx0 = int(max(0, self.cx - tw / 2.0 - r)); sx1 = int(min(self.W, self.cx + tw / 2.0 + r))
+            sy0 = int(max(0, self.cy - th / 2.0 - r)); sy1 = int(min(self.H, self.cy + th / 2.0 + r))
+            reg = g[sy0:sy1, sx0:sx1]
+            if reg.shape[0] <= th or reg.shape[1] <= tw: continue
+            res = cv2.matchTemplate(reg, tpl, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, loc = cv2.minMaxLoc(res)
+            if mx > best[0]:
+                px, py = _subpix_peak(res, loc)
+                best = (float(mx), (sx0 + px + tw / 2.0, sy0 + py + th / 2.0))
+        return best
+
+    def step(self, g0, g1):
+        x0 = int(max(0, self.cx - self.w / 2)); x1 = int(min(self.W, self.cx + self.w / 2))
+        y0 = int(max(0, self.cy - self.h / 2)); y1 = int(min(self.H, self.cy + self.h / 2))
+        n = 0
+        if x1 - x0 >= 8 and y1 - y0 >= 8:
+            mask = np.zeros_like(g0); mask[y0:y1, x0:x1] = 255
+            p0 = cv2.goodFeaturesToTrack(g0, maxCorners=120, qualityLevel=0.005, minDistance=3, mask=mask, blockSize=5)
+            if p0 is None or len(p0) < 8:
+                xs = np.linspace(x0 + 2, x1 - 3, 6); ys = np.linspace(y0 + 2, y1 - 3, 6)
+                grid = np.array([[[x, y]] for y in ys for x in xs], np.float32)
+                p0 = grid if p0 is None else np.vstack([p0.astype(np.float32), grid])
+            p0 = p0.astype(np.float32)
+            lk = dict(winSize=(21, 21), maxLevel=3, criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01))
+            p1, s1, _ = cv2.calcOpticalFlowPyrLK(g0, g1, p0, None, **lk)
+            if p1 is not None:
+                pb, s2, _ = cv2.calcOpticalFlowPyrLK(g1, g0, p1, None, **lk)
+                fb = np.linalg.norm((pb - p0).reshape(-1, 2), axis=1)
+                ok = (s1.reshape(-1) == 1) & (s2.reshape(-1) == 1) & (fb < 0.8)
+                A = p0.reshape(-1, 2)[ok]; B = p1.reshape(-1, 2)[ok]
+                n = len(A)
+                done = False
+                if n >= 8:
+                    # حركة الشي كاملة (إزاحة + تكبير + دوران) ومنطبقها على مركزه — أدق من متوسط إزاحة النقاط لما الشي يقرّب أو يلف
+                    M, inl = cv2.estimateAffinePartial2D(A, B, method=cv2.RANSAC, ransacReprojThreshold=1.0, maxIters=500, confidence=0.995)
+                    if M is not None and inl is not None and int(inl.sum()) >= 6:
+                        s = math.hypot(M[0, 0], M[1, 0])
+                        if 0.9 < s < 1.1:
+                            nx = M[0, 0] * self.cx + M[0, 1] * self.cy + M[0, 2]
+                            ny = M[1, 0] * self.cx + M[1, 1] * self.cy + M[1, 2]
+                            self.cx, self.cy = float(nx), float(ny)
+                            self.w = min(self.W * 0.9, max(12.0, self.w * s)); self.h = min(self.H * 0.9, max(12.0, self.h * s))
+                            done = True
+                if n >= 5 and not done:
+                    d = B - A
+                    med = np.median(d, axis=0)
+                    dev = np.linalg.norm(d - med, axis=1)
+                    d = d[dev < max(1.0, 2.5 * np.median(dev) + 0.3)]
+                    if len(d) >= 4: med = d.mean(axis=0)
+                    self.cx += float(med[0]); self.cy += float(med[1])
+        r = max(self.w, self.h) * (0.35 if n >= 5 else 1.2)
+        sc, pk = self._match(g1, r)
+        if n >= 5:
+            st = "ok"
+            if pk is not None and sc > 0.75:
+                ex, ey = pk[0] - self.cx, pk[1] - self.cy
+                if math.hypot(ex, ey) < 0.25 * max(self.w, self.h):
+                    self.cx += 0.12 * ex; self.cy += 0.12 * ey
+            self.good += 1
+            if self.good % 12 == 0 and pk is not None and sc > 0.85: self.tplB = self._patch(g1)
+        elif pk is not None and sc > 0.6:
+            self.cx, self.cy = pk; st = "reacq"
+        else:
+            st = "lost"
+        self.cx = min(max(self.cx, 0.0), self.W - 1.0); self.cy = min(max(self.cy, 0.0), self.H - 1.0)
+        return st, sc
+
+def cmd_point(cfg_path):
+    cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
+    cap = open_video(cfg["video"])
+    info = video_info(cap)
+    fps = info["fps"]
+    last = info["frames"] - 1 if info["frames"] else 10 ** 9
+    f0 = max(0, int(math.floor(float(cfg["t0"]) * fps)))
+    f1 = min(last, int(math.ceil(float(cfg["t1"]) * fps)))
+    fi = min(max(int(round(float(cfg["tInit"]) * fps)), f0), f1)
+    W, H = info["w"], info["h"]
+    k = min(1.0, float(cfg.get("analysis", 1920)) / max(W, H))
+    def gray(fr):
+        g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
+        return cv2.resize(g, (int(round(W * k)), int(round(H * k))), interpolation=cv2.INTER_AREA) if k < 1 else g
+    bx, by, bw, bh = cfg["box"]
+    seek(cap, fi); ok, fr = cap.read()
+    if not ok: raise RuntimeError("تعذّر قراءة فريم البداية")
+    gI = gray(fr)
+    cx0, cy0 = (bx + bw / 2.0) * W * k, (by + bh / 2.0) * H * k
+    res = {fi: (cx0, cy0, "init", 1.0)}
+    total = max(1, f1 - f0)
+    done = [0]
+    def tick():
+        done[0] += 1
+        if done[0] % 5 == 0: progress(min(0.99, done[0] / float(total)))
+    # للأمام
+    tr = PointTracker(gI, cx0, cy0, bw * W * k, bh * H * k)
+    gp = gI
+    for idx in range(fi + 1, f1 + 1):
+        ok, fr = cap.read()
+        if not ok: break
+        g = gray(fr)
+        st, sc = tr.step(gp, g)
+        res[idx] = (tr.cx, tr.cy, st, sc); gp = g; tick()
+    # للورا: قطع من 60 فريم (منقراها لقدّام ومنتتبعها بالعكس)
+    tr = PointTracker(gI, cx0, cy0, bw * W * k, bh * H * k)
+    gp = gI; b = fi - 1
+    while b >= f0:
+        a = max(f0, b - 59)
+        seek(cap, a); chunk = []
+        for idx in range(a, b + 1):
+            ok, fr = cap.read()
+            if not ok: break
+            chunk.append(gray(fr))
+        for j in range(len(chunk) - 1, -1, -1):
+            st, sc = tr.step(gp, chunk[j])
+            res[a + j] = (tr.cx, tr.cy, st, sc); gp = chunk[j]; tick()
+        b = a - 1
+    frames = [{"t": i / fps, "x": round(float(res[i][0]) / k, 3), "y": round(float(res[i][1]) / k, 3), "st": res[i][2], "sc": round(float(res[i][3]), 3)} for i in sorted(res)]
+    progress(1.0)
+    json.dump({"ok": True, "fps": fps, "w": W, "h": H, "frames": frames}, open(cfg["out"], "w", encoding="utf-8"))
+    out({"ok": True, "out": cfg["out"], "count": len(frames), "lost": sum(1 for f in frames if f["st"] == "lost")})
+
 if __name__ == "__main__":
     try:
         c = sys.argv[1]
         if c == "info": cmd_info(sys.argv[2])
         elif c == "frame": cmd_frame(sys.argv[2], sys.argv[3], sys.argv[4], *(sys.argv[5:6]))
         elif c == "track": cmd_track(sys.argv[2])
+        elif c == "point": cmd_point(sys.argv[2])
         elif c == "check": out({"ok": True, "cv": cv2.__version__, "csrt": bool(make_tracker())})
         else: out({"ok": False, "error": "أمر غير معروف: " + c})
     except Exception as e:
