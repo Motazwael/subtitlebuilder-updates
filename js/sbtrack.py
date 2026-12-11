@@ -162,6 +162,58 @@ def norm(b, W, H):
     x, y, w, h = b
     return {"cx": (x + w / 2.0) / W, "cy": (y + h / 2.0) / H, "bw": float(w) / W, "bh": float(h) / H}
 
+def find_presenter(small, tpls):
+    """يدوّر على المذيع بكل الفريم بمطابقة القوالب بأحجام مختلفة. بيرجع (score, box)."""
+    g = gray_of(small)
+    H, W = g.shape[:2]
+    best = (-1.0, None)
+    for tpl in tpls:
+        th0, tw0 = tpl.shape[:2]
+        for sc in (0.6, 0.75, 0.9, 1.0, 1.15, 1.35, 1.6):
+            tw, th = int(tw0 * sc), int(th0 * sc)
+            if tw < 12 or th < 12 or tw >= W or th >= H: continue
+            t2 = cv2.resize(tpl, (tw, th), interpolation=cv2.INTER_AREA)
+            res = cv2.matchTemplate(g, t2, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, loc = cv2.minMaxLoc(res)
+            if mx > best[0]: best = (float(mx), (loc[0], loc[1], tw, th))
+    return best
+
+def scan_shots(cap, f0, f1, fps, thumb_cb, prog):
+    """تمريرة سريعة على الكليب كله: بتلاقي أماكن تغيّر اللقطة (قطع المونتاج) وبتحفظ صور المعاينة."""
+    seek(cap, f0)
+    cuts = [f0]
+    prevH = prevG = None
+    hist_hist, diff_hist = [], []
+    total = max(1, f1 - f0 + 1)
+    for idx in range(f0, f1 + 1):
+        ok, fr = cap.read()
+        if not ok: break
+        thumb_cb(idx, fr)
+        tiny, _ = resize_max(fr, 192)
+        hsv = cv2.cvtColor(tiny, cv2.COLOR_BGR2HSV)
+        hist = cv2.calcHist([hsv], [0, 1], None, [32, 32], [0, 180, 0, 256])
+        cv2.normalize(hist, hist)
+        g = gray_of(tiny).astype(np.float32)
+        if prevH is not None:
+            corr = cv2.compareHist(prevH, hist, cv2.HISTCMP_CORREL)
+            diff = float(np.mean(np.abs(g - prevG))) / 255.0
+            hs, ds = 1.0 - corr, diff
+            # قطع = تغيّر مفاجئ كبير مقارنة بالفريمات اللي قبله مباشرة (مش رقم ثابت)، عشان
+            # حركة الكاميرا العادية أو شاشة الاستوديو المتحركة ما تنحسب قطع
+            mh = float(np.median(hist_hist)) if hist_hist else 0.0
+            md = float(np.median(diff_hist)) if diff_hist else 0.0
+            is_cut = (hs > 0.5) or (hs > 0.12 and hs > 8 * mh + 0.02) or (ds > 0.1 and ds > 6 * md + 0.02 and hs > 0.05)
+            if is_cut and idx - cuts[-1] >= max(3, int(fps * 0.25)):
+                cuts.append(idx)
+            else:
+                hist_hist.append(hs); diff_hist.append(ds)
+                if len(hist_hist) > 25: hist_hist.pop(0); diff_hist.pop(0)
+        prevH, prevG = hist, g
+        if (idx - f0) % 15 == 0: prog((idx - f0) / float(total))
+    last = idx if 'idx' in locals() else f1
+    bounds = cuts + [min(f1, last) + 1]
+    return [(bounds[i], bounds[i + 1] - 1) for i in range(len(bounds) - 1) if bounds[i + 1] - 1 >= bounds[i]]
+
 def cmd_track(cfg_path):
     cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
     cap = open_video(cfg["video"])
@@ -172,82 +224,134 @@ def cmd_track(cfg_path):
     if info["frames"]: f1 = min(f1, info["frames"] - 1)
     fi = min(max(int(round(float(cfg["tInit"]) * fps)), f0), f1)
     max_side = int(cfg.get("analysis", 640))
-    thumb_every = max(1, int(round(float(cfg.get("thumbEvery", 0.5)) * fps)))
+    thumb_every = max(1, int(round(float(cfg.get("thumbEvery", 0.2)) * fps)))
     thumbs_dir = cfg.get("thumbs")
     if thumbs_dir and not os.path.isdir(thumbs_dir): os.makedirs(thumbs_dir)
-    total = max(1, f1 - f0 + 1)
     res = {}
     thumbs = []
-    done = [0]
 
-    def save_thumb(idx, small):
+    def thumb_cb(idx, fr):
         if not thumbs_dir or (idx - f0) % thumb_every: return
         p = os.path.join(thumbs_dir, "t%06d.jpg" % idx)
-        th, _ = resize_max(small, 480)
+        th, _ = resize_max(fr, 480)
         cv2.imwrite(p, th, [cv2.IMWRITE_JPEG_QUALITY, 80])
         thumbs.append({"t": idx / fps, "file": p})
 
-    def record(idx, small, box, st, sc):
-        H, W = small.shape[:2]
-        d = norm(box, W, H); d.update({"t": idx / fps, "st": st, "sc": round(sc, 3)})
-        res[idx] = d
-        save_thumb(idx, small)
-        done[0] += 1
-        if done[0] % 10 == 0: progress(min(0.999, done[0] / float(total)))
+    # ---- اللقطات: إما جاية جاهزة (تصحيح لقطة وحدة) أو منلاقيها هلق
+    only = bool(cfg.get("only"))
+    if cfg.get("shots"):
+        shots = [tuple(x) for x in cfg["shots"]]
+        SCAN = 0.0
+    else:
+        SCAN = 0.3
+        shots = scan_shots(cap, f0, f1, fps, thumb_cb, lambda p: progress(p * SCAN))
+    user_shot = 0
+    for k, (a, b) in enumerate(shots):
+        if a <= fi <= b: user_shot = k
+    order = [user_shot] if only else [user_shot] + [k for k in range(len(shots)) if k != user_shot]
+    work_total = float(sum(shots[k][1] - shots[k][0] + 1 for k in order)) or 1.0
+    done = [0]
 
-    bx = cfg["box"]  # نسبي من الفريم الكامل
-    # ---- للأمام من فريم المربع
-    seek(cap, fi)
-    ok, fr = cap.read()
-    if not ok: raise RuntimeError("تعذّر قراءة فريم البداية")
-    small, s = resize_max(fr, max_side)
+    def tick():
+        done[0] += 1
+        if done[0] % 10 == 0: progress(SCAN + (1 - SCAN) * min(0.999, done[0] / work_total))
+
+    def rec(idx, small, box, st, sc, shot):
+        H, W = small.shape[:2]
+        d = norm(box, W, H); d.update({"t": idx / fps, "st": st, "sc": round(sc, 3), "shot": shot})
+        res[idx] = d
+        tick()
+
+    def read_small(idx):
+        seek(cap, idx)
+        ok, fr = cap.read()
+        if not ok: return None
+        return resize_max(fr, max_side)[0]
+
+    def track_shot(k, init_idx, small0, box0):
+        """يلحق المذيع جوّا لقطة وحدة بس، لقدّام ولورا من فريم البداية."""
+        a, b = shots[k]
+        H, W = small0.shape[:2]
+        fol = Follower(small0, box0)
+        rec(init_idx, small0, fol.box, "init", 1.0, k)
+        res[init_idx]["gx"] = res[init_idx]["gy"] = 0.0
+        g0 = gray_of(small0); gPrev = g0
+        seek(cap, init_idx + 1)
+        for idx in range(init_idx + 1, b + 1):
+            ok, fr = cap.read()
+            if not ok: break
+            small, _ = resize_max(fr, max_side)
+            g = gray_of(small)
+            dx, dy, npt = gmotion(gPrev, g, fol.box)
+            bx, st, sc = fol.step(small)
+            rec(idx, small, bx, st, sc, k)
+            res[idx]["gx"], res[idx]["gy"] = dx / W, dy / H
+            gPrev = g
+        last_tpl = fol.tplLast
+        if init_idx > a:
+            fol = Follower(small0, box0)
+            gNext = g0
+            end = init_idx - 1
+            while end >= a:
+                start = max(a, end - 119)
+                seek(cap, start)
+                buf = []
+                for idx in range(start, end + 1):
+                    ok, fr = cap.read()
+                    if not ok: break
+                    buf.append(resize_max(fr, max_side)[0])
+                for j in range(len(buf) - 1, -1, -1):
+                    g = gray_of(buf[j])
+                    dx, dy, npt = gmotion(g, gNext, fol.box)
+                    nx = res.get(start + j + 1)
+                    if nx is not None and nx.get("shot") == k: nx["gx"], nx["gy"] = dx / W, dy / H
+                    bx, st, sc = fol.step(buf[j])
+                    rec(start + j, buf[j], bx, st, sc, k)
+                    res[start + j]["gx"] = res[start + j]["gy"] = 0.0
+                    gNext = g
+                end = start - 1
+        return last_tpl
+
+    bx = cfg["box"]  # نسبي من الفريم الكامل، على الفريم fi
+    small = read_small(fi)
+    if small is None: raise RuntimeError("تعذّر قراءة فريم البداية")
     H, W = small.shape[:2]
     box0 = clamp_box((bx[0] * W, bx[1] * H, bx[2] * W, bx[3] * H), W, H)
-    fol = Follower(small, box0)
-    record(fi, small, fol.box, "init", 1.0)
-    gInit = gray_of(small); gPrev = gInit
-    for idx in range(fi + 1, f1 + 1):
-        ok, fr = cap.read()
-        if not ok: break
-        small, _ = resize_max(fr, max_side)
-        g = gray_of(small)
-        dx, dy, npt = gmotion(gPrev, g, fol.box)
-        b, st, sc = fol.step(small)
-        record(idx, small, b, st, sc)
-        res[idx]["gx"], res[idx]["gy"], res[idx]["gn"] = dx / W, dy / H, npt
-        gPrev = g
-    # ---- للخلف (لو المربع انرسم بنص الكليب) — بدفعات عشان ما نعبّي الذاكرة
-    if fi > f0:
-        seek(cap, fi)
-        ok, fr = cap.read()
-        small, _ = resize_max(fr, max_side)
-        fol = Follower(small, box0)
-        gNext = gInit
-        end = fi - 1
-        CH = 120
-        while end >= f0:
-            start = max(f0, end - CH + 1)
-            seek(cap, start)
-            buf = []
-            for idx in range(start, end + 1):
-                ok, fr = cap.read()
-                if not ok: break
-                buf.append(resize_max(fr, max_side)[0])
-            for k in range(len(buf) - 1, -1, -1):
-                g = gray_of(buf[k])
-                dx, dy, npt = gmotion(g, gNext, fol.box)
-                nx = res.get(start + k + 1)
-                if nx is not None: nx["gx"], nx["gy"], nx["gn"] = dx / W, dy / H, npt
-                b, st, sc = fol.step(buf[k])
-                record(start + k, buf[k], b, st, sc)
-                gNext = g
-            end = start - 1
+    tpls = [gray_of(small)[box0[1]:box0[1] + box0[3], box0[0]:box0[0] + box0[2]]]
+    shot_info = []
+    for k in order:
+        a, b = shots[k]
+        if k == user_shot:
+            lt = track_shot(k, fi, small, box0)
+            tpls.append(lt)
+            shot_info.append({"i": k, "a": a, "b": b, "mode": "track", "found": 1.0})
+            continue
+        # لقطة تانية: هل المذيع فيها؟ منجرّب بأولها وبنصّها
+        best = (-1.0, None, None, None)
+        for idx in sorted(set([min(b, a + int(fps * 0.2)), (a + b) // 2])):
+            sm = read_small(idx)
+            if sm is None: continue
+            sc, bb = find_presenter(sm, tpls[-4:])
+            if sc > best[0]: best = (sc, bb, idx, sm)
+        if best[1] is not None and best[0] >= 0.6:
+            lt = track_shot(k, best[2], best[3], clamp_box(best[1], W, H))
+            if len(tpls) < 6: tpls.append(lt)
+            shot_info.append({"i": k, "a": a, "b": b, "mode": "track", "found": round(best[0], 3)})
+        else:
+            # المذيع مش موجود (فيديو منبثق/لقطة تانية) — ما منتتبع هون
+            for idx in range(a, b + 1):
+                res[idx] = {"t": idx / fps, "st": "skip", "shot": k, "cx": None, "cy": None, "bw": 0, "bh": 0, "sc": 0, "gx": 0.0, "gy": 0.0}
+                tick()
+            shot_info.append({"i": k, "a": a, "b": b, "mode": "skip", "found": round(max(best[0], 0), 3)})
     frames = [res[k] for k in sorted(res.keys())]
     thumbs.sort(key=lambda o: o["t"])
+    shot_info.sort(key=lambda o: o["a"])
+    for sh in shot_info: sh["t0"], sh["t1"] = sh["a"] / fps, sh["b"] / fps
     progress(1.0)
-    json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "frames": frames, "thumbs": thumbs},
+    json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "frames": frames, "thumbs": thumbs, "shots": shot_info},
               open(cfg["out"], "w", encoding="utf-8"))
-    out({"ok": True, "out": cfg["out"], "count": len(frames),
+    out({"ok": True, "out": cfg["out"], "count": len(frames), "shots": len(shot_info),
+         "skipped": sum(1 for x in shot_info if x["mode"] == "skip"),
          "lost": sum(1 for f in frames if f["st"] == "lost")})
 
 if __name__ == "__main__":

@@ -129,7 +129,25 @@ function sbn_apply(spec) {
       catch (ek) { if (errs.length < 3) errs.push(String(ek)); }
     }
     var got = 0; try { got = pp.getKeys().length; } catch (eg) {}
-    return _snJson({ ok: n > 0, keys: n, verify: got, inPoint: ti.inPoint.seconds, errors: errs, error: n ? '' : ('\u062a\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0627\u0644\u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a: ' + errs.join(' | ')) });
+    // cut the clip on the timeline at every shot change (after the keys, so each piece keeps its own keys)
+    var cutN = 0, rErr = '';
+    if (spec.cuts && spec.cuts.length) {
+      try {
+        var inS = ti.inPoint.seconds, cSt = ti.start.seconds, cEn = ti.end.seconds;
+        var tbS = Number(seq.timebase) / 254016000000, sset = seq.getSettings();
+        app.enableQE();
+        var qs = qe.project.getActiveSequence(), qt = qs ? qs.getVideoTrackAt(spec.ref.track) : null;
+        for (var ci = 0; ci < spec.cuts.length && qt; ci++) {
+          var tt = cSt + (Number(spec.cuts[ci]) - inS);
+          if (tbS > 0) tt = Math.round(tt / tbS) * tbS;
+          if (tt <= cSt + 0.03 || tt >= cEn - 0.03) continue;
+          try { var tc = new Time(); tc.seconds = tt; qt.razor(tc.getFormatted(sset.videoFrameRate, sset.videoDisplayFormat)); cutN++; }
+          catch (eR) { if (!rErr) rErr = String(eR); }
+        }
+        if (!qt) rErr = 'QE track not found';
+      } catch (eQ) { rErr = String(eQ); }
+    }
+    return _snJson({ ok: n > 0, keys: n, verify: got, cuts: cutN, razorErr: rErr, inPoint: ti.inPoint.seconds, errors: errs, error: n ? '' : ('\u062a\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0627\u0644\u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a: ' + errs.join(' | ')) });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
 

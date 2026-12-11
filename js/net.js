@@ -245,7 +245,7 @@
         '<canvas id="sn-draw" width="640" height="360"></canvas>' +
         '<div class="sn-row"><button class="pill" id="sn-ph">الفريم عند رأس التشغيل</button>' +
         '<label>الدقة <select id="sn-q"><option value="480">سريع</option><option value="640">متوازن</option><option value="960">دقيق</option></select></label></div>' +
-        '<div class="sn-row"><button class="pill primary" id="sn-track">▶ ابدأ التتبع</button><button class="pill" id="sn-fix" disabled title="يكمّل التتبع من الفريم الحالي للأمام بالمربع الجديد">صحّح من هالفريم للأمام</button><button class="pill danger" id="sn-cancel" hidden>إلغاء</button></div>' +
+        '<div class="sn-row"><button class="pill primary" id="sn-track">▶ ابدأ التتبع</button><button class="pill" id="sn-fix" disabled title="يعيد تتبع اللقطة اللي فيها هالفريم بالمربع الجديد">صحّح هاللقطة من هالفريم</button><button class="pill danger" id="sn-cancel" hidden>إلغاء</button></div>' +
         '<div class="pbar" id="sn-bar" hidden><div class="pbar-fill" id="sn-bar-fill" style="width:0"></div></div>' +
         '<div id="sn-lost"></div>' +
         '</div></div>' +
@@ -268,6 +268,7 @@
         '</div></div>' +
 
         '<div class="step"><div class="num">٤</div><div class="body"><h2>تطبيق</h2>' +
+        '<div class="sn-row"><label><input type="checkbox" id="sn-razor" checked> قص الكليب عند كل تغيير لقطة</label></div>' +
         '<div class="sn-row"><button class="pill primary" id="sn-apply" disabled>طبّق على الكليب</button><button class="pill" id="sn-reset" disabled>رجّع الكليب لأصله</button></div>' +
         '<div class="sn-hint">بيحط كيفريمات Position (وقيمة Scale) على الكليب نفسه. لازم يكون «Scale to Frame Size» مطفي على الكليب.</div>' +
         '<div id="sn-log"></div>' +
@@ -438,10 +439,15 @@
         if (!S.clip) return log("اقرأ الكليب أولاً.", "w");
         if (!engineOk) return log("ثبّت أداة التتبع أولاً.", "w");
         if (!S.box) return log("ارسم مربع حوالين المذيع على الفريم أولاً.", "w");
-        var c = S.clip, t1 = c.outPoint - 1 / c.fps;
-        var t0 = fromHere ? S.frameT : c.inPoint;
+        var c = S.clip, t1 = c.outPoint - 1 / c.fps, t0 = c.inPoint;
         var out = path.join(tmpDir(), "track_" + Date.now() + ".json");
         var cfg = { video: c.path, t0: t0, t1: t1, tInit: S.frameT, box: S.box, analysis: Number($("sn-q").value), thumbs: path.join(tmpDir(), "th"), thumbEvery: 0.2, out: out };
+        if (fromHere && S.track && S.track.shots) {
+            // تصحيح: منعيد تتبع اللقطة اللي فيها هالفريم بس، بالمربع الجديد
+            var fpsV = S.track.fps;
+            cfg.shots = S.track.shots.map(function (sh) { return [Math.round(sh.t0 * fpsV), Math.round(sh.t1 * fpsV)]; });
+            cfg.only = true;
+        }
         var cfgFile = path.join(tmpDir(), "cfg.json");
         fs.writeFileSync(cfgFile, JSON.stringify(cfg), "utf8");
         var bar = $("sn-bar"), fill = $("sn-bar-fill");
@@ -451,14 +457,14 @@
         try {
             var j = await py(["track", cfgFile], function (p) { fill.style.width = Math.round(p * 100) + "%"; });
             var data = JSON.parse(fs.readFileSync(out, "utf8"));
-            if (fromHere && S.track) {
-                // دمج: نحتفظ باللي قبل نقطة التصحيح ونستبدل اللي بعدها
-                var cut = t0 - 0.5 / data.fps;
-                S.track.frames = S.track.frames.filter(function (f) { return f.t < cut; }).concat(data.frames);
-                S.track.thumbs = S.track.thumbs.filter(function (f) { return f.t < cut; }).concat(data.thumbs);
+            if (cfg.only && S.track) {
+                // دمج: منستبدل فريمات هاللقطة بس
+                var nsh = data.shots[0], a = nsh.t0 - 1e-4, b = nsh.t1 + 1e-4;
+                S.track.frames = S.track.frames.filter(function (f) { return f.t < a || f.t > b; }).concat(data.frames).sort(function (x, y) { return x.t - y.t; });
+                S.track.shots.forEach(function (sh) { if (Math.abs(sh.t0 - nsh.t0) < 1e-3) { sh.mode = "track"; sh.user = ""; } });
             } else S.track = data;
             S.thumbImgs = {};
-            log("✓ خلص التتبع: " + j.count + " فريم في " + Math.round((Date.now() - t) / 1000) + " ث" + (j.lost ? " — ضاع بـ " + j.lost + " فريم (شوف القائمة تحت)." : "."), j.lost ? "w" : "ok");
+            log("✓ خلص التتبع: " + j.count + " فريم في " + Math.round((Date.now() - t) / 1000) + " ث — " + (j.shots || 1) + " لقطة" + (j.skipped ? " (" + j.skipped + " منها بدون المذيع، تجاوزتها)" : "") + (j.lost ? " — ضاع بـ " + j.lost + " فريم (شوف القائمة)." : "."), j.lost ? "w" : "ok");
             listLost();
             var sc = $("sn-scrub"); sc.min = c.inPoint; sc.max = t1; sc.step = 0.04; sc.value = S.frameT;
             recalc();
@@ -473,8 +479,34 @@
     function listLost() {
         var box = $("sn-lost"); box.innerHTML = "";
         if (!S.track) return;
+        var shots = S.track.shots || [];
+        if (shots.length > 1) {
+            var hh = document.createElement("div"); hh.className = "muted";
+            hh.textContent = "اللقطات (الكليب بينقص عند كل لقطة لما تطبّق). اللي بدون المذيع بيضل كادرها ثابت بالنص:";
+            box.appendChild(hh);
+            shots.forEach(function (sh, k) {
+                var row = document.createElement("div"); row.className = "sn-lr";
+                row.innerHTML = '<b></b><span></span><select><option value="track">تتبع المذيع</option><option value="skip">تجاوز (ثابت بالنص)</option></select><button class="link">روح لهون</button>';
+                row.children[0].textContent = "لقطة " + (k + 1);
+                row.children[1].textContent = fmt(sh.t0 - S.clip.inPoint) + " ← " + fmt(sh.t1 - S.clip.inPoint) + (sh.mode === "skip" ? " — ما لقيت المذيع" : "");
+                var sel = row.children[2];
+                sel.value = sh.user || sh.mode;
+                sel.onchange = function () {
+                    if (this.value === "track" && sh.mode === "skip") {
+                        this.value = "skip";
+                        log("هاللقطة ما انتتبعت. روح عليها، ارسم مربع حوالين المذيع، واضغط «صحّح من هالفريم».", "w");
+                        $("sn-ft").value = sh.t0; grabFrame(sh.t0);
+                        return;
+                    }
+                    sh.user = this.value; recalc();
+                };
+                row.children[3].onclick = function () { $("sn-ft").value = sh.t0; grabFrame(sh.t0); $("sn-scrub").value = sh.t0; drawPreview(); };
+                box.appendChild(row);
+            });
+        }
         var fr = S.track.frames, ranges = [], cur = null;
         fr.forEach(function (f) {
+            if (f.st === "skip") { if (cur) { cur.n >= 3 && ranges.push(cur); cur = null; } return; }
             if (f.st === "lost") { if (!cur) cur = { a: f.t, b: f.t, n: 0 }; cur.b = f.t; cur.n++; }
             else if (cur) { cur.n >= 3 && ranges.push(cur); cur = null; }
         });
@@ -588,62 +620,91 @@
         $("sn-dzv").textContent = st.dz ? (st.dz * 100).toFixed(1) + "%" : "بدون";
         if (!tr || !c) return;
 
-        var fr = tr.frames, n = fr.length;
+        var fr = tr.frames, N = fr.length;
         var W = c.seqW, H = c.seqH, w = c.mediaW || tr.w, h = c.mediaH || tr.h;
         var s = Math.max(W / w, H / h) * st.zoom;
-        var ok = fr.map(function (f) { return f.st !== "lost"; });
-        var u = median(interpMissing(fr.map(function (f) { return f.cx; }), ok), 2);
-        var v = median(interpMissing(fr.map(function (f) { return f.cy; }), ok), 2);
-        // حركة الكاميرا: مجموع إزاحة الخلفية من فريم لفريم (نسبي من الميديا). الرجفة = الحركة ناقص نسختها الناعمة.
-        var jx = new Array(n), jy = new Array(n);
-        if (st.stab > 0) {
-            var dx = [], dy = [], ax = 0, ay = 0;
-            fr.forEach(function (f, i) { if (i) { ax += f.gx || 0; ay += f.gy || 0; } dx.push(ax); dy.push(ay); });
-            var gsx = gauss(dx, st.stab * tr.fps), gsy = gauss(dy, st.stab * tr.fps);
-            for (var q = 0; q < n; q++) { jx[q] = dx[q] - gsx[q]; jy[q] = dy[q] - gsy[q]; }
-        } else for (var q2 = 0; q2 < n; q2++) jx[q2] = jy[q2] = 0;
-        // مكان المذيع بعد شيل الرجفة (هيك اللحاق ما بيتبع رجفة الكاميرا)
-        u = u.map(function (x, i) { return x - jx[i]; });
-        v = v.map(function (y, i) { return y - jy[i]; });
         var xmin = W - s * w / 2, xmax = s * w / 2, ymin = H - s * h / 2, ymax = s * h / 2;
         function clx(x) { return xmin > xmax ? W / 2 : Math.min(xmax, Math.max(xmin, x)); }
         function cly(y) { return ymin > ymax ? H / 2 : Math.min(ymax, Math.max(ymin, y)); }
-        var px = u.map(function (q) { return st.tx * W - s * (q * w - w / 2); });
-        var pyv = v.map(function (q) { return st.ty * H - s * (q * h - h / 2); });
-        // القص قبل الثبات: لو المذيع وصل لطرف الفيديو، الكاميرا بتوقف عند الطرف بدل ما تطلع سواد
-        px = px.map(clx); pyv = pyv.map(cly);
-        var sig = st.smooth * tr.fps;
-        px = gauss(deadZone(px, st.dz * W), sig);
-        pyv = gauss(deadZone(pyv, st.dz * H), sig);
-        if (st.axes === "x") { var my = pyv.reduce(function (a, b) { return a + b; }, 0) / n; pyv = pyv.map(function () { return my; }); }
-        if (st.axes === "y") { var mx = px.reduce(function (a, b) { return a + b; }, 0) / n; px = px.map(function () { return mx; }); }
-        // نرجّع عكس الرجفة على الكليب كله (الخلفية والمذيع) — هاد هو التثبيت.
-        // منحجز هامش قد أكبر رجفة عن الأطراف، وإلا لما يكون الكادر لازق بالطرف ما بيضل مكان يثبّت فيه.
-        var ax2 = 0, ay2 = 0;
-        for (var r = 0; r < n; r++) { ax2 = Math.max(ax2, Math.abs(s * w * jx[r])); ay2 = Math.max(ay2, Math.abs(s * h * jy[r])); }
         function inset(a, lo, hi, m) { m = Math.min(m, Math.max(0, (hi - lo) / 2)); return lo > hi ? a : a.map(function (x) { return Math.min(hi - m, Math.max(lo + m, x)); }); }
-        px = inset(px, xmin, xmax, ax2); pyv = inset(pyv, ymin, ymax, ay2);
-        px = px.map(function (x, i) { return clx(x - s * w * jx[i]); });
-        pyv = pyv.map(function (y, i) { return cly(y - s * h * jy[i]); });
+        var AX = 0, AY = 0, lostN = 0;
+        var px = new Array(N), pyv = new Array(N);
+
+        // كل لقطة لحالها: النعومة والثبات والتثبيت ما بيعدّوا من لقطة للتانية (وإلا الكادر بيتحرك قبل القطع)
+        segs().forEach(function (sg) {
+            var f = fr.slice(sg.i0, sg.i1 + 1), n = f.length, i;
+            if (sg.mode === "skip") {
+                // لقطة بدون المذيع (فيديو منبثق): الكادر ثابت بالنص
+                for (i = 0; i < n; i++) { px[sg.i0 + i] = clx(W / 2); pyv[sg.i0 + i] = cly(H / 2); }
+                return;
+            }
+            var ok = f.map(function (x) { return x.st !== "lost" && x.cx != null; });
+            lostN += ok.filter(function (x) { return !x; }).length;
+            var u = median(interpMissing(f.map(function (x) { return x.cx == null ? 0.5 : x.cx; }), ok), 2);
+            var v = median(interpMissing(f.map(function (x) { return x.cy == null ? 0.5 : x.cy; }), ok), 2);
+            // حركة الكاميرا: مجموع إزاحة الخلفية من فريم لفريم. الرجفة = الحركة ناقص نسختها الناعمة.
+            var jx = new Array(n), jy = new Array(n);
+            if (st.stab > 0) {
+                var dx = [], dy = [], ax = 0, ay = 0;
+                f.forEach(function (x, k) { if (k) { ax += x.gx || 0; ay += x.gy || 0; } dx.push(ax); dy.push(ay); });
+                var gsx = gauss(dx, st.stab * tr.fps), gsy = gauss(dy, st.stab * tr.fps);
+                for (i = 0; i < n; i++) { jx[i] = dx[i] - gsx[i]; jy[i] = dy[i] - gsy[i]; }
+            } else for (i = 0; i < n; i++) jx[i] = jy[i] = 0;
+            // مكان المذيع بعد شيل الرجفة (هيك اللحاق ما بيتبع رجفة الكاميرا)
+            u = u.map(function (x, k) { return x - jx[k]; });
+            v = v.map(function (y, k) { return y - jy[k]; });
+            var qx = u.map(function (q) { return clx(st.tx * W - s * (q * w - w / 2)); });
+            var qy = v.map(function (q) { return cly(st.ty * H - s * (q * h - h / 2)); });
+            var sig = st.smooth * tr.fps;
+            qx = gauss(deadZone(qx, st.dz * W), sig);
+            qy = gauss(deadZone(qy, st.dz * H), sig);
+            if (st.axes === "x") { var my = qy.reduce(function (a, b) { return a + b; }, 0) / n; qy = qy.map(function () { return my; }); }
+            if (st.axes === "y") { var mx = qx.reduce(function (a, b) { return a + b; }, 0) / n; qx = qx.map(function () { return mx; }); }
+            // التثبيت: عكس الرجفة على الكليب كله، مع هامش عن الأطراف قد أكبر رجفة
+            var ax2 = 0, ay2 = 0;
+            for (i = 0; i < n; i++) { ax2 = Math.max(ax2, Math.abs(s * w * jx[i])); ay2 = Math.max(ay2, Math.abs(s * h * jy[i])); }
+            AX = Math.max(AX, ax2); AY = Math.max(AY, ay2);
+            qx = inset(qx, xmin, xmax, ax2); qy = inset(qy, ymin, ymax, ay2);
+            for (i = 0; i < n; i++) { px[sg.i0 + i] = clx(qx[i] - s * w * jx[i]); pyv[sg.i0 + i] = cly(qy[i] - s * h * jy[i]); }
+        });
+
         var ts = fr.map(function (f) { return f.t; });
-        var keys;
-        if (st.tol === "rdp") {
-            keys = simplify(ts, px, pyv, 1.0).map(function (i) { return [ts[i], px[i] / W, pyv[i] / H]; });
-        } else {
-            // كيفريم على كل فريم من فريمات السيكونس بالضبط (مش فريمات الفيديو) — مسافات متساوية بتعطي حركة ناعمة بدون تقطيع
-            var step = (st.tol === "f2" ? 2 : 1) / (c.fps || tr.fps);
-            keys = [];
-            for (var tt = ts[0]; tt <= ts[n - 1] + 1e-6; tt += step) keys.push([tt, lerpAt(ts, px, tt) / W, lerpAt(ts, pyv, tt) / H]);
-            var lastK = keys[keys.length - 1];
-            if (!lastK || lastK[0] < ts[n - 1] - 1e-6) keys.push([ts[n - 1], px[n - 1] / W, pyv[n - 1] / H]);
-        }
-        S.calc = { s: s, w: w, h: h, W: W, H: H, px: px, py: pyv, ts: ts, keys: keys };
-        var lost = ok.filter(function (x) { return !x; }).length;
-        var stabNote = st.stab > 0 && ay2 > 1 && (ymax - ymin) < 2 * ay2 ? " — الرجفة العمودية ما بتنشال على هالزوم: زيد الزوم الإضافي لـ 108% تقريباً" : "";
-        stabNote += st.stab > 0 && ax2 > 1 && (xmax - xmin) < 2 * ax2 ? " — الرجفة الأفقية ما بتنشال على هالزوم: زيد الزوم الإضافي" : "";
+        var keys = [], step = (st.tol === "f2" ? 2 : 1) / (c.fps || tr.fps), fdur = 1 / tr.fps;
+        segs().forEach(function (sg) {
+            var t0 = ts[sg.i0], tEnd = ts[sg.i1] + fdur - 1e-4;
+            var sts = ts.slice(sg.i0, sg.i1 + 1), sx = px.slice(sg.i0, sg.i1 + 1), sy = pyv.slice(sg.i0, sg.i1 + 1);
+            if (sg.mode === "skip" || st.tol === "rdp") {
+                var idx = sg.mode === "skip" ? [0, sts.length - 1] : simplify(sts, sx, sy, 1.0);
+                idx.forEach(function (i) { keys.push([sts[i], sx[i] / W, sy[i] / H]); });
+                return;
+            }
+            // كيفريم على كل فريم من فريمات السيكونس بالضبط — مسافات متساوية بتعطي حركة ناعمة بدون تقطيع.
+            // الأوقات محسوبة جوّا اللقطة بس، فما في خلط بين آخر فريم من لقطة وأول فريم من اللي بعدها.
+            for (var tt = t0; tt < tEnd; tt += step) keys.push([tt, lerpAt(sts, sx, tt) / W, lerpAt(sts, sy, tt) / H]);
+            var lk = keys[keys.length - 1];
+            if (lk[0] < ts[sg.i1] - 1e-6) keys.push([ts[sg.i1], sx[sx.length - 1] / W, sy[sy.length - 1] / H]);
+        });
+        var cuts = segs().slice(1).map(function (sg) { return ts[sg.i0]; });
+        S.calc = { s: s, w: w, h: h, W: W, H: H, px: px, py: pyv, ts: ts, keys: keys, cuts: cuts };
+        var stabNote = st.stab > 0 && AY > 1 && (ymax - ymin) < 2 * AY ? " — الرجفة العمودية ما بتنشال على هالزوم: زيد الزوم الإضافي لـ 108% تقريباً" : "";
+        stabNote += st.stab > 0 && AX > 1 && (xmax - xmin) < 2 * AX ? " — الرجفة الأفقية ما بتنشال على هالزوم: زيد الزوم الإضافي" : "";
         var fpsNote = c.fps && Math.abs(c.fps - tr.fps) > 0.05 ? " — الفيديو " + tr.fps.toFixed(2) + " فريم/ث والسيكونس " + c.fps.toFixed(2) : "";
-        $("sn-stats").textContent = "Scale " + (s * 100).toFixed(1) + "% — " + S.calc.keys.length + " كيفريم" + (lost ? " — " + lost + " فريم مقدّر" : "") + fpsNote + stabNote;
+        $("sn-stats").textContent = "Scale " + (s * 100).toFixed(1) + "% — " + keys.length + " كيفريم — " + segs().length + " لقطة" + (lostN ? " — " + lostN + " فريم مقدّر" : "") + fpsNote + stabNote;
         drawPreview();
+    }
+
+    // اللقطات كفهارس بمصفوفة الفريمات، مع وضع كل لقطة (تتبع/تجاوز) بعد اختيار المستخدم
+    function segs() {
+        var tr = S.track, fr = tr.frames, out = [];
+        if (!tr.shots || !tr.shots.length) return [{ i0: 0, i1: fr.length - 1, mode: "track", k: 0 }];
+        tr.shots.forEach(function (sh, k) {
+            var i0 = -1, i1 = -1;
+            for (var i = 0; i < fr.length; i++) if (fr[i].t >= sh.t0 - 1e-4 && fr[i].t <= sh.t1 + 1e-4) { if (i0 < 0) i0 = i; i1 = i; }
+            if (i0 < 0) return;
+            var mode = sh.user || sh.mode;
+            out.push({ i0: i0, i1: i1, mode: mode, k: k });
+        });
+        return out;
     }
 
     // ---------------------------------------------------------------- المعاينة
@@ -691,7 +752,10 @@
         fc.fillRect(0, 0, vx * FW, FH); fc.fillRect((vx + vw) * FW, 0, FW, FH);
         fc.fillRect(vx * FW, 0, vw * FW, vy * FH); fc.fillRect(vx * FW, (vy + vh) * FH, vw * FW, FH);
         fc.strokeStyle = "#fff"; fc.lineWidth = 2; fc.strokeRect(vx * FW, vy * FH, vw * FW, vh * FH);
-        if (f) {
+        if (f && f.st === "skip") {
+            fc.fillStyle = "#f5c451"; fc.font = "bold 14px sans-serif"; fc.textAlign = "center";
+            fc.fillText("لقطة بدون المذيع — ثابتة", FW / 2, 20);
+        } else if (f) {
             fc.strokeStyle = f.st === "lost" ? "#ff6b6b" : f.st === "reacq" ? "#f5c451" : "#3dd68c";
             fc.lineWidth = 1.5;
             fc.strokeRect((f.cx - f.bw / 2) * FW, (f.cy - f.bh / 2) * FH, f.bw * FW, f.bh * FH);
@@ -723,10 +787,11 @@
         var posPixels = !!(c.pos && (Math.abs(c.pos[0]) > 2 || Math.abs(c.pos[1]) > 2));
         $("sn-apply").disabled = true;
         log("جارِ وضع " + k.keys.length + " كيفريم…", "muted");
-        var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels });
+        var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels, cuts: $("sn-razor").checked ? k.cuts : [] });
         $("sn-apply").disabled = false;
         if (!r || !r.ok) return log("فشل التطبيق: " + (r && r.error || ""), "e");
-        log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%. شغّل السيكونس وتأكد.", "ok");
+        log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + ". شغّل السيكونس وتأكد.", "ok");
+        r.razorErr && log("القص: " + r.razorErr, "w");
         r.errors && r.errors.length && log("بعض الكيفريمات ما انحطت: " + r.errors.join(" | "), "w");
     }
     async function reset() {
