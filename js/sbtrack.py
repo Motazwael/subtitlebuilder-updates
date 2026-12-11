@@ -532,6 +532,57 @@ class PointTracker(object):
         self.cx = min(max(self.cx, 0.0), self.W - 1.0); self.cy = min(max(self.cy, 0.0), self.H - 1.0)
         return st, sc
 
+class CsrtPoint(object):
+    """CSRT (لون + شكل الشي نفسه، بيميّزه عن الخلفية) — أثبت بكتير من تتبع النقاط لما المربع فيه خلفية
+    والكاميرا بتتحرك (كان يمشي مع الشجر بدل الراس). لو ضاع بفريم، تتبع النقاط بيكمّل من آخر مكان."""
+    def __init__(self, img, cx, cy, w, h, gray):
+        self.gray = gray
+        self.H, self.W = img.shape[:2]
+        self.w, self.h = max(12.0, w), max(12.0, h)
+        self.cx, self.cy = cx, cy
+        self.t = make_tracker()
+        self.t.init(img, (int(round(cx - self.w / 2)), int(round(cy - self.h / 2)), int(round(self.w)), int(round(self.h))))
+        self.lk = PointTracker(gray(img), cx, cy, self.w, self.h)
+        self.miss = 0
+
+    def step(self, img0, img1):
+        ok, b = self.t.update(img1)
+        if ok and b[2] > 2 and b[3] > 2:
+            nx, ny = b[0] + b[2] / 2.0, b[1] + b[3] / 2.0
+            jump = math.hypot(nx - self.cx, ny - self.cy) > 0.8 * max(self.w, self.h)
+            if not jump:
+                self.cx, self.cy = float(nx), float(ny); self.miss = 0
+                self.lk.cx, self.lk.cy = self.cx, self.cy
+                return "ok", 1.0
+        # CSRT ضاع: تتبع النقاط لفريم وحد، ومنرجع نبلّش CSRT من المكان الجديد
+        self.lk.cx, self.lk.cy = self.cx, self.cy
+        st, sc = self.lk.step(self.gray(img0), self.gray(img1))
+        self.cx, self.cy = self.lk.cx, self.lk.cy
+        self.miss += 1
+        if st != "lost":
+            try:
+                self.t = make_tracker()
+                self.t.init(img1, (int(round(self.cx - self.w / 2)), int(round(self.cy - self.h / 2)), int(round(self.w)), int(round(self.h))))
+            except Exception:
+                pass
+        return st, sc
+
+class LkPoint(object):
+    """بدون CSRT (OpenCV بلا contrib): تتبع النقاط القديم"""
+    def __init__(self, img, cx, cy, w, h, gray):
+        self.gray = gray; self.p = PointTracker(gray(img), cx, cy, w, h)
+    @property
+    def cx(self): return self.p.cx
+    @property
+    def cy(self): return self.p.cy
+    def step(self, img0, img1): return self.p.step(self.gray(img0), self.gray(img1))
+
+def new_point_tracker(img, cx, cy, w, h, gray):
+    try:
+        return CsrtPoint(img, cx, cy, w, h, gray)
+    except Exception:
+        return LkPoint(img, cx, cy, w, h, gray)
+
 def cmd_point(cfg_path):
     cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
     cap = open_video(cfg["video"])
@@ -543,13 +594,14 @@ def cmd_point(cfg_path):
     fi = min(max(int(round(float(cfg["tInit"]) * fps)), f0), f1)
     W, H = info["w"], info["h"]
     k = min(1.0, float(cfg.get("analysis", 1920)) / max(W, H))
-    def gray(fr):
-        g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
-        return cv2.resize(g, (int(round(W * k)), int(round(H * k))), interpolation=cv2.INTER_AREA) if k < 1 else g
+    def small(fr):
+        return cv2.resize(fr, (int(round(W * k)), int(round(H * k))), interpolation=cv2.INTER_AREA) if k < 1 else fr
+    def gray(img):
+        return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     bx, by, bw, bh = cfg["box"]
     seek(cap, fi); ok, fr = cap.read()
     if not ok: raise RuntimeError("تعذّر قراءة فريم البداية")
-    gI = gray(fr)
+    gI = small(fr)
     cx0, cy0 = (bx + bw / 2.0) * W * k, (by + bh / 2.0) * H * k
     res = {fi: (cx0, cy0, "init", 1.0)}
     total = max(1, f1 - f0)
@@ -558,16 +610,16 @@ def cmd_point(cfg_path):
         done[0] += 1
         if done[0] % 5 == 0: progress(min(0.99, done[0] / float(total)))
     # للأمام
-    tr = PointTracker(gI, cx0, cy0, bw * W * k, bh * H * k)
+    tr = new_point_tracker(gI, cx0, cy0, bw * W * k, bh * H * k, gray)
     gp = gI
     for idx in range(fi + 1, f1 + 1):
         ok, fr = cap.read()
         if not ok: break
-        g = gray(fr)
+        g = small(fr)
         st, sc = tr.step(gp, g)
         res[idx] = (tr.cx, tr.cy, st, sc); gp = g; tick()
     # للورا: قطع من 60 فريم (منقراها لقدّام ومنتتبعها بالعكس)
-    tr = PointTracker(gI, cx0, cy0, bw * W * k, bh * H * k)
+    tr = new_point_tracker(gI, cx0, cy0, bw * W * k, bh * H * k, gray)
     gp = gI; b = fi - 1
     while b >= f0:
         a = max(f0, b - 59)
@@ -575,7 +627,7 @@ def cmd_point(cfg_path):
         for idx in range(a, b + 1):
             ok, fr = cap.read()
             if not ok: break
-            chunk.append(gray(fr))
+            chunk.append(small(fr))
         for j in range(len(chunk) - 1, -1, -1):
             st, sc = tr.step(gp, chunk[j])
             res[a + j] = (tr.cx, tr.cy, st, sc); gp = chunk[j]; tick()

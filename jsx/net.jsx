@@ -164,6 +164,26 @@ function sbn_apply(spec) {
 }
 
 // \u064a\u0631\u062c\u0651\u0639 \u0627\u0644\u0643\u0644\u064a\u0628 \u0644\u0648\u0636\u0639\u0647 \u0642\u0628\u0644 \u0627\u0644\u062a\u062a\u0628\u0639 (\u0628\u064a\u0645\u0633\u062d \u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a Position \u0648\u064a\u0631\u062c\u0651\u0639 \u0627\u0644\u0642\u064a\u0645 \u0627\u0644\u0623\u0635\u0644\u064a\u0629)
+// Position تبع كليب الفيديو بأوقات (وقت الميديا متل الكيفريمات) — لما الفيديو نفسه بيتحرك (تتبع مذيع مثلاً)
+// spec: { ref, seqId, times:[mediaSec,...] } → { ok, pos:[[x,y],...] } بالوحدة اللي على الكليب
+function sbn_posAt(spec) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _snJson({ ok: false, error: 'no sequence' });
+    var ti = _snFind(seq, spec.ref);
+    if (!ti) return _snJson({ ok: false, error: 'clip not found' });
+    var mo = _snMotion(ti), pp = mo ? _snParam(mo, ['Position', 'الموضع'], 0) : null;
+    if (!pp) return _snJson({ ok: false, error: 'no Position' });
+    var out = [], tv = false; try { tv = !!pp.isTimeVarying(); } catch (e0) {}
+    var v0 = pp.getValue();
+    for (var i = 0; i < spec.times.length; i++) {
+      var v = v0;
+      if (tv) { try { v = pp.getValueAtTime(_snTime(spec.times[i])); } catch (e1) {} }
+      out.push([Number(v[0]), Number(v[1])]);
+    }
+    return _snJson({ ok: true, pos: out });
+  } catch (e) { return _snJson({ ok: false, error: String(e) }); }
+}
 function sbn_reset(spec) {
   try {
     var seq = app.project.activeSequence;

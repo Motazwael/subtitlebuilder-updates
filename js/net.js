@@ -1,6 +1,6 @@
 // تبويب «شبكات» — تتبع المذيع وإبقاؤه بنص الكادر (ريل 9:16 من فيديو FHD مثلاً).
 // بينزل مع التحديث التلقائي، والتبويب ظاهر للكل.
-// SB_NET_V=2 (لما يتغير هالرقم وعدّاد NEED بآخر main.js، main.js بيعيد تنزيل ملفات شبكات بنفسه)
+// SB_NET_V=3 (لما يتغير هالرقم وعدّاد NEED بآخر main.js، main.js بيعيد تنزيل ملفات شبكات بنفسه)
 (function () {
     "use strict";
     if (window.__sbNet) return;
@@ -889,8 +889,7 @@
         try { await py(["frame", c.path, String(t), f, "960"]); PT.img = await loadImg(f); }
         catch (e) { return ptMsg("تعذّر جلب الفريم: " + e.message, "e"); }
         ptDraw();
-        c.keyed && ptMsg("تنبيه: كليب الفيديو نفسه عليه كيفريمات Position — التتبع بيفترض إنه ثابت.", "w");
-        c.keyed || /مش فوق/.test($("pt-msg").textContent) || ptMsg("ارسم مربع حوالين الشي اللي بدك تتبعه (اسحب بالماوس).");
+        /مش فوق/.test($("pt-msg").textContent) || ptMsg("ارسم مربع حوالين الشي اللي بدك تتبعه (اسحب بالماوس).");
     }
     async function ptElem() {
         var e = await jsx("sbn_clipInfo", { any: true });
@@ -964,16 +963,30 @@
         var k = (Number(f.scale) || 100) / 100, W = e.seqW || f.seqW, H = e.seqH || f.seqH;
         var posPixels = Math.abs(e.pos[0]) > 2 || Math.abs(e.pos[1]) > 2;
         var ex0 = posPixels ? e.pos[0] : e.pos[0] * W, ey0 = posPixels ? e.pos[1] : e.pos[1] * H;
-        var sf = f.fps || d.fps, vf = d.fps, keys = [];
-        for (var m = Math.ceil(rg[0] * sf - 1e-6); ; m++) {
-            var st = m / sf; if (st >= rg[1] - 1e-6) break;
-            var tsrc = f.inPoint + (st - f.start), tv = Math.floor(tsrc * vf + 1e-3) / vf;
-            var x = ex0 + (ptLerp(ts, xs, tv) - xr) * k, y = ey0 + (ptLerp(ts, ys, tv) - yr) * k;
-            keys.push([e.inPoint + (st - e.start), x / W, y / H]);
+        var sf = f.fps || d.fps, vf = d.fps, keys = [], sts = [];
+        for (var m = Math.ceil(rg[0] * sf - 1e-6); ; m++) { var st0 = m / sf; if (st0 >= rg[1] - 1e-6) break; sts.push(st0); }
+        // كليب الفيديو نفسه بيتحرك (عليه كيفريمات Position، مثلاً من تتبع المذيع): الشي بالفيديو بيتحرك معه عالشاشة،
+        // فمنزيد حركة الكليب كمان (الفرق عن مكانه بفريم رأس التشغيل)
+        var fdx = null, fdy = null;
+        if (f.keyed) {
+            var tsF = sts.map(function (st) { return f.inPoint + (st - f.start); });
+            tsF.push(PT.t);
+            var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, times: tsF });
+            if (fp && fp.ok && fp.pos.length === tsF.length) {
+                var fpx = function (v) { return Math.abs(v[0]) > 2 || Math.abs(v[1]) > 2 ? v : [v[0] * W, v[1] * H]; };
+                var ref0 = fpx(fp.pos[fp.pos.length - 1]);
+                fdx = fp.pos.slice(0, -1).map(function (v) { return fpx(v)[0] - ref0[0]; });
+                fdy = fp.pos.slice(0, -1).map(function (v) { return fpx(v)[1] - ref0[1]; });
+            }
         }
+        sts.forEach(function (st, ii) {
+            var tsrc = f.inPoint + (st - f.start), tv = Math.floor(tsrc * vf + 1e-3) / vf;
+            var x = ex0 + (ptLerp(ts, xs, tv) - xr) * k + (fdx ? fdx[ii] : 0), y = ey0 + (ptLerp(ts, ys, tv) - yr) * k + (fdy ? fdy[ii] : 0);
+            keys.push([e.inPoint + (st - e.start), x / W, y / H]);
+        });
         if (!keys.length) return ptMsg("ما في فريمات مشتركة بين العنصر والفيديو.", "e");
         ptMsg((head ? head + " — " : "") + "جارِ وضع " + keys.length + " كيفريم…");
-        var r = await jsx("sbn_apply", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, keys: keys, posPixels: true, keepScale: true });
+        var r = await jsx("sbn_apply", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, keys: keys, posPixels: posPixels, keepScale: true }); // نفس وحدة Position اللي على العنصر (نسبة 0-1 بالعادة) — بالبكسل كان العنصر يطير برّا الكادر
         if (!r || !r.ok) return ptMsg("فشل وضع الكيفريمات: " + (r && r.error || ""), "e");
         $("pt-redo").disabled = false;
         ptMsg("✓ " + (head ? head + " — " : "") + "العنصر صار يمشي مع الشي (" + r.keys + " كيفريم). شغّل وشوف؛ إذا في رجفة كبّر «النعومة» واضغط «↻ طبّق النعومة».", "ok");
@@ -1034,7 +1047,7 @@
         }, 500);
     })();
 
-    window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame };
+    window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame, pt: function () { return { PT: PT, foot: ptFoot, elem: ptElem, track: ptTrack, open: ptOpen }; } };
 
     if (!mount()) {
         var tries = 0, iv = setInterval(function () {
