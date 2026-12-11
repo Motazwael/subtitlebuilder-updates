@@ -3017,7 +3017,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=18\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=19\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -3066,7 +3066,7 @@
                 r.resolve(keepFr) !== r.resolve(params.frame) && e.copyFileSync(params.frame, keepFr)
             }
         } catch (t) { keepFr = "" }
-        h("sb.thumblast", JSON.stringify({ jpg: params.draft || res.jpg, draft: params.draft ? res.jpg : "", draftPsd: params.draft ? params.outPsd || "" : "", template: params.template, lines: res.split || params.lines, now: params.now, center: params.center, frame: keepFr, place: res.place || null }));
+        h("sb.thumblast", JSON.stringify({ jpg: params.draft || res.jpg, draft: params.draft ? res.jpg : "", draftPsd: params.draft ? params.outPsd || "" : "", template: params.template, lines: res.split || params.lines, colors: params.colors || null, now: params.now, center: params.center, frame: keepFr, place: res.place || null }));
         if (!params.quiet && !params.draft) try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {}
         return res
     }
@@ -3079,7 +3079,7 @@
         if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
         var g = await thumbGrab(msg);
         var subjS = last.center !== !1 ? await sbDetectPerson(g.frame, msg) : null;
-        return thumbPS({ template: tpl, outJpg: r.join(g.tmp, "draft.jpg"), draft: last.jpg, frame: g.frame, lines: last.lines, now: !!last.now, center: last.center !== !1, subject: subjS }, g.tmp, msg)
+        return thumbPS({ template: tpl, outJpg: r.join(g.tmp, "draft.jpg"), draft: last.jpg, frame: g.frame, lines: last.lines, colors: last.colors || null, now: !!last.now, center: last.center !== !1, subject: subjS }, g.tmp, msg)
     }
     // شاشة المعاينة: نفس آخر ثمبنيل (نفس اللقطة والعنوان) بس الصورة بالمكان والحجم اللي حدّده المستخدم، وفوق نفس الـ JPG
     async function thumbApplyRect(rect, msg, o) {
@@ -3094,7 +3094,7 @@
         e.mkdirSync(r.dirname(last.jpg), { recursive: !0 });
         var lines = o.lines && o.lines.length ? o.lines : last.lines, same = JSON.stringify(lines) === JSON.stringify(last.lines), first = !e.existsSync(last.jpg);
         // معاينة: بيطلع الثمبنيل كامل بملف مؤقت (الملف الأصلي ما بينلمس لحد «طبّق»)
-        var res = await thumbPS(o.preview ? { template: tpl, outJpg: r.join(tmp, "preview.jpg"), draft: last.jpg, frame: last.frame, lines: lines, now: null != o.now ? !!o.now : !!last.now, center: last.center !== !1, rect: rect, keepLines: same } : { template: tpl, outJpg: last.jpg, frame: last.frame, lines: lines, now: null != o.now ? !!o.now : !!last.now, center: last.center !== !1, rect: rect, keepLines: same, quiet: !first }, tmp, msg);
+        var res = await thumbPS(o.preview ? { template: tpl, outJpg: r.join(tmp, "preview.jpg"), draft: last.jpg, frame: last.frame, lines: lines, colors: o.colors || null, now: null != o.now ? !!o.now : !!last.now, center: last.center !== !1, rect: rect, keepLines: same } : { template: tpl, outJpg: last.jpg, frame: last.frame, lines: lines, colors: o.colors || null, now: null != o.now ? !!o.now : !!last.now, center: last.center !== !1, rect: rect, keepLines: same, quiet: !first }, tmp, msg);
         res.firstSave = first;
         return res
     }
@@ -3239,19 +3239,48 @@
         var subj = null;
         if (opt.center !== !1) { msg("بدوّر على الشخص الأساسي باللقطة…"); subj = await sbDetectPerson(g.frame, msg) }
         // المعاينة بس: الـ JPG بينكتب بالـ tmp، وبمكانه الحقيقي لما المستخدم يضغط «طبّق واحفظ»
-        return thumbPS({ template: tpl, outJpg: opt.manual ? outJpg : r.join(g.tmp, "draft.jpg"), draft: opt.manual ? "" : outJpg, frame: g.frame, lines: lines, now: !!now, manual: !!opt.manual, docName: base, center: opt.center !== !1, subject: subj }, g.tmp, msg)
+        return thumbPS({ template: tpl, outJpg: opt.manual ? outJpg : r.join(g.tmp, "draft.jpg"), draft: opt.manual ? "" : outJpg, frame: g.frame, lines: lines, colors: opt.colors || null, now: !!now, manual: !!opt.manual, docName: base, center: opt.center !== !1, subject: subj }, g.tmp, msg)
     }
     function thumbPopup(src) {
         var old = document.getElementById("thumb-modal");
         old && old.remove();
         var box = document.createElement("div");
         box.id = "thumb-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">كل سطر هون = شريط بالثمبنيل (لحد ٣ أسطر). عدّل العنوان أو اللون أو الصورة وحرّكها. «👁️ معاينة» بتوريك النتيجة بدون حفظ، و«💾 طبّق» بيحفظ — والنافذة بتضل مفتوحة.</div><textarea id="th-lines" dir="rtl" rows="3" style="width:100%;box-sizing:border-box;font-size:15px;margin-bottom:8px"></textarea><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label></div><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-center" checked> 🧍 سنتر الشخص بالصورة تلقائياً</label></div><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px"><button id="th-pic" class="pill" title="بدل لقطة البريمير">🖼️ صورة من الجهاز</button><span id="th-picn" style="opacity:.8"></span></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div id="th-ed" style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;padding:8px;border:1px solid #333;border-radius:8px;background:#181818"><div id="th-pv" title="اسحب لتحرّك الصورة · عجلة الماوس للزوم" style="position:relative;overflow:hidden;flex:none;background:#000;border-radius:4px;cursor:grab;touch-action:none"><img id="th-res" draggable="false" style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fr" draggable="false" style="position:absolute;display:none;max-width:none;user-select:none"><div id="th-pvn" style="position:absolute;left:0;right:0;bottom:0;font-size:10px;text-align:center;background:rgba(0,0,0,.55);padding:2px"></div></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;font-size:12px"><b style="color:#7cc4ff">🖼️ تعديل الصورة</b><label style="display:flex;gap:6px;align-items:center;cursor:pointer" title="خطوط الإرشاد (Guides) من قالب الفوتوشوب — حدود الأمان للصورة والنصوص"><input type="checkbox" id="th-gdon"> 📏 حدود الأمان</label><div id="th-edn" style="opacity:.7;font-size:11px;word-break:break-all"></div><label style="display:flex;gap:6px;align-items:center">🔍<input type="range" id="th-z" dir="ltr" min="100" max="300" step="1" value="100" style="flex:1;direction:ltr"><span id="th-zv" style="min-width:36px">100%</span></label><div style="display:grid;grid-template-columns:repeat(3,34px);gap:3px;justify-content:center" dir="ltr"><span></span><button class="pill" id="th-up" title="لفوق">⬆</button><span></span><button class="pill" id="th-lt" title="لليسار">⬅</button><button class="pill" id="th-ctr" title="رجّع زي ما كانت">↺</button><button class="pill" id="th-rt" title="لليمين">➡</button><span></span><button class="pill" id="th-dn" title="لتحت">⬇</button><span></span></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-zm" title="صغّر">➖</button><button class="pill" id="th-zp" title="كبّر">➕</button><button class="pill" id="th-prev" disabled title="بيعمل الثمبنيل كامل بالفوتوشوب لتشوفه — بدون ما يحفظ">👁️ معاينة</button><button class="pill primary" id="th-apply" disabled>💾 طبّق</button></div></div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-man" class="pill" title="بيعمل الثمبنيل وبيفتحه بالفوتوشوب لتعدّل عليه بإيدك">✏️ تعديل يدوي</button><button id="th-mansave" class="pill" title="بعد ما تخلص تعديلك بالفوتوشوب: بيصدّر JPG منه" style="display:none">💾 حفظ JPG من التعديل</button><button id="th-swap" class="pill" title="لقطة جديدة من تحت رأس التشغيل بالبريمير">📷 لقطة جديدة من البريمير</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">كل خانة = شريط بالثمبنيل (لحد ٣ أسطر)، والدائرة جنبها بتبدّل لون الشريط (أبيض / أزرق) — ولون النص بيمشي معه. عدّل العنوان أو اللون أو الصورة وحرّكها. «👁️ معاينة» بتوريك النتيجة بدون حفظ، و«💾 طبّق» بيحفظ — والنافذة بتضل مفتوحة.</div><textarea id="th-lines" style="display:none"></textarea><div id="th-rows" style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px"></div><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label></div><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-center" checked> 🧍 سنتر الشخص بالصورة تلقائياً</label></div><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px"><button id="th-pic" class="pill" title="بدل لقطة البريمير">🖼️ صورة من الجهاز</button><span id="th-picn" style="opacity:.8"></span></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div id="th-ed" style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;padding:8px;border:1px solid #333;border-radius:8px;background:#181818"><div id="th-pv" title="اسحب لتحرّك الصورة · عجلة الماوس للزوم" style="position:relative;overflow:hidden;flex:none;background:#000;border-radius:4px;cursor:grab;touch-action:none"><img id="th-res" draggable="false" style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fr" draggable="false" style="position:absolute;display:none;max-width:none;user-select:none"><div id="th-pvn" style="position:absolute;left:0;right:0;bottom:0;font-size:10px;text-align:center;background:rgba(0,0,0,.55);padding:2px"></div></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;font-size:12px"><b style="color:#7cc4ff">🖼️ تعديل الصورة</b><label style="display:flex;gap:6px;align-items:center;cursor:pointer" title="خطوط الإرشاد (Guides) من قالب الفوتوشوب — حدود الأمان للصورة والنصوص"><input type="checkbox" id="th-gdon"> 📏 حدود الأمان</label><div id="th-edn" style="opacity:.7;font-size:11px;word-break:break-all"></div><label style="display:flex;gap:6px;align-items:center">🔍<input type="range" id="th-z" dir="ltr" min="100" max="300" step="1" value="100" style="flex:1;direction:ltr"><span id="th-zv" style="min-width:36px">100%</span></label><div style="display:grid;grid-template-columns:repeat(3,34px);gap:3px;justify-content:center" dir="ltr"><span></span><button class="pill" id="th-up" title="لفوق">⬆</button><span></span><button class="pill" id="th-lt" title="لليسار">⬅</button><button class="pill" id="th-ctr" title="رجّع زي ما كانت">↺</button><button class="pill" id="th-rt" title="لليمين">➡</button><span></span><button class="pill" id="th-dn" title="لتحت">⬇</button><span></span></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-zm" title="صغّر">➖</button><button class="pill" id="th-zp" title="كبّر">➕</button><button class="pill" id="th-prev" disabled title="بيعمل الثمبنيل كامل بالفوتوشوب لتشوفه — بدون ما يحفظ">👁️ معاينة</button><button class="pill primary" id="th-apply" disabled>💾 طبّق</button></div></div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-man" class="pill" title="بيعمل الثمبنيل وبيفتحه بالفوتوشوب لتعدّل عليه بإيدك">✏️ تعديل يدوي</button><button id="th-mansave" class="pill" title="بعد ما تخلص تعديلك بالفوتوشوب: بيصدّر JPG منه" style="display:none">💾 حفظ JPG من التعديل</button><button id="th-swap" class="pill" title="لقطة جديدة من تحت رأس التشغيل بالبريمير">📷 لقطة جديدة من البريمير</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
         var $ = function(x) { return document.getElementById(x) },
             msg = function(t, bad) { $("th-msg").textContent = t, $("th-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
             showTpl = function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (مش موجود — اختاره)") };
         box.onclick = function(ev) { ev.target === box && box.remove() }, $("th-close").onclick = function() { box.remove() };
         $("th-tplc").onclick = function() { thumbTpl(!0), showTpl() }, showTpl();
+        // خانة لكل سطر + زر لون الشريط جنبها (أبيض ↔ لون المنصة). الخانة نفسها بتوريك النتيجة: أبيض ونص أسود، أو أزرق/أحمر ونص أبيض.
+        // الـ textarea المخفية بتضل هي المصدر لباقي الكود (getLines).
+        var TC = [null, null, null], tcOf = function(k) { return TC[k] || (k ? "c" : "w") };
+        $("th-rows").innerHTML = [0, 1, 2].map(function(k) { return '<div style="display:flex;gap:6px;align-items:center"><input class="th-ln" data-i="' + k + '" dir="rtl" placeholder="السطر ' + (k + 1) + '" style="flex:1;min-width:0;box-sizing:border-box;font-size:15px;padding:5px 10px;border-radius:14px;border:1px solid #444;font-weight:bold"><button class="th-cl" data-i="' + k + '" type="button" style="flex:none;width:28px;height:28px;border-radius:50%;border:2px solid #888;cursor:pointer;padding:0"></button></div>' }).join("");
+        var tcIns = function() { return [].slice.call(document.querySelectorAll("#th-rows .th-ln")) };
+        var tcPaint = function() {
+            var acc = $("th-now").checked ? "#d91615" : "#1046e5", accN = $("th-now").checked ? "أحمر" : "أزرق";
+            tcIns().forEach(function(inp) {
+                var k = +inp.getAttribute("data-i"), w = "w" === tcOf(k), bt = inp.parentNode.querySelector(".th-cl");
+                inp.style.background = w ? "#f2f2f2" : acc, inp.style.color = w ? "#000" : "#fff";
+                bt.style.background = w ? "#fff" : acc, bt.title = "لون الشريط: " + (w ? "أبيض (النص أسود)" : accN + " (النص أبيض)") + " — اضغط للتبديل";
+            })
+        };
+        var rowsToTa = function() { $("th-lines").value = tcIns().map(function(x) { return x.value }).join("\n").replace(/\n+$/, "") };
+        var taToRows = function() {
+            var a = $("th-lines").value.split(/\n/).map(function(x) { return x.replace(/\s+/g, " ").trim() }).filter(Boolean);
+            a.length > 3 && (a = [a[0], a[1], a.slice(2).join(" ")]);
+            tcIns().forEach(function(x, k) { x.value = a[k] || "" }), rowsToTa()
+        };
+        // ألوان الأسطر اللي فيها كلام (بنفس ترتيب getLines). null = متل القالب (ما بنلمس شي)
+        var getColors = function() {
+            if (!TC.some(Boolean)) return null;
+            var out = [];
+            tcIns().forEach(function(x, k) { x.value.replace(/\s+/g, "") && out.push(tcOf(k)) });
+            return out
+        };
+        tcIns().forEach(function(x) { x.addEventListener("input", rowsToTa) });
+        [].forEach.call(document.querySelectorAll("#th-rows .th-cl"), function(bt) { bt.onclick = function() { var k = +bt.getAttribute("data-i"); TC[k] = "w" === tcOf(k) ? "c" : "w", tcPaint(), msg("🎨 السطر " + (k + 1) + ": " + ("w" === tcOf(k) ? "أبيض" : "ملوّن") + " — اضغط «👁️ معاينة» لتشوف") } });
+        $("th-now").addEventListener("change", tcPaint), tcPaint();
         $("th-center").checked = "0" !== p("sb.thumbcenter", "1");
         var photo = "", picShow = function() { $("th-picn").innerHTML = photo ? "الصورة: " + r.basename(photo) + ' <button id="th-picx" class="link">✕ (رجوع للقطة البريمير)</button>' : "اللقطة: من تحت رأس التشغيل بالبريمير"; photo && ($("th-picx").onclick = function() { photo = "", picShow(), makeDraft() }) };
         // استبدال الصورة: بتنعمل معاينة جديدة فوراً
@@ -3278,7 +3307,7 @@
         var guessT = "";
         var guessP = ("quote" === src ? Promise.resolve({ title: qTitle, now: !1 }) : "story" === src ? Promise.resolve({ title: stTitleText(), now: !1 }) : "vg" === src ? Promise.resolve({ title: "", now: !1 }) : thumbGuess()).then(function(g) {
             guessT = g.title || "";
-            $("th-lines").value || ($("th-lines").value = g.title ? thumbSplit(g.title).join("\n") : ""), $("th-now").checked = !1; // دايماً اللون الأصلي (الأزرق) — «الآن» بس لما المستخدم يأشّرها بإيده
+            $("th-lines").value || ($("th-lines").value = g.title ? thumbSplit(g.title).join("\n") : ""), $("th-now").checked = !1, taToRows(), tcPaint(); // دايماً اللون الأصلي (الأزرق) — «الآن» بس لما المستخدم يأشّرها بإيده
             g.title || msg("ما لقيت عنوان بالكروت — اكتبه هون واضغط «💾 طبّق».", !0)
         });
         // ===== شاشة المعاينة: زوم وتحريك الصورة جوّا الثمبنيل =====
@@ -3383,9 +3412,9 @@
                 ED.busy = !0, edDraw();
                 var R = edCmp(ED.r), L = edLast();
                 // المعاينة المعروضة هي نفسها اللي بدك تحفظها (ما غيّرت لا الصورة ولا العنوان ولا اللون) ← بتنحفظ فوراً
-                var asPrev = ED.draft && JSON.stringify(R) === JSON.stringify(ED.saved) && JSON.stringify(lines) === JSON.stringify(L.lines) && !!L.now === $("th-now").checked && L.draft && e.existsSync(L.draft);
+                var asPrev = ED.draft && JSON.stringify(R) === JSON.stringify(ED.saved) && JSON.stringify(lines) === JSON.stringify(L.lines) && JSON.stringify(getColors()) === JSON.stringify(L.colors || null) && !!L.now === $("th-now").checked && L.draft && e.existsSync(L.draft);
                 try {
-                    var res = asPrev ? thumbCommitDraft() : await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, now: $("th-now").checked });
+                    var res = asPrev ? thumbCommitDraft() : await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked });
                     res.firstSave ? (msg("✔ انحفظ: " + r.basename(res.jpg) + " (فتحتلك الفولدر)"), f("📸 الثمبنيل انحفظ: " + res.jpg, "ok"), telCount("thumb")) : (msg("✔ عدّلت الصورة: " + r.basename(res.jpg)), f("📸 عدّلت صورة الثمبنيل: " + res.jpg, "ok"));
                     ED.busy = !1, await edOpen()
                 } catch (err) {
@@ -3401,7 +3430,7 @@
                 ED.busy = "prev", edDraw();
                 var R = edCmp(ED.r);
                 try {
-                    await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, now: $("th-now").checked, preview: !0 });
+                    await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked, preview: !0 });
                     msg("👁️ هاي المعاينة — إذا عاجبتك اضغط «💾 طبّق» ليحفظ"), ED.busy = !1, await edOpen()
                 } catch (err) {
                     msg(String(err.message || err), !0), f("📸 معاينة: " + (err.message || err), "e"), ED && (ED.busy = !1, edDraw())
@@ -3423,7 +3452,7 @@
             var bt = $("th-man");
             bt.disabled = !0;
             try {
-                var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, manual: !0, kind: src, title: guessT });
+                var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, manual: !0, kind: src, title: guessT, colors: getColors() });
                 msg("✔ فتحتلك «" + res.doc + "» بالفوتوشوب (" + ($("th-now").checked ? "أحمر «الآن»" : "أزرق") + ") — عدّل بإيدك، وبس تخلص اضغط «💾 حفظ JPG من التعديل»"), manShow()
             } catch (err) {
                 msg(String(err.message || err), !0), f("📸 تعديل يدوي: " + (err.message || err), "e")
@@ -3447,7 +3476,7 @@
             if (lines.length > 3) return msg("القالب بيستوعب ٣ أسطر بس", !0);
             BUSY = !0, ED = null, edEmpty(), $("th-swap").disabled = !0, $("th-pic").disabled = !0;
             try {
-                await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, kind: src, title: guessT });
+                await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, kind: src, title: guessT, colors: getColors() });
                 msg("✔ المعاينة جاهزة — حرّك/كبّر الصورة أو عدّل العنوان، اضغط «👁️ معاينة» لتشوف، و«💾 طبّق» ليحفظ")
             } catch (err) {
                 msg(String(err.message || err), !0), f("📸 الثمبنيل: " + (err.message || err), "e")

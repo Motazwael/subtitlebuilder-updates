@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=18
+// SB_THUMB_V=19
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -432,6 +432,81 @@
       log.push('line ' + (i + 1) + ': text ' + Math.round(tb.l) + '-' + Math.round(tb.r) + ' strip ' + L2 + '-' + R2 + ' ' + how);
     }
     for (i = 0; i < clipState.length; i++) { try { if (clipState[i][0].grouped !== clipState[i][1]) clipState[i][0].grouped = clipState[i][1]; } catch (eR) {} }
+    // ===== \u0644\u0648\u0646 \u0643\u0644 \u0634\u0631\u064A\u0637 (\u0623\u0628\u064A\u0636 / \u0644\u0648\u0646 \u0627\u0644\u0645\u0646\u0635\u0629) \u2014 \u0628\u062F\u0648\u0646 \u0645\u0627 \u0646\u0644\u0645\u0633 \u0634\u0643\u0644 \u0627\u0644\u0634\u0631\u064A\u0637 \u0648\u0644\u0627 \u0628\u0648\u0643\u0633 \u0627\u0644\u0646\u0635 =====
+    // \u0627\u0644\u062A\u0639\u0628\u0626\u0629 \u0628\u062A\u0646\u0633\u062E \u0645\u0646 \u0634\u0631\u064A\u0637 \u0628\u0627\u0644\u0642\u0627\u0644\u0628 \u0644\u0648\u0646\u0647 \u0646\u0641\u0633 \u0627\u0644\u0644\u0648\u0646 \u0627\u0644\u0645\u0637\u0644\u0648\u0628 (\u0646\u0641\u0633 \u0627\u0644\u062A\u062F\u0631\u0651\u062C \u0648\u0627\u0644\u0634\u0641\u0627\u0641\u064A\u0629 \u0648\u0627\u0644\u0632\u0627\u0648\u064A\u0629 \u0628\u0627\u0644\u0632\u0628\u0637)\u060C
+    // \u0648\u0644\u0648\u0646 \u0627\u0644\u0646\u0635 \u0628\u064A\u0645\u0634\u064A \u0645\u0639 \u0627\u0644\u0634\u0631\u064A\u0637 \u0639\u0646 \u0637\u0631\u064A\u0642 \u0645\u0627\u0633\u0643 \u0627\u0644\u0640 Invert \u062A\u0628\u0639 \u0627\u0644\u0642\u0627\u0644\u0628: \u0645\u0646\u0642\u0644\u0628\u0647 \u0628\u0633 \u0639\u0644\u0649 \u062D\u0632\u0645\u0629 \u0627\u0644\u0633\u0637\u0631 \u0627\u0644\u0644\u064A \u062A\u063A\u064A\u0651\u0631.
+    var stripColors = function () {
+      var fillOf = function (layer) {
+        select(doc, layer);
+        var r0 = new ActionReference(); r0.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
+        var al0 = executeActionGet(r0).getList(sTID('adjustment'));
+        return { t: al0.getObjectType(0), d: al0.getObjectValue(0) };
+      };
+      var rgbOf = function (d) {
+        var c = null;
+        if (d.hasKey(cTID('Grad'))) { var cl = d.getObjectValue(cTID('Grad')).getList(cTID('Clrs')); c = cl.getObjectValue(0); c = c.getObjectValue(cTID('Clr ')); if (cl.getObjectValue(0).getObjectType(cTID('Clr ')) !== cTID('RGBC')) return null; }
+        else if (d.hasKey(cTID('Clr '))) { if (d.getObjectType(cTID('Clr ')) !== cTID('RGBC')) return null; c = d.getObjectValue(cTID('Clr ')); }
+        if (!c) return null;
+        return [c.getDouble(cTID('Rd  ')), c.getDouble(cTID('Grn ')), c.getDouble(cTID('Bl  '))];
+      };
+      var isW = function (rgb) { return rgb[0] > 235 && rgb[1] > 235 && rgb[2] > 235; };
+      // \u0645\u0635\u0627\u062F\u0631 \u0627\u0644\u062A\u0639\u0628\u0626\u0629: \u0645\u0646 \u0634\u0631\u0627\u0626\u0637 \u0646\u0641\u0633 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629\u060C \u0648\u0625\u0630\u0627 \u0645\u0627 \u0644\u0642\u064A\u0646\u0627 \u0645\u0646 \u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0627\u0644\u062A\u0627\u0646\u064A\u0629 (2 LINE / 3 LINE) \u0644\u0646\u0641\u0633 \u0627\u0644\u0645\u0646\u0635\u0629
+      var src = { w: null, c: null }, cur = [], ci, si, x;
+      for (si = 0; si < strips.length && si < n; si++) {
+        x = fillOf(strips[si]); var rgb = rgbOf(x.d);
+        cur.push(rgb ? (isW(rgb) ? 'w' : 'c') : null);
+        if (rgb) src[isW(rgb) ? 'w' : 'c'] = src[isW(rgb) ? 'w' : 'c'] || x;
+      }
+      var other = lg === g3 ? g2 : g3;
+      if ((!src.w || !src.c) && other) for (ci = 0; ci < other.layers.length; ci++) {
+        var OL = other.layers[ci];
+        if (OL.kind === LayerKind.TEXT || /\u0645\u0642\u064A\u0627\u0633|\u0641\u0633\u0641\u0648\u0631\u064A|green|invert/i.test(OL.name) || !/rectangle|strip|\u0634\u0631\u064A\u0637/i.test(OL.name)) continue;
+        try { x = fillOf(OL); var r2 = rgbOf(x.d); if (r2) src[isW(r2) ? 'w' : 'c'] = src[isW(r2) ? 'w' : 'c'] || x; } catch (eO) {}
+      }
+      var changed = [], out = [];
+      for (si = 0; si < strips.length && si < n; si++) {
+        var want = P.colors[si] === 'w' || P.colors[si] === 'c' ? P.colors[si] : null;
+        if (!want || !cur[si] || want === cur[si]) continue;
+        if (!src[want]) { out.push('no ' + want + ' source'); continue; }
+        select(doc, strips[si]);
+        var rf = new ActionReference(); rf.putEnumerated(sTID('contentLayer'), cTID('Ordn'), cTID('Trgt'));
+        var sd = new ActionDescriptor(); sd.putReference(cTID('null'), rf); sd.putObject(cTID('T   '), src[want].t, src[want].d);
+        executeAction(cTID('setd'), sd, DialogModes.NO);
+        changed.push(si); out.push('strip ' + (si + 1) + ' ' + cur[si] + '->' + want);
+      }
+      if (!changed.length) return 'colors: as template';
+      // ===== \u0644\u0648\u0646 \u0627\u0644\u0646\u0635: \u0645\u0627\u0633\u0643 \u0627\u0644\u0640 Invert =====
+      var inv = null;
+      for (ci = 0; ci < lg.layers.length; ci++) { var IL = lg.layers[ci]; try { if (IL.kind === LayerKind.INVERSION || /invert/i.test(IL.name)) { inv = IL; break; } } catch (eI) {} }
+      if (!inv) return out.join(', ') + ' | no invert layer';
+      select(doc, inv);
+      var ri = new ActionReference(); ri.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
+      if (!executeActionGet(ri).getBoolean(sTID('hasUserMask'))) return out.join(', ') + ' | invert has no mask';
+      // \u0644\u0648\u0646 \u0627\u0644\u0646\u0635 \u0627\u0644\u0623\u0635\u0644\u064A (\u0642\u0628\u0644 \u0627\u0644\u0640 Invert): \u063A\u0627\u0645\u0642 \u0628\u0627\u0644\u0642\u0627\u0644\u0628 \u2190 \u0628\u064A\u0636\u0644 \u063A\u0627\u0645\u0642 \u0639\u0644\u0649 \u0627\u0644\u0623\u0628\u064A\u0636 \u0648\u0628\u064A\u0646\u0642\u0644\u0628 \u0644\u0623\u0628\u064A\u0636 \u0639\u0644\u0649 \u0627\u0644\u0645\u0644\u0648\u0651\u0646
+      var baseLight = false;
+      try { var tc = tl.textItem.color.rgb; baseLight = (tc.red * 0.3 + tc.green * 0.59 + tc.blue * 0.11) > 128; } catch (eTC) {}
+      var chan = function (id) { var d0 = new ActionDescriptor(), r1 = new ActionReference(); r1.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID(id)); d0.putReference(cTID('null'), r1); if (id === 'Msk ') d0.putBoolean(cTID('MkVs'), false); executeAction(cTID('slct'), d0, DialogModes.NO); };
+      chan('Msk ');
+      try {
+        for (ci = 0; ci < changed.length; ci++) {
+          var k2 = changed[ci], b2 = bnd(strips[k2]);
+          var top = k2 === 0 ? b2.t - 80 : (bnd(strips[k2 - 1]).b + b2.t) / 2;
+          var bot = k2 >= n - 1 || k2 + 1 >= strips.length ? b2.b + 80 : (b2.b + bnd(strips[k2 + 1]).t) / 2;
+          var L3 = b2.l - 400, R3 = b2.r + 400;
+          var white = P.colors[k2] === 'w', doInv = white ? baseLight : !baseLight;
+          doc.selection.select([[L3, top], [R3, top], [R3, bot], [L3, bot]]);
+          var fd = new ActionDescriptor(); fd.putEnumerated(cTID('Usng'), cTID('FlCn'), cTID(doInv ? 'Wht ' : 'Blck'));
+          fd.putUnitDouble(cTID('Opct'), cTID('#Prc'), 100); fd.putEnumerated(cTID('Md  '), cTID('BlnM'), cTID('Nrml'));
+          executeAction(cTID('Fl  '), fd, DialogModes.NO);
+          out.push('text ' + (k2 + 1) + (doInv ? ' inverted' : ' plain'));
+        }
+      } finally {
+        try { doc.selection.deselect(); } catch (eD) {}
+        try { chan('RGB '); } catch (eC2) {}
+      }
+      return out.join(', ');
+    };
+    if (P.colors && P.colors.length) { try { log.push(stripColors()); } catch (eSC) { log.push('colors err ' + eSC); } }
     // القطع الخضرا: أدوات قياس بس — بتنخفى قبل التصدير
     for (i = 0; i < greens.length; i++) greens[i].visible = false;
     // ===== تصدير JPG للستوري بس (بدون PSD) =====
