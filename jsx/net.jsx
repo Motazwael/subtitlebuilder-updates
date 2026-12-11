@@ -11,7 +11,18 @@ function _snJson(v) {
   return '{' + o.join(',') + '}';
 }
 function _snZero(seq) { try { return Number(seq.zeroPoint) / 254016000000; } catch (e) { return 0; } }
-function _snFps(seq) { try { var tb = Number(seq.timebase); return tb > 0 ? 254016000000 / tb : 25; } catch (e) { return 25; } }
+// Prefer the live sequence settings: seq.timebase can keep the old value after the frame rate is changed
+function _snFps(seq) {
+  try {
+    var st = seq.getSettings(), fr = st && st.videoFrameRate;
+    if (fr) {
+      var sec = Number(fr.seconds);
+      if (!(sec > 0) && fr.ticks) sec = Number(fr.ticks) / 254016000000;
+      if (sec > 0 && 1 / sec > 1 && 1 / sec < 241) return 1 / sec;
+    }
+  } catch (e0) {}
+  try { var tb = Number(seq.timebase); return tb > 0 ? 254016000000 / tb : 25; } catch (e) { return 25; }
+}
 function _snMotion(ti) {
   for (var i = 0; i < ti.components.numItems; i++) {
     var c = ti.components[i];
@@ -134,7 +145,7 @@ function sbn_apply(spec) {
     if (spec.cuts && spec.cuts.length) {
       try {
         var inS = ti.inPoint.seconds, cSt = ti.start.seconds, cEn = ti.end.seconds;
-        var tbS = Number(seq.timebase) / 254016000000, sset = seq.getSettings();
+        var tbS = 1 / _snFps(seq), sset = seq.getSettings();
         app.enableQE();
         var qs = qe.project.getActiveSequence(), qt = qs ? qs.getVideoTrackAt(spec.ref.track) : null;
         for (var ci = 0; ci < spec.cuts.length && qt; ci++) {
