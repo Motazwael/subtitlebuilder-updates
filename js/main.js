@@ -9925,14 +9925,40 @@
     document.body ? start() : document.addEventListener("DOMContentLoaded", start)
 })();
 
-// تبويب «شبكات» التجريبي (تتبع المذيع): بينحمّل إذا ملف js/net.js موجود بمجلد الإضافة.
-// التبويب ظاهر للكل.
+// تبويب «شبكات» (تتبع المذيع). بعض التركيبات فيها مُحدِّث قديم بقائمة ملفات ثابتة — بيحدّث main.js بس ما بينزّل
+// ملفات جديدة زي js/net.js (نفس مشكلة سكربت الفوتوشوب، شوف thumbEnsure). فهون main.js بينزّل ملفات «شبكات»
+// بنفسه إذا ناقصة أو أقدم من المطلوب (SB_NET_V)، وبعدين بيشغّلها.
 ! function() {
-    // بدون فحص مسار الملف (كان ممكن يفشل على الويندوز): المتصفح بيحمّله إذا موجود، وإذا مش موجود ما بيصير إشي
-    try {
+    var NEED = 1, FILES = ["js/net.js", "jsx/net.jsx", "js/sbtrack.py"];
+    function run(text) {
         var s = document.createElement("script");
-        s.src = "js/net.js";
+        text ? s.textContent = text : s.src = "js/net.js";
         s.onerror = function() {};
         document.body.appendChild(s)
-    } catch (t) {}
+    }
+    try {
+        var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
+        "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
+        var root = pa.dirname(p), cur = "";
+        try { cur = fs.readFileSync(pa.join(root, "js", "net.js"), "utf8") } catch (e0) {}
+        var m = /SB_NET_V=(\d+)/.exec(cur);
+        if (m && +m[1] >= NEED) return run();
+        var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
+        "/" !== base.charAt(base.length - 1) && (base += "/");
+        Promise.all(FILES.map(function(rel) {
+            return fetch(base + rel + "?t=" + Date.now(), { cache: "no-store" }).then(function(r) {
+                if (!r.ok) throw new Error(rel + " HTTP " + r.status);
+                return r.text()
+            })
+        })).then(function(tx) {
+            if (!/SB_NET_V=\d+/.test(tx[0])) throw new Error("net.js ناقص");
+            FILES.forEach(function(rel, i) {
+                try {
+                    var f = pa.join(root, rel);
+                    fs.mkdirSync(pa.dirname(f), { recursive: !0 }), fs.writeFileSync(f, tx[i], "utf8")
+                } catch (e1) {}
+            });
+            run(tx[0])
+        }).catch(function() { cur && run() })
+    } catch (t) { run() }
 }();
