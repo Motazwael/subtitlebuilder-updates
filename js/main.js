@@ -8664,6 +8664,12 @@
         // الترجمة بتنزل كتراك كابشن أصلي (CC) مش موقرت — الستايل بتحدده إنت بعدين من بريمير مباشرة.
         // إذا محرك المطابقة المحلي مثبّت، نستخرج توقيت سكتات الضيف الفعلية من نفس مقطع الصوت المقصوص،
         // ونستخدمها لقصّ الكابشن عند سكتات حقيقية بدل القسمة الحسابية البحتة.
+        // كلمات الضيف بوقت السيكونس (من المحرك/MMS/ترانسكربت بريمير) — منها بنحط بداية كل سبتايتل على أول كلمة فيه بالضبط
+        var qWords = null;
+        var setQWords = function(list, off) {
+            var ws = (list || []).map(function(w) { var s0 = mapT(off + w.s), e0 = mapT(off + w.e); return null != s0 && null != e0 && e0 >= s0 ? { s: s0, e: e0 } : null }).filter(Boolean).sort(function(a, b) { return a.s - b.s });
+            qWords = ws.length >= 2 ? ws : null
+        };
         var pauses = null,
             ptPath = (i("q-ptranscript") && i("q-ptranscript").value || "").trim();
         if (ptPath && e.existsSync(ptPath)) {
@@ -8675,6 +8681,7 @@
                     // نفس افتراض توقيت السابتيتل بالسكربت: الترانسكربت مصدّر من الكليب المصدر الكامل (Source Monitor)،
                     // فبنرجّعه لنفس توقيت الكليب المقصوص على التايم لاين (نطرح tFrom).
                     var pOff = tFrom || 0;
+                    setQWords(ptWords, 0);
                     pauses = [];
                     for (var pwi2 = 1; pwi2 < ptWords.length; pwi2++) {
                         var pGap2 = ptWords[pwi2].s - ptWords[pwi2 - 1].e;
@@ -8749,6 +8756,7 @@
                     f("طابقت الترجمة مع كلام الضيف: " + (rtN.words ? rtN.words + " جملة على الكلام بالحرف" : "") + (rtN.speech ? (rtN.words ? "، " : "") + rtN.speech + " جملة على مقاطع الكلام المسموع" : "") + (rtN.snap ? "، " + rtN.snap + " على أقرب بداية كلام" : "") + (rtN.script ? "، " + rtN.script + " على توقيت السكربت" : "") + ".", rtN.words || rtN.speech || rtN.snap ? "ok" : "w")
                 }
                 if (pWords && pWords.length) {
+                    setQWords(pWords, c.quoteVideo.tFrom);
                     pauses = [];
                     for (var pwi = 1; pwi < pWords.length; pwi++) {
                         var pGap = pWords[pwi].s - pWords[pwi - 1].e;
@@ -8822,6 +8830,54 @@
         // zero is shifted forward by the hook's own duration.
         var cues = [],
             capOff = (tFrom || 0) - hookDur;
+        // توزيع قطع الجملة على كلام الضيف: القص بين قطعتين بيصير بفراغ بين كلمتين (أفضل سكتة قريبة من مكانها
+        // المتوقع حسب طول النص ووقت الحكي)، وبداية القطعة = بداية أول كلمة فيها (ناقص لمحة صغيرة).
+        // بين جملتين من السكربت (سطر جديد عند المحرر) لازم سكتة أوضح. بيرجع null إذا الكلمات ما بتكفي.
+        function sbPlaceChunks(t0, t1, lens, newPart, W) {
+            var LEAD = .08, n = lens.length;
+            var ws = W.filter(function(w) { var mid = (w.s + w.e) / 2; return mid >= t0 - .25 && mid <= t1 + .25 });
+            if (n === 1) return [{ s: t0, e: t1 }];
+            if (ws.length < n) return null;
+            var spk = [0], tot = 0;
+            ws.forEach(function(w) { tot += Math.max(.05, w.e - w.s), spk.push(tot) });
+            var sumL = lens.reduce(function(a, b) { return a + b }, 0) || 1, cum = 0, exp = [];
+            for (var i = 0; i < n - 1; i++) cum += lens[i], exp.push(cum / sumL);
+            // مكان قص محتمل k = قبل الكلمة k (k من 1 لـ ws.length-1)
+            var K = ws.length, INF = 1e9, dur = Math.max(.5, t1 - t0);
+            var cost = function(ci, k) {
+                var g = Math.max(0, ws[k].s - ws[k - 1].e), f = spk[k] / tot, strong = newPart[ci + 1];
+                var c = Math.abs(f - exp[ci]) * dur * (strong ? .8 : 1.3);
+                var need = strong ? .45 : .25;
+                g < need && (c += (need - g) / need * (strong ? 2.2 : .9));
+                return c - .4 * Math.min(g, 1)
+            };
+            // DP: اختيار n-1 مكان قص متزايدين
+            var dp = [], fr = [];
+            for (i = 0; i < n - 1; i++) {
+                dp.push(new Float64Array(K).fill(INF)), fr.push(new Int32Array(K).fill(-1));
+                for (var k = 1; k < K; k++) {
+                    if (k < i + 1 || K - k < n - 1 - i) continue;
+                    var base = 0, bk = -1;
+                    if (i > 0) { base = INF; for (var k2 = 1; k2 < k; k2++) dp[i - 1][k2] < base && (base = dp[i - 1][k2], bk = k2) }
+                    if (base >= INF) continue;
+                    dp[i][k] = base + cost(i, k), fr[i][k] = bk
+                }
+            }
+            var last = n - 2, bestK = -1, bv = INF;
+            for (k = 1; k < K; k++) dp[last][k] < bv && (bv = dp[last][k], bestK = k);
+            if (bestK < 0) return null;
+            var cuts = [];
+            for (i = last, k = bestK; i >= 0; i--) cuts.unshift(k), k = fr[i][k];
+            // البداية نفسها: إذا أول كلمة قريبة من بداية الجملة، منبلّش قبلها بلمحة
+            var out = [], st = Math.abs(ws[0].s - t0) < .3 ? Math.max(0, Math.min(t0, ws[0].s - LEAD)) : t0;
+            cuts.forEach(function(kc) {
+                var cs = Math.max(ws[kc - 1].e, ws[kc].s - LEAD);
+                cs = Math.max(st + .3, Math.min(t1 - .3, cs));
+                out.push({ s: st, e: cs }), st = cs
+            });
+            out.push({ s: st, e: t1 });
+            return out.every(function(o) { return o.e > o.s }) ? out : null
+        }
 
         function pushLineCues(ln) {
             if (ln.end <= 0) return;
@@ -8852,6 +8908,24 @@
             var chLen = function(ca) { return ca.reduce(function(n2, a2) { return n2 + a2.join(" ").replace(/[ً-ْٰـ،,.؛;:!?؟"«»]/g, "").length + 1 }, 0) },
                 totalWords = chunks.reduce(function(n2, ca) { return n2 + chLen(ca) }, 0) || 1,
                 tcur = ln.start;
+            // كلمات الضيف معروفة: كل سبتايتل بيبلّش مع أول كلمة بيحكيها فيه (مش بنسبة الحروف ولا بنص السكتة)
+            if (qWords && chunks.length) {
+                var newPart = [], pi0 = 0;
+                parts.forEach(function(pt, pk) {
+                    var pw = String(pt || "").split(/\s+/).filter(function(w0) { return cleanPunct(w0) });
+                    if (!pw.length) return;
+                    var nC = sbChunkAtoms(atomizeWords(pw), qOpt).length;
+                    for (var ci0 = 0; ci0 < nC; ci0++) newPart.push(ci0 === 0 && pk > 0);
+                });
+                newPart.length !== chunks.length && (newPart = chunks.map(function() { return !1 }));
+                var placed = sbPlaceChunks(ln.start, end, chunks.map(chLen), newPart, qWords);
+                if (placed) {
+                    placed.forEach(function(pc, idx) {
+                        cues.push({ start: pc.s, end: pc.e, spk: ln.spk || "", text: cleanPunct(chunks[idx].map(function(a) { return a.join(" ") }).join(" ")) })
+                    });
+                    return
+                }
+            }
             chunks.forEach(function(chunkAtoms, idx) {
                 var chunkWords = chLen(chunkAtoms),
                     share = chunkWords / totalWords,
