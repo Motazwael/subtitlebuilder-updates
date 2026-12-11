@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=20
+// SB_THUMB_V=21
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -485,34 +485,30 @@
       // \u0644\u0648\u0646 \u0627\u0644\u0646\u0635 \u0627\u0644\u0623\u0635\u0644\u064A (\u0642\u0628\u0644 \u0627\u0644\u0640 Invert): \u063A\u0627\u0645\u0642 \u0628\u0627\u0644\u0642\u0627\u0644\u0628 \u2190 \u0628\u064A\u0636\u0644 \u063A\u0627\u0645\u0642 \u0639\u0644\u0649 \u0627\u0644\u0623\u0628\u064A\u0636 \u0648\u0628\u064A\u0646\u0642\u0644\u0628 \u0644\u0623\u0628\u064A\u0636 \u0639\u0644\u0649 \u0627\u0644\u0645\u0644\u0648\u0651\u0646
       var baseLight = false;
       try { var tc = tl.textItem.color.rgb; baseLight = (tc.red * 0.3 + tc.green * 0.59 + tc.blue * 0.11) > 128; } catch (eTC) {}
-      var chan = function (id) { var d0 = new ActionDescriptor(), r1 = new ActionReference(); r1.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID(id)); d0.putReference(cTID('null'), r1); if (id === 'Msk ') d0.putBoolean(cTID('MkVs'), false); executeAction(cTID('slct'), d0, DialogModes.NO); };
-      chan('Msk ');
-      try {
-        for (ci = 0; ci < changed.length; ci++) {
-          var k2 = changed[ci], b2 = bnd(strips[k2]);
-          var top = k2 === 0 ? b2.t - 80 : (bnd(strips[k2 - 1]).b + b2.t) / 2;
-          var bot = k2 >= n - 1 || k2 + 1 >= strips.length ? b2.b + 80 : (b2.b + bnd(strips[k2 + 1]).t) / 2;
-          var L3 = b2.l - 400, R3 = b2.r + 400;
-          var white = P.colors[k2] === 'w', doInv = white ? baseLight : !baseLight;
-          // كل سطر: منرجع نختار الماسك من جديد (بعد أول تعبئة فوتوشوب ممكن يطلع منه للـ RGB فالتعبئة التانية بتفشل)
-          select(doc, inv); chan('Msk ');
-          doc.selection.select([[L3, top], [R3, top], [R3, bot], [L3, bot]]);
-          try {
-            var fd = new ActionDescriptor(); fd.putEnumerated(cTID('Usng'), cTID('FlCn'), cTID(doInv ? 'Wht ' : 'Blck'));
-            fd.putUnitDouble(cTID('Opct'), cTID('#Prc'), 100); fd.putEnumerated(cTID('Md  '), cTID('BlnM'), cTID('Nrml'));
-            executeAction(cTID('Fl  '), fd, DialogModes.NO);
-          } catch (eF1) {
-            try { select(doc, inv); chan('Msk '); doc.selection.select([[L3, top], [R3, top], [R3, bot], [L3, bot]]);
-              var sc0 = new SolidColor(); sc0.rgb.red = sc0.rgb.green = sc0.rgb.blue = doInv ? 255 : 0; doc.selection.fill(sc0, ColorBlendMode.NORMAL, 100, false);
-            } catch (eF2) { out.push('text ' + (k2 + 1) + ' FAIL ' + eF1 + ' / ' + eF2); continue; }
-          }
-          try { doc.selection.deselect(); } catch (eD0) {}
-          out.push('text ' + (k2 + 1) + (doInv ? ' inverted' : ' plain'));
-        }
-      } finally {
-        try { doc.selection.deselect(); } catch (eD) {}
-        try { chan('RGB '); } catch (eC2) {}
+      // منبني ماسك الـ Invert من جديد بخطوة وحدة: تحديد لكل الأسطر اللي نصها لازم ينقلب (حسب لون شريطها النهائي)
+      // ← «Reveal Selection». بدون تنقّل بين القنوات (التعبئة سطر سطر ما كانت ثابتة بالفوتوشوب).
+      var fin = [];
+      for (si = 0; si < strips.length && si < n; si++) { var w0 = P.colors[si] === 'w' || P.colors[si] === 'c' ? P.colors[si] : null; fin.push(w0 || cur[si] || (si ? 'c' : 'w')); }
+      var bandSel = false;
+      try { doc.selection.deselect(); } catch (eD1) {}
+      for (si = 0; si < fin.length; si++) {
+        var needInv = fin[si] === 'c' ? !baseLight : baseLight;
+        if (!needInv) continue;
+        var b2 = bnd(strips[si]);
+        var top = si === 0 ? b2.t - 80 : (bnd(strips[si - 1]).b + b2.t) / 2;
+        var bot = si >= fin.length - 1 ? b2.b + 80 : (b2.b + bnd(strips[si + 1]).t) / 2;
+        var L3 = b2.l - 400, R3 = b2.r + 400;
+        doc.selection.select([[L3, top], [R3, top], [R3, bot], [L3, bot]], bandSel ? SelectionType.EXTEND : SelectionType.REPLACE);
+        bandSel = true;
       }
+      select(doc, inv);
+      var dm = new ActionDescriptor(), rm = new ActionReference(); rm.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID('Msk ')); dm.putReference(cTID('null'), rm);
+      executeAction(cTID('Dlt '), dm, DialogModes.NO);
+      var mk2 = new ActionDescriptor(), rm2 = new ActionReference(); rm2.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID('Msk '));
+      mk2.putClass(cTID('Nw  '), cTID('Chnl')); mk2.putReference(cTID('At  '), rm2); mk2.putEnumerated(cTID('Usng'), cTID('UsrM'), cTID(bandSel ? 'RvlS' : 'HdAl'));
+      executeAction(cTID('Mk  '), mk2, DialogModes.NO);
+      try { doc.selection.deselect(); } catch (eD2) {}
+      for (si = 0; si < fin.length; si++) out.push('text ' + (si + 1) + ' ' + fin[si] + ((fin[si] === 'c' ? !baseLight : baseLight) ? ' inverted' : ' plain'));
       return out.join(', ');
     };
     if (P.colors && P.colors.length) { try { log.push(stripColors()); } catch (eSC) { log.push('colors err ' + eSC); } }
