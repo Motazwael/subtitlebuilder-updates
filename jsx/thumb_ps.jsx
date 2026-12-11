@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=22
+// SB_THUMB_V=23
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -476,48 +476,68 @@
       }
       if (!changed.length) return 'colors: as template';
       // ===== \u0644\u0648\u0646 \u0627\u0644\u0646\u0635: \u0645\u0627\u0633\u0643 \u0627\u0644\u0640 Invert =====
+      // ===== لون النص: ماسك الـ Invert تبع القالب بيضل زي ما هو =====
+      // السطر اللي تحت الماسك بينقلب: فإذا بدنا نصه أسود منكتبه أبيض (والعكس). بس لون الحروف بيتغيّر — لا خط ولا حجم ولا بوكس.
       var inv = null;
       for (ci = 0; ci < lg.layers.length; ci++) { var IL = lg.layers[ci]; try { if (IL.kind === LayerKind.INVERSION || /invert/i.test(IL.name)) { inv = IL; break; } } catch (eI) {} }
-      if (!inv) return out.join(', ') + ' | no invert layer';
-      select(doc, inv);
-      var ri = new ActionReference(); ri.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
-      if (!executeActionGet(ri).getBoolean(sTID('hasUserMask'))) return out.join(', ') + ' | invert has no mask';
-      // \u0644\u0648\u0646 \u0627\u0644\u0646\u0635 \u0627\u0644\u0623\u0635\u0644\u064A (\u0642\u0628\u0644 \u0627\u0644\u0640 Invert): \u063A\u0627\u0645\u0642 \u0628\u0627\u0644\u0642\u0627\u0644\u0628 \u2190 \u0628\u064A\u0636\u0644 \u063A\u0627\u0645\u0642 \u0639\u0644\u0649 \u0627\u0644\u0623\u0628\u064A\u0636 \u0648\u0628\u064A\u0646\u0642\u0644\u0628 \u0644\u0623\u0628\u064A\u0636 \u0639\u0644\u0649 \u0627\u0644\u0645\u0644\u0648\u0651\u0646
-      var baseLight = false;
-      try { var tc = tl.textItem.color.rgb; baseLight = (tc.red * 0.3 + tc.green * 0.59 + tc.blue * 0.11) > 128; } catch (eTC) {}
-      // منبني ماسك الـ Invert من جديد بخطوة وحدة: تحديد لكل الأسطر اللي نصها لازم ينقلب (حسب لون شريطها النهائي)
-      // ← «Reveal Selection». بدون تنقّل بين القنوات (التعبئة سطر سطر ما كانت ثابتة بالفوتوشوب).
       var fin = [];
       for (si = 0; si < strips.length && si < n; si++) { var w0 = P.colors[si] === 'w' || P.colors[si] === 'c' ? P.colors[si] : null; fin.push(w0 || cur[si] || (si ? 'c' : 'w')); }
-      var bandSel = false;
-      try { doc.selection.deselect(); } catch (eD1) {}
-      for (si = 0; si < fin.length; si++) {
-        var needInv = fin[si] === 'c' ? !baseLight : baseLight;
-        if (!needInv) continue;
-        var b2 = bnd(strips[si]);
-        // حزمة السطر = حدود شريطه هو بس (النص جوّاه) — ما بتعتمد على الشرائط اللي حواليه
-        var top = b2.t - 6, bot = b2.b + 6;
-        var L3 = b2.l - 400, R3 = b2.r + 400;
-        doc.selection.select([[L3, top], [R3, top], [R3, bot], [L3, bot]], bandSel ? SelectionType.EXTEND : SelectionType.REPLACE);
-        bandSel = true;
+      // مين من الأسطر تحت الماسك: منقرا الماسك كتحديد ومنشوف نص كل شريط جوّاه ولا لأ
+      var cov = [], mT = null, mB = null;
+      if (inv && inv.visible !== false) {
+        select(doc, inv);
+        var ri = new ActionReference(); ri.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
+        if (executeActionGet(ri).getBoolean(sTID('hasUserMask'))) {
+          var dq = new ActionDescriptor(), rq = new ActionReference(), rq2 = new ActionReference();
+          rq.putProperty(cTID('Chnl'), cTID('fsel')); dq.putReference(cTID('null'), rq);
+          rq2.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID('Msk ')); dq.putReference(cTID('T   '), rq2);
+          executeAction(cTID('setd'), dq, DialogModes.NO);
+          try { var mb = doc.selection.bounds; mT = px(mb[1]); mB = px(mb[3]); } catch (eMB) { mT = mB = null; }
+          try { doc.selection.deselect(); } catch (eD1) {}
+        } else { mT = -1e9; mB = 1e9; }
       }
-      select(doc, inv);
-      var dm = new ActionDescriptor(), rm = new ActionReference(); rm.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID('Msk ')); dm.putReference(cTID('null'), rm);
-      executeAction(cTID('Dlt '), dm, DialogModes.NO);
-      var mk2 = new ActionDescriptor(), rm2 = new ActionReference(); rm2.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID('Msk '));
-      mk2.putClass(cTID('Nw  '), cTID('Chnl')); mk2.putReference(cTID('At  '), rm2); mk2.putEnumerated(cTID('Usng'), cTID('UsrM'), cTID(bandSel ? 'RvlS' : 'HdAl'));
-      executeAction(cTID('Mk  '), mk2, DialogModes.NO);
-      // تحقق: الماسك الجديد كتحديد ← حدوده بالسجل
-      try {
-        var dq = new ActionDescriptor(), rq = new ActionReference(), rq2 = new ActionReference();
-        rq.putProperty(cTID('Chnl'), cTID('fsel')); dq.putReference(cTID('null'), rq);
-        rq2.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID('Msk ')); dq.putReference(cTID('T   '), rq2);
-        executeAction(cTID('setd'), dq, DialogModes.NO);
-        var mb = doc.selection.bounds; out.push('mask y ' + Math.round(px(mb[1])) + '-' + Math.round(px(mb[3])));
-      } catch (eQ) { out.push(bandSel ? 'mask check: ' + eQ : 'mask: none'); }
-      try { doc.selection.deselect(); } catch (eD2) {}
-      for (si = 0; si < fin.length; si++) { var bq = bnd(strips[si]); out.push('S' + (si + 1) + ' y ' + Math.round(bq.t) + '-' + Math.round(bq.b)); }
-      for (si = 0; si < fin.length; si++) out.push('text ' + (si + 1) + ' ' + fin[si] + ((fin[si] === 'c' ? !baseLight : baseLight) ? ' inverted' : ' plain'));
+      for (si = 0; si < fin.length; si++) { var bq = bnd(strips[si]), cy = (bq.t + bq.b) / 2; cov.push(mT !== null && cy >= mT && cy <= mB); }
+      out.push('mask y ' + (mT === null ? 'none' : Math.round(mT) + '-' + Math.round(mB)));
+      // لون الحروف قبل الـ Invert لكل سطر
+      var want0 = [];
+      for (si = 0; si < fin.length; si++) { var dark = fin[si] === 'w'; want0.push(cov[si] ? (dark ? 255 : 0) : (dark ? 0 : 255)); }
+      select(doc, tl);
+      var tr = new ActionReference(); tr.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
+      var tk = executeActionGet(tr).getObjectValue(sTID('textKey'));
+      var txt = tk.getString(sTID('textKey')), parts = txt.split(/\r/), spans = [], p0 = 0;
+      for (si = 0; si < parts.length; si++) { spans.push([p0, p0 + parts[si].length + 1]); p0 += parts[si].length + 1; }
+      var rs = tk.getList(sTID('textStyleRange')), nl = new ActionList(), need = false;
+      for (ci = 0; ci < rs.count; ci++) {
+        var rg = rs.getObjectValue(ci), fr = rg.getInteger(sTID('from')), to = rg.getInteger(sTID('to')), st0 = rg.getObjectValue(sTID('textStyle'));
+        for (si = 0; si < spans.length; si++) {
+          var a = Math.max(fr, spans[si][0]), b = Math.min(to, spans[si][1]);
+          if (a >= b) continue;
+          var ns = new ActionDescriptor(); ns.fromStream(st0.toStream());
+          var v = si < want0.length ? want0[si] : null;
+          if (v !== null) {
+            var oldV = null;
+            try { var oc = st0.getObjectValue(sTID('color')); oldV = Math.round((oc.getDouble(cTID('Rd  ')) + oc.getDouble(cTID('Grn ')) + oc.getDouble(cTID('Bl  '))) / 3); } catch (eOC) {}
+            if (oldV === null || Math.abs(oldV - v) > 30) need = true;
+            var cd = new ActionDescriptor(); cd.putDouble(cTID('Rd  '), v); cd.putDouble(cTID('Grn '), v); cd.putDouble(cTID('Bl  '), v);
+            ns.putObject(sTID('color'), sTID('RGBColor'), cd);
+          }
+          var nr = new ActionDescriptor(); nr.putInteger(sTID('from'), a); nr.putInteger(sTID('to'), b); nr.putObject(sTID('textStyle'), sTID('textStyle'), ns);
+          nl.putObject(sTID('textStyleRange'), nr);
+        }
+      }
+      for (si = 0; si < fin.length; si++) out.push('text ' + (si + 1) + (cov[si] ? ' masked' : '') + ' base ' + (want0[si] ? 'white' : 'black'));
+      if (!need) return out.join(', ') + ' | text as is';
+      // بعد التلوين لازم حدود النص تضل نفسها بالزبط — غير هيك منرجع خطوة لورا وما منغيّر شي بالنص
+      var hs = doc.activeHistoryState, tb0 = bnd(tl);
+      tk.putList(sTID('textStyleRange'), nl);
+      var sd2 = new ActionDescriptor(), rr2 = new ActionReference(); rr2.putEnumerated(sTID('textLayer'), sTID('ordinal'), sTID('targetEnum'));
+      sd2.putReference(cTID('null'), rr2); sd2.putObject(sTID('to'), sTID('textLayer'), tk);
+      executeAction(sTID('set'), sd2, DialogModes.NO);
+      var tb1 = bnd(tl);
+      if (Math.abs(tb1.l - tb0.l) > 1 || Math.abs(tb1.r - tb0.r) > 1 || Math.abs(tb1.t - tb0.t) > 1 || Math.abs(tb1.b - tb0.b) > 1) {
+        try { doc.activeHistoryState = hs; } catch (eH) {}
+        out.push('text FAIL bounds moved ' + [tb0.l, tb0.t, tb0.r, tb0.b].join(',') + ' -> ' + [tb1.l, tb1.t, tb1.r, tb1.b].join(',') + ' (undone)');
+      }
       return out.join(', ');
     };
     if (P.colors && P.colors.length) { try { log.push('colors: ' + stripColors()); } catch (eSC) { log.push('colors err ' + eSC + (eSC.line ? ' @' + eSC.line : '')); } }
