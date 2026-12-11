@@ -272,9 +272,29 @@
         '<div id="sn-log"></div>' +
         '</div></div>';
 
-    function mount() {
+    // نسخ «الخام فقط» (كيمو القديمة) ما فيها شريط تبويبات (#modes) أصلاً — منبني شريط صغير فيه «خام» و«شبكات»
+    var fbBar = null, fbHidden = [];
+    function buildBar() {
+        var hdr = document.querySelector("header");
+        var bar = document.createElement("div");
+        bar.id = "modes";
+        var b0 = document.createElement("button");
+        b0.setAttribute("data-mode", "main"); b0.textContent = "خام"; b0.className = "on";
+        bar.appendChild(b0);
+        if (hdr && hdr.parentNode) hdr.parentNode.insertBefore(bar, hdr.nextSibling);
+        else document.body.insertBefore(bar, document.body.firstChild);
+        b0.addEventListener("click", function () {
+            fbHidden.forEach(function (x) { x.el.style.display = x.d; }); fbHidden = [];
+            Array.prototype.forEach.call(bar.querySelectorAll("button"), function (b) { b.classList.toggle("on", b === b0); });
+        });
+        try { document.documentElement.classList.add("sb-ready"); } catch (e) {}
+        fbBar = bar;
+        return bar;
+    }
+    function mount(fallback) {
         var modes = $("modes");
-        if (!modes) return false;
+        if (!modes && !fallback) return false;
+        if (!modes) modes = buildBar();
         var st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
         var btn = document.createElement("button");
         btn.setAttribute("data-mode", "net");
@@ -282,13 +302,23 @@
         var q = modes.querySelector('button[data-mode="quote"]');
         q && q.nextSibling ? modes.insertBefore(btn, q.nextSibling) : modes.appendChild(btn);
 
-        var ref = $("view-quote") || $("view-raw") || $("view-vg");
+        var ref = fbBar ? null : ($("view-quote") || $("view-raw") || $("view-vg"));
         var view = document.createElement("section");
         view.id = "view-net"; view.hidden = true; view.innerHTML = HTML;
-        if (ref && ref.parentNode) ref.parentNode.insertBefore(view, ref.nextSibling); else document.body.appendChild(view);
+        if (ref && ref.parentNode) ref.parentNode.insertBefore(view, ref.nextSibling);
+        else if (fbBar) fbBar.parentNode.appendChild(view);
+        else document.body.appendChild(view);
 
         function others(show) {
             ["vg", "reel", "raw", "quote"].forEach(function (m) { var v = $("view-" + m); v && (v.hidden = true); });
+            if (fbBar && !fbHidden.length) {
+                // بدون تبويبات: منخبي كل محتوى الصفحة اللي تحت الشريط (وبيرجع لما يكبس «خام»)
+                var sib = fbBar.nextElementSibling;
+                for (; sib; sib = sib.nextElementSibling) {
+                    if (sib === view || /^(SCRIPT|STYLE|LINK)$/.test(sib.tagName)) continue;
+                    fbHidden.push({ el: sib, d: sib.style.display }); sib.style.display = "none";
+                }
+            }
             Array.prototype.forEach.call(modes.querySelectorAll("button"), function (b) { b.classList.toggle("on", b === btn); });
         }
         btn.addEventListener("click", function () { others(); view.hidden = false; });
@@ -819,6 +849,9 @@
     window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame };
 
     if (!mount()) {
-        var tries = 0, iv = setInterval(function () { if (mount() || ++tries > 20) clearInterval(iv); }, 300);
+        var tries = 0, iv = setInterval(function () {
+            if (mount()) return clearInterval(iv);
+            if (++tries > 8) { clearInterval(iv); try { mount(true); } catch (e) {} }
+        }, 300);
     }
 })();
