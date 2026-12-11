@@ -637,6 +637,120 @@ def cmd_point(cfg_path):
     json.dump({"ok": True, "fps": fps, "w": W, "h": H, "frames": frames}, open(cfg["out"], "w", encoding="utf-8"))
     out({"ok": True, "out": cfg["out"], "count": len(frames), "lost": sum(1 for f in frames if f["st"] == "lost")})
 
+# ================================================================ تتبع سطح (منظور) — متل Mocha / Corner Pin بالأفتر
+# المستخدم بيرسم مربع على سطح مسطّح (واجهة مبنى، أرض، لافتة). منتتبع نقاط كتير عليه ومنحسب Homography (إزاحة + دوران +
+# تكبير + ميلان منظور) من فريم رأس التشغيل لكل فريم. كل فريم منصحّح الانجراف بمطابقته مع فريم البداية مباشرة.
+class PlaneTracker(object):
+    def __init__(self, gI, box_px):
+        self.gR = gI
+        self.H = np.eye(3)
+        self.h, self.w = gI.shape[:2]
+        x, y, bw, bh = box_px
+        self.quad0 = np.float32([[x, y], [x + bw, y], [x + bw, y + bh], [x, y + bh]]).reshape(-1, 1, 2)
+        self.ref_pts = self._feats(gI, self.quad0, 500)
+        self.cur_pts = None
+        self.lk = dict(winSize=(21, 21), maxLevel=4, criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01))
+
+    def _feats(self, g, quad, n):
+        mask = np.zeros_like(g)
+        cv2.fillConvexPoly(mask, quad.reshape(-1, 2).astype(np.int32), 255)
+        p = cv2.goodFeaturesToTrack(g, maxCorners=n, qualityLevel=0.003, minDistance=5, mask=mask, blockSize=7)
+        return None if p is None else p.astype(np.float32)
+
+    def quad(self):
+        return cv2.perspectiveTransform(self.quad0, self.H)
+
+    def step(self, g0, g1):
+        # ١) حركة من الفريم السابق (نقاط على السطح الحالي)
+        if self.cur_pts is None or len(self.cur_pts) < 40:
+            self.cur_pts = self._feats(g0, self.quad(), 500)
+        st = "lost"
+        if self.cur_pts is not None and len(self.cur_pts) >= 8:
+            p1, s1, _ = cv2.calcOpticalFlowPyrLK(g0, g1, self.cur_pts, None, **self.lk)
+            pb, s2, _ = cv2.calcOpticalFlowPyrLK(g1, g0, p1, None, **self.lk)
+            fb = np.linalg.norm((pb - self.cur_pts).reshape(-1, 2), axis=1)
+            ok = (s1.reshape(-1) == 1) & (s2.reshape(-1) == 1) & (fb < 1.0)
+            A = self.cur_pts.reshape(-1, 2)[ok]; B = p1.reshape(-1, 2)[ok]
+            if len(A) >= 8:
+                Hs, inl = cv2.findHomography(A, B, cv2.RANSAC, 2.0)
+                if Hs is not None and inl is not None and int(inl.sum()) >= 8:
+                    self.H = Hs @ self.H
+                    self.cur_pts = B[inl.reshape(-1) == 1].reshape(-1, 1, 2).astype(np.float32)
+                    st = "ok"
+        if st == "lost":
+            self.cur_pts = None
+        # ٢) تصحيح الانجراف: منرجّع الفريم الحالي لشكل فريم البداية ومنطابق نقاط البداية عليه
+        if self.ref_pts is not None and len(self.ref_pts) >= 8:
+            try:
+                warped = cv2.warpPerspective(g1, np.linalg.inv(self.H), (self.w, self.h), flags=cv2.INTER_LINEAR, borderValue=0)
+                q1, r1, _ = cv2.calcOpticalFlowPyrLK(self.gR, warped, self.ref_pts, None, **self.lk)
+                qb, r2, _ = cv2.calcOpticalFlowPyrLK(warped, self.gR, q1, None, **self.lk)
+                fb = np.linalg.norm((qb - self.ref_pts).reshape(-1, 2), axis=1)
+                ok = (r1.reshape(-1) == 1) & (r2.reshape(-1) == 1) & (fb < 1.0)
+                A = self.ref_pts.reshape(-1, 2)[ok]; B = q1.reshape(-1, 2)[ok]
+                if len(A) >= 12:
+                    Hr, inl = cv2.findHomography(A, B, cv2.RANSAC, 1.5)
+                    if Hr is not None and inl is not None and int(inl.sum()) >= 12:
+                        # التصحيح لازم يكون صغير (غير هيك المطابقة غلط)
+                        c = cv2.perspectiveTransform(self.quad0, Hr) - self.quad0
+                        if float(np.abs(c).max()) < 0.05 * max(self.w, self.h):
+                            self.H = self.H @ Hr
+                            if st == "lost": st = "reacq"
+            except Exception:
+                pass
+        self.H = self.H / self.H[2, 2]
+        return st
+
+def cmd_plane(cfg_path):
+    cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
+    cap = open_video(cfg["video"])
+    info = video_info(cap)
+    fps = info["fps"]
+    last = info["frames"] - 1 if info["frames"] else 10 ** 9
+    f0 = max(0, int(math.floor(float(cfg["t0"]) * fps)))
+    f1 = min(last, int(math.ceil(float(cfg["t1"]) * fps)))
+    fi = min(max(int(round(float(cfg["tInit"]) * fps)), f0), f1)
+    W, H = info["w"], info["h"]
+    k = min(1.0, float(cfg.get("analysis", 1280)) / max(W, H))
+    def gray(fr):
+        g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
+        return cv2.resize(g, (int(round(W * k)), int(round(H * k))), interpolation=cv2.INTER_AREA) if k < 1 else g
+    bx, by, bw, bh = cfg["box"]
+    box_px = (bx * W * k, by * H * k, bw * W * k, bh * H * k)
+    seek(cap, fi); ok, fr = cap.read()
+    if not ok: raise RuntimeError("تعذّر قراءة فريم البداية")
+    gI = gray(fr)
+    K = np.diag([k, k, 1.0]); Ki = np.diag([1.0 / k, 1.0 / k, 1.0])
+    def full(Hm):
+        F = Ki @ Hm @ K
+        return [round(float(v), 8) for v in (F / F[2, 2]).reshape(-1)]
+    res = {fi: (full(np.eye(3)), "init")}
+    total = max(1, f1 - f0); done = [0]
+    def tick():
+        done[0] += 1
+        if done[0] % 5 == 0: progress(min(0.99, done[0] / float(total)))
+    tr = PlaneTracker(gI, box_px)
+    if tr.ref_pts is None or len(tr.ref_pts) < 12: raise RuntimeError("المربع ما فيه تفاصيل كفاية للتتبع — ارسمه على جزء فيه شبابيك/حواف/تفاصيل")
+    gp = gI
+    for idx in range(fi + 1, f1 + 1):
+        ok, fr = cap.read()
+        if not ok: break
+        g = gray(fr); st = tr.step(gp, g); res[idx] = (full(tr.H), st); gp = g; tick()
+    tr = PlaneTracker(gI, box_px); gp = gI; b = fi - 1
+    while b >= f0:
+        a = max(f0, b - 59); seek(cap, a); chunk = []
+        for idx in range(a, b + 1):
+            ok, fr = cap.read()
+            if not ok: break
+            chunk.append(gray(fr))
+        for j in range(len(chunk) - 1, -1, -1):
+            st = tr.step(gp, chunk[j]); res[a + j] = (full(tr.H), st); gp = chunk[j]; tick()
+        b = a - 1
+    frames = [{"t": i / fps, "H": res[i][0], "st": res[i][1]} for i in sorted(res)]
+    progress(1.0)
+    json.dump({"ok": True, "fps": fps, "w": W, "h": H, "frames": frames}, open(cfg["out"], "w", encoding="utf-8"))
+    out({"ok": True, "out": cfg["out"], "count": len(frames), "lost": sum(1 for f in frames if f["st"] == "lost")})
+
 if __name__ == "__main__":
     try:
         c = sys.argv[1]
@@ -644,6 +758,7 @@ if __name__ == "__main__":
         elif c == "frame": cmd_frame(sys.argv[2], sys.argv[3], sys.argv[4], *(sys.argv[5:6]))
         elif c == "track": cmd_track(sys.argv[2])
         elif c == "point": cmd_point(sys.argv[2])
+        elif c == "plane": cmd_plane(sys.argv[2])
         elif c == "check": out({"ok": True, "cv": cv2.__version__, "csrt": bool(make_tracker())})
         else: out({"ok": False, "error": "أمر غير معروف: " + c})
     except Exception as e:

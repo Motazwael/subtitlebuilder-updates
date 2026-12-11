@@ -93,12 +93,14 @@ function sbn_clipInfo(spec) {
     var sz = item ? _snMediaSize(item) : [0, 0], zero = _snZero(seq);
     var speed = 1; try { speed = Number(ti.getSpeed()); } catch (es) {}
     var rev = false; try { rev = !!ti.isSpeedReversed(); } catch (er) {}
-    var mo = _snMotion(ti), pos = null, scl = null, keyed = false;
+    var mo = _snMotion(ti), pos = null, scl = null, keyed = false, anchor = null, rot = 0;
     if (mo) {
       var pp = _snParam(mo, ['Position', '\u0627\u0644\u0645\u0648\u0636\u0639'], 0), sp = _snParam(mo, ['Scale', '\u0627\u0644\u062d\u062c\u0645'], 1);
       try { pos = pp.getValue(); pos = [Number(pos[0]), Number(pos[1])]; } catch (e1) {}
       try { scl = Number(sp.getValue()); } catch (e2) {}
       try { keyed = !!pp.isTimeVarying(); } catch (e3) {}
+      try { var apP = _snParam(mo, ['Anchor Point', '\u0646\u0642\u0637\u0629 \u0627\u0644\u0627\u0631\u062a\u0643\u0627\u0632'], 5); var av = apP.getValue(); anchor = [Number(av[0]), Number(av[1])]; } catch (e4) {}
+      try { var rP = _snParam(mo, ['Rotation', '\u0627\u0644\u062f\u0648\u0631\u0627\u0646'], 4); rot = Number(rP.getValue()) || 0; } catch (e5) {}
     }
     var nid = ''; try { nid = String(ti.nodeId); } catch (en) {}
     var ph = 0; try { ph = seq.getPlayerPosition().seconds; } catch (eph) {}
@@ -108,7 +110,7 @@ function sbn_clipInfo(spec) {
       inPoint: ti.inPoint.seconds, outPoint: ti.outPoint.seconds, speed: speed, reversed: rev,
       mediaW: sz[0], mediaH: sz[1], seqW: Number(seq.frameSizeHorizontal) || 0, seqH: Number(seq.frameSizeVertical) || 0,
       fps: _snFps(seq), playhead: ph - zero, seqName: String(seq.name), seqId: String(seq.sequenceID),
-      pos: pos, scale: scl, keyed: keyed, hasMotion: !!mo
+      pos: pos, scale: scl, keyed: keyed, hasMotion: !!mo, anchor: anchor, rot: rot
     });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
@@ -182,6 +184,51 @@ function sbn_posAt(spec) {
       out.push([Number(v[0]), Number(v[1])]);
     }
     return _snJson({ ok: true, pos: out });
+  } catch (e) { return _snJson({ ok: false, error: String(e) }); }
+}
+// تثبيت على سطح (منظور): Corner Pin بكيفريمات على العنصر
+// spec: { ref, seqId, keys:[[mediaSec, ulx,uly, urx,ury, llx,lly, lrx,lry], ...] (نسبة 0-1 من الطبقة), pos:[x,y] (Position ثابت للعنصر), reset:bool }
+function sbn_cornerPin(spec) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _snJson({ ok: false, error: '\u0645\u0627 \u0641\u064a \u0633\u064a\u0643\u0648\u0646\u0633 \u0645\u0641\u062a\u0648\u062d.' });
+    if (spec.seqId && String(seq.sequenceID) !== spec.seqId) return _snJson({ ok: false, error: '\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633 \u0627\u0644\u0645\u0641\u062a\u0648\u062d \u0645\u0634 \u0646\u0641\u0633 \u0627\u0644\u0644\u064a \u062d\u062f\u062f\u062a \u0645\u0646\u0647 \u0627\u0644\u0643\u0644\u064a\u0628.' });
+    var ti = _snFind(seq, spec.ref);
+    if (!ti) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a \u0627\u0644\u0639\u0646\u0635\u0631 \u2014 \u062d\u062f\u062f\u0647 \u0645\u0646 \u062c\u062f\u064a\u062f.' });
+    function findCP() { for (var i = 0; i < ti.components.numItems; i++) { var dn = String(ti.components[i].displayName); if (/corner pin|\u062f\u0628\u0648\u0633 \u0627\u0644\u0632\u0627\u0648\u064a\u0629|\u062a\u062b\u0628\u064a\u062a \u0627\u0644\u0632\u0627\u0648\u064a\u0629/i.test(dn)) return ti.components[i]; } return null; }
+    var cp = findCP();
+    if (spec.reset) {
+      if (cp) { var def = [[0, 0], [1, 0], [0, 1], [1, 1]]; for (var r = 0; r < 4; r++) { try { cp.properties[r].setTimeVarying(false); cp.properties[r].setValue(def[r], true); } catch (eR) {} } }
+      return _snJson({ ok: true });
+    }
+    if (!cp) {
+      // منضيف Corner Pin عن طريق QE: نفس ترتيب الكليب بين الكليبات (QE فيه فراغات Empty بين الكليبات)
+      app.enableQE();
+      var tr = seq.videoTracks[spec.ref.track], ord = -1;
+      for (var c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - ti.start.seconds) < 0.001) { ord = c; break; }
+      var qt = qe.project.getActiveSequence().getVideoTrackAt(spec.ref.track), qc = null, n = -1;
+      for (var q = 0; q < qt.numItems; q++) { var it = qt.getItemAt(q); if (it && String(it.type) !== 'Empty') { n++; if (n === ord) { qc = it; break; } } }
+      var eff = qe.project.getVideoEffectByName('Corner Pin');
+      if (!qc || !eff) return _snJson({ ok: false, error: '\u062a\u0639\u0630\u0651\u0631 \u0625\u0636\u0627\u0641\u0629 Corner Pin \u0644\u0644\u0639\u0646\u0635\u0631' });
+      qc.addVideoEffect(eff);
+      cp = findCP();
+      if (!cp) return _snJson({ ok: false, error: 'Corner Pin \u0627\u0646\u0636\u0627\u0641 \u0628\u0633 \u0645\u0627 \u0644\u0642\u064a\u062a\u0647' });
+    }
+    // Position العنصر بيضل ثابت (الحركة كلها بالـ Corner Pin)
+    var mo = _snMotion(ti);
+    if (mo && spec.pos) { var pp = _snParam(mo, ['Position', '\u0627\u0644\u0645\u0648\u0636\u0639'], 0); try { pp.setTimeVarying(false); pp.setValue([Number(spec.pos[0]), Number(spec.pos[1])], true); } catch (eP) {} }
+    var keys = spec.keys || [], n2 = 0, errs = [];
+    for (var pi = 0; pi < 4; pi++) {
+      var prm = cp.properties[pi];
+      try { prm.setTimeVarying(false); } catch (e0) {}
+      prm.setTimeVarying(true);
+      for (var i2 = 0; i2 < keys.length; i2++) {
+        var k = keys[i2], tm = _snTime(k[0]);
+        try { prm.addKey(tm); prm.setValueAtKey(tm, [k[1 + pi * 2], k[2 + pi * 2]], pi === 3 && i2 === keys.length - 1); if (pi === 0) n2++; }
+        catch (eK) { if (errs.length < 3) errs.push(String(eK)); }
+      }
+    }
+    return _snJson({ ok: n2 > 0, keys: n2, errors: errs, error: n2 ? '' : errs.join(' | ') });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
 function sbn_reset(spec) {
