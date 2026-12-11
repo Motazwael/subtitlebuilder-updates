@@ -5,13 +5,14 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=16
+// SB_THUMB_V=17
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
-  var P = null, log = [], resFile = null, doc = null;
+  var P = null, log = [], resFile = null, doc = null, GUIDES = null;
   function done(o) {
     o.log = log;
+    if (GUIDES) o.guides = GUIDES;
     if (resFile) { resFile.encoding = 'UTF-8'; resFile.open('w'); resFile.write(json(o)); resFile.close(); }
   }
   function json(v) {
@@ -238,6 +239,19 @@
     for (var di = 0; di < app.documents.length; di++) { try { if (app.documents[di].fullName.fsName === tf.fsName) { orig = app.documents[di]; wasOpen = true; break; } } catch (eD) {} }
     if (!orig) orig = app.open(tf);
     app.activeDocument = orig;
+    // خطوط الإرشاد (Guides) بالقالب = حدود الأمان — منرجّعها كنسبة من الأرتبورد عشان تنرسم فوق المعاينة باللوحة
+    try {
+      var abO = find(orig, 'Thumbnail story 01');
+      if (abO) {
+        var RO = artboardRect(orig, abO), gw = RO.r - RO.l, gh = RO.b - RO.t;
+        GUIDES = [];
+        for (var gi = 0; gi < orig.guides.length; gi++) {
+          var gg = orig.guides[gi], cc = px(gg.coordinate), hz = gg.direction == Direction.HORIZONTAL;
+          var fq = hz ? (cc - RO.t) / gh : (cc - RO.l) / gw;
+          if (fq > -0.001 && fq < 1.001) GUIDES.push({ d: hz ? 'h' : 'v', f: Math.round(fq * 10000) / 10000 });
+        }
+      }
+    } catch (eG) { GUIDES = null; }
     doc = orig.duplicate('sb_thumb_work', false);
     if (!wasOpen) { try { orig.close(SaveOptions.DONOTSAVECHANGES); } catch (eC0) {} }
     app.activeDocument = doc;
