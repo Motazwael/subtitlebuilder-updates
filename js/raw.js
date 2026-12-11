@@ -3,24 +3,25 @@
     var t = /https?:\/\/[^\s<>"'،)\]]+/gi,
         i = "\\d{1,3}(?::\\d{2}){0,2}(?:[.,]\\d+)?",
         r = "(?:\\s*(?:ثانية|ثواني|ثانيه|ث|sec|s)\\b)?",
-        l = new RegExp("(?:من\\s*(?:الثانية|الثانيه|الدقيقة|الدقيقه|الوقت|الزمن)?\\s*)?(" + i + ")" + r + "\\s*(?:إلى|الى|حتى|لغاية|لـ|[-–—~]|to)\\s*(?:الثانية\\s*)?(" + i + ")" + r, "i"),
+        l = new RegExp("(?:من\\s*(?:(?:ال)?ثاني[ةه]|(?:ال)?دقيق[ةه]|الوقت|الزمن)?\\s*)?(" + i + ")" + r + "\\s*(?:إلى|الى|حتى|لغاية|لـ|[-–—~]|to)\\s*(?:(?:ال)?ثاني[ةه]\\s*)?(" + i + ")" + r, "i"),
         n = new RegExp("(?:^|\\s)من\\s*(?:الثانية|الثانيه|الدقيقة|الدقيقه)?\\s*(" + i + ")" + r + "(?=\\s|$)", "i"),
         // قائمة الحقول المعروفة بالسكربت. كل حقل له اسم مفتاح (key) ونمط للعنوان (regex) يتعرف عليه.
         // القاعدة الثابتة: كل حقل ياخذ قيمته فقط من تحت عنوانه هو، وبس — بدون أي تخمين أو دمج من حقول تانية.
         o = [
-            ["title", /^(?:(?:الثامبنيل|الثمبنيل|ثامبنيل|الصورة\s*المصغرة|Thumbnail)(?:\s*(?:و|and|&)?\s*(?:العنوان\s*الرئيسي|Main\s*title|Headline|Title)?)?|العنوان\s*الرئيسي|العنوان\s*الرئيسى|عنوان\s*رئيسي|الرئيسي|العنوان|عنوان|Main\s*title|Headline|Title|H1)/i],
-            ["sub", /^(?:سابتيتل|سب\s*تايتل|ساب\s*تايتل|سبتايتل|العنوان\s*الفرعي|العنوان\s*الفرعى|عنوان\s*فرعي|عنوان\s*ثانوي|الفرعي|Sub\s*-?\s*title|Sub\s*-?\s*heading|Subhead(?:ing)?|H2)/i],
+            ["title", /^(?:(?:(?:ال)?[ثت][اأ]?مب?ـ?ني?ل|الصورة\s*المصغرة|Thumb(?:nail)?)(?:\s*(?:و|and|&)?\s*(?:ال)?(?:عنوان\s*(?:ال)?رئيس[يى]|Main\s*title|Headline|Title)?)?|العنوان\s*الرئيسي|العنوان\s*الرئيسى|عنوان\s*رئيسي|الرئيسي|العنوان|عنوان|Main\s*title|Headline|Title|H1)/i],
+            ["sub", /^(?:سابتيتل|سب\s*تايتل|ساب\s*تايتل|سبتايتل|العنوان\s*الفرعي|العنوان\s*الفرعى|عنوان\s*فرعي|عنوان\s*ثانوي|الفرعي|المتحدث|Sub\s*-?\s*title|Sub\s*-?\s*heading|Subhead(?:ing)?|H2)/i],
             ["loc", /^(?:الموقع|المكان|مكان|اللوكيشن|لوكيشن|المدينة|Location|Place)/i],
             ["src", /^(?:المصدر|Source)/i],
             ["link", /^(?:رابط\s*الفيديو|الرابط|رابط|اللينك|اللينكات|لينك|الخامة|Video\s*link|Video|Link|URL)/i],
             ["time", /^(?:تايم\s*كود|التوقيت|الوقت|الزمن|المقطع|المدة|Timecode|Time|TC|Range|In\s*\/?\s*Out)/i],
             ["caption", /^(?:الكابشن|كابشن|Caption)/i],
-            ["note", /^(?:ملاحظات?|Notes?|Description)/i]
+            ["note", /^(?:ملاحظ(?:ات|ة|ه)?|السابتيتل|السبتايتل|Notes?|Description)/i]
         ],
         s = /(?:^|\.)(?:facebook\.com|fb\.watch|fb\.com|instagram\.com|twitter\.com|x\.com|t\.co|tiktok\.com|youtube\.com|youtu\.be|t\.me|telegram\.me|vimeo\.com)$/i,
         // بعض المحررين بيكتبوا اسم المنصة نفسها جنب "المصدر" بدل اسم القناة/الحساب الحقيقي (مثلاً "المصدر: تليجرام").
         // المنصة أصلاً ظاهرة من أيقونة موقرت المصدر، فقيمة مصدر هي بس اسم منصة (بدون أي شي تاني) زائدة ومحذوفة.
-        platformWord = "facebook|فيسبوك|فيس بوك|فيس|instagram|انستغرام|إنستغرام|انستجرام|إنستجرام|ستوري\\s*انستغرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|youtube|يوتيوب|tiktok|تيك\\s*توك|تيكتوك|whatsapp|واتساب|واتس\\s*اب",
+        platformWord = "facebook|فيسبوك|فيس بوك|فيس|instagram|انستغرام|إنستغرام|انستجرام|إنستجرام|ستوري\\s*انستغرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|تلجرام|تيليجرام|تلیگرام|youtube|يوتيوب|tiktok|تيك\\s*توك|تيكتوك|whatsapp|واتساب|واتس\\s*اب",
+        noSourceRe = /^(?:[\s\-–—_•*·.:：|\/\\،,؛؟?!]*|لا\s*يوجد(?:\s*مصدر)?|لا\s*شيء|لا\s*شي|بدون(?:\s*مصدر)?|بلا(?:\s*مصدر)?|غير\s*(?:متوفر|معروف|متاح)|مجهول|لا|n\/?a|none|null|nil|no\s*source|unknown|tbd|x+)$/i,
         platformOnly = new RegExp("^\\s*(?:" + platformWord + ")\\s*$", "i"),
         platformPrefix = new RegExp("^\\s*(?:" + platformWord + ")\\s+(?=\\S)", "i"),
         mdLinkRe = /\[([^\]]+)\]\(https?:\/\/[^\s)]+\)/g,
@@ -29,7 +30,7 @@
         // ولا نضيفه لأي حقل تاني (هاد بالضبط كان سبب ضياع/خربطة روابط فيديوهات تليجرام).
         // ملاحظة: كان فيها حرف تشكيل زايد (ُ) بعد "ص" بالنسخة القديمة من هالنمط، فكانت ما
         // بتنطبق أبداً على نص عادي متكتوب بدون تشكيل زي "صور للثامبنيل" — صلحناها.
-        thumbLabelRe = /^(?:صور(?:ة)?\s*(?:لل?)?\s*(?:ال)?ث[اأ]مب[ـ]?نيل|thumbnail\s*(?:images?|photos?|pics?)?)\s*[:：]?\s*$/i,
+        thumbLabelRe = /^(?:صور(?:ة)?\s*(?:لل?)?\s*(?:ال)?[ثت][اأ]?مب?ـ?ني?ل|thumbnail\s*(?:images?|photos?|pics?)?)\s*[:：]?\s*$/i,
         // سطر تاريخ الواقعة (مثلاً "كتابة تاريخ الواقعة .. 20 - 11 - 2026") فيه أرقام مفصولة بشرطة
         // زي 20 - 11 بالظبط متل صيغة مدى الوقت (من-لـ)، فكان عم ينلقط غلط كمدى قص وهمي (كليب رابع
         // زيادة من غير قصد). أي سطر فيه كلمة "تاريخ" أو سنة بصيغة ١٩xx/٢٠xx منستثنيه من فحص مدى الوقت.
@@ -90,6 +91,10 @@
         return t.some(isNaN) ? null : 3 === t.length ? 3600 * t[0] + 60 * t[1] + t[2] : 2 === t.length ? 60 * t[0] + t[1] : t[0]
     }
 
+    function latinDigits(e) {
+        return String(e || "").replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632) }).replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 1776) })
+    }
+
     function f(e) {
         return String(e).replace(/[​-‏‪-‮⁦-⁩﻿]/g, "").replace(/ /g, " ").replace(/^[\s•▪◦●\-–*]+(?=\S)/, "").replace(/^\d{1,2}[.)]\s+(?=\D)/, "").trim()
     }
@@ -99,7 +104,7 @@
     }
 
     function blank() {
-        return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [] }
+        return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [], urlIdx: [], srcBy: null, urlSrc: [] }
     }
 
     function p(e) {
@@ -107,10 +112,11 @@
             records = [],
             cur = blank(),
             field = null,
-            buf = [];
+            buf = [],
+            pendPick = null, pendZoom = !1;
 
         function pushRange(fr, to) {
-            cur.ranges.push([fr, to]);
+            cur.ranges.push([fr, to, pendPick, pendZoom]), pendPick = null, pendZoom = !1;
             if (null == cur.from) cur.from = fr, cur.to = to
         }
 
@@ -126,27 +132,85 @@
 
         function flushRecord() {
             if (m(cur)) {
-                var full = cur.ranges.filter(function (rr) { return null != rr[0] && null != rr[1] });
+                // فولدر درايف: مدى وقت بدون رقم فيديو بياخد آخر رقم انكتب قبله (أو الرقم الوحيد لو في واحد بس)،
+                // مثلاً «2» فوق الرابط و«تايم كود: 00:05 – 00:52 / 01:53 - 02:19» تحت بالملاحظات = فيديو 2 بمديين.
+                if (isFolderUrl(cur.url) && cur.ranges.length) {
+                    var uniq = [], last = null, used = {}, out = [];
+                    cur.ranges.forEach(function (rr) { rr[2] && uniq.indexOf(rr[2]) < 0 && uniq.push(rr[2]) });
+                    cur.ranges.forEach(function (rr) {
+                        if (rr[2]) { last = rr[2]; out.push(rr); return }
+                        var pk = null != rr[0] ? last || (1 === uniq.length ? uniq[0] : null) : null;
+                        pk ? (used[pk] = 1, out.push([rr[0], rr[1], pk])) : out.push(rr)
+                    });
+                    cur.ranges = out.filter(function (rr) { return !(rr[2] && null == rr[0] && used[rr[2]]) });
+                    cur.ranges.length && (cur.from = cur.ranges[0][0], cur.to = cur.ranges[0][1])
+                }
+                var full = cur.ranges.filter(function (rr) { return null != rr[0] && null != rr[1] || rr[2] });
                 var rangeList = full.length ? full : [[cur.from, cur.to]];
                 // أكتر من رابط فيديو حقيقي (مش ثامبنيل) تحت نفس السجل (نفس العنوان/المصدر/المكان):
                 // كل رابط بياخد كليب لحاله بنفس بقية الحقول، بدون أي فلسفة — تماماً متل ما لو
                 // المحرر كتبهم كسجلين منفصلين بـ"فيديو 1:"/"فيديو 2:".
                 var urlList = cur.urls.length > 1 ? cur.urls : [cur.url];
+                // «فيديو 1 / فيديو 2» تحت المصدر: كل رابط بياخد مصدره حسب رقمه (أو ترتيبه)
+                var srcFor = function (ui) {
+                    // «المصدر: …» مكتوب تحت كل رابط بخانة اللينك = مصدر هالرابط بالذات
+                    if (cur.urlSrc[ui]) return cur.urlSrc[ui];
+                    if (!cur.srcBy) return cur.source;
+                    var ix = cur.urlIdx[ui] || ui + 1;
+                    return cur.srcBy[ix] || cur.source
+                };
                 rangeList.forEach(function (rr) {
-                    urlList.forEach(function (u) {
+                    urlList.forEach(function (u, ui) {
                         var clone = {};
-                        for (var k in cur) if ("ranges" !== k && "urls" !== k) clone[k] = cur[k];
-                        clone.url = u, clone.from = rr[0], clone.to = rr[1], records.push(clone)
+                        for (var k in cur) if ("ranges" !== k && "urls" !== k && "urlIdx" !== k && "srcBy" !== k && "urlSrc" !== k) clone[k] = cur[k];
+                        clone.source = srcFor(ui);
+                        clone.url = u, clone.from = rr[0], clone.to = rr[1], clone.pick = rr[2] || "", clone.zoom = !!rr[3], records.push(clone)
                     })
                 })
             }
             cur = blank(), field = null, buf = []
         }
 
+        // رابط فولدر درايف فيه مجموعة فيديوهات: المحرر بيكتب تحته اسم/رقم الفيديو («12») وبعده مدى القص
+        // («00:25 - 00:35»)، أو بنفس السطر («١ من ثانية ٣ الى ثانية ١٩»). كل اسم بيصير كليب لحاله.
+        function isFolderUrl(u) { return /drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?)?folders\//i.test(u || "") }
+
         function parseLinkBlock(ls) {
             var mode = "video";
-            ls.forEach(function (ln) {
+            ls = ls.map(latinDigits);
+            // أرقام/أسماء الفيديوهات ممكن تنكتب قبل رابط الفولدر أو بعده — المهم إنه بنفس خانة اللينك
+            var folderBlock = isFolderUrl(cur.url) || ls.some(function (x) { return isFolderUrl(x) });
+            var pendIdx = 0;
+            ls.forEach(function (ln, lx) {
                 if (!ln) return;
+                var lab = /^\u0001(\d+)$/.exec(ln);
+                if (lab) { pendIdx = +lab[1]; return }
+                // «المصدر: X» جوّا خانة اللينك: مصدر آخر رابط انكتب فوقه
+                if ("\u0002" === ln.charAt(0)) {
+                    var sv = ln.slice(1).replace(mdLinkRe, "$1").replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
+                    if (sv && !noSourceRe.test(sv) && !platformOnly.test(sv) && cur.urls.length) cur.urlSrc[cur.urls.length - 1] = sv, cur.source || (cur.source = sv);
+                    return
+                }
+                // رقم لحاله (١-٢ خانة) والسطر الجاي رابط = رقم الفيديو، مش وقت قص
+                if (!folderBlock && /^\d{1,2}$/.test(ln.trim())) {
+                    for (var nx = lx + 1; nx < ls.length && !ls[nx]; nx++);
+                    if (nx < ls.length && (t.lastIndex = 0, t.test(ls[nx]))) { t.lastIndex = 0; pendIdx = +ln.trim(); return }
+                    t.lastIndex = 0
+                }
+                if (folderBlock && (t.lastIndex = 0, !t.test(ln)) && (t.lastIndex = 0, !dateLikeRe.test(ln))) {
+                    var rm = l.exec(ln);
+                    if (rm && rm.index > 0) {
+                        var pre = ln.slice(0, rm.index).replace(/[\s:：\-–—.)،,]+$/, "").replace(/^(?:فيديو|مقطع|ملف|video|clip|file)\s*/i, "").trim();
+                        if (pre) { pendPick && pushRange(null, null); pendPick = pre }
+                        b(ln.slice(rm.index));
+                        return
+                    }
+                    if (!rm && ln.length <= 40 && !n.test(ln)) {
+                        pendPick && pushRange(null, null);
+                        pendPick = ln.replace(/[\s:：\-–—.)،,]+$/, "").replace(/^(?:فيديو|مقطع|ملف|video|clip|file)\s*/i, "").trim() || null;
+                        return
+                    }
+                }
                 if (thumbLabelRe.test(ln.trim())) { mode = "thumb"; return }
                 var urls = ln.match(t);
                 if (urls && urls.length) {
@@ -156,14 +220,25 @@
                         // أي رابط إضافي (زي رابط الوكالة/المرجع) غير مصرَّح عنه هيك، منتجاهله بدل ما
                         // نخمّن إنه صورة ثامبنيل وهو مش هيك — القاعدة الثابتة: ما منخمّن قيمة حقل.
                         if ("thumb" === mode) { if (!cur.thumbUrl) cur.thumbUrl = u2 }
-                        else { cur.urls.push(u2); if (!cur.url) cur.url = u2 }
+                        else { cur.urls.push(u2), cur.urlIdx.push(pendIdx || 0), pendIdx = 0; if (!cur.url) cur.url = u2 }
                     });
                     return
                 }
-                !dateLikeRe.test(ln) && b(ln) // سطر وقت صريح (مدى قص) تحت خانة اللينك — أي شي تاني مش رابط ولا وقت ولا تاريخ، نتجاهله
-            })
+                // «00:30 - 00:36 (زووم أكثر على المشهد)»: المدى بياخد علامة زووم
+                pendZoom = /زو+م|zoom|تكبير|كبّ?ر|قرّ?ب/i.test(ln);
+                if (!dateLikeRe.test(ln) && b(ln)) return;
+                pendZoom = !1;
+                // تعليمات مكتوبة تحت اللينك («موسيقى - احذف صوت الفيديو الأصلي») = ملاحظات، مش ضايعة.
+                // الفواصل («……»، «هـــوك»، «وبعدها ..») ما إلها معنى
+                var plainLn = ln.replace(/ـ/g, "").replace(/[.…\s:：\-–—_*•]+/g, " ").trim();
+                if (plainLn.length >= 4 && /[\u0600-\u06FF]/.test(plainLn) && !/^(هوك|hook|وبعدها|بعدها|ثم|بعدين|بعد ذلك|الفيديو|فيديو)$/i.test(plainLn)) cur.notes = (cur.notes ? cur.notes + "\n" : "") + ln.trim()
+                false && b(ln) // سطر وقت صريح (مدى قص) تحت خانة اللينك — أي شي تاني مش رابط ولا وقت ولا تاريخ، نتجاهله
+            });
+            pendPick && pushRange(null, null) // اسم فيديو بدون مدى = الفيديو كامل
         }
 
+        var srcNoteRe = /^\s*(?:رجاء|الرجاء|يرجى|يُرجى|نرجو|ارجو|أرجو|ملاحظة|ملاحظه|تنويه|انتبه|مهم|please|note)(?:\s|[:：،,]|$)|(?:إ|ا)بقاء|طوال|طيلة|طول (?:مدة )?الفيديو|كامل الفيديو|(?:^|\s)(?:يجب|لازم|خلي|خلّي)\s/i;
+        var srcFullRe = /طوال|طيلة|طول (?:مدة )?(?:ال)?فيديو|كامل (?:ال)?فيديو|(?:لآخر|لاخر|لأخر|حتى (?:نهاية|آخر|اخر)) (?:ال)?فيديو/i;
         function commitField() {
             if (!field || !buf.length) { buf = []; return }
             var key = field, v;
@@ -174,12 +249,38 @@
                 v = buf.join(" ").trim();
                 if (v) { cur.subtitle && (cur.url || cur.title || cur.location) && flushRecord(); cur.subtitle = v }
             } else if ("loc" === key) {
-                v = buf.join(" ").trim();
-                if (v) cur.location = v
+                v = buf.join(" ").replace(/^[\s\-–—_•*·:：|]+/, "").trim();
+                if (v && !noSourceRe.test(v)) cur.location = v
             } else if ("src" === key) {
+                // تعليمات المحرر تحت المصدر («رجاء إبقاء المصدر طوال الفيديو») مش جزء من اسم المصدر — بتروح للملاحظات
+                buf = buf.filter(function (ln) {
+                    if (/^\u0001\d+$/.test(ln) || !srcNoteRe.test(ln)) return !0;
+                    cur.notes = (cur.notes ? cur.notes + "\n" : "") + ln.trim();
+                    // «إبقاء المصدر طوال الفيديو» تحت المصدر = موقرت المصدر لآخر الفيديو
+                    srcFullRe.test(ln) && (cur.srcFull = !0);
+                    return !1
+                });
+                // مصادر مرقّمة: سطر «\u0001N» (من «فيديو N») أو رقم لحاله = بداية مصدر الفيديو N
+                if (buf.some(function (ln) { return /^\u0001\d+$/.test(ln) })) {
+                    var by = {}, curN = 0;
+                    buf.forEach(function (ln) {
+                        var lm = /^\u0001(\d+)$/.exec(ln);
+                        if (lm) { curN = +lm[1]; return }
+                        var vv = ln.replace(mdLinkRe, "$1").replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
+                        if (!vv || noSourceRe.test(vv) || platformOnly.test(vv) || creditLabelOnlyRe.test(vv)) return;
+                        by[curN] = by[curN] ? by[curN] + " " + vv : vv
+                    });
+                    cur.srcBy = by;
+                    var firstK = Object.keys(by).filter(function (k) { return +k > 0 }).sort(function (a, b) { return a - b })[0];
+                    cur.source = by[0] || (firstK ? by[firstK] : "");
+                    buf = [];
+                    return
+                }
                 var parts = buf.map(function (ln) {
-                    return ln.replace(mdLinkRe, "$1").replace(platformPrefix, "").replace(/\s+/g, " ").trim()
-                }).filter(function (ln) { return ln && !platformOnly.test(ln) && !creditLabelOnlyRe.test(ln) });
+                    // المحرر أحياناً بيكتب «-» (أو «لا يوجد»…) جنب المصدر يعني ما في مصدر — هاد مش مصدر.
+                    // ونقطة/شحطة بأول السطر («- رويترز») مجرد تنسيق، بنشيلها ومنخلي الاسم.
+                    return ln.replace(mdLinkRe, "$1").replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim()
+                }).filter(function (ln) { return ln && !noSourceRe.test(ln) && !platformOnly.test(ln) && !creditLabelOnlyRe.test(ln) });
                 v = parts.join(" ").trim();
                 if (v) cur.source = v
             } else if ("link" === key) {
@@ -213,7 +314,8 @@
                 // بس قبل ما نسكره: لازم نتأكد إنه ما في عنوان حقل معروف جاي لاحقاً بباقي السكربت —
                 // لأنه لو في، يعني قيمة الحقل هاد بس مكتوبة بعد أسطر فاضية (مثلاً "المصدر" وبعده
                 // سطرين فاضيين وبعدين اسم المصدر)، وسكر الحقل هون بيضيّع القيمة هاي بالكامل.
-                if (++blankRun >= 2 && field && !buf.length && m(cur)) {
+                // الكابشن استثناء: المحرر كتير بيترك سطور فاضية بين «الكابشن» ونصّه، والنص اللي بعده هو الكابشن نفسه
+                if (++blankRun >= 2 && field && "caption" !== field && !buf.length && m(cur)) {
                     var hasFutureHeader = false;
                     for (var lj = li + 1; lj < lines.length; lj++) if (lines[lj] && c(lines[lj])) { hasFutureHeader = true; break }
                     if (!hasFutureHeader) field = null
@@ -222,7 +324,14 @@
             }
             blankRun = 0;
             if (/^(?:-{3,}|_{3,}|={3,}|\*{3,})$/.test(raw)) { commitField(); flushRecord(); continue }
-            if (/^(?:فيديو|مقطع|خام|Video|Clip|Raw)\s*\d+\s*[:：\-–]?\s*$/i.test(raw)) { commitField(); flushRecord(); continue }
+            var vmm = /^(?:فيديو|مقطع|خام|Video|Clip|Raw)\s*(\d+)\s*[:：\-–]?\s*$/i.exec(raw);
+            if (vmm) {
+                // جوّا خانة المصدر/اللينك وبعده قيمة (مش عنوان حقل) = تسمية لفيديو بنفس السجل، مش فاصل سجلات
+                var nxt = "";
+                for (var lk = li + 1; lk < lines.length; lk++) if (lines[lk]) { nxt = lines[lk]; break }
+                if (("src" === field || "link" === field) && m(cur) && nxt && !c(nxt) && !/^(?:فيديو|مقطع|خام|Video|Clip|Raw)\s*\d+/i.test(nxt)) { buf.push("\u0001" + vmm[1]); continue }
+                commitField(); flushRecord(); continue
+            }
 
             // تاريخ الواقعة: حالة خاصة تُقرأ وتُحفظ مباشرة من نفس السطر، بدون ما تفتح/تسكر
             // أي حقل عام — هيك أي سطر بعدها (مواقيت قص مثلاً) بضل يتحسب لنفس الحقل الشغال.
@@ -230,6 +339,9 @@
             if (dm) { if (!cur.date) cur.date = formatDateLike(dm[1].trim()); continue }
 
             var hdr = c(raw);
+            // «المصدر: X» بنفس السطر تحت رابط بخانة اللينك = مصدر هالرابط، والخانة بتضل مفتوحة لباقي الروابط
+            if (hdr && "src" === hdr.key && hdr.val && "link" === field && buf.some(function (x) { return t.lastIndex = 0, t.test(x) })) { t.lastIndex = 0; buf.push("\u0002" + hdr.val); continue }
+            t.lastIndex = 0;
             if (hdr) { setField(hdr.key, hdr.val); continue }
 
             if (field) { buf.push(raw); continue }

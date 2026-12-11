@@ -266,3 +266,34 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 #sb-lang-btns { display:flex; gap:6px; margin-top:6px; }
 #sb-lang-btns button { flex:1; padding:7px 4px; font-size:12px; font-weight:600; color:var(--muted); background:var(--card2); border:1px solid var(--line); border-radius:8px; cursor:pointer; }
 #sb-lang-btns button.on { color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
+
+/* ما نعرض التبويبات والواجهات قبل ما يخلص تحميل البانل ويختار الوضع (كان يبيّن تبويبات فاضية لحظة الفتح).
+   وإذا صار خطأ ومنع التحميل، بتبيّن لحالها بعد 3 ثواني. */
+html:not(.sb-ready) #modes, html:not(.sb-ready) [id^="view-"] { visibility:hidden; animation:sbShowLate 0s linear 3s forwards; }
+@keyframes sbShowLate { to { visibility:visible; } }
+
+/* ===== الفيديوغراف: الواجهة المبسّطة — الصوت + السكربت + زر «نفّذ» بس =====
+   (محتوى كل خطوة ممكن يكون جوّا .step-content القابل للطي، فمنغطي الحالتين) */
+#view-vg.vg-simple .step-content { display:block !important; }
+#view-vg.vg-simple #st1 .body > :not(h2):not(#audio-box):not(.step-content),
+#view-vg.vg-simple #st1 .step-content > :not(#audio-box),
+#view-vg.vg-simple #st2 label.chk,
+#view-vg.vg-simple #guest-fields,
+#view-vg.vg-simple #links-wrap,
+#view-vg.vg-simple #align,
+#view-vg.vg-simple #align-state,
+#view-vg.vg-simple #st3,
+#view-vg.vg-simple #st4 .body > :not(h2):not(.vg-simple-go):not(.step-content),
+#view-vg.vg-simple #st4 .step-content > :not(.vg-simple-go),
+#view-vg.vg-simple #st4 .vg-simple-go > :not(#magic) { display:none !important; }
+#view-vg.vg-simple #st4 .num { display:none; }
+#view-vg.vg-simple #magic { font-size:15px; padding:10px 22px; }
+#vg-mode { margin-inline-start:auto; }
+
+/* كل النوافذ المنبثقة: لو أطول من اللوحة بتنزل بالرول جوّاها (بدون ما ينقص شي من فوق أو تحت)، والخلفية ما بتتحرك */
+#day-modal, #ref-modal, #thumb-modal, #eng-modal, .sb-dlfail-overlay, #sb-settings-overlay { overflow-y:auto !important; overscroll-behavior:contain; align-items:flex-start !important; padding:12px 8px !important; box-sizing:border-box; }
+#day-modal > div, #ref-modal > div, #thumb-modal > div, #eng-modal > div, .sb-dlfail-overlay > .sb-dlfail-card, #sb-settings-overlay > #sb-settings-modal { margin:auto; flex:none; }
+html.sb-modal-open, html.sb-modal-open body { overflow:hidden !important; }
+
+/* زر «المحركات» جنب ⚙️ عاليسار (بنسخة كيمو العنوان بالنص وكان يطلع فوقه) */
+header #eng-open { margin-inline-start:auto; }

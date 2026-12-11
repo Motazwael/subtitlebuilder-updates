@@ -58,7 +58,7 @@
             [/^(يو\s*إس\s*إيه\s*توداي|usa\s*today)/i, "يو إس إيه توداي"],
             [/^(لوس\s*أنجلوس\s*تايمز|لوس\s*انجلوس\s*تايمز|la\s*times|los\s*angeles\s*times)/i, "لوس أنجلوس تايمز"]
         ],
-        c = /^(نيوز|news|عربية|الإخبارية|تي|في|tv|برس|بريس|لندن|واشنطن|باريس|-|–|—)$/i;
+        c = /^(نيوز|news|عربية|الإخبارية|تي|في|tv|برس|بريس|لندن|واشنطن|باريس|جورنال|جورنل|journal|-|–|—)$/i;
 
     function a(s) {
         var t = String(s).replace(/[\u064B-\u0652\u0640]/g, "").trim(),
@@ -77,7 +77,7 @@
         if (e && t.split(/\s+/).length <= 8) return t;
         return ""
     }
-    var f = /^(تر[اأ]?ن[زس]ي?شن|transition|ستينغر|ستنغر|stinger|لوغو|لوجو|logo|فاصل|بامبر|bumper|ميوزك|موسيقى|music|sfx|مؤثر(?:ات)?\s+صوتي(?:ة)?|fade|فيد|سكرول|scroll|ملاحظة|ملاحظات)(?=\s|$|[:：.\-])/i,
+    var f = /^(تر[اأ]?ن[زس]ي?شن|transition|ستينغر|ستنغر|stinger|لوغو|لوجو|logo|فاصل|بامبر|bumper|ميوزك|موسيقى|music|sfx|مؤثر(?:ات)?\s+صوتي(?:ة)?|fade|فيد|سكرول|scroll|ملاحظة|ملاحظات|أرشيف|ارشيف|تصميم|كاميرا|التركيز|استمرار)(?=\s|$|[:：.\-])/i,
         p = /(?:^|\s)[\[\(\{<]?\s*(?:تر[اأ]?ن[زس]ي?[شص]ن|تر[اأ]?ن[زس]ي?شن|transition|ستين?غر|stinger|sfx|bumper|بامبر)\s*[\]\)\}>]?\s*[:：\-]?(?=\s|$)|[\[\(\{<]\s*فاصل(?:\s*(?:إعلاني|اعلاني))?\s*[\]\)\}>]/gi,
         h = function(s) {
             return s.replace(p, " ").replace(/\s{2,}/g, " ").trim()
@@ -89,7 +89,7 @@
             return /^https?:\/\//i.test(s)
         },
         d = function(s) {
-            return /^[\d.:+\-\s]+$/.test(s) && /[\d+]/.test(s)
+            return /^[\d.:+\-–—\s]+$/.test(s) && (/\d\s*[:.]\s*\d/.test(s) || /^[+\s]+$/.test(s))
         },
         v = function(s) {
             return s.split(/\s+/).filter(Boolean).length
@@ -107,7 +107,7 @@
         $ = {
             parse: function(s) {
                 var i, o = String(s).replace(/^﻿/, "").split(/\r?\n/).map(function(s) {
-                        return s.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\u00AD\uFEFF]/g, "").replace(/\u00A0/g, " ").trim()
+                        return s.replace(/[​-‏‪-‮⁦-⁩­﻿]/g, "").replace(/ /g, " ").trim()
                     }),
                     c = !1;
                 for (i = 0; i < o.length; i++)
@@ -129,7 +129,31 @@
                     E = null,
                     F = [],
                     O = [],
-                    j = null;
+                    j = null,
+                    // تتبّع الفقرات: brk = في سطر فاضي/رابط/تايم كود قبل السطر الجاي، hard = رابط/تايم كود/فاصل.
+                    // seg = بداية آخر مقطع نص بعد حد قاسي (منستخدمه لو طلع إنه المقطع كان اقتباس مقابلة).
+                    brk = !1,
+                    hard = !0,
+                    seg = null,
+                    // سكربت جدول مرقّم (1، 2، 3…): كل اللي بعد الرابط لحد رقم الصف الجاي = عمود الملاحظات، مش تعليق صوتي
+                    numbered = o.filter(function(s) { return /^[\d٠-٩]{1,2}$/.test(s) }).length >= 3,
+                    afterLink = !1;
+                var isTC = function(s) {
+                        return /^[\d.:+\-–—\s]+$/.test(s) && /\d\s*[:.]\s*\d/.test(s)
+                    },
+                    tcRange = function(s) {
+                        var q = /^(\d+)[.:](\d{2})\s*[-–—]\s*(\d+)[.:](\d{2})$/.exec(String(s).replace(/\s+/g, " ").trim());
+                        return q ? [60 * +q[1] + +q[2], 60 * +q[3] + +q[4]] : null
+                    },
+                    nextLine = function(i0) {
+                        for (var q = i0 + 1; q < o.length; q++)
+                            if (o[q]) return o[q];
+                        return null
+                    },
+                    nameShape = function(t) {
+                        var M = t.length;
+                        return M >= 3 && v(t[M - 1]) <= 8 && !/^و/.test(t[M - 1]) && v(t[M - 2]) <= 4 && !/^و/.test(t[M - 2]) && (v(t[M - 3]) >= 3 || M >= 5)
+                    };
 
                 function A() {
                     if (j) {
@@ -140,68 +164,140 @@
                             var t = l.exec(s),
                                 n = u.exec(s);
                             return t ? (e = t[1].trim(), !1) : !n || (i = n[1].trim(), !1)
-                        }), (s = !e && t.length >= 2 ? /^(.{2,45}?)\s+(?:[-–—|\/])\s+(.{3,90})$/.exec(t[t.length - 1]) : null) ? (e = s[1].trim(), i = s[2].trim(), t.pop()) : !e && t.length >= 3 && v(t[t.length - 1]) <= 8 && !/^و/.test(t[t.length - 1]) && v(t[t.length - 2]) <= 3 && v(t[t.length - 3]) >= 3 && (i = t.pop(), e = t.pop()), $ = {
+                        }), (s = !e && t.length >= 2 ? /^(.{2,45}?)\s+(?:[-–—|\/])\s+(.{3,90})$/.exec(t[t.length - 1]) : null) ? (e = s[1].trim(), i = s[2].trim(), t.pop()) : !e && nameShape(t) && (i = t.pop(), e = t.pop()), $ = {
                             pos: j.pos,
                             lines: t,
                             name: e,
                             title: i,
                             tcs: [],
                             dur: 0
-                        }, O.push($), S = !1, j = null
+                        }, O.push($), S = !1, j = null, hard = !0
                     }
                 }
 
                 function L(s) {
                     if (null != B && y > B) {
                         var t = E;
-                        if (t) {
-                            F[F.length - 1];
-                            F.push({
-                                w0: B,
-                                w1: y - 1,
-                                label: t
-                            })
-                        }
+                        t && F.push({
+                            w0: B,
+                            w1: y - 1,
+                            label: t
+                        })
                     }
                     B = null, E = null
                 }
+
+                // الاقتباس انكتب قبل علامة المقابلة (أو بلا علامة، بس اسم وصفة وتايم كود مدى بعده):
+                // نرجّع آخر مقطع من نص التعليق ونحوّله لمقابلة.
+                function retro(needShape) {
+                    if (!seg || seg.k >= k.length) return !1;
+                    var t = k.slice(seg.k).filter(Boolean);
+                    if (!t.length || needShape && !nameShape(t)) return !1;
+                    k.length = seg.k;
+                    for (; k.length && "" === k[k.length - 1];) k.pop();
+                    y = seg.y, F = F.filter(function(s) {
+                        return s.w0 < y
+                    }).map(function(s) {
+                        return s.w1 > y - 1 && (s.w1 = y - 1), s
+                    }), null != B && B >= y && (B = null, E = null), j = {
+                        pos: y,
+                        lines: t
+                    }, seg = null, A();
+                    return !0
+                }
+
+                function push(z) {
+                    hard ? (seg = null, brk && k.length && k.push(""), seg = {
+                        k: k.length,
+                        y: y
+                    }) : brk && k.length && k.push(""), brk = !1, hard = !1, S = !0, null == B && (B = y), k.push(z), y += v(z)
+                }
                 for (i = f; i < o.length; i++) {
                     var z = o[i];
-                    if (z) {
-                        var C = w;
-                        if (w = !1, n.test(z)) L(), A(), j = {
+                    if (!z) {
+                        brk = !0;
+                        continue
+                    }
+                    if (/^(المصادر|مصادر)\s*[:：]?$/.test(z)) break;
+                    var C = w;
+                    if (w = !1, n.test(z)) {
+                        var nx = nextLine(i);
+                        L(), A(), !nx || m(nx) || isTC(nx) || g(nx) ? (retro(!1), brk = !0, hard = !0) : j = {
                             pos: y,
                             lines: []
                         };
-                        else {
-                            var R = r.exec(z);
-                            if (R && v(z) <= 40) L(), A(), j = {
-                                pos: y,
-                                lines: [R[1].trim()]
-                            };
-                            else if (m(z)) j ? A() : L();
-                            else if (!/^(فيديو|فيديوهات|صورة|صور|ملاحظة)$/.test(z))
-                                if (d(z)) {
-                                    if (j) {
-                                        var D = j.lines.filter(Boolean),
-                                            M = D.length;
-                                        M >= 3 && v(D[M - 1]) <= 8 && !/^و/.test(D[M - 1]) && v(D[M - 2]) <= 3 && v(D[M - 3]) >= 3 ? A() : (j.starts = j.starts || []).push(z);
-                                        continue
-                                    }
-                                    if ($ && !S && $.tcs.length < 2) {
-                                        var q = /^(\d+)[.:](\d{2})$/.exec(z);
-                                        q && $.tcs.push(60 * +q[1] + +q[2])
-                                    }
-                                } else {
-                                    var G = a(z) || (t[z.toLowerCase()] && v(z) <= 2 ? t[z.toLowerCase()] : "");
-                                    G ? (j || (E = G), w = !0) : g(z) || (z = h(z)) && (z === e || C && /^(نفسه|نفس الخامة|مكرر)$/.test(z) || (j || "و" !== z ? (b && !j && (z = "و" + z, b = !1), j ? j.lines.push(z) : (S = !0, null == B && (B = y), k.push(z), y += v(z))) : b = !0))
-                                }
-                        }
+                        continue
                     }
+                    var R = r.exec(z);
+                    if (R && v(z) <= 40) {
+                        L(), A(), j = {
+                            pos: y,
+                            lines: [R[1].trim()]
+                        };
+                        continue
+                    }
+                    if (m(z)) {
+                        j ? A() : L(), brk = !0, hard = !0, afterLink = numbered;
+                        continue
+                    }
+                    if (/^(فيديو|فيديوهات|صورة|صور|ملاحظة)$/.test(z)) continue;
+                    // رقم الصف بجدول السكربت (1، 2، 13…) لحاله بسطر = فاصل بين الصفوف، مش نص مقروء
+                    if (/^[\d٠-٩]{1,2}$/.test(z)) {
+                        L(), brk = !0, hard = !0, afterLink = !1;
+                        continue
+                    }
+                    if (isTC(z)) {
+                        if (brk = !0, hard = !0, j) {
+                            var D = j.lines.filter(Boolean);
+                            nameShape(D) ? A() : (j.starts = j.starts || []).push(z);
+                            continue
+                        }
+                        var rg = tcRange(z);
+                        if (rg && !$ && retro(!0) || rg && $ && S && retro(!0)) {
+                            $.tcs = rg;
+                            continue
+                        }
+                        if ($ && !S && $.tcs.length < 2)
+                            if (rg) $.tcs = rg;
+                            else {
+                                var q = /^(\d+)[.:](\d{2})$/.exec(z);
+                                q && $.tcs.push(60 * +q[1] + +q[2])
+                            } continue
+                    }
+                    // بعد الرابط بالصف نفسه (سكربت مرقّم): ملاحظات المحرر — ما بتنقرا
+                    if (afterLink && !j) {
+                        brk = !0, hard = !0;
+                        continue
+                    }
+                    // سطر ملاحظات: لاصق مباشرة تحت الرابط (عمود الملاحظات بالجدول)
+                    if (i > 0 && m(o[i - 1]) && v(z) <= 4 && !j) continue;
+                    var G = a(z) || (t[z.toLowerCase()] && v(z) <= 2 ? t[z.toLowerCase()] : "");
+                    // اسم مصدر بسطر لحاله تحت الفقرة، بينه وبينها سطر فاضي واحد، وبعده رابط أو فراغ
+                    // اسم مصدر بسطر لحاله: آخر سطر قبل الرابط/التايم كود، وبينه وبين النص فوقه سطر فاضي أو أكتر،
+                    // ومش بادئ بحرف جر/عطف (عشان «في السودان» تضل نص مقروء).
+                    if (!G && !j && v(z) <= 4 && i > 1 && "" === o[i - 1]) {
+                        var pv = i - 1;
+                        for (; pv >= 0 && "" === o[pv];) pv--;
+                        var nn = nextLine(i);
+                        pv >= 0 && !m(o[pv]) && !isTC(o[pv]) && !g(o[pv]) && !/^[\d٠-٩]{1,2}$/.test(o[pv]) && nn && (m(nn) || isTC(nn)) && !g(z) && !/[.!؟?،,:]$/.test(z) && !/^(في|من|على|إلى|الى|عن|مع|منذ|بعد|قبل|حتى|ثم|أو|او)(\s|$)/.test(z) && !/^و/.test(z) && (G = z)
+                    }
+                    if (G) {
+                        j || (E = G, L()), w = !0, brk = !0;
+                        continue
+                    }
+                    if (g(z)) {
+                        brk = !0, hard = !0;
+                        continue
+                    }
+                    (z = h(z)) && (z === e || C && /^(نفسه|نفس الخامة|مكرر)$/.test(z) || (j || "و" !== z ? (b && !j && (z = "و" + z, b = !1), j ? j.lines.push(z) : push(z)) : b = !0))
                 }
-                return A(), O.forEach(function(s) {
+                A(), O.forEach(function(s) {
                     2 === s.tcs.length && s.tcs[1] > s.tcs[0] && (s.dur = s.tcs[1] - s.tcs[0])
-                }), null != B && L(), {
+                }), null != B && L();
+                // مصدرين متتاليين بنفس الاسم = موقرت مصدر واحد
+                for (var mi = F.length - 1; mi > 0; mi--) F[mi].label === F[mi - 1].label && F[mi].w0 <= F[mi - 1].w1 + 1 && (F[mi - 1].w1 = F[mi].w1, F.splice(mi, 1));
+                for (; k.length && "" === k[k.length - 1];) k.pop();
+                return {
                     isScript: c || F.length > 0 || O.length > 0,
                     text: k.join("\n"),
                     sources: F,
@@ -223,8 +319,14 @@
                     $ = !1,
                     S = [],
                     k = /^(الخامة البصرية|فيديو|صورة|ملاحظات|النص|الوقت|المصدر)$/;
+                var numbered = u.filter(function(s) { return /^[\d٠-٩]{1,2}$/.test(s) }).length >= 3,
+                    afterLink = !1;
                 for (t = 0; t < u.length; t++)
                     if (i = u[t]) {
+                        if (numbered && /^[\d٠-٩]{1,2}$/.test(i)) {
+                            f = [], afterLink = !1, p = null;
+                            continue
+                        }
                         var y = l;
                         if (l = !1, m(i)) {
                             var B = i.split(/\s+/)[0],
@@ -237,7 +339,7 @@
                                     social: x.test(w(B)),
                                     interview: $
                                 };
-                            c[B] = 1, o.push(E), p = E, h = E, f = [], b = !1, $ = !1, S = [], v = !1
+                            c[B] = 1, o.push(E), p = E, h = E, f = [], b = !1, $ = !1, S = [], v = !1, afterLink = numbered
                         } else if (d(i)) {
                             if (/^[+\s]+$/.test(i)) continue;
                             if ($) {
@@ -256,7 +358,7 @@
                                 };
                                 o.push(F), p = F, v = !1, f = []
                             } else h && b && h.tcs.indexOf(i) < 0 && h.tcs.length < 6 && h.tcs.push(i)
-                        } else n.test(i) || r.test(i) ? (p = null, $ = !0, S = []) : k.test(i) ? p = null : i === e || y && /^(نفسه|نفس الخامة|مكرر)$/.test(i) ? (v = !0, p = null) : a(i) ? (l = !0, p = null) : g(i) ? p = null : $ || (p = null, (b = i.split(/\s+/).length <= 1) || f.push(i), f.length > 4 && f.shift())
+                        } else n.test(i) || r.test(i) ? (p = null, $ = !0, S = []) : k.test(i) ? p = null : i === e || y && /^(نفسه|نفس الخامة|مكرر)$/.test(i) ? (v = !0, p = null) : a(i) ? (l = !0, p = null) : g(i) ? p = null : afterLink ? p = null : $ || (p = null, (b = i.split(/\s+/).length <= 1) || f.push(i), f.length > 4 && f.shift())
                     } return o
             },
             srcLabel: a,

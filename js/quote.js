@@ -2,12 +2,13 @@
     "use strict";
 
     var LABELS = [
-        ["title", /^(?:الثامبنيل|الثمبنيل|ثامبنيل|ثمبنيل|الصورة\s*المصغرة|Thumbnail)(?:\s*(?:و|and|&)?\s*(?:العنوان\s*الرئيسي|Main\s*title|Headline|Title)?)?$|^(?:العنوان\s*الرئيسي|العنوان\s*الرئيسى|عنوان\s*رئيسي|الرئيسي|العنوان|عنوان|Main\s*title|Headline|Title|H1)$/i],
+        ["title", /^(?:(?:ال)?[ثت][اأ]?مب?ـ?ني?ل|الصورة\s*المصغرة|Thumb(?:nail)?)(?:\s*(?:و|and|&)?\s*(?:ال)?(?:عنوان\s*(?:ال)?رئيس[يى]|Main\s*title|Headline|Title)?)?$|^(?:العنوان\s*الرئيسي|العنوان\s*الرئيسى|عنوان\s*رئيسي|الرئيسي|العنوان|عنوان|Main\s*title|Headline|Title|H1)$/i],
         ["sub", /^(?:العنوان\s*الفرعي|العنوان\s*الفرعى|عنوان\s*فرعي|عنوان\s*ثانوي|الفرعي|Sub\s*-?\s*title|Sub\s*-?\s*heading|Subhead(?:ing)?|H2)$/i],
         ["src", /^(?:المصدر|Source)$/i],
         ["loc", /^(?:الموقع|المكان|مكان|اللوكيشن|لوكيشن|المدينة|Location|Place)$/i],
         ["link", /^(?:رابط\s*الفيديو|الرابط|رابط|اللينك|الخامة|Video\s*link|Video|Link|URL)$/i],
-        ["speaker", /^(?:المتحدثة|المتحدث|المتكلمة|المتكلم|الضيفة|الضيف|اسم\s*الضيف(?:ة)?|Speaker|Guest)$/i],
+        ["speaker", /^(?:المتحدثة|المتحدث|المتكلمة|المتكلم|الضيفة|الضيف|الاسم|الشخصية|اسم\s*(?:الضيف(?:ة)?|المتحدث(?:ة)?|الشخص|الشخصية)|Speaker|Guest(?:\s*name)?|Name)(?:\s*(?:و|and|&)\s*(?:ال)?(?:صفت?(?:ه|ها)?|صفة|منصب(?:ه|ها)?|وظيفت?(?:ه|ها)?|Title|Position))?$/i],
+        ["gtitle", /^(?:الصفة|صفته|صفتها|صفة\s*(?:الضيف(?:ة)?|المتحدث(?:ة)?)|المنصب|منصبه|منصبها|الوظيفة|المسمى(?:\s*الوظيفي)?|التعريف|Position|Job\s*title|Role)$/i],
         ["desc", /^(?:التوصيف|توصيف|ملاحظات|ملاحظة|Description|Notes?)$/i],
         ["caption", /^(?:الكابشن|كابشن|Caption)$/i],
         ["sabtitle", /^(?:ال)?(?:سابتيتل|ساب\s*تايتل|سب\s*تايتل|سبتايتل)$|^Subtitle$/i]
@@ -42,6 +43,86 @@
         return lat > 0 && lat >= ar;
     }
 
+    // ===== تنظيف سطور السابتيتل: عربي بس، بدون تايم كود ولا اسم لغة =====
+    // أرقام هندية/فارسية ← إنجليزية حتى التايم كود يتعرّف
+    function normDigits(s) {
+        return String(s).replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 0x660); })
+            .replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 0x6F0); });
+    }
+    // حروف موجودة بالفارسي/الأردو/الكردي ومش بالعربي الفصيح
+    var NON_AR_ARABIC_SCRIPT = /[پچژگکیڈٹڑںےۀۓ‌]/;
+    // حروف لغات تانية (لاتيني، عبري، كيريلي، يوناني، أرمني، هندي، صيني/ياباني/كوري…)
+    var FOREIGN_LETTER = /[A-Za-zÀ-ɏͰ-ϿЀ-ӿ԰-֏֐-׿ऀ-ॿ぀-ヿ一-鿿가-힯]/;
+    var AR_LETTER = /[ء-يٱ-ٳ]/g;
+    // تايم كود: 0:12 / 00:12 / 1:02:03 / 00:00:14:12 (فريمات) / مع كسور ثواني، وممكن بين [] أو ()
+    var TC = "\\d{1,2}(?::\\d{2}){1,3}(?:[.,]\\d{1,3})?";
+    var TC_TOKEN_RE = new RegExp("[\\[(]?\\s*(" + TC + ")\\s*[\\])]?", "g");
+    var TC_RANGE_RE = new RegExp("[\\[(]?\\s*(" + TC + ")\\s*[\\])]?\\s*(?:-->|->|=>|[→⟶⇒➝➔]|[-–—~]|الى|إلى|حتى|to)\\s*[\\[(]?\\s*(" + TC + "|نهاية(?:\\s*(?:المقطع|الفيديو|السؤال))?|end(?:\\s*of\\s*(?:clip|video))?)\\s*[\\])]?", "gi");
+    // سطر توقيت بشكل ملفات الترجمة (SRT): «00:00:03,800 → 00:00:08,200» / «-->» — بداية جملة سابتيتل حتى لو ما في عنوان «السابتيتل»
+    var CUE_RE = new RegExp("^[\\[(]?\\s*" + TC + "\\s*[\\])]?\\s*(?:-->|->|=>|[→⟶⇒➝➔])|^[\\[(]?\\s*\\d{1,2}(?::\\d{2}){2}[.,]\\d{1,3}\\s*[\\])]?\\s*[-–—~]");
+    // ===== توحيد كتابات التايم كود عند المحررين قبل القراءة =====
+    // «من 00 02 إلى 00 04» · «00.02 - 00.04» · «00،02» · «من الثانية 3 إلى 7» · «3ث - 7ث» · «(0:03 ← 0:07)» · «0:03 لـ 0:07»
+    // كلها بتصير «00:02 - 00:04 » بأول السطر. نهاية ناقصة («إلى 00 أي…») = بداية بس.
+    var TCN = "(\\d{1,2})(?:\\s*[:.،,٫]\\s*|\\s+)(\\d{2})(?:(?:\\s*[:.،,٫]\\s*)(\\d{2}))?";
+    var TC_SEP = "(?:إلى|الى|إلي|حتى|لـ|لِ|to|-|–|—|~|→|←|-->|->|<-|\\/)";
+    var TCN_RANGE_RE = new RegExp("^[\\[(«]?\\s*(?:من\\s*(?:ال)?(?:دقيقة|ثانية)?\\s*)?" + TCN + "\\s*[\\])»]?\\s*" + TC_SEP + "\\s*[\\[(«]?\\s*(?:(?:ال)?(?:دقيقة|ثانية)\\s*)?(\\d{1,2})(?:(?:\\s*[:.،,٫]\\s*|\\s+)(\\d{2})(?:(?:\\s*[:.،,٫]\\s*)(\\d{2}))?)?\\s*[\\])»]?(?=\\s|$|[:：\\-–—])");
+    var SEC_RANGE_RE = /^[\[(«]?\s*(?:من\s*)?(?:ال)?(?:ثانية|ث)?\s*(\d{1,3})\s*(?:ث|ثانية|ثواني|s|sec)?\s*(?:إلى|الى|حتى|لـ|-|–|—|~|→|←)\s*(?:ال)?(?:ثانية|ث)?\s*(\d{1,3})\s*(?:ث|ثانية|ثواني|s|sec)\s*[\])»]?(?=\s|$|[:：\-–—])/i;
+    // «من الثانية 3 إلى 7» (كلمة «الثانية» قبل الرقم بدل «ث» بعده)
+    var SEC_RANGE2_RE = /^[\[(«]?\s*(?:من\s*)?(?:ال)?ثانية\s*(\d{1,3})\s*(?:إلى|الى|حتى|لـ|-|–|—|~|→|←)\s*(?:ال)?(?:ثانية\s*)?(\d{1,3})\s*[\])»]?(?=\s|$|[:：\-–—])/;
+    function tc2(a, b, c) { var p2 = function (x) { return ("0" + x).slice(-2); }; return c != null ? p2(a) + ":" + b + ":" + c : p2(a) + ":" + b; }
+    function normTcLine(ln) {
+        var m = TCN_RANGE_RE.exec(ln);
+        if (m) {
+            var st = tc2(m[1], m[2], m[3]), en = m[5] != null ? tc2(m[4], m[5], m[6]) : null;
+            // «إلى 00 أي…»: رقم واحد بعد «إلى» ووراه كلام = النهاية ناقصة
+            return st + (en ? " - " + en : "") + " " + ln.slice(m[0].length).replace(/^[\s:：]+/, "");
+        }
+        var s2 = SEC_RANGE_RE.exec(ln) || SEC_RANGE2_RE.exec(ln);
+        if (s2) return tc2(Math.floor(+s2[1] / 60), ("0" + (+s2[1] % 60)).slice(-2)) + " - " + tc2(Math.floor(+s2[2] / 60), ("0" + (+s2[2] % 60)).slice(-2)) + " " + ln.slice(s2[0].length).replace(/^[\s:：]+/, "");
+        // «من 00:05» / «من الثانية 00:05» لحالها قبل النص
+        return ln.replace(/^(?:من|منذ)\s*(?:(?:ال)?(?:دقيقة|ثانية)\s*)?(?=\d{1,2}\s*[:.]\s*\d{2})/, "");
+    }
+    function tcSec(s) {
+        var p = String(s).replace(",", ".").split(":").map(Number);
+        if (p.some(isNaN)) return null;
+        if (p.length === 4) return p[0] * 3600 + p[1] * 60 + p[2] + p[3] / 25; // hh:mm:ss:ff
+        return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1];
+    }
+    // أسماء اللغات (عربي وإنجليزي) — سطر كله «اللغة» أو «بالفرنسية» أو «(English)» أو «الضيف يتحدث بالعبرية» مش ترجمة
+    var LANG_AR = "(?:ال|بال|ب|لل)?(?:[اإ]نجليز|[اإ]نكليز|فرنس|عبر|فارس|ترك|روس|[أا]لمان|[إا]سبان|[إا]يطال|صين|يابان|كور|[أا]وكران|[أا]رد|كرد|هند|برتغال|يونان|عرب|عبران|بشتو|سويد|هولند|بولند|أذر|اذر|أرمن|ارمن|جورج|ملاو|[إا]ندونيس|سواحل|أمهر|امهر|صومال)(?:ي|ية|يه|ى|يّة)";
+    var LANG_EN = "(?:English|French|Hebrew|Persian|Farsi|Turkish|Russian|German|Spanish|Italian|Chinese|Mandarin|Japanese|Korean|Ukrainian|Urdu|Kurdish|Hindi|Portuguese|Greek|Arabic|Pashto|Swedish|Dutch|Polish|Indonesian|Malay|Swahili|Amharic|Somali)";
+    var LANG_FILLER = "(?:اللغة|لغة|باللغة|بلغة|الضيف|الضيفة|المتحدث|المتحدثة|يتحدث|تتحدث|يتكلم|تتكلم|يحكي|تحكي|الحديث|الكلام|النص|الأصلي|الاصلي|الأصل|الاصل|الترجمة|ترجمة|مترجم|مترجمة|من|عن|إلى|الى|language|original|translation|in|speaking|speaks|spoken|audio|lang)";
+    var LANG_LINE_RE = new RegExp("^(?:\\s|[()\\[\\]:：\\-–—*#.،,/|]|" + LANG_FILLER + "|" + LANG_AR + "|" + LANG_EN + ")+$", "i");
+    var LANG_HAS_RE = new RegExp(LANG_AR + "|\\b" + LANG_EN + "\\b|اللغة|لغة|language|original|الأصل|الاصل", "i");
+    function isLangLine(s) { var t = String(s).trim(); return !!t && LANG_HAS_RE.test(t) && LANG_LINE_RE.test(t); }
+    // «الترجمة:» / «العربية:» / «Arabic:» قبل النص العربي — منشيلها ومنخلّي النص
+    var AR_PREFIX_RE = /^\s*(?:الترجمة|ترجمة|العربية|عربي|بالعربية|النص\s*العربي|Arabic|Translation)\s*[:：\-–—]\s*/i;
+    // كلمة عربي؟ (فيها حرف عربي ومش فارسي/أردو) — الكلمات اللاتينية القصيرة أو اللي فيها أرقام (F16، CNN) مسموحة جوّا الجملة العربية
+    function wordKind(w) {
+        if (NON_AR_ARABIC_SCRIPT.test(w)) return "f";
+        var ar = (w.match(AR_LETTER) || []).length;
+        if (ar) return "a";
+        if (FOREIGN_LETTER.test(w)) return /\d/.test(w) || w.replace(/[^A-Za-z]/g, "").length <= 4 && /^[A-Z0-9\-.]+$/.test(w.replace(/[^\w\-.]/g, "")) ? "n" : "f";
+        return "n"; // أرقام/رموز
+    }
+    // من سطر مخلوط: منرجّع النص العربي بس (منشيل أي مقطع بلغة تانية)
+    function arabicPart(s) {
+        var t = String(s).replace(AR_PREFIX_RE, "");
+        var ws = t.split(/\s+/).filter(Boolean), keep = [], run = [], hasAr = false, flush = function () {
+            if (run.length && hasAr) { while (run.length && wordKind(run[run.length - 1]) === "n" && !/\d/.test(run[run.length - 1])) run.pop(); keep.push(run.join(" ")); }
+            run = []; hasAr = false;
+        };
+        for (var i = 0; i < ws.length; i++) {
+            var k = wordKind(ws[i]);
+            if (k === "f") { flush(); continue; }
+            if (k === "a") hasAr = true;
+            if (!run.length && k === "n" && !/\d/.test(ws[i])) continue; // رموز بأول المقطع
+            run.push(ws[i]);
+        }
+        flush();
+        return keep.join(" ").replace(/^[\s:：\-–—|،,]+/, "").replace(/\s+([،,.!?؟:])/g, "$1").trim();
+    }
+
     function toSec(s) {
         var p = String(s).trim().replace(",", ".").split(":").map(Number);
         if (p.some(isNaN)) return null;
@@ -54,13 +135,28 @@
         return null;
     }
 
+    // «لويس هاميلتون - سائق فورمولا 1» / «…، …» / «… | …» بسطر واحد ← اسم + صفة
+    function splitNameTitle(v) {
+        var t = String(v || "").trim(), m = /^(.{2,60}?)\s*(?:\s[-–—]\s|[،,|/]|\s[-–—]|[-–—]\s)\s*(.+)$/.exec(t);
+        if (m && m[1].trim().split(/\s+/).length <= 5) return { name: m[1].trim(), title: m[2].trim() };
+        return { name: t, title: "" };
+    }
+    // «المصدر: رويترز» — عنوان الحقل وقيمته بنفس السطر
+    function inlineLabel(line) {
+        var m = /^([^:：]{2,40}?)\s*[:：]\s*(\S.*)$/.exec(String(line || "").trim());
+        if (!m) return null;
+        var lab = matchLabel(m[1]);
+        return lab ? { head: m[1].trim(), val: m[2].trim() } : null;
+    }
+
     // Parses one quote-video script block. Returns:
     // { title, source, location, link, timeRange:{from,to}|null, guestName, guestTitle, caption, lines:[{start,end,text}] }
     function parse(raw) {
         var rawLines = String(raw || "").replace(/\r\n?/g, "\n").split("\n");
         var lines = rawLines.map(function (l) { return l.trim(); });
         var n = lines.length;
-        var out = { title: "", source: "", location: "", link: "", timeRange: null, guestName: "", guestTitle: "", caption: "", hook: null, lines: [] };
+        var out = { title: "", source: "", location: "", link: "", timeRange: null, ranges: [], guestName: "", guestTitle: "", speakers: [], caption: "", hook: null, lines: [], warn: [] };
+        var subBlock = null, guestFromSub = null;
         var i = 0;
 
         function nextNonEmpty(from) {
@@ -84,74 +180,118 @@
         // after the label, stopping at the first blank line, the next recognized label, or a time range.
         function collectValue(from, wantUrl) {
             var v1 = nextNonEmpty(from);
-            if (v1 >= n || matchLabel(lines[v1]) || SKIP.test(lines[v1])) return { val: "", next: v1 };
+            if (v1 >= n || matchLabel(lines[v1]) || inlineLabel(lines[v1]) || SKIP.test(lines[v1])) return { val: "", next: v1 };
             var vals = [unwrapMdLink(lines[v1], wantUrl)], k = v1 + 1;
-            while (k < n && lines[k] && !matchLabel(lines[k]) && !SKIP.test(lines[k]) && !RANGE_RE.test(lines[k])) { vals.push(unwrapMdLink(lines[k], wantUrl)), k++; }
+            while (k < n && lines[k] && !matchLabel(lines[k]) && !inlineLabel(lines[k]) && !SKIP.test(lines[k]) && !RANGE_RE.test(lines[k]) && !CUE_RE.test(normDigits(lines[k]))) { vals.push(unwrapMdLink(lines[k], wantUrl)), k++; }
             return { val: vals.join("\n"), next: k };
+        }
+
+        // ===== السابتيتل: كل تايم كود (لحاله، أو مع نص، أو مدى «من - لـ») بيبدأ جملة. النص = العربي بس:
+        // سطور اللغة الأصلية (إنجليزي/عبري/فارسي/…) بتنشال، وسطور «اللغة: …»/«بالفرنسية» بتنشال،
+        // وأي تايم كود جوّا السطر ما بيدخل بالنص. «— المحاور» بعد المدى أو «الاسم:» قبل النص = مين بيحكي.
+        // مين بيحكي: بس اسم معروف (المتحدث/العنوان الفرعي — الاسم كامل أو أول/آخر كلمة) أو صفة متل «المحاور»/«المذيعة»/«الضيف ٢».
+        // «قالتا لي: …» جوّا الكلام مش متحدث.
+        var ROLE_RE = /^(?:ال)?(?:محاور|محاورة|مذيع|مذيعة|صحفي|صحفية|صحافي|صحافية|سائل|سائلة|مراسل|مراسلة|مقدم|مقدمة|ضيف|ضيفة|متحدث|متحدثة)(?:\s*(?:\d|الأول|الاول|الثاني|الأولى|الاولى|الثانية))?$/;
+        function normName(x) { return String(x || "").replace(/[ً-ْٰـ]/g, "").replace(/[أإآ]/g, "ا").replace(/\s+/g, " ").trim(); }
+        function knownSpeaker(x) {
+            var t = normName(x);
+            if (!t || t.split(" ").length > 4) return null;
+            if (ROLE_RE.test(t)) return t;
+            var names = out.speakers.slice();
+            guestFromSub && guestFromSub.name && names.push(guestFromSub.name);
+            for (var a = 0; a < names.length; a++) {
+                var nm = normName(names[a]), parts = nm.split(" ");
+                if (t === nm || parts.length > 1 && (t === parts[0] || t === parts[parts.length - 1])) return names[a];
+            }
+            return null;
+        }
+        function speakerOf(s) {
+            var m0 = /^([^:：]{2,40})[:：]\s*(\S.*)?$/.exec(s);
+            if (m0) { var w0 = knownSpeaker(m0[1]); if (w0) return { who: w0, rest: m0[2] || "" }; }
+            var w1 = knownSpeaker(s);
+            return w1 ? { who: w1, rest: "" } : null;
+        }
+        function parseCues(bl) {
+            var cur = null, spk = "", spkRange = false;
+            var close = function () { if (cur) { var pts = cur.text.map(function (x) { return String(x).replace(/\s+/g, " ").trim(); }).filter(Boolean); pts.length > 1 && (cur.parts = pts); cur.text = cur.text.join(" ").replace(/\s+/g, " ").trim(); cur.orig ? cur.orig = cur.orig.join(" ").replace(/\s+/g, " ").trim() : delete cur.orig; if (cur.text) out.lines.push(cur); } cur = null; };
+            var open = function (st, en) { close(); cur = { start: st, text: [] }; if (en != null) cur.end = en; if (spk) cur.spk = spk; };
+            for (var bi = 0; bi < bl.length; bi++) {
+                var ln = normDigits(bl[bi] || "").trim();
+                if (!ln || SKIP.test(ln)) continue;
+                ln = normTcLine(ln);
+                if (isLangLine(ln)) continue;
+                // نقسم السطر على التايم كودات اللي فيه (مدى أو مفرد) — كل واحد بيفتح جملة جديدة
+                var pieces = [], last = 0, mm, re = new RegExp(TC_RANGE_RE.source + "|" + TC_TOKEN_RE.source, "gi");
+                while ((mm = re.exec(ln))) {
+                    var before = ln.slice(last, mm.index);
+                    // «الساعة 10:30» جوّا الكلام مش تايم كود
+                    if (/(?:الساعة|ساعة)\s*$/.test(before)) continue;
+                    pieces.push({ txt: before }), pieces.push({ st: tcSec(mm[1] || mm[3]), en: mm[2] ? tcSec(mm[2]) : null }), last = re.lastIndex;
+                }
+                pieces.push({ txt: ln.slice(last) });
+                // سطر بيبلّش بشي شكله توقيت وما قدرنا نقراه ← تنبيه للمستخدم بدل ما يضيع بصمت
+                pieces.some(function (pc0) { return pc0.st != null || "en" in pc0; }) || !/^[\[(«]?\s*(?:من\s*)?\d{1,2}\s*(?:[:.،,٫]|\s)\s*\d{2}\b/.test(ln) || out.warn.push(String(bl[bi]).trim().slice(0, 80));
+                for (var pi = 0; pi < pieces.length; pi++) {
+                    var pc = pieces[pi];
+                    if (pc.st != null || pc.st === null && "en" in pc) {
+                        // «— المحاور» مباشرة بعد المدى = المتحدث
+                        var nx = pieces[pi + 1] && pieces[pi + 1].txt != null ? pieces[pi + 1].txt : "";
+                        var sm = /^\s*[-–—]\s*([^\s].{0,40})$/.exec(nx);
+                        // «— المحاور» بعد المدى لهاد المقطع بس؛ المقطع اللي بعده بلا اسم = رجع للضيف
+                        var rsp = "";
+                        if (sm && arabicPart(sm[1]) && sm[1].trim().split(/\s+/).length <= 4) { rsp = knownSpeaker(sm[1]) || sm[1].trim(); pieces[pi + 1].txt = ""; }
+                        spkRange && (spk = ""), spkRange = !!rsp, rsp && (spk = rsp);
+                        open(pc.st, pc.en);
+                        continue;
+                    }
+                    var tx = String(pc.txt || "").replace(/^[\s:：\-–—|]+/, "").trim();
+                    if (!tx || isLangLine(tx)) continue;
+                    var sp = speakerOf(tx);
+                    if (sp) { spk = sp.who, spkRange = false; if (cur) { if (cur.text.length) open(null); cur.spk = spk; } tx = sp.rest; if (!tx) continue; }
+                    // سطر فيه حرف فارسي/أردو (ک ی پ چ گ…) = سطر اللغة الأصلية كامل — كلماته متل العربي فما منقسمه
+                    // سطر اللغة الأصلية ما بيدخل بالنص العربي، بس منحفظه (orig) لنطابق الجملة مع كلام الضيف الفعلي
+                    var keepOrig = function () { cur && !isLangLine(tx) && (cur.orig = cur.orig || []).push(tx); };
+                    if (NON_AR_ARABIC_SCRIPT.test(tx)) { keepOrig(); continue; }
+                    var ar = arabicPart(tx);
+                    if (!ar) { keepOrig(); continue; }
+                    if (isLangLine(ar)) continue;
+                    if (!cur) open(null);
+                    cur.text.push(ar);
+                }
+            }
+            close();
+            // جملة بدون وقت (بعد «الاسم:» بنص جملة) بتاخد وقت اللي قبلها كبداية مؤقتة
+            for (var q = 0; q < out.lines.length; q++) if (out.lines[q].start == null && q > 0) out.lines[q].start = out.lines[q - 1].end != null ? out.lines[q - 1].end : out.lines[q - 1].start;
         }
 
         while (i < n) {
             var line = lines[i];
             if (!line) { i++; continue; }
             if (SKIP.test(line)) { i++; continue; }
+            // سابتيتل بدون عنوان: أول سطر توقيت SRT بيبلّش البلوك لحد أول عنوان حقل
+            if (CUE_RE.test(normDigits(line)) && !matchLabel(line)) {
+                var cb = [];
+                while (i < n && !(lines[i] && matchLabel(lines[i]) && matchLabel(lines[i]) !== "sabtitle")) { cb.push(lines[i]); i++; }
+                subBlock = (subBlock || []).concat(cb);
+                continue;
+            }
             if (RANGE_RE.test(line)) {
                 var m = RANGE_RE.exec(line);
-                out.timeRange = { from: toSec(m[1]), to: toSec(m[2]) };
+                var rF = toSec(normDigits(m[1])), rT = toSec(normDigits(m[2]));
+                if (rF != null) out.ranges.push({ from: rF, to: rT });
                 i++; continue;
             }
             var lab = matchLabel(line);
+            if (!lab) {
+                var il = inlineLabel(line);
+                if (il) { lines.splice(i, 1, il.head, il.val), n = lines.length, line = lines[i], lab = matchLabel(line); }
+            }
             if (lab === "sabtitle") {
+                // كل سطور البلوك لحد أول عنوان حقل تاني
+                var bl = [];
                 i++;
-                // three supported block shapes inside سابتيتل:
-                //  1) single timestamp, then one text line (original shape)
-                //  2) a "mm:ss – mm:ss" range, then an original-language line (discarded),
-                //     then one or more already-split Arabic lines until the next timestamp/range
-                //  3) "mm:ss <text>" combined on one line — the timestamp and its text together
-                while (i < n) {
-                    var j = nextNonEmpty(i);
-                    if (j >= n) break;
-                    var rm = RANGE_RE.exec(lines[j]);
-                    if (rm) {
-                        var bStart = toSec(rm[1]), bEnd = toSec(rm[2]);
-                        var p = nextNonEmpty(j + 1);
-                        // the original (non-Arabic) line right after the range header — discard it. It can wrap
-                        // across several lines (English, Farsi, or anything else), so keep skipping while the
-                        // line still looks foreign, not just the first one.
-                        while (p < n && lines[p] && !RANGE_RE.test(lines[p]) && !TS_RE.test(lines[p]) && isForeignLine(lines[p])) p = nextNonEmpty(p + 1);
-                        var collected = [];
-                        while (p < n && lines[p] && !RANGE_RE.test(lines[p]) && !TS_RE.test(lines[p])) { collected.push(lines[p]); p = p + 1; }
-                        if (collected.length) out.lines.push({ start: bStart, end: bEnd, text: collected.join(" ") });
-                        i = p;
-                        continue;
-                    }
-                    var rtm = RANGE_TEXT_RE.exec(lines[j]);
-                    if (rtm) {
-                        out.lines.push({ start: toSec(rtm[1]), end: toSec(rtm[2]), text: rtm[3].trim() });
-                        i = nextNonEmpty(j + 1);
-                        continue;
-                    }
-                    var tm = TS_TEXT_RE.exec(lines[j]);
-                    if (tm) {
-                        var tStart = toSec(tm[1]), tText = [tm[2]];
-                        var tp = nextNonEmpty(j + 1);
-                        while (tp < n && lines[tp] && !TS_TEXT_RE.test(lines[tp]) && !TS_RE.test(lines[tp]) && !RANGE_RE.test(lines[tp]) && !matchLabel(lines[tp])) { tText.push(lines[tp]); tp = tp + 1; }
-                        out.lines.push({ start: tStart, text: tText.join(" ") });
-                        i = tp;
-                        continue;
-                    }
-                    if (!TS_RE.test(lines[j])) {
-                        // a recognized label ends the سابتيتل block (e.g. "الكابشن" right after it) — anything
-                        // else that isn't a timestamp/range/label is just noise between cues, skip it one line at a time.
-                        if (matchLabel(lines[j])) { i = j; break; }
-                        i = j + 1; continue;
-                    }
-                    var start = toSec(lines[j]);
-                    // collect every following line (one phrase per line is common) until the next timestamp/range/label
-                    var kk = nextNonEmpty(j + 1), collected2 = [];
-                    while (kk < n && lines[kk] && !TS_RE.test(lines[kk]) && !RANGE_RE.test(lines[kk]) && !matchLabel(lines[kk])) { collected2.push(lines[kk]); kk = kk + 1; }
-                    out.lines.push({ start: start, text: collected2.join(" ") });
-                    i = kk;
-                }
+                while (i < n && !(lines[i] && matchLabel(lines[i]) && matchLabel(lines[i]) !== "sabtitle")) { bl.push(lines[i]); i++; }
+                subBlock = (subBlock || []).concat(bl);
                 continue;
             }
             if (lab) {
@@ -161,18 +301,42 @@
                 // "العنوان الفرعي" is intentionally ignored for quote mode (no subtitle) — but when it has no
                 // content under it, v1 is really the NEXT label (e.g. "المصدر" right after it with no blank
                 // line in between); don't swallow that label's line, just move on to it.
-                else if (lab === "sub") i = (v1 < n && !matchLabel(lines[v1]) && !SKIP.test(lines[v1])) ? v1 + 1 : v1;
+                // «العنوان الفرعي» بالاقتباس = اسم الضيف (سطر) + صفته (سطر) — ما في موقرت عنوان فرعي
+                else if (lab === "sub") {
+                    // لو فيه اسم (سطرين اسم+صفة، أو «اسم - صفة»، أو اسم قصير) = الضيف. جملة طويلة = عنوان فرعي حقيقي، منتجاهله
+                    var cvU = collectValue(i + 1);
+                    if (cvU.val) {
+                        var uu = cvU.val.split("\n"), st0 = uu.length > 1 ? { name: uu[0], title: uu.slice(1).join(" ") } : splitNameTitle(uu[0]);
+                        st0.name.split(/\s+/).length <= 5 && (guestFromSub = st0);
+                    }
+                    i = cvU.next;
+                }
+                else if (lab === "gtitle") { var cvG = collectValue(i + 1); cvG.val && (out.guestTitle = cvG.val.replace(/\n/g, " ")); i = cvG.next; }
                 else if (lab === "src") { var cvS = collectValue(i + 1); out.source = cvS.val; i = cvS.next; }
                 else if (lab === "loc") { var cvL = collectValue(i + 1); out.location = cvL.val; i = cvL.next; }
-                else if (lab === "link") { var cvK = collectValue(i + 1, !0); out.link = cvK.val; i = cvK.next; }
+                else if (lab === "link") {
+                    // تحت اللينك: مدى أو أكتر (كل واحد مقطع من الفيديو) + الرابط — بأي ترتيب
+                    var kL = i + 1;
+                    while (kL < n && !(lines[kL] && matchLabel(lines[kL]))) {
+                        var lk = unwrapMdLink(lines[kL], !0), rmL = RANGE_RE.exec(normDigits(lk));
+                        if (rmL) { var lF = toSec(normDigits(rmL[1])); lF != null && out.ranges.push({ from: lF, to: toSec(normDigits(rmL[2])) }); }
+                        else if (/https?:\/\//i.test(lk) && !out.link) out.link = (lk.match(/https?:\/\/\S+/i) || [lk])[0];
+                        kL++;
+                    }
+                    i = kL;
+                }
                 else if (lab === "caption") { var cvC = collectValue(i + 1); out.caption = cvC.val; i = cvC.next; }
                 else if (lab === "speaker") {
                     // a dedicated "المتحدثة/المتحدث" label — guest name then, on the next line, their title.
                     // Same care: don't step past the next label if either line has no real content under it.
-                    out.guestName = val;
+                    var snt = splitNameTitle(val);
+                    val = snt.name;
+                    snt.title && !out.guestTitle && (out.guestTitle = snt.title);
+                    val && out.speakers.push(val);
+                    out.guestName = out.guestName || val;
                     if (v1 >= n || matchLabel(lines[v1]) || SKIP.test(lines[v1])) { i = v1; } else {
                         var sv2 = nextNonEmpty(v1 + 1);
-                        if (sv2 < n && !matchLabel(lines[sv2]) && !SKIP.test(lines[sv2])) { out.guestTitle = lines[sv2]; i = sv2 + 1; } else { out.guestTitle = ""; i = sv2; }
+                        if (sv2 < n && !matchLabel(lines[sv2]) && !inlineLabel(lines[sv2]) && !SKIP.test(lines[sv2]) && !RANGE_RE.test(lines[sv2])) { out.guestTitle = out.guestTitle || lines[sv2]; i = sv2 + 1; } else { i = sv2; }
                     }
                 } else if (lab === "desc") {
                     // "ملاحظات"/"التوصيف" means different things per editor: sometimes it's empty (just a
@@ -189,7 +353,7 @@
                         if (hp < n && TS_RE.test(lines[hp])) {
                             var hStart = toSec(lines[hp]);
                             var hq = nextNonEmpty(hp + 1), hCollected = [];
-                            while (hq < n && lines[hq] && !TS_RE.test(lines[hq]) && !RANGE_RE.test(lines[hq]) && !BULLET_RE.test(lines[hq]) && !matchLabel(lines[hq])) { hCollected.push(lines[hq]); hq = hq + 1; }
+                            while (hq < n && lines[hq] && !TS_RE.test(lines[hq]) && !RANGE_RE.test(lines[hq]) && !BULLET_RE.test(lines[hq]) && !/^[-–—•*]\s/.test(lines[hq]) && !matchLabel(lines[hq])) { if (!isLangLine(lines[hq]) && !NON_AR_ARABIC_SCRIPT.test(lines[hq])) { var hA = arabicPart(normDigits(lines[hq]).replace(TC_TOKEN_RE, " ")); hA && hCollected.push(hA); } hq = hq + 1; }
                             out.hook = { start: hStart, text: hCollected.join(" ") };
                             i = hq;
                         } else i = hp; // "هوك:" with no timestamp after it — bail out, skip past it
@@ -197,19 +361,21 @@
                         while (i < n) {
                             var skipLn = nextNonEmpty(i);
                             if (skipLn >= n) { i = n; break; }
-                            if (matchLabel(lines[skipLn]) || RANGE_RE.test(lines[skipLn])) { i = skipLn; break; }
+                            if (matchLabel(lines[skipLn]) || RANGE_RE.test(lines[skipLn]) || CUE_RE.test(normDigits(lines[skipLn]))) { i = skipLn; break; }
                             i = skipLn + 1;
                         }
                     } else {
-                        out.guestName = val;
-                        var v2 = v1 < n ? nextNonEmpty(v1 + 1) : n;
-                        out.guestTitle = v2 < n && !matchLabel(lines[v2]) && !SKIP.test(lines[v2]) ? lines[v2] : "";
-                        i = v2 < n ? v2 + 1 : n;
+                        var dnt = splitNameTitle(val);
+                        out.guestName = out.guestName || dnt.name;
+                        dnt.name && out.speakers.indexOf(dnt.name) < 0 && out.speakers.push(dnt.name);
+                        var v2 = v1 < n ? nextNonEmpty(v1 + 1) : n, v2lab = v2 < n && (matchLabel(lines[v2]) || SKIP.test(lines[v2]) || RANGE_RE.test(lines[v2]) || CUE_RE.test(normDigits(lines[v2])));
+                        dnt.title ? out.guestTitle = out.guestTitle || dnt.title : v2 < n && !v2lab && (out.guestTitle = out.guestTitle || lines[v2]);
+                        i = v2 >= n ? n : v2lab || dnt.title ? v2 : v2 + 1;
                         // skip any remaining free-form "-" bulleted production notes until the next label
                         while (i < n) {
                             var skipLn2 = nextNonEmpty(i);
                             if (skipLn2 >= n) { i = n; break; }
-                            if (matchLabel(lines[skipLn2]) || RANGE_RE.test(lines[skipLn2])) { i = skipLn2; break; }
+                            if (matchLabel(lines[skipLn2]) || RANGE_RE.test(lines[skipLn2]) || CUE_RE.test(normDigits(lines[skipLn2]))) { i = skipLn2; break; }
                             i = skipLn2 + 1;
                         }
                     }
@@ -218,6 +384,21 @@
             }
             i++;
         }
+        // المصدر: سطر فيه اسم المنصة بس (يوتيوب/فيسبوك/…) زايد — أيقونة موقرت المصدر بتبيّن المنصة
+        // المصدر الملصوق من مستند فيه رابط: «dohaforum https://…» — الاسم بس (الرابط مش اسم مصدر)
+        if (out.source) out.source = out.source.split("\n").map(function (x) { var y = x.replace(/https?:\/\/\S+/gi, "").replace(/\s+/g, " ").trim(); return y || x.trim(); }).join("\n");
+        if (out.source) {
+            var PLAT = /^\s*(?:facebook|فيسبوك|فيس\s*بوك|instagram|انستغرام|إنستغرام|انستجرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|youtube|يوتيوب|tiktok|تيك\s*توك|تيكتوك|whatsapp|واتساب)\s*$/i,
+                srcL = out.source.split("\n").filter(function (x) { return x.trim() && !PLAT.test(x); });
+            srcL.length && (out.source = srcL.join("\n"));
+        }
+        if (!out.guestName && guestFromSub) { out.guestName = guestFromSub.name; out.guestTitle = guestFromSub.title; }
+        out.guestName && out.speakers.indexOf(out.guestName) < 0 && out.speakers.unshift(out.guestName);
+        out.ranges = out.ranges.filter(function (r) { return r.from != null; });
+        if (out.ranges.length) out.timeRange = { from: out.ranges[0].from, to: out.ranges[out.ranges.length - 1].to };
+        if (subBlock) parseCues(subBlock);
+        // «الضيف:»/«الضيفة:» بالنص = نفس الضيف الأساسي (مش متحدث تاني)
+        out.lines.forEach(function (l) { l.spk && /^(?:ال)?ضيفة?$/.test(l.spk) && (out.guestName ? l.spk = out.guestName : delete l.spk); });
         // end time for each line = next line's start, last line gets +3s default
         // (range-block lines already carry their own explicit end — leave those as-is)
         out.lines.forEach(function (ln, idx) {
@@ -237,6 +418,157 @@
         return out;
     }
 
-    g.SubQuote = { parse: parse, toSec: toSec };
+    // ===== مطابقة الترجمة العربية مع كلام الضيف الفعلي =====
+    // words: كلمات التفريغ ({t,s,e} بثواني المصدر). كل جملة إلها نص أصلي (orig) منطابقها كلمة بكلمة
+    // مع التفريغ (محاذاة تسلسلية)، فبتاخد بداية أول كلمة ونهاية آخر كلمة انحكت فعلاً.
+    // جملة بلا نص أصلي (أو ما تطابقت) بتنلصق على أقرب بداية كلام لوقتها بالسكربت.
+    function rtNorm(w) { return String(w || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]/gu, ""); }
+    function rtSim(a, b) {
+        if (a === b) return 2;
+        if (a.length > 3 && b.length > 3 && (a.indexOf(b) === 0 || b.indexOf(a) === 0)) return 1;
+        // مسافة تعديل صغيرة (أخطاء تفريغ/إملاء)
+        if (Math.abs(a.length - b.length) > 2 || a.length < 4) return -1;
+        var prev = [], cur, i, j;
+        for (j = 0; j <= b.length; j++) prev[j] = j;
+        for (i = 1; i <= a.length; i++) {
+            cur = [i];
+            for (j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+            prev = cur;
+        }
+        return prev[b.length] <= 1 + (a.length > 7 ? 1 : 0) ? 1 : -1;
+    }
+    function rtSpeech(L, W) {
+        // كل كلمة مسموعة وحدة؛ القص بين جملتين بيفضّل السكتات (الضيف بياخد نفَس بين الجمل)
+        // بداية مقطع عند Whisper = نهاية جملة؛ وقبل «و/and/et» مكان طبيعي للقص
+        var CONJ = /^(?:و|وَ|and|et|und|y|ve|va|but|ولكن|لكن|اما|أما|ama|mais|aber|pero)$/;
+        var U = W.map(function (w) { return { s: w.s, e: w.e, b: w.b, n: w.n }; });
+        var cutPen = function (k) {
+            if (k <= 0 || k >= U.length) return 0;
+            var g = U[k].s - U[k - 1].e, p = g >= 0.3 ? 0 : 1.2 * (0.3 - Math.max(0, g)) / 0.3;
+            if (U[k].b) p *= 0.15; else if (CONJ.test(U[k].n || "")) p *= 0.5;
+            return p;
+        };
+        var n = L.length, m = U.length;
+        if (!n || m < n) return;
+        var anch = L.map(function (l, i) {
+            var s0 = l.start, e0 = l.end;
+            if (e0 == null || !(e0 > s0)) { var nx = L[i + 1]; e0 = nx && nx.start != null && nx.start > s0 ? nx.start : s0 != null ? s0 + 3 : null; }
+            return { s: s0, e: e0 };
+        });
+        if (anch.filter(function (a) { return a.s != null; }).length < n / 2) return;
+        // سرعة الحكي: طول الترجمة بالحروف مقابل مدة الكلام كلها — جملة طويلة بتاخد كلام أطول
+        var chs = L.map(function (l) { return String(l.text || "").replace(/\s+/g, "").length || 1; }), sumC = 0, sumT = 0;
+        chs.forEach(function (c) { sumC += c; }); U.forEach(function (u) { sumT += u.e - u.s; });
+        var rate = sumT > 0 ? sumC / sumT : 0;
+        // التايم كود عند المحررين بالثواني المدوّرة: فرق لحد 0.6 ث ببلاش تقريباً
+        var soft = function (d) { d = Math.abs(d); return Math.max(0, d - 0.6) + 0.1 * d; };
+        var skip = function (u) { return 0.25 + (u.e - u.s); };
+        var INF = 1e18, dp = [], fr = [];
+        for (var i = 0; i <= n; i++) { dp.push(new Float64Array(m + 1).fill(INF)); fr.push(new Int32Array(m + 1).fill(-1)); }
+        dp[0][0] = 0;
+        for (var j = 1; j <= m; j++) dp[0][j] = dp[0][j - 1] + skip(U[j - 1]), fr[0][j] = -2;
+        for (i = 1; i <= n; i++) {
+            var a = anch[i - 1];
+            for (j = 1; j <= m; j++) {
+                // سكتة/كلام مش إله جملة (أو كلام شخص تالت) — ممكن بس بغرامة
+                var best = dp[i][j - 1] + skip(U[j - 1]), bk = -2;
+                for (var k = j - 1; k >= 0 && j - k <= 80; k--) {
+                    if (dp[i - 1][k] >= INF) continue;
+                    var us = U[k].s, ue = U[j - 1].e, c0;
+                    if (a.s != null) c0 = soft(us - a.s) + soft(ue - a.e) + 0.15 * Math.abs((ue - us) - (a.e - a.s));
+                    else c0 = 0.3 * Math.abs((ue - us) - 2.5);
+                    c0 += cutPen(k) + cutPen(j);
+                    rate && (c0 += 0.35 * Math.abs((ue - us) - chs[i - 1] / rate));
+                    var v = dp[i - 1][k] + c0;
+                    v < best && (best = v, bk = k);
+                }
+                dp[i][j] = best, fr[i][j] = bk;
+            }
+        }
+        var jj = 0, bv = INF;
+        for (j = n; j <= m; j++) { var tail = 0; for (var t = j; t < m; t++) tail += skip(U[t]); dp[n][j] + tail < bv && (bv = dp[n][j] + tail, jj = j); }
+        if (bv >= INF) return;
+        var ii = n, out = [];
+        while (ii > 0 && jj > 0) {
+            var f0 = fr[ii][jj];
+            if (f0 === -2) { jj--; continue; }
+            if (f0 < 0) return;
+            out[ii - 1] = { s: U[f0].s, e: U[jj - 1].e }, ii--, jj = f0;
+        }
+        if (ii > 0) return;
+        L.forEach(function (l, li) { var o = out[li]; o && (l.start = o.s, l.end = o.e, l.how = "speech"); });
+    }
+    function retime(lines, words) {
+        var L = lines.map(function (l) { var o = {}; for (var k in l) o[k] = l[k]; o.how = "script"; return o; });
+        var W = (words || []).map(function (w) { return { n: rtNorm(w.t), s: +w.s, e: +w.e, b: w.b }; }).filter(function (w) { return w.n && isFinite(w.s) && isFinite(w.e); });
+        if (!W.length || !L.length) return L;
+        var T = [];
+        L.forEach(function (l, li) { String(l.orig || "").split(/\s+/).forEach(function (w) { w = rtNorm(w); w && T.push({ n: w, li: li }); }); });
+        if (T.length) {
+            // محاذاة Needleman–Wunsch (بالذاكرة المختصرة: اتجاهات بس)
+            var n = T.length, m = W.length, GAP = -0.6, sc = new Float64Array(m + 1), nx, dir = new Uint8Array((n + 1) * (m + 1)), i, j;
+            for (j = 1; j <= m; j++) sc[j] = 0, dir[j] = 2; // كلام زيادة بأول التفريغ ببلاش
+            for (i = 1; i <= n; i++) {
+                nx = new Float64Array(m + 1);
+                nx[0] = sc[0] + GAP, dir[i * (m + 1)] = 1;
+                for (j = 1; j <= m; j++) {
+                    var d0 = sc[j - 1] + rtSim(T[i - 1].n, W[j - 1].n), d1 = sc[j] + GAP, d2 = nx[j - 1] + (i === n ? 0 : GAP * 0.5);
+                    d0 >= d1 && d0 >= d2 ? (nx[j] = d0, dir[i * (m + 1) + j] = 0) : d1 >= d2 ? (nx[j] = d1, dir[i * (m + 1) + j] = 1) : (nx[j] = d2, dir[i * (m + 1) + j] = 2);
+                }
+                sc = nx;
+            }
+            var hit = L.map(function () { return { s: null, e: null, k: 0 }; }), tok = L.map(function () { return 0; });
+            T.forEach(function (t) { tok[t.li]++; });
+            i = n, j = m;
+            while (i > 0 && j > 0) {
+                var dd = dir[i * (m + 1) + j];
+                if (dd === 0) {
+                    if (rtSim(T[i - 1].n, W[j - 1].n) > 0) {
+                        var h = hit[T[i - 1].li], w = W[j - 1];
+                        h.s = h.s == null ? w.s : Math.min(h.s, w.s), h.e = h.e == null ? w.e : Math.max(h.e, w.e), h.k++;
+                    }
+                    i--, j--;
+                } else if (dd === 1) i--; else j--;
+            }
+            L.forEach(function (l, li) {
+                var h = hit[li];
+                if (tok[li] && h.k >= Math.max(1, Math.ceil(tok[li] * 0.3)) && h.e > h.s) l.start = h.s, l.end = h.e, l.how = "words";
+            });
+        }
+        // ما في نص أصلي بالسكربت (ترجمة عربية بس، والضيف بيحكي فارسي/عبري/…): ما منقدر نطابق كلمة بكلمة،
+        // فمنقسم الكلام المسموع لمقاطع (عند كل سكتة) ومنوزّع الجمل عليها بالترتيب — كل جملة بتاخد المقاطع الأقرب
+        // لوقتها بالسكربت ولطولها. هيك بتبلّش لما يبلّش الحكي وبتخلص لما يسكت، مش على الثانية المدوّرة تبع المحرر.
+        if (!T.length) rtSpeech(L, W);
+        // باقي الجمل: أقرب بداية كلام لوقت السكربت (±1.5 ث)
+        var onsets = [];
+        for (var q = 0; q < W.length; q++) (q === 0 || W[q].s - W[q - 1].e > 0.25) && onsets.push(W[q].s);
+        L.forEach(function (l) {
+            if (l.how === "words" || l.how === "speech" || l.start == null) return;
+            var best = null, bd = 1.5;
+            onsets.forEach(function (o) { var d = Math.abs(o - l.start); d <= bd && (bd = d, best = o); });
+            if (best != null) { var dur = l.end != null ? l.end - l.start : null; l.start = best, dur != null && (l.end = best + dur), l.how = "snap"; }
+        });
+        // جملة بلا مطابقة بين جملتين متطابقتين: بتاخد الفراغ اللي بيناتهم
+        for (var a = 0; a < L.length; a++) {
+            if (L[a].how === "words" || L[a].how === "speech") continue;
+            var pv = a > 0 ? L[a - 1] : null, nv = a + 1 < L.length ? L[a + 1] : null;
+            if (pv && pv.end != null && L[a].start != null && L[a].start < pv.end) L[a].start = pv.end;
+            if (nv && (nv.how === "words" || nv.how === "speech") && (L[a].end == null || L[a].end > nv.start)) L[a].end = nv.start;
+        }
+        // نهاية الجملة = آخر كلمة انحكت قبل الجملة اللي بعدها (إذا ما انعرفت من المطابقة)
+        for (var b = 0; b < L.length; b++) {
+            var nx2 = b + 1 < L.length ? L[b + 1].start : null;
+            if (L[b].how !== "words" && L[b].how !== "speech") {
+                var lastE = null, lim = L[b].end != null ? L[b].end + 1.0 : Infinity;
+                W.forEach(function (w) { w.s >= L[b].start - 0.05 && w.e <= lim && (nx2 == null || w.e <= nx2 + 0.05) && (lastE = Math.max(lastE || 0, w.e)); });
+                lastE != null && lastE > L[b].start && (L[b].end = lastE);
+            }
+            nx2 != null && L[b].end != null && L[b].end > nx2 && (L[b].end = nx2);
+            (L[b].end == null || L[b].end <= L[b].start) && (L[b].end = nx2 != null ? nx2 : L[b].start + 2);
+        }
+        return L;
+    }
+
+    g.SubQuote = { parse: parse, toSec: toSec, retime: retime };
     "undefined" != typeof module && module.exports && (module.exports = g.SubQuote);
 }("undefined" != typeof window ? window : this);

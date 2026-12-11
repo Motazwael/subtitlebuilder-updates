@@ -210,6 +210,11 @@
                 var data;
                 try { data = JSON.parse(text); } catch (e) { say("ملف إصدار غير صالح على الخادم.", "w"); return; }
                 if (!data || !data.version) { say("ملف إصدار ناقص على الخادم.", "w"); return; }
+                // ملفات جديدة مذكورة بـ version.json (مثلاً jsx/thumb_ps.jsx) — بنضيفها للقائمة حتى تنزل كمان
+                if (data.files && data.files.length) data.files.forEach(function (f) {
+                    f = String(f || "");
+                    if (/^(js|jsx|css)\/[A-Za-z0-9_.\-]+$/.test(f) && FILES.indexOf(f) < 0) FILES.push(f);
+                });
                 var goBtn = el("upd-go"), dot = ensureDot();
                 if (cmpVer(data.version, localVer) > 0) {
                     dot.hidden = false;
@@ -255,6 +260,9 @@
         check(false); // فحص صامت عند فتح اللوحة
         // وفحص دوري كل 10 دقايق طول ما اللوحة مفتوحة، عشان لو نزّلنا تحديث وهو شغّال
         // عندك، تظهره النقطة الحمراء بدون ما يحتاج يسكر/يفتح اللوحة من جديد.
-        setInterval(function () { check(false); }, 10 * 60 * 1000);
+        // تايمرات Node بتضل عايشة بعد إعادة تحميل البانل بالـ CEP — فبنخلي واحد بس وبنلغيه عند الإغلاق
+        try { global.__sbUpdWatch && clearInterval(global.__sbUpdWatch); } catch (eG) {}
+        try { global.__sbUpdWatch = setInterval(function () { check(false); }, 10 * 60 * 1000); } catch (eS) {}
+        window.addEventListener("unload", function () { try { clearInterval(global.__sbUpdWatch); global.__sbUpdWatch = null; } catch (eU) {} });
     });
 })();

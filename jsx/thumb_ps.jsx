@@ -1,0 +1,466 @@
+// Subtitle Builder — ثمبنيل الستوري (بيشتغل جوّا فوتوشوب). ES3 فقط.
+// © ملك معتز وائل - ممنوع النسخ أو إعادة الهندسة أو التوزيع بدون إذن.
+// المدخلات: ملف JSON جنب هالسكربت اسمه بالمتغير SB_THUMB_PARAMS (أو thumb_params.json):
+//   { template, outJpg, frame, lines:[...], now:bool, center:bool, result }
+// الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
+// يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
+// يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
+// SB_THUMB_V=16
+#target photoshop
+(function () {
+  var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
+  var P = null, log = [], resFile = null, doc = null;
+  function done(o) {
+    o.log = log;
+    if (resFile) { resFile.encoding = 'UTF-8'; resFile.open('w'); resFile.write(json(o)); resFile.close(); }
+  }
+  function json(v) {
+    if (v === null || v === undefined) return 'null';
+    if (typeof v === 'number') return isFinite(v) ? String(v) : 'null';
+    if (typeof v === 'boolean') return v ? 'true' : 'false';
+    if (typeof v === 'string') return '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r') + '"';
+    if (v instanceof Array) { var a = []; for (var i = 0; i < v.length; i++) a.push(json(v[i])); return '[' + a.join(',') + ']'; }
+    var o = []; for (var k in v) if (v.hasOwnProperty(k)) o.push(json(k) + ':' + json(v[k])); return '{' + o.join(',') + '}';
+  }
+  function px(v) { return Number(String(v).replace(/[^\d.\-]/g, '')); }
+  function bnd(l) { var b = l.bounds; return { l: px(b[0]), t: px(b[1]), r: px(b[2]), b: px(b[3]) }; }
+  function find(parent, name) {
+    for (var i = 0; i < parent.layers.length; i++) if (parent.layers[i].name === name) return parent.layers[i];
+    return null;
+  }
+  function findRe(parent, re) {
+    for (var i = 0; i < parent.layers.length; i++) if (re.test(parent.layers[i].name)) return parent.layers[i];
+    return null;
+  }
+  function select(doc, layer) { doc.activeLayer = layer; }
+  // يطوّل/يقصّر الشريط بتحريك نقاط الـ vector mask: نقاط النص الشمال بتتحرك لحالها ونقاط اليمين لحالها
+  // فالزوايا المدوّرة بتضل زي ما هي (ما في مطّ). التعبئة Gradient فبتلحق الشكل.
+  function shiftPill(doc, layer, L, R) {
+    select(doc, layer);
+    var vm = null;
+    for (var i = 0; i < doc.pathItems.length; i++) if (doc.pathItems[i].kind === PathKind.VECTORMASK) { vm = doc.pathItems[i]; break; }
+    if (!vm) throw new Error('no vector mask');
+    var b = bnd(layer), minX = 1e9, maxX = -1e9, sp, j, pp;
+    for (i = 0; i < vm.subPathItems.length; i++) {
+      sp = vm.subPathItems[i];
+      for (j = 0; j < sp.pathPoints.length; j++) { pp = sp.pathPoints[j]; minX = Math.min(minX, pp.anchor[0]); maxX = Math.max(maxX, pp.anchor[0]); }
+    }
+    var k = (maxX - minX) / Math.max(1, b.r - b.l), cx = (minX + maxX) / 2;
+    var dL = (L - b.l) * k, dR = (R - b.r) * k, infos = [];
+    for (i = 0; i < vm.subPathItems.length; i++) {
+      sp = vm.subPathItems[i];
+      var si = new SubPathInfo(); si.operation = sp.operation; si.closed = sp.closed;
+      var pts = [];
+      for (j = 0; j < sp.pathPoints.length; j++) {
+        pp = sp.pathPoints[j];
+        var d = pp.anchor[0] < cx ? dL : dR, pi = new PathPointInfo();
+        pi.kind = pp.kind;
+        pi.anchor = [pp.anchor[0] + d, pp.anchor[1]];
+        pi.leftDirection = [pp.leftDirection[0] + d, pp.leftDirection[1]];
+        pi.rightDirection = [pp.rightDirection[0] + d, pp.rightDirection[1]];
+        pts.push(pi);
+      }
+      si.entireSubPath = pts; infos.push(si);
+    }
+    // ما منمسح الماسك ونعيده (هيك التدرّج/الشفافية تبع الشريط بينحسب على الصفحة كلها وبيطلع الشريط صافي).
+    // بدالها: طبقة Fill جديدة بنفس التعبئة على الشكل الجديد (التدرّج بينحسب على حدود الشريط متل القالب) ومنشيل القديمة.
+    select(doc, layer);
+    var gr = new ActionReference(); gr.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
+    var al = executeActionGet(gr).getList(sTID('adjustment'));
+    var nm = layer.name, op = layer.opacity, fo = layer.fillOpacity, bm = layer.blendMode, vis = layer.visible;
+    var tmp = doc.pathItems.add('sb_tmp_pill', infos);
+    tmp.select();
+    var cd = new ActionDescriptor(); cd.putObject(sTID('type'), al.getObjectType(0), al.getObjectValue(0));
+    var mk = new ActionDescriptor(), rr = new ActionReference(); rr.putClass(sTID('contentLayer'));
+    mk.putReference(sTID('null'), rr); mk.putObject(sTID('using'), sTID('contentLayer'), cd);
+    executeAction(sTID('make'), mk, DialogModes.NO);
+    var nl = doc.activeLayer;
+    try { tmp.remove(); } catch (eT) {}
+    if (nl === layer || nl.kind !== layer.kind) throw new Error('fill layer not created');
+    layer.remove();
+    nl.name = nm; nl.opacity = op; nl.fillOpacity = fo; nl.blendMode = bm; nl.visible = vis;
+    return nl;
+  }
+  // الشريط بالقالب «Live Shape» (مستطيل مدوّر بنصف قطر ثابت من الهوية). منغيّر عرضه بالـ transform على نفس الطبقة:
+  // فوتوشوب بيخلّي الكيرف دائري زي ما هو، والطبقة بتضل Live Shape — فلما المستخدم يشدّها بإيده كمان ما بينمطّ الكيرف.
+  function isLive(doc, layer) {
+    select(doc, layer);
+    try { var r = new ActionReference(); r.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum')); return executeActionGet(r).hasKey(sTID('keyOriginType')); } catch (e) { return false; }
+  }
+  function fitLive(doc, layer, L, R) {
+    var b0 = bnd(layer), w0 = b0.r - b0.l;
+    if (w0 <= 0) throw new Error('empty strip');
+    layer.resize((R - L) / w0 * 100, 100, AnchorPosition.MIDDLERIGHT);
+    var b1 = bnd(layer);
+    if (Math.abs(b1.r - R) > 0.5) layer.translate(R - b1.r, 0);
+    b1 = bnd(layer);
+    if (Math.abs(b1.l - L) > 2 || Math.abs(b1.r - R) > 2) throw new Error('fit ' + Math.round(b1.l) + '-' + Math.round(b1.r));
+    return layer;
+  }
+  function findPhotoSlot(ab) {
+    var L = findRe(ab, /^(photo|صور|image|img)/i);
+    if (L) return L;
+    for (var i = ab.layers.length - 1; i >= 0; i--) { var x = ab.layers[i]; if (x.typename === 'ArtLayer' && !x.isBackgroundLayer) return x; }
+    return null;
+  }
+  function artboardRect(doc, ab) {
+    try {
+      select(doc, ab);
+      var r = new ActionReference(); r.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
+      var a = executeActionGet(r).getObjectValue(sTID('artboard')).getObjectValue(sTID('artboardRect'));
+      return { l: a.getDouble(sTID('left')), t: a.getDouble(sTID('top')), r: a.getDouble(sTID('right')), b: a.getDouble(sTID('bottom')) };
+    } catch (e) { return bnd(ab); }
+  }
+  // احتياطي لو changePathDetails ما مشي: نمطّ الشكل أفقياً بس (الزوايا ممكن تنمط شوي)
+  function stretch(layer, l, r) {
+    var b0 = bnd(layer), w0 = b0.r - b0.l;
+    if (w0 <= 0) return;
+    layer.resize((r - l) / w0 * 100, 100, AnchorPosition.MIDDLELEFT);
+    var b1 = bnd(layer);
+    layer.translate(l - b1.l, 0);
+  }
+
+  // تحديد الشخص من ملف اللقطة نفسه (كامل — مش بس الجزء اللي جوّا الكانفس) ← حدود الجسم + حدود الراس (أعلى ١٥٪ من الجسم — بدون كتاف)
+  // حجم ملف الصورة الأصلي بالبكسل
+  function imgSize(path) {
+    var cur = app.activeDocument, fd = null;
+    try { fd = app.open(new File(path)); var o = { W: px(fd.width), H: px(fd.height) }; fd.close(SaveOptions.DONOTSAVECHANGES); app.activeDocument = cur; return o; }
+    catch (e) { try { if (fd) fd.close(SaveOptions.DONOTSAVECHANGES); } catch (e2) {} try { app.activeDocument = cur; } catch (e3) {} return null; }
+  }
+  function subjectInFile(path) {
+    var cur = app.activeDocument, fd = null;
+    try {
+      fd = app.open(new File(path));
+      var W = px(fd.width), H = px(fd.height);
+      executeAction(sTID('autoCutout'), new ActionDescriptor(), DialogModes.NO);
+      var b0 = fd.selection.bounds, S = { l: px(b0[0]), t: px(b0[1]), r: px(b0[2]), b: px(b0[3]) };
+      var hb = S.t + (S.b - S.t) * 0.15, Hd = null;
+      try {
+        fd.selection.select([[0, S.t], [W, S.t], [W, hb], [0, hb]], SelectionType.INTERSECT);
+        var h0 = fd.selection.bounds; Hd = { l: px(h0[0]), t: px(h0[1]), r: px(h0[2]), b: px(h0[3]) };
+      } catch (eH) {}
+      fd.close(SaveOptions.DONOTSAVECHANGES); fd = null;
+      app.activeDocument = cur;
+      return { W: W, H: H, S: S, Hd: Hd };
+    } catch (e) {
+      try { if (fd) fd.close(SaveOptions.DONOTSAVECHANGES); } catch (e2) {}
+      app.activeDocument = cur;
+      return null;
+    }
+  }
+  // سنتر الشخص: الراس بنص الأرتبورد بالظبط (مش مربع الجسم — الكتف/الإيد بتشدّه لجهة).
+  // لو الشخص لازق على طرف اللقطة وما في مجال يوصل للنص بدون فراغ، منكبّر شوي (لحد ١.٤×).
+  // الصورة لازم تضل مغطية الأرتبورد كامل.
+  // subj: الشخص الأساسي محسوب برّا (Vision على الماك — بيختار المتحدث لو في كذا شخص باللقطة)
+  function centerSubject(doc, ph, SL, frame, subj) {
+    // ملاحظة: ExtendScript بيغلط بالـ ternary المتداخل — if عادي
+    var pb = bnd(ph), S = null, Hd = null, how = 'file', info = null;
+    if (subj && subj.W > 0) { info = subj; how = 'vision'; }
+    else if (frame) info = subjectInFile(frame);
+    if (info && info.W > 0) {
+      var k = (pb.r - pb.l) / info.W, m = function (r) { return r ? { l: pb.l + r.l * k, r: pb.l + r.r * k, t: pb.t + r.t * k, b: pb.t + r.b * k } : null; };
+      S = m(info.S); Hd = m(info.Hd);
+    } else {
+      how = 'doc';
+      select(doc, ph);
+      try { doc.selection.deselect(); } catch (e0) {}
+      try { executeAction(sTID('autoCutout'), new ActionDescriptor(), DialogModes.NO); }
+      catch (e1) { return 'subject: ما انحدد (' + e1 + ')'; }
+      try { var sb0 = doc.selection.bounds; S = { l: px(sb0[0]), t: px(sb0[1]), r: px(sb0[2]), b: px(sb0[3]) }; } catch (e2) { return 'subject: فاضي'; }
+      try { doc.selection.deselect(); } catch (e3) {}
+    }
+    var aw = SL.r - SL.l, ah = SL.b - SL.t, cxA = SL.l + aw / 2, sh = S.b - S.t;
+    if ((S.r - S.l) < aw * 0.05 || sh < ah * 0.05) return 'subject: صغير كتير — تركت الصورة بالنص';
+    var tgt = Hd && (Hd.r - Hd.l) > 4 ? Hd : S, cxT = (tgt.l + tgt.r) / 2;
+    var c = { x: (pb.l + pb.r) / 2, y: (pb.t + pb.b) / 2 };
+    var at = function (v, z, ax) { return c[ax] + (v - c[ax]) * z; };
+    // تكبير: الأساس لو الشخص صغير، وبعدين زيادة لحد ما الراس يقدر يوصل للنص (أقصى ١.٤)
+    // ممنوع تكبير أو تصغير: بس تحريك. والصورة ما بتطلع عن حدود الأرتبورد لو بتغطيه
+    var z = 1, lo, hi;
+    var pb2 = bnd(ph), sT = S.t, sB = S.b;
+    var clampMv = function (v, a0, a1, b0, b1) { return (b1 - b0) >= (a1 - a0) ? Math.max(a1 - b1, Math.min(a0 - b0, v)) : (a0 + a1) / 2 - (b0 + b1) / 2; };
+    var dx = clampMv(cxA - cxT, SL.l, SL.r, pb2.l, pb2.r);
+    // عمودي: لو الشخص أقصر من الكادر، راسه تحت الحافة بـ ٨٪
+    var dy = (sB - sT) < ah * 0.92 ? (SL.t + ah * 0.08) - sT : 0;
+    dy = clampMv(dy, SL.t, SL.b, pb2.t, pb2.b);
+    ph.translate(Math.round(dx), Math.round(dy));
+    var miss = Math.round(cxA - (cxT + dx));
+    return 'subject(' + how + ') head ' + Math.round(tgt.l) + '-' + Math.round(tgt.r) + ' moved ' + Math.round(dx) + ',' + Math.round(dy) + (z > 1.001 ? ' zoom ' + z.toFixed(2) : '') + (miss ? ' off ' + miss + 'px (طرف اللقطة)' : ' centred');
+  }
+
+  function exportJpg(doc, AB, out) {
+    // فوتوشوب بيوسّع/بيزيح الكانفس بملفات الأرتبوردات (النسخ والدمج)، فالقص بإحداثيات قديمة كان يطلع جنب الستوري.
+    // هلّق: حدود الأرتبورد من نفس الملف وقت التصدير، ونسخ مدموج (Copy Merged) للمنطقة لملف جديد بحجمها بالظبط
+    var ab0 = find(doc, 'Thumbnail story 01'), R = ab0 ? artboardRect(doc, ab0) : AB;
+    var W = Math.round(R.r - R.l), H = Math.round(R.b - R.t);
+    app.activeDocument = doc;
+    doc.selection.select([[R.l, R.t], [R.r, R.t], [R.r, R.b], [R.l, R.b]]);
+    doc.selection.copy(true);
+    doc.selection.deselect();
+    var nd = app.documents.add(UnitValue(W, 'px'), UnitValue(H, 'px'), doc.resolution, 'sb_thumb_tmp', NewDocumentMode.RGB, DocumentFill.WHITE);
+    app.activeDocument = nd;
+    nd.paste();
+    var pl = nd.activeLayer, pb2 = bnd(pl);
+    // اللصق بيوسّط؛ منرجّعه لمكانه بالظبط (زاوية فوق شمال)
+    pl.translate(-pb2.l, -pb2.t);
+    nd.flatten();
+    var jo = new JPEGSaveOptions(); jo.quality = 12; jo.embedColorProfile = true;
+    nd.saveAs(new File(out), jo, true);
+    nd.close(SaveOptions.DONOTSAVECHANGES);
+    app.activeDocument = doc;
+  }
+
+  try {
+    var pf = new File((typeof SB_THUMB_PARAMS !== 'undefined' && SB_THUMB_PARAMS) || (File($.fileName).path + '/thumb_params.json'));
+    pf.encoding = 'UTF-8'; pf.open('r'); var raw = pf.read(); pf.close();
+    P = eval('(' + raw + ')');
+    resFile = new File(P.result);
+    app.displayDialogs = DialogModes.NO;
+    var prevUnits = app.preferences.rulerUnits; app.preferences.rulerUnits = Units.PIXELS;
+    // حفظ JPG من ملف التعديل اليدوي المفتوح بالفوتوشوب (بدون ما نسكّره)
+    if (P.exportOpen) {
+      var ed = null, en;
+      for (var ei = 0; ei < app.documents.length; ei++) { en = String(app.documents[ei].name); if (en === P.exportOpen || en.replace(/\.[^.]+$/, '') === P.exportOpen) { ed = app.documents[ei]; break; } }
+      if (!ed) throw new Error('ما لقيت ملف التعديل «' + P.exportOpen + '» مفتوح بالفوتوشوب — اعمل «تعديل يدوي» من جديد');
+      app.activeDocument = ed;
+      var eab = find(ed, 'Thumbnail story 01');
+      if (!eab) throw new Error('ما لقيت Artboard اسمه «Thumbnail story 01» بملف التعديل');
+      exportJpg(ed, artboardRect(ed, eab), P.outJpg);
+      app.preferences.rulerUnits = prevUnits;
+      done({ ok: true, jpg: P.outJpg, fromOpen: true });
+      return;
+    }
+    // القالب ما بينحفظ أبداً. لو كان مفتوح أصلاً عند المستخدم (شغّال عليه) منشتغل على نسخة منه وما منسكّره
+    // دايماً منشتغل على نسخة بلا اسم ملف (sb_thumb_work) ومنسكّر القالب الأصلي فوراً لو احنا فتحناه:
+    // لو صار أي خطأ بالنص، ما بيضل القالب مفتوح معدّل — وحتى لو حدا داس Cmd+S ما بينكتب فوق القالب.
+    var tf = new File(P.template), orig = null, wasOpen = false;
+    if (!tf.exists) throw new Error('ملف القالب مش موجود: ' + tf.fsName + ' — اختاره من «تغيير القالب»');
+    for (var di = 0; di < app.documents.length; di++) { try { if (app.documents[di].fullName.fsName === tf.fsName) { orig = app.documents[di]; wasOpen = true; break; } } catch (eD) {} }
+    if (!orig) orig = app.open(tf);
+    app.activeDocument = orig;
+    doc = orig.duplicate('sb_thumb_work', false);
+    if (!wasOpen) { try { orig.close(SaveOptions.DONOTSAVECHANGES); } catch (eC0) {} }
+    app.activeDocument = doc;
+    var ab = find(doc, 'Thumbnail story 01');
+    if (!ab) throw new Error('ما لقيت Artboard اسمه «Thumbnail story 01» بالقالب');
+    var AB = artboardRect(doc, ab);
+    // ===== الصورة =====
+    var mine = null, place = null;
+    // طبقة الصورة بالقالب: بالاسم (photo/صورة) وإلا آخر طبقة عادية تحت بالأرتبورد — مكانها المخصص
+    var oldPhoto = mine || findPhotoSlot(ab);
+    if (P.frame) {
+      if (oldPhoto) select(doc, oldPhoto); else select(doc, ab.layers[ab.layers.length - 1]);
+      var pd = new ActionDescriptor();
+      pd.putPath(cTID('null'), new File(P.frame));
+      pd.putEnumerated(cTID('FTcs'), cTID('QCSt'), cTID('Qcsa'));
+      executeAction(cTID('Plc '), pd, DialogModes.NO);
+      var ph = doc.activeLayer; ph.name = 'photo';
+
+      var pb = bnd(ph), pw = pb.r - pb.l, phh = pb.b - pb.t;
+      var aw = AB.r - AB.l, ah = AB.b - AB.t;
+      // المساحة المخصصة للصورة = الأرتبورد كامل (حدود طبقة الصورة المخفية بالقالب مش موثوقة)
+      var SL = AB;
+      aw = SL.r - SL.l; ah = SL.b - SL.t;
+      // ممنوع نغيّر حجم الصورة: بترجع لحجمها الأصلي بالبكسل (فوتوشوب ممكن يصغّرها لحاله وقت الـ Place)
+      // إلا إذا أصغر من الأرتبورد (لقطة بريمير 720p مثلاً): منكبّرها لأقل حجم بيعبّي الأرتبورد بدون فراغ أبيض
+      var nat = imgSize(P.frame), sc = nat ? nat.W / pw * 100 : 100;
+      if (nat && (nat.W < aw || nat.H < ah)) sc = Math.max(aw / nat.W, ah / nat.H) * nat.W / pw * 100;
+      if (Math.abs(sc - 100) > 0.01) ph.resize(sc, sc, AnchorPosition.MIDDLECENTER);
+      // آخر شي: نضمن إنها بنفس مكان صورة القالب بالترتيب (مش فوق العناوين)
+      try {
+        if (oldPhoto) ph.move(oldPhoto, ElementPlacement.PLACEBEFORE);
+        else ph.move(ab.layers[ab.layers.length - 1], ElementPlacement.PLACEAFTER);
+      } catch (eMv) { log.push('move: ' + eMv); }
+      if (mine) mine.remove(); else if (oldPhoto) oldPhoto.visible = false;
+      // التوسيط بعد النقل لجوّا الأرتبورد (النقل ممكن يزيح الطبقة)
+      // (حدود الطبقة بعد النقل أحياناً بتكون قديمة — منقيس ومنصحّح لحد ما تركب بالظبط)
+      for (var ci = 0; ci < 4; ci++) {
+        pb = bnd(ph);
+        var cdx = Math.round((SL.l + aw / 2) - (pb.l + pb.r) / 2), cdy = Math.round((SL.t + ah / 2) - (pb.t + pb.b) / 2);
+        if (!cdx && !cdy) break;
+        ph.translate(cdx, cdy);
+      }
+      log.push('photo placed, scale ' + Math.round(sc) + '%');
+      // شاشة المعاينة باللوحة: المستخدم حدّد مكان الصورة وحجمها بالظبط (بكسل الأرتبورد) — بدل السنتر التلقائي
+      if (P.rect && P.rect.w > 0) {
+        var rb = bnd(ph), rsc = P.rect.w / Math.max(1, rb.r - rb.l) * 100;
+        if (Math.abs(rsc - 100) > 0.01) ph.resize(rsc, rsc, AnchorPosition.MIDDLECENTER);
+        for (var ri = 0; ri < 4; ri++) {
+          rb = bnd(ph);
+          var rdx = Math.round(SL.l + P.rect.l - rb.l), rdy = Math.round(SL.t + P.rect.t - rb.t);
+          if (!rdx && !rdy) break;
+          ph.translate(rdx, rdy);
+        }
+        log.push('photo rect ' + Math.round(P.rect.l) + ',' + Math.round(P.rect.t) + ' ' + Math.round(P.rect.w) + 'x' + Math.round(P.rect.h));
+      } else if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
+      var fb = bnd(ph);
+      place = { l: fb.l - SL.l, t: fb.t - SL.t, w: fb.r - fb.l, h: fb.b - fb.t, aw: aw, ah: ah };
+    }
+    // ===== المنصة: أزرق (الرئيسية) أو أحمر (الآن) =====
+    var gBlue = findRe(ab, /ازرق|BLUE/i), gRed = findRe(ab, /احمر|RED/i);
+    var grp = P.now ? gRed : gBlue;
+    if (!grp) throw new Error('ما لقيت مجموعة ' + (P.now ? 'الآن (احمر)' : 'الرئيسية (ازرق)'));
+    if (gBlue) gBlue.visible = !P.now;
+    if (gRed) gRed.visible = !!P.now;
+    var lines = P.lines || [], n = lines.length;
+    if (!n) throw new Error('العنوان فاضي');
+    if (n > 3) throw new Error('العنوان طويل (' + n + ' أسطر) — القالب بيستوعب لحد ٣');
+    // القالب فيه مجموعتين بس (2 LINE و 3 LINE): سطر واحد بينقسم لسطرين متوازنين
+    if (n === 1) {
+      var w1 = String(lines[0]).replace(/^\s+|\s+$/g, '').split(/\s+/);
+      if (w1.length < 2) throw new Error('العنوان كلمة وحدة — القالب بدّه سطرين على الأقل، زيد كلمة');
+      var bc = 1, bm = 1e9;
+      for (var c1 = 1; c1 < w1.length; c1++) { var m1 = Math.max(w1.slice(0, c1).join(' ').length, w1.slice(c1).join(' ').length); if (m1 < bm) { bm = m1; bc = c1; } }
+      lines = [w1.slice(0, bc).join(' '), w1.slice(bc).join(' ')]; n = 2;
+      log.push('one line -> 2: ' + lines.join(' / '));
+    }
+    var g2 = findRe(grp, /^2\s*LINE/i), g3 = findRe(grp, /^3\s*LINE/i);
+    // نحفظ حالة الـ Clipping لكل طبقات المجموعتين قبل أي قياس: نسخ طبقة النص وحذفها بيفك قصّ الـ Invert عنها
+    // (وبيصير يقلب كل الألوان تحته — أزرق بيطلع أصفر). بالآخر منرجّعها متل ما كانت بالقالب.
+    var clipState = [];
+    var saveClip = function (g) { if (!g) return; for (var ci0 = 0; ci0 < g.layers.length; ci0++) { var C0 = g.layers[ci0]; if (C0.typename === 'ArtLayer') { try { clipState.push([C0, C0.grouped]); } catch (eC) {} } } };
+    saveClip(g2); saveClip(g3);
+    var textOf = function (g) { if (!g) return null; for (var q = 0; q < g.layers.length; q++) if (g.layers[q].kind === LayerKind.TEXT) return g.layers[q]; return null; };
+    // أسطر ما بتنكسر جوّا بوكس النص: نسخة من طبقة النص فيها السطر لحاله ومنشوف إذا طلع سطرين
+    var tooLongIn = function (tl0, arr) {
+      var refD = tl0.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
+      refD.textItem.contents = 'آلإجيـقٍ'; var rb0 = bnd(refD); refD.remove();
+      var oneH = rb0.b - rb0.t, bad = [];
+      for (var ov = 0; ov < arr.length; ov++) {
+        var od = tl0.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
+        od.textItem.contents = arr[ov];
+        var obb = bnd(od); od.remove();
+        if (obb.b - obb.t > oneH * 1.6) bad.push(ov + 1);
+      }
+      return bad;
+    };
+    // لو التقسيم اللي إجا من اللوحة فيه سطر أطول من البوكس: منعيد التقسيم هون على قياس الخط الحقيقي (٢ أو ٣ أسطر)
+    // بدل ما نوقف — حجم البوكس والخط ما بيتغيّروا أبداً.
+    var tlFirst = textOf(n >= 3 ? g3 : g2), firstBad = tlFirst ? tooLongIn(tlFirst, lines) : [];
+    if (tlFirst && firstBad.length && !P.keepLines) {
+      var wds = lines.join(' ').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '').split(' '), got = null;
+      for (var kk = Math.max(2, n); kk <= 3 && !got; kk++) {
+        var gK = kk >= 3 ? g3 : g2, tK = textOf(gK);
+        if (!tK || wds.length < kk) continue;
+        var cands = [];
+        var rec = function (start, left, acc) {
+          if (left === 1) { cands.push(acc.concat([wds.slice(start).join(' ')])); return; }
+          for (var cut = start + 1; cut <= wds.length - left + 1; cut++) rec(cut, left - 1, acc.concat([wds.slice(start, cut).join(' ')]));
+        };
+        rec(0, kk, []);
+        cands.sort(function (a, b) {
+          var ma = 0, mb = 0, q; for (q = 0; q < a.length; q++) ma = Math.max(ma, a[q].length); for (q = 0; q < b.length; q++) mb = Math.max(mb, b[q].length); return ma - mb;
+        });
+        for (var ci = 0; ci < cands.length && ci < 12 && !got; ci++) if (!tooLongIn(tK, cands[ci]).length) got = cands[ci];
+      }
+      if (got) { log.push('resplit ' + n + '->' + got.length + ': ' + got.join(' / ')); lines = got; n = lines.length; }
+    }
+    var lg = n >= 3 ? g3 : g2;
+    if (!lg) throw new Error('ما لقيت مجموعة ' + (n >= 3 ? '3' : '2') + ' LINE');
+    if (g2) g2.visible = lg === g2;
+    if (g3) g3.visible = lg === g3;
+    // ===== النص =====
+    // نحفظ حالة الـ Clipping لكل طبقة قبل أي تعديل ونرجّعها متل ما كانت (ما منغيّر ألوان القالب)
+    var tl = null, strips = [], greens = [];
+    for (var i = 0; i < lg.layers.length; i++) {
+      var L = lg.layers[i];
+      if (L.kind === LayerKind.TEXT) tl = L;
+      else if (/مقياس|فسفوري|green/i.test(L.name)) greens.push(L);
+      else if (/rectangle|strip|شريط/i.test(L.name)) strips.push(L);
+    }
+    if (!tl) throw new Error('ما لقيت طبقة نص العنوان');
+    // بالقالب مجموعة السطرين مخفية وكل طبقاتها مخفية جوّاها (النص والـ Invert): لما نظهر المجموعة لازم نظهرهم كمان
+    tl.visible = true;
+    for (var vi = 0; vi < lg.layers.length; vi++) {
+      var VL2 = lg.layers[vi], isG = false, isS = false;
+      for (var gi = 0; gi < greens.length; gi++) if (greens[gi] === VL2) isG = true;
+      for (var si2 = 0; si2 < strips.length; si2++) if (strips[si2] === VL2) isS = true;
+      if (!isG && !isS) VL2.visible = true;
+    }
+    strips.sort(function (a, b) { return bnd(a).t - bnd(b).t; });
+    // ممنوع نغيّر أي شي بالهوية: لا حجم بوكس النص ولا حجم الخط ولا مكانه.
+    // لو سطر أطول من البوكس (فوتوشوب بيكسره لسطرين) منوقف وما منحفظ شي — المستخدم بيقصّره.
+    var tooLong = tooLongIn(tl, lines);
+    if (tooLong.length) {
+      doc.close(SaveOptions.DONOTSAVECHANGES);
+      app.preferences.rulerUnits = prevUnits;
+      done({ ok: false, tooLong: tooLong, error: 'السطر ' + tooLong.join(' و ') + ' أطول من بوكس النص بالقالب — قصّره أو انقل كلمة للسطر اللي بعده (ما غيّرت شي بالقالب).' });
+      return;
+    }
+    tl.textItem.contents = lines.join('\r');
+    // ===== قياس كل سطر: نسخة من طبقة النص فيها السطر لحاله (وقبله أسطر فاضية حتى يضل بنفس مكانه) =====
+    var G = 0;
+    for (i = 0; i < greens.length; i++) { var gb = bnd(greens[i]); G = Math.max(G, gb.r - gb.l); }
+    if (!G) G = 57;
+    var pad = G + 1, used = 0, how = '';
+    for (i = 0; i < strips.length; i++) {
+      var st = strips[i], sb = bnd(st);
+      if (i >= n) { st.visible = false; continue; }
+      var dup = tl.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
+      var pre = ''; for (var k = 0; k < i; k++) pre += '\r';
+      dup.textItem.contents = pre + lines[i];
+      var tb = bnd(dup); dup.remove();
+      var L2 = Math.round(tb.l - pad), R2 = Math.round(tb.r + pad);
+      how = '';
+      if (isLive(doc, st)) { try { fitLive(doc, st, L2, R2); how = 'live'; } catch (eF) { how = 'live failed (' + eF + ') '; } }
+      if (how !== 'live') {
+        try { st = shiftPill(doc, st, L2, R2) || st; strips[i] = st; how += 'pill'; }
+        catch (eL) { stretch(st, L2, R2); how += 'stretch (' + eL + ')'; }
+      }
+      st.visible = true; used++;
+      log.push('line ' + (i + 1) + ': text ' + Math.round(tb.l) + '-' + Math.round(tb.r) + ' strip ' + L2 + '-' + R2 + ' ' + how);
+    }
+    for (i = 0; i < clipState.length; i++) { try { if (clipState[i][0].grouped !== clipState[i][1]) clipState[i][0].grouped = clipState[i][1]; } catch (eR) {} }
+    // القطع الخضرا: أدوات قياس بس — بتنخفى قبل التصدير
+    for (i = 0; i < greens.length; i++) greens[i].visible = false;
+    // ===== تصدير JPG للستوري بس (بدون PSD) =====
+    // تعديل يدوي: منسيب الشغل مفتوح بالفوتوشوب كملف جديد باسم الثمبنيل (مش القالب — حتى Cmd+S ما يكتب فوق القالب)
+    if (P.manual) {
+      var wd = doc.duplicate(P.docName || 'Thumbnail', false);
+      doc.close(SaveOptions.DONOTSAVECHANGES);
+      app.activeDocument = wd;
+      try { select(wd, find(wd, 'Thumbnail story 01')); } catch (eW) {}
+      app.preferences.rulerUnits = prevUnits;
+      try { app.bringToFront(); } catch (eB) {}
+      done({ ok: true, manual: true, doc: String(wd.name), jpg: P.outJpg, lines: n });
+      return;
+    }
+    if (P.outJpg) exportJpg(doc, AB, P.outJpg);
+    // نسخة PSD من الشغل (بطبقاتها) جنب الـ JPG — «as copy» حتى القالب نفسه ما يتغيّر
+    if (P.outPsd) {
+      // الستوري بس: نسخة من الملف، منشيل منها كل شي غير Artboard الستوري (لوحة الـ HD ومربعات الألوان)
+      var sd = null;
+      try {
+        sd = doc.duplicate('sb_story_psd', false);
+        app.activeDocument = sd;
+        for (var q = sd.layers.length - 1; q >= 0; q--) {
+          var lq = sd.layers[q];
+          if (lq.name === 'Thumbnail story 01') continue;
+          (function unl(L) { try { L.allLocked = false; } catch (e1) {} try { L.positionLocked = false; L.transparentPixelsLocked = false; L.pixelsLocked = false; } catch (e2) {} if (L.layers) for (var z = 0; z < L.layers.length; z++) unl(L.layers[z]); })(lq);
+          try { lq.remove(); } catch (eRm) {
+            // Artboard ما بينشال بـ remove() — منحدّده ومنمسحه بأمر Delete
+            try {
+              select(sd, lq);
+              var dd = new ActionDescriptor(), rf = new ActionReference();
+              rf.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum')); dd.putReference(sTID('null'), rf);
+              executeAction(sTID('delete'), dd, DialogModes.NO);
+            } catch (eRm2) { log.push('psd: could not remove ' + lq.name + ': ' + eRm2); }
+          }
+        }
+        var sab = find(sd, 'Thumbnail story 01'), SR = sab ? artboardRect(sd, sab) : AB;
+        try { sd.crop([UnitValue(SR.l, 'px'), UnitValue(SR.t, 'px'), UnitValue(SR.r, 'px'), UnitValue(SR.b, 'px')]); } catch (eCr) { log.push('psd crop: ' + eCr); }
+        var so = new PhotoshopSaveOptions(); so.layers = true; so.embedColorProfile = true; so.maximizeCompatibility = true;
+        sd.saveAs(new File(P.outPsd), so, true);
+      } catch (eP) { log.push('psd save failed: ' + eP); }
+      try { if (sd) sd.close(SaveOptions.DONOTSAVECHANGES); } catch (eSc) {}
+      app.activeDocument = doc;
+    }
+    if (!P.keepOpen) doc.close(SaveOptions.DONOTSAVECHANGES);
+    app.preferences.rulerUnits = prevUnits;
+    done({ ok: true, lines: n, strips: used, jpg: P.outJpg, split: lines, place: place });
+  } catch (e) {
+    // الشغل اللي ما خلص بيتسكّر بدون حفظ (ما بيضل شي معدّل مفتوح بالفوتوشوب)
+    try { if (doc) doc.close(SaveOptions.DONOTSAVECHANGES); } catch (eX) {}
+    try { done({ ok: false, error: String(e && e.message || e) + (e && e.line ? ' (line ' + e.line + ')' : '') }); } catch (e2) {}
+  }
+})();
