@@ -66,6 +66,20 @@
         } catch (x) {}
     }
 
+    // أي نص بين علامات تنصيص (« » “ ” „ ‟ ‘ ’ أو ' ' حوالين سطر كامل) بيطلع دايماً بالشكل "…"
+    // بكل التبويبات والثمبنيل — منطبّقها على كل نص رايح لبريمير/الفوتوشوب (مش على المسارات)
+    function sbQuotes(s) {
+        if ("string" != typeof s || !/[«»“”„‟″＂〝〞‘’']/.test(s)) return s;
+        if (/^(?:[A-Za-z]:[\\/]|\/|\\\\|file:)/.test(s) || /[\\/][^\\/\n]*\.[A-Za-z0-9]{2,5}$/.test(s)) return s; // مسار ملف
+        s = s.replace(/[«»“”„‟″＂〝〞]/g, '"').replace(/‘([^‘’\n]+)’/g, '"$1"');
+        return s.split("\n").map(function(l) { return l.replace(/^(\s*)'([^'\n]+)'(\s*)$/, '$1"$2"$3') }).join("\n")
+    }
+    function sbQuotesDeep(v) {
+        if ("string" == typeof v) return sbQuotes(v);
+        if (Array.isArray(v)) return v.map(sbQuotesDeep);
+        if (v && "object" == typeof v) { var o = {}; for (var k in v) o[k] = /^(?:path|file|folder|dir|out\w*|result|src(?:Path|File)|url|link)$/i.test(k) ? v[k] : sbQuotesDeep(v[k]); return o }
+        return v
+    }
     function sbEsc(v) {
         return JSON.stringify(v).replace(/[\u007f-￿]/g, function(c) {
             return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4)
@@ -75,7 +89,7 @@
     // بريمير بيضل حامل host.jsx القديم بالذاكرة لحد ما ينقفل — كل ما تنفتح اللوحة (وبعد كل تحديث) منحمّله من جديد
     try { t.evalScript("$.evalFile(new File(" + sbEsc(r.join(extRoot, "jsx", "host.jsx").replace(/\\/g, "/")) + "))") } catch (x) {}
     function m(fn) {
-        var args = Array.prototype.slice.call(arguments, 1).map(sbEsc),
+        var args = Array.prototype.slice.call(arguments, 1).map(function(a0) { return sbEsc(sbQuotesDeep(a0)) }),
             call = fn + "(" + args.join(",") + ")";
         return new Promise(function(resolve) {
             var finish = function(out) {
@@ -2083,7 +2097,7 @@
             }).join("\n"))
         });
         var s = r.join(n.tmpdir(), "SubtitleBuilder_" + t + "_" + Date.now() + ".srt");
-        return e.writeFileSync(s, "\ufeff" + SubSplit.toSrt(o.cues, i), "utf8"), s
+        return e.writeFileSync(s, "\ufeff" + sbQuotes(SubSplit.toSrt(o.cues, i)), "utf8"), s
     }
     async function dt(t, e) {
         var n = await m("sb_info");
@@ -3021,7 +3035,7 @@
         !params.manual && params.outJpg && (params.outPsd = params.draft ? params.outJpg.replace(/\.jpe?g$/i, "") + ".psd" : thumbPsdFor(params.outJpg));
         var pf = r.join(tmp, "params.json"), resf = r.join(tmp, "result.json"), run = r.join(tmp, "run.jsx");
         params.result = resf;
-        e.writeFileSync(pf, JSON.stringify(params), "utf8");
+        e.writeFileSync(pf, JSON.stringify(sbQuotesDeep(params)), "utf8");
         e.writeFileSync(run, "var SB_THUMB_PARAMS=" + JSON.stringify(pf) + ";$.evalFile(new File(" + JSON.stringify(psScript) + "));", "utf8");
         msg("بفتح الفوتوشوب… (أول مرة ممكن ياخد دقيقة)");
         var psCall;
@@ -9099,7 +9113,7 @@
                 }
             }),
             srtPath = r.join(n.tmpdir(), "SubtitleBuilder_QuoteSub_" + Date.now() + ".srt");
-        e.writeFileSync(srtPath, "﻿" + SubSplit.toSrt(srtCues, fps), "utf8");
+        e.writeFileSync(srtPath, "﻿" + sbQuotes(SubSplit.toSrt(srtCues, fps)), "utf8");
         var br = await m("sb_build", [{
             name: "ترجمة الاقتباس",
             path: srtPath
