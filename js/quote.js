@@ -135,9 +135,9 @@
         return null;
     }
 
-    // «لويس هاميلتون - سائق فورمولا 1» / «…، …» / «… | …» بسطر واحد ← اسم + صفة
+    // «لويس هاميلتون - سائق فورمولا 1» / «…، …» / «… | …» / «هانز فليك: مدرب برشلونة» بسطر واحد ← اسم + صفة
     function splitNameTitle(v) {
-        var t = String(v || "").trim(), m = /^(.{2,60}?)\s*(?:\s[-–—]\s|[،,|/]|\s[-–—]|[-–—]\s)\s*(.+)$/.exec(t);
+        var t = String(v || "").trim(), m = /^(.{2,60}?)\s*(?:\s[-–—]\s|[،,|/:：]|\s[-–—]|[-–—]\s)\s*(.+)$/.exec(t);
         if (m && m[1].trim().split(/\s+/).length <= 5) return { name: m[1].trim(), title: m[2].trim() };
         return { name: t, title: "" };
     }
@@ -386,6 +386,8 @@
         }
         // المصدر: سطر فيه اسم المنصة بس (يوتيوب/فيسبوك/…) زايد — أيقونة موقرت المصدر بتبيّن المنصة
         // المصدر الملصوق من مستند فيه رابط: «dohaforum https://…» — الاسم بس (الرابط مش اسم مصدر)
+        // «-» / «لا يوجد» تحت المصدر = ما في مصدر (مش اسم مصدر)
+        if (out.source) out.source = out.source.split("\n").filter(function (x) { return !/^\s*(?:[-–—_.•*·:：|\/\\]+|لا\s*يوجد(?:\s*مصدر)?|بدون(?:\s*مصدر)?|لا\s*شيء|n\/?a|none)?\s*$/i.test(x); }).join("\n");
         if (out.source) out.source = out.source.split("\n").map(function (x) { var y = x.replace(/https?:\/\/\S+/gi, "").replace(/\s+/g, " ").trim(); return y || x.trim(); }).join("\n");
         if (out.source) {
             var PLAT = /^\s*(?:facebook|فيسبوك|فيس\s*بوك|instagram|انستغرام|إنستغرام|انستجرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|youtube|يوتيوب|tiktok|تيك\s*توك|تيكتوك|whatsapp|واتساب)\s*$/i,
