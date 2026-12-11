@@ -9920,12 +9920,11 @@
 // تبويب «شبكات» التجريبي (تتبع المذيع): بينحمّل إذا ملف js/net.js موجود بمجلد الإضافة.
 // التبويب ظاهر للكل.
 ! function() {
+    // بدون فحص مسار الملف (كان ممكن يفشل على الويندوز): المتصفح بيحمّله إذا موجود، وإذا مش موجود ما بيصير إشي
     try {
-        var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
-        "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
-        if (!fs.existsSync(pa.join(pa.dirname(p), "js", "net.js"))) return;
         var s = document.createElement("script");
         s.src = "js/net.js";
+        s.onerror = function() {};
         document.body.appendChild(s)
     } catch (t) {}
 }();
