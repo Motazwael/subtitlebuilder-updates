@@ -262,7 +262,7 @@
         '</div>' +
         '<div class="sn-row"><label>اتجاه اللحاق <select id="sn-axes"><option value="xy">أفقي وعمودي</option><option value="x">أفقي بس</option><option value="y">عمودي بس</option></select></label>' +
         '<label>الكيفريمات <select id="sn-tol"><option value="f1">كل فريم (الأنعم)</option><option value="f2">كل فريمين</option><option value="rdp">مبسّطة (أقل عدد)</option></select></label>' +
-        '<label>تثبيت اهتزاز الكاميرا <select id="sn-stab"><option value="0">بدون</option><option value="0.35">خفيف</option><option value="0.7">متوسط</option><option value="1.4">قوي</option></select></label></div>' +
+        '<label>اهتزاز الكاميرا <select id="sn-stab"><option value="0">ما في اهتزاز — كاميرا ستوديو/افتراضية (الأنعم)</option><option value="0.35">كاميرا محمولة: تثبيت خفيف</option><option value="0.7">كاميرا محمولة: تثبيت متوسط</option><option value="1.4">كاميرا محمولة: تثبيت قوي</option></select></label></div>' +
         '<div class="sn-hint">تثبيت الاهتزاز: بيلغي رجفة إيد المصوّر (الخلفية كلها بترجف)، لأن الزوم بيكبّر الرجفة. لو ظل في رجفة فوق وتحت، زيد الزوم الإضافي شوي (مثلاً 108%) عشان يصير في مساحة يتحرك فيها.</div><div class="sn-hint">النعومة: كل ما زادت، حركة الكاميرا بتصير أهدى وأبطأ. منطقة الثبات: الكادر ما بيتحرك إلا إذا طلع المذيع عن هالمسافة من النص (متل مصوّر حقيقي، مش لاحقه بكل حركة).</div>' +
         '<div class="sn-row muted" id="sn-stats"></div>' +
         '</div></div>' +
@@ -612,7 +612,7 @@
         var tr = S.track, c = S.clip;
         var st = settings();
         ["zoom", "tx", "ty", "smooth", "dz"].forEach(function (k) { lsSet(k, $("sn-" + k).value); });
-        lsSet("axes", st.axes); lsSet("tol2", st.tol); lsSet("stab", st.stab);
+        lsSet("axes", st.axes); lsSet("tol2", st.tol); lsSet("stab3", st.stab);
         $("sn-zoomv").textContent = Math.round(st.zoom * 100) + "%";
         $("sn-txv").textContent = Math.round(st.tx * 100) + "%";
         $("sn-tyv").textContent = Math.round(st.ty * 100) + "%";
@@ -807,7 +807,7 @@
         bindDraw(); drawFrame();
         $("sn-zoom").value = ls("zoom", "100"); $("sn-tx").value = ls("tx", "50"); $("sn-ty").value = ls("ty", "50");
         $("sn-smooth").value = ls("smooth", "0.6"); $("sn-dz").value = ls("dz", "4");
-        $("sn-axes").value = ls("axes", "xy"); $("sn-tol").value = ls("tol2", "f1"); $("sn-stab").value = ls("stab", "0.7"); $("sn-q").value = ls("q", "640");
+        $("sn-axes").value = ls("axes", "xy"); $("sn-tol").value = ls("tol2", "f1"); $("sn-stab").value = ls("stab3", "0"); $("sn-q").value = ls("q", "640");
         ["sn-zoom", "sn-tx", "sn-ty", "sn-smooth", "sn-dz"].forEach(function (id) { $(id).addEventListener("input", recalc); });
         ["sn-axes", "sn-tol", "sn-stab"].forEach(function (id) { $(id).addEventListener("change", recalc); });
         $("sn-q").addEventListener("change", function () { lsSet("q", this.value); });
