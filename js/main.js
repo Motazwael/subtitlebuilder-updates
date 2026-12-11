@@ -9917,8 +9917,8 @@
     document.body ? start() : document.addEventListener("DOMContentLoaded", start)
 })();
 
-// تبويب «شبكات» التجريبي (تتبع المذيع): بينحمّل بس إذا ملف js/net.js موجود فعلاً بمجلد الإضافة.
-// هاد الملف مش ضمن ملفات التحديث التلقائي، فالنسخ اللي ما انحط فيها يدوياً ما بيتغير فيها شي.
+// تبويب «شبكات» التجريبي (تتبع المذيع): بينحمّل إذا ملف js/net.js موجود بمجلد الإضافة.
+// التبويب نفسه مخفي إلا على الجهاز اللي بيفعّله (شوف أول js/net.js).
 ! function() {
     try {
         var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
