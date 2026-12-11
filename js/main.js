@@ -3298,10 +3298,12 @@
             gd.innerHTML = "";
             var on = $("th-gdon") && $("th-gdon").checked, G = null;
             try { G = JSON.parse(p("sb.thumbguides", "null")) } catch (t) {}
-            if (!on || !ED || !G || !G.g) return;
+            // قبل أول قراءة من القالب: نفس خطوط قالب الثمبنيل المعتمد (مقاسة منه)
+            G && G.g && G.g.length || (G = { g: [{ d: "v", f: .0711 }, { d: "v", f: .9255 }, { d: "h", f: .1466 }, { d: "h", f: .7165 }] });
+            if (!on || !ED) return;
             G.g.forEach(function(q) {
                 var l = document.createElement("div"), pc = (100 * Math.max(0, Math.min(1, q.f))).toFixed(3) + "%";
-                l.style.cssText = "position:absolute;" + ("h" === q.d ? "left:0;right:0;top:" + pc + ";border-top:1px dashed #00e5ff" : "top:0;bottom:0;left:" + pc + ";border-left:1px dashed #00e5ff") + ";opacity:.9";
+                l.style.cssText = "position:absolute;" + ("h" === q.d ? "left:0;right:0;top:" + pc + ";height:0;border-top:1px solid #ff1f1f" : "top:0;bottom:0;left:" + pc + ";width:0;border-left:1px solid #ff1f1f");
                 gd.appendChild(l)
             })
         };
