@@ -1,7 +1,5 @@
 // تبويب «شبكات» — تتبع المذيع وإبقاؤه بنص الكادر (ريل 9:16 من فيديو FHD مثلاً).
-// تجريبي: بينزل مع التحديث التلقائي لكل الأجهزة، بس التبويب مخفي افتراضياً. بيظهر بس على الجهاز
-// اللي بيفعّله: ٥ كبسات ورا بعض على اللوغو/العنوان فوق، أو Ctrl+Shift+N (Cmd+Shift+N على الماك).
-// نفس الحركة بتخفيه من جديد.
+// بينزل مع التحديث التلقائي، والتبويب ظاهر للكل.
 (function () {
     "use strict";
     if (window.__sbNet) return;
@@ -294,36 +292,8 @@
             Array.prototype.forEach.call(modes.querySelectorAll("button"), function (b) { b.classList.toggle("on", b === btn); });
         }
         btn.addEventListener("click", function () { others(); view.hidden = false; });
-        btn.hidden = ls("on", "0") !== "1";
-        function toast(msg) {
-            var t = document.createElement("div");
-            t.textContent = msg;
-            t.style.cssText = "position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:10000;background:var(--accent);color:var(--on-accent);padding:8px 14px;border-radius:10px;font-weight:600;font-size:13px";
-            document.body.appendChild(t);
-            setTimeout(function () { t.remove(); }, 2200);
-        }
-        function toggleOn() {
-            var on = ls("on", "0") !== "1";
-            lsSet("on", on ? "1" : "0");
-            btn.hidden = !on;
-            if (!on && !view.hidden) {
-                view.hidden = true;
-                var first = Array.prototype.filter.call(modes.querySelectorAll("button"), function (b) { return b !== btn && b.offsetParent !== null; })[0];
-                first && first.click();
-            }
-            toast(on ? "✓ تبويب «شبكات» صار ظاهر على هاد الجهاز" : "تبويب «شبكات» انخفى");
-        }
-        var clicks = [];
-        document.addEventListener("click", function (e) {
-            var t = e.target;
-            if (!t || !t.closest || !t.closest("header h1, header .logo, header img, h1, .logo")) return;
-            var now = Date.now();
-            clicks = clicks.filter(function (x) { return now - x < 2500; }); clicks.push(now);
-            if (clicks.length >= 5) { clicks = []; toggleOn(); }
-        }, true);
-        document.addEventListener("keydown", function (e) {
-            if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "N" || e.key === "n" || e.keyCode === 78)) { e.preventDefault(); toggleOn(); }
-        });
+        // ظاهر للكل (بدون كلمة سر ولا حركة تفعيل)
+        btn.hidden = false;
         Array.prototype.forEach.call(modes.querySelectorAll("button"), function (b) {
             if (b !== btn) b.addEventListener("click", function () { view.hidden = true; btn.classList.remove("on"); });
         });

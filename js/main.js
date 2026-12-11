@@ -9918,7 +9918,7 @@
 })();
 
 // تبويب «شبكات» التجريبي (تتبع المذيع): بينحمّل إذا ملف js/net.js موجود بمجلد الإضافة.
-// التبويب نفسه مخفي إلا على الجهاز اللي بيفعّله (شوف أول js/net.js).
+// التبويب ظاهر للكل.
 ! function() {
     try {
         var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
