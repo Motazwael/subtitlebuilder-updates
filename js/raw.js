@@ -246,6 +246,14 @@
                 v = buf.join(" ").trim();
                 if (v) { cur.title && (cur.url || cur.subtitle || cur.location) && flushRecord(); cur.title = v }
             } else if ("sub" === key) {
+                // «سابتيتل» بسكربتات الاقتباس = الترجمة نفسها (أسطر + توقيتات)، مش العنوان الفرعي.
+                // العنوان الفرعي ما فيه أبداً سطر توقيت لحاله، فإذا البلوك فيه توقيت (أو طويل كتير) = ملاحظات.
+                if (buf.some(function (ln) { return /^\s*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?\s*$/.test(ln) }) || buf.length >= 6) {
+                    v = buf.join("\n").trim();
+                    if (v) cur.notes = (cur.notes ? cur.notes + "\n" : "") + v;
+                    buf = [];
+                    return
+                }
                 v = buf.join(" ").trim();
                 if (v) { cur.subtitle && (cur.url || cur.title || cur.location) && flushRecord(); cur.subtitle = v }
             } else if ("loc" === key) {
