@@ -1,5 +1,5 @@
-// تبويب «شبكات» — تتبع المذيع: قراءة الكليب المحدد ووضع كيفريمات Position/Scale عليه.
-// ملف مستقل (بينحمّل بـ $.evalFile من js/net.js) — ما بيلمس host.jsx.
+// \u062a\u0628\u0648\u064a\u0628 \u00ab\u0634\u0628\u0643\u0627\u062a\u00bb \u2014 \u062a\u062a\u0628\u0639 \u0627\u0644\u0645\u0630\u064a\u0639: \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0643\u0644\u064a\u0628 \u0627\u0644\u0645\u062d\u062f\u062f \u0648\u0648\u0636\u0639 \u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a Position/Scale \u0639\u0644\u064a\u0647.
+// \u0645\u0644\u0641 \u0645\u0633\u062a\u0642\u0644 (\u0628\u064a\u0646\u062d\u0645\u0651\u0644 \u0628\u0640 $.evalFile \u0645\u0646 js/net.js) \u2014 \u0645\u0627 \u0628\u064a\u0644\u0645\u0633 host.jsx.
 function _snJson(v) {
   if (v === null || v === undefined) return 'null';
   var t = typeof v;
@@ -19,7 +19,7 @@ function _snMotion(ti) {
   }
   return null;
 }
-// بالاسم أولاً، وإذا بريمير بلغة تانية منرجع لترتيب خصائص Motion الثابت
+// \u0628\u0627\u0644\u0627\u0633\u0645 \u0623\u0648\u0644\u0627\u064b\u060c \u0648\u0625\u0630\u0627 \u0628\u0631\u064a\u0645\u064a\u0631 \u0628\u0644\u063a\u0629 \u062a\u0627\u0646\u064a\u0629 \u0645\u0646\u0631\u062c\u0639 \u0644\u062a\u0631\u062a\u064a\u0628 \u062e\u0635\u0627\u0626\u0635 Motion \u0627\u0644\u062b\u0627\u0628\u062a
 function _snParam(motion, names, idx) {
   var i, p;
   for (i = 0; i < motion.properties.numItems; i++) {
@@ -49,7 +49,7 @@ function _snFind(seq, ref) {
       }
     }
   }
-  // احتياطي: نفس التراك ونفس البداية
+  // \u0627\u062d\u062a\u064a\u0627\u0637\u064a: \u0646\u0641\u0633 \u0627\u0644\u062a\u0631\u0627\u0643 \u0648\u0646\u0641\u0633 \u0627\u0644\u0628\u062f\u0627\u064a\u0629
   if (ref.track < seq.videoTracks.numTracks) {
     tr = seq.videoTracks[ref.track];
     for (c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - ref.startAbs) < 0.01) return tr.clips[c];
@@ -61,9 +61,9 @@ function _snTime(sec) { var t = new Time(); t.seconds = sec; return t; }
 function sbn_clipInfo() {
   try {
     var seq = app.project.activeSequence;
-    if (!seq) return _snJson({ ok: false, error: 'ما في سيكونس مفتوح.' });
+    if (!seq) return _snJson({ ok: false, error: '\u0645\u0627 \u0641\u064a \u0633\u064a\u0643\u0648\u0646\u0633 \u0645\u0641\u062a\u0648\u062d.' });
     var sel = null;
-    try { sel = seq.getSelection(); } catch (eg) { return _snJson({ ok: false, error: 'نسخة بريمير ما بتدعم قراءة التحديد: ' + eg }); }
+    try { sel = seq.getSelection(); } catch (eg) { return _snJson({ ok: false, error: '\u0646\u0633\u062e\u0629 \u0628\u0631\u064a\u0645\u064a\u0631 \u0645\u0627 \u0628\u062a\u062f\u0639\u0645 \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u062a\u062d\u062f\u064a\u062f: ' + eg }); }
     var ti = null, t, c, trackIdx = -1;
     for (var s = 0; sel && s < sel.length && !ti; s++) {
       for (t = 0; t < seq.videoTracks.numTracks && !ti; t++) {
@@ -74,16 +74,16 @@ function sbn_clipInfo() {
         }
       }
     }
-    if (!ti) return _snJson({ ok: false, error: 'حدد كليب الفيديو على التايم لاين (كليك واحد عليه) وبعدين اضغط الزر.' });
+    if (!ti) return _snJson({ ok: false, error: '\u062d\u062f\u062f \u0643\u0644\u064a\u0628 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0639\u0644\u0649 \u0627\u0644\u062a\u0627\u064a\u0645 \u0644\u0627\u064a\u0646 (\u0643\u0644\u064a\u0643 \u0648\u0627\u062d\u062f \u0639\u0644\u064a\u0647) \u0648\u0628\u0639\u062f\u064a\u0646 \u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631.' });
     var item = ti.projectItem, path = '';
     try { path = String(item.getMediaPath() || ''); } catch (ep) {}
-    if (!path) return _snJson({ ok: false, error: 'الكليب المحدد ما إله ملف ميديا (يمكن نِست أو موقرت). حدد كليب الفيديو نفسه.' });
+    if (!path) return _snJson({ ok: false, error: '\u0627\u0644\u0643\u0644\u064a\u0628 \u0627\u0644\u0645\u062d\u062f\u062f \u0645\u0627 \u0625\u0644\u0647 \u0645\u0644\u0641 \u0645\u064a\u062f\u064a\u0627 (\u064a\u0645\u0643\u0646 \u0646\u0650\u0633\u062a \u0623\u0648 \u0645\u0648\u0642\u0631\u062a). \u062d\u062f\u062f \u0643\u0644\u064a\u0628 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0646\u0641\u0633\u0647.' });
     var sz = _snMediaSize(item), zero = _snZero(seq);
     var speed = 1; try { speed = Number(ti.getSpeed()); } catch (es) {}
     var rev = false; try { rev = !!ti.isSpeedReversed(); } catch (er) {}
     var mo = _snMotion(ti), pos = null, scl = null, keyed = false;
     if (mo) {
-      var pp = _snParam(mo, ['Position', 'الموضع'], 0), sp = _snParam(mo, ['Scale', 'الحجم'], 1);
+      var pp = _snParam(mo, ['Position', '\u0627\u0644\u0645\u0648\u0636\u0639'], 0), sp = _snParam(mo, ['Scale', '\u0627\u0644\u062d\u062c\u0645'], 1);
       try { pos = pp.getValue(); pos = [Number(pos[0]), Number(pos[1])]; } catch (e1) {}
       try { scl = Number(sp.getValue()); } catch (e2) {}
       try { keyed = !!pp.isTimeVarying(); } catch (e3) {}
@@ -101,23 +101,23 @@ function sbn_clipInfo() {
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
 
-// spec: { ref:{nodeId,track,startAbs}, seqId, keys:[[mediaSec, x, y], ...] (x,y نسبي 0..1), scale, posPixels(bool) }
+// spec: { ref:{nodeId,track,startAbs}, seqId, keys:[[mediaSec, x, y], ...] (x,y \u0646\u0633\u0628\u064a 0..1), scale, posPixels(bool) }
 function sbn_apply(spec) {
   try {
     var seq = app.project.activeSequence;
-    if (!seq) return _snJson({ ok: false, error: 'ما في سيكونس مفتوح.' });
-    if (spec.seqId && String(seq.sequenceID) !== spec.seqId) return _snJson({ ok: false, error: 'السيكونس المفتوح مش نفس اللي حددت منه الكليب. ارجع عليه.' });
+    if (!seq) return _snJson({ ok: false, error: '\u0645\u0627 \u0641\u064a \u0633\u064a\u0643\u0648\u0646\u0633 \u0645\u0641\u062a\u0648\u062d.' });
+    if (spec.seqId && String(seq.sequenceID) !== spec.seqId) return _snJson({ ok: false, error: '\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633 \u0627\u0644\u0645\u0641\u062a\u0648\u062d \u0645\u0634 \u0646\u0641\u0633 \u0627\u0644\u0644\u064a \u062d\u062f\u062f\u062a \u0645\u0646\u0647 \u0627\u0644\u0643\u0644\u064a\u0628. \u0627\u0631\u062c\u0639 \u0639\u0644\u064a\u0647.' });
     var ti = _snFind(seq, spec.ref);
-    if (!ti) return _snJson({ ok: false, error: 'ما لقيت الكليب (يمكن انحرك أو انحذف). حدده من جديد.' });
+    if (!ti) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a \u0627\u0644\u0643\u0644\u064a\u0628 (\u064a\u0645\u0643\u0646 \u0627\u0646\u062d\u0631\u0643 \u0623\u0648 \u0627\u0646\u062d\u0630\u0641). \u062d\u062f\u062f\u0647 \u0645\u0646 \u062c\u062f\u064a\u062f.' });
     var mo = _snMotion(ti);
-    if (!mo) return _snJson({ ok: false, error: 'ما لقيت Motion على الكليب.' });
-    var pp = _snParam(mo, ['Position', 'الموضع'], 0), sp = _snParam(mo, ['Scale', 'الحجم'], 1);
-    var up = _snParam(mo, ['Uniform Scale', 'تحجيم منتظم'], 3);
+    if (!mo) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a Motion \u0639\u0644\u0649 \u0627\u0644\u0643\u0644\u064a\u0628.' });
+    var pp = _snParam(mo, ['Position', '\u0627\u0644\u0645\u0648\u0636\u0639'], 0), sp = _snParam(mo, ['Scale', '\u0627\u0644\u062d\u062c\u0645'], 1);
+    var up = _snParam(mo, ['Uniform Scale', '\u062a\u062d\u062c\u064a\u0645 \u0645\u0646\u062a\u0638\u0645'], 3);
     var W = Number(seq.frameSizeHorizontal), H = Number(seq.frameSizeVertical);
     function val(x, y) { return spec.posPixels ? [x * W, y * H] : [x, y]; }
     try { if (up) up.setValue(true, true); } catch (eu) {}
     if (spec.scale != null) { try { sp.setTimeVarying(false); } catch (e0) {} sp.setValue(Number(spec.scale), true); }
-    // نمسح أي كيفريمات Position قديمة ونبدأ من جديد
+    // \u0646\u0645\u0633\u062d \u0623\u064a \u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a Position \u0642\u062f\u064a\u0645\u0629 \u0648\u0646\u0628\u062f\u0623 \u0645\u0646 \u062c\u062f\u064a\u062f
     try { pp.setTimeVarying(false); } catch (e1) {}
     var keys = spec.keys || [];
     if (keys.length < 2) { if (keys.length) pp.setValue(val(keys[0][1], keys[0][2]), true); return _snJson({ ok: true, keys: keys.length }); }
@@ -129,18 +129,18 @@ function sbn_apply(spec) {
       catch (ek) { if (errs.length < 3) errs.push(String(ek)); }
     }
     var got = 0; try { got = pp.getKeys().length; } catch (eg) {}
-    return _snJson({ ok: n > 0, keys: n, verify: got, inPoint: ti.inPoint.seconds, errors: errs, error: n ? '' : ('تعذّر وضع الكيفريمات: ' + errs.join(' | ')) });
+    return _snJson({ ok: n > 0, keys: n, verify: got, inPoint: ti.inPoint.seconds, errors: errs, error: n ? '' : ('\u062a\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0627\u0644\u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a: ' + errs.join(' | ')) });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
 
-// يرجّع الكليب لوضعه قبل التتبع (بيمسح كيفريمات Position ويرجّع القيم الأصلية)
+// \u064a\u0631\u062c\u0651\u0639 \u0627\u0644\u0643\u0644\u064a\u0628 \u0644\u0648\u0636\u0639\u0647 \u0642\u0628\u0644 \u0627\u0644\u062a\u062a\u0628\u0639 (\u0628\u064a\u0645\u0633\u062d \u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a Position \u0648\u064a\u0631\u062c\u0651\u0639 \u0627\u0644\u0642\u064a\u0645 \u0627\u0644\u0623\u0635\u0644\u064a\u0629)
 function sbn_reset(spec) {
   try {
     var seq = app.project.activeSequence;
     var ti = seq ? _snFind(seq, spec.ref) : null;
-    if (!ti) return _snJson({ ok: false, error: 'ما لقيت الكليب.' });
+    if (!ti) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a \u0627\u0644\u0643\u0644\u064a\u0628.' });
     var mo = _snMotion(ti);
-    var pp = _snParam(mo, ['Position', 'الموضع'], 0), sp = _snParam(mo, ['Scale', 'الحجم'], 1);
+    var pp = _snParam(mo, ['Position', '\u0627\u0644\u0645\u0648\u0636\u0639'], 0), sp = _snParam(mo, ['Scale', '\u0627\u0644\u062d\u062c\u0645'], 1);
     try { pp.setTimeVarying(false); } catch (e1) {}
     if (spec.pos) pp.setValue(spec.pos, true);
     if (spec.scale != null) { try { sp.setTimeVarying(false); } catch (e2) {} sp.setValue(Number(spec.scale), true); }
@@ -148,7 +148,7 @@ function sbn_reset(spec) {
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
 
-// يحرّك رأس التشغيل لوقت معيّن (ثواني من بداية السيكونس) عشان يشوف المكان اللي ضاع فيه التتبع
+// \u064a\u062d\u0631\u0651\u0643 \u0631\u0623\u0633 \u0627\u0644\u062a\u0634\u063a\u064a\u0644 \u0644\u0648\u0642\u062a \u0645\u0639\u064a\u0651\u0646 (\u062b\u0648\u0627\u0646\u064a \u0645\u0646 \u0628\u062f\u0627\u064a\u0629 \u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633) \u0639\u0634\u0627\u0646 \u064a\u0634\u0648\u0641 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0644\u064a \u0636\u0627\u0639 \u0641\u064a\u0647 \u0627\u0644\u062a\u062a\u0628\u0639
 function sbn_seek(sec) {
   try { var seq = app.project.activeSequence; seq.setPlayerPosition(String(Math.round((sec + _snZero(seq)) * 254016000000))); return _snJson({ ok: true }); }
   catch (e) { return _snJson({ ok: false, error: String(e) }); }

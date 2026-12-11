@@ -42,12 +42,22 @@
         return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1);
     }
 
+    // بريمير بيخرب أي حرف مش إنجليزي بيمر بـ evalScript — منحوّله لـ \uXXXX (نفس طريقة main.js)
+    function esc(v) {
+        return JSON.stringify(v).replace(/[\u007f-\uffff]/g, function (c) { return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4); });
+    }
     function jsx(fn, arg) {
         return new Promise(function (res) {
-            var call = '$.evalFile("' + JSX_FILE.replace(/"/g, '\\"') + '");' + fn + "(" + (arg === undefined ? "" : JSON.stringify(arg)) + ")";
-            csi.evalScript(call, function (r) {
-                try { res(JSON.parse(r)); } catch (e) { res({ ok: false, error: "رد غير مفهوم من بريمير: " + String(r).slice(0, 200) }); }
-            });
+            var done = false;
+            var call = "$.evalFile(new File(" + esc(JSX_FILE) + "));" + fn + "(" + (arg === undefined ? "" : esc(arg)) + ")";
+            var to = setTimeout(function () { done || (done = true, res({ ok: false, error: "بريمير ما رد خلال 20 ثانية." })); }, 20000);
+            try {
+                csi.evalScript(call, function (r) {
+                    if (done) return;
+                    done = true; clearTimeout(to);
+                    try { res(JSON.parse(r)); } catch (e) { res({ ok: false, error: "رد غير متوقع من بريمير: " + String(r).slice(0, 200) }); }
+                });
+            } catch (e) { done = true; clearTimeout(to); res({ ok: false, error: "evalScript: " + (e.message || e) }); }
         });
     }
 
@@ -391,17 +401,24 @@
     }
 
     // ---------------------------------------------------------------- قراءة الكليب
+    function clipMsg(msg, cls) {
+        var el = $("sn-clip");
+        el.textContent = msg; el.className = cls === "e" ? "sn-e" : cls === "w" ? "sn-w" : cls === "ok" ? "sn-ok" : "muted";
+        cls && cls !== "muted" && log(msg, cls);
+    }
     async function readClip() {
+        clipMsg("جارِ قراءة الكليب من بريمير…", "muted");
+        if (!exists(JSX_FILE)) return clipMsg("ملف jsx/net.jsx مش موجود بمجلد الإضافة — اعمل «تحقق من تحديث».", "e");
         var c = await jsx("sbn_clipInfo");
-        if (!c || !c.ok) return log(c && c.error || "تعذّر قراءة الكليب", "e");
-        if (Math.abs(c.speed - 1) > 0.001 || c.reversed) return log("الكليب عليه تغيير سرعة (" + Math.round(c.speed * 100) + "%). التتبع حالياً بيشتغل على كليبات بسرعة 100% بس.", "e");
+        if (!c || !c.ok) return clipMsg(c && c.error || "تعذّر قراءة الكليب", "e");
+        if (Math.abs(c.speed - 1) > 0.001 || c.reversed) return clipMsg("الكليب عليه تغيير سرعة (" + Math.round(c.speed * 100) + "%). التتبع حالياً بيشتغل على كليبات بسرعة 100% بس.", "e");
         S.clip = c; S.track = null; S.calc = null; S.box = null; S.thumbImgs = {};
         S.orig = { pos: c.pos, scale: c.scale };
         lsSet("orig." + (c.nodeId || c.path), JSON.stringify(S.orig));
         if (!c.mediaW || !c.mediaH) {
             try { var inf = await py(["info", c.path]); c.mediaW = inf.w; c.mediaH = inf.h; } catch (e) {}
         }
-        $("sn-clip").textContent = c.name + " — " + c.mediaW + "×" + c.mediaH + " على " + c.seqW + "×" + c.seqH + " — مدته " + fmt(c.outPoint - c.inPoint);
+        clipMsg(c.name + " — " + c.mediaW + "×" + c.mediaH + " على " + c.seqW + "×" + c.seqH + " — مدته " + fmt(c.outPoint - c.inPoint), "ok");
         c.keyed && log("تنبيه: الكليب عليه كيفريمات Position من قبل، رح تنمسح لما تطبّق.", "w");
         var ft = $("sn-ft");
         ft.min = c.inPoint; ft.max = Math.max(c.inPoint, c.outPoint - 1 / c.fps); ft.step = 1 / c.fps;
@@ -688,7 +705,7 @@
         ["sn-zoom", "sn-tx", "sn-ty", "sn-smooth", "sn-dz"].forEach(function (id) { $(id).addEventListener("input", recalc); });
         ["sn-axes", "sn-tol"].forEach(function (id) { $(id).addEventListener("change", recalc); });
         $("sn-q").addEventListener("change", function () { lsSet("q", this.value); });
-        $("sn-read").onclick = function () { readClip().catch(function (e) { log(e.message, "e"); }); };
+        $("sn-read").onclick = function () { readClip().catch(function (e) { clipMsg("خطأ: " + (e && e.message || e), "e"); }); };
         $("sn-install").onclick = install;
         var ftT = null;
         $("sn-ft").addEventListener("input", function () {
