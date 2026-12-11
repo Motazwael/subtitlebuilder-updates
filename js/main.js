@@ -3017,7 +3017,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=19\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=20\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -3054,6 +3054,8 @@
         try { res && res.guides && params.template && h("sb.thumbguides", JSON.stringify({ tpl: params.template, g: res.guides })) } catch (t) {}
         if (!res.ok) throw new Error(res.error || "فشل");
         (res.log || []).forEach(function(x) { console.log("[thumb]", x) });
+        // ألوان السترابات: إذا لون نص سطر ما زبط منقول للمستخدم بدل ما يمرق بصمت
+        try { var cw = (res.log || []).filter(function(x) { return /^colors err|FAIL|no invert|invert has no mask|no [wc] source/.test(String(x)) }); cw.length && msg("⚠️ لون النص/الشريط ما زبط: " + cw.join(" · "), !0) } catch (t) {}
         if (res.manual) { h("sb.thumbman", JSON.stringify({ doc: res.doc, jpg: res.jpg })); return res }
         if (res.fromOpen) { try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {} return res }
         // اللقطة بتنسخ لمكان ثابت حتى شاشة المعاينة تقدر ترجع تحرّكها/تكبّرها بعدين (الـ tmp ممكن ينمسح)

@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=19
+// SB_THUMB_V=20
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -494,10 +494,19 @@
           var bot = k2 >= n - 1 || k2 + 1 >= strips.length ? b2.b + 80 : (b2.b + bnd(strips[k2 + 1]).t) / 2;
           var L3 = b2.l - 400, R3 = b2.r + 400;
           var white = P.colors[k2] === 'w', doInv = white ? baseLight : !baseLight;
+          // كل سطر: منرجع نختار الماسك من جديد (بعد أول تعبئة فوتوشوب ممكن يطلع منه للـ RGB فالتعبئة التانية بتفشل)
+          select(doc, inv); chan('Msk ');
           doc.selection.select([[L3, top], [R3, top], [R3, bot], [L3, bot]]);
-          var fd = new ActionDescriptor(); fd.putEnumerated(cTID('Usng'), cTID('FlCn'), cTID(doInv ? 'Wht ' : 'Blck'));
-          fd.putUnitDouble(cTID('Opct'), cTID('#Prc'), 100); fd.putEnumerated(cTID('Md  '), cTID('BlnM'), cTID('Nrml'));
-          executeAction(cTID('Fl  '), fd, DialogModes.NO);
+          try {
+            var fd = new ActionDescriptor(); fd.putEnumerated(cTID('Usng'), cTID('FlCn'), cTID(doInv ? 'Wht ' : 'Blck'));
+            fd.putUnitDouble(cTID('Opct'), cTID('#Prc'), 100); fd.putEnumerated(cTID('Md  '), cTID('BlnM'), cTID('Nrml'));
+            executeAction(cTID('Fl  '), fd, DialogModes.NO);
+          } catch (eF1) {
+            try { select(doc, inv); chan('Msk '); doc.selection.select([[L3, top], [R3, top], [R3, bot], [L3, bot]]);
+              var sc0 = new SolidColor(); sc0.rgb.red = sc0.rgb.green = sc0.rgb.blue = doInv ? 255 : 0; doc.selection.fill(sc0, ColorBlendMode.NORMAL, 100, false);
+            } catch (eF2) { out.push('text ' + (k2 + 1) + ' FAIL ' + eF1 + ' / ' + eF2); continue; }
+          }
+          try { doc.selection.deselect(); } catch (eD0) {}
           out.push('text ' + (k2 + 1) + (doInv ? ' inverted' : ' plain'));
         }
       } finally {
