@@ -3497,7 +3497,19 @@
     function dayName() { var d = new Date; return d.getDate() + "-" + (d.getMonth() + 1) }
     function dayDir() {
         var d = p("sb.day.dir", "");
-        return d && p("sb.day.date", "") === dayToday() && e.existsSync(d) ? d : ""
+        if (d && p("sb.day.date", "") === dayToday() && e.existsSync(d)) return d;
+        // يوم جديد وفي مجلد بتاريخ اليوم جنب مجلد آخر يوم (مثلاً 12-12 جنب 10-12) ← هو مجلد اليوم، بدون ما نسأل
+        var cand = d ? r.join(r.dirname(d), dayName()) : "";
+        if (cand && e.existsSync(cand)) { try { if (e.statSync(cand).isDirectory()) return h("sb.day.dir", cand), h("sb.day.date", dayToday()), setTimeout(function() { try { dayChip(), f("📁 مجلد شغل اليوم: " + cand, "ok") } catch (x) {} }, 0), cand } catch (x) {} }
+        return ""
+    }
+    window.__sbDay = { dir: function() { return dayDir() }, ensure: function(M) { return matEnsure(M) } };
+    // قبل البناء: مجلد المادة (فيديو + اكسبورت) بمجلد اليوم. ما في مجلد يوم ← منبّه ومنفتح نافذة اختياره
+    async function matEnsure(M) {
+        if (!dayDir()) { f("📁 ما في مجلد شغل لليوم، فما رح ينعمل مجلد للمادة (فيديو/اكسبورت). اختاره من «📁 مجلد اليوم» فوق.", "w"); try { i("day-modal") || dayPopup(!0) } catch (x) {} return "" }
+        var v = await matDir(M, MAT_VIDEO).catch(function() { return "" });
+        await matDir(M, MAT_EXPORT).catch(function() { return "" });
+        return v ? r.dirname(v) : ""
     }
     function daySet(d) { h("sb.day.dir", d), h("sb.day.date", dayToday()), dayChip(), f("📁 مجلد شغل اليوم: " + d, "ok") }
     function dayChip() {
@@ -3652,16 +3664,16 @@
         } catch (x) { return "" }
     }
     var SB_ENGINES = [{
-        id: "ffmpeg", name: "ffmpeg", need: "أساسي", use: "قص الفيديو، تحويله لبريمير، استخراج الصوت للتفريغ، لقطة الثمبنيل",
+        id: "ffmpeg", name: "ffmpeg", need: "أساسي", dep: "darwin" === process.platform ? ["brew"] : ["winget"], use: "قص الفيديو، تحويله لبريمير، استخراج الصوت للتفريغ، لقطة الثمبنيل",
         check: async function() { var ff = ffFind(); if (!ff) return { ok: !1 }; var v = await sbExecOk(ff, ["-version"]); return { ok: !0, note: v ? v.split("\n")[0].replace(/^ffmpeg version\s*/i, "").split(" ")[0] : "" } },
         install: function(msg) { return ffInstall(msg) }
     }, {
         id: "ytdlp", name: "yt-dlp", need: "أساسي", use: "تنزيل الفيديو من يوتيوب، فيسبوك، إكس، إنستغرام، تيك توك، تيليغرام",
-        check: async function() { if (!e.existsSync(_t)) return { ok: !1 }; var v = await sbExecOk(_t, ["--version"]); return { ok: !!v, note: v || "" } },
-        install: async function(msg) { msg("بنزّل أداة التنزيل…"), e.existsSync(_t) ? await jt(_t, ["-U"]) : await Lt(!1) },
-        installLabel: function(st) { return st.ok ? "🔄 تحديث" : "⬇️ تنزيل" }, always: !0
+        // بتتحدّث لحالها: كل ٢٤ ساعة بالخلفية، وقبل التنزيل إذا صارلها يومين، ولما يفشل تنزيل بتتحدّث وبتعيد المحاولة
+        check: async function() { if (!e.existsSync(_t)) return { ok: !1 }; var v = await sbExecOk(_t, ["--version"]); return { ok: !!v, note: v ? v + " — بتتحدّث لحالها كل يوم" : "" } },
+        install: async function(msg) { msg("بنزّل أداة التنزيل…"), await Lt(!1) }
     }, {
-        id: "python", name: "Python 3.10+", need: "أساسي للمحركات", use: "تشغيل محرك التعرّف على الكلام ونموذج المحاذاة",
+        id: "python", name: "Python 3.10+", need: "أساسي للأدوات والنماذج", use: "تشغيل محرك التعرّف على الكلام وأداة التتبّع ونموذج المحاذاة",
         dep: "darwin" === process.platform ? ["brew"] : [],
         check: async function() {
             var v = "", lat = await sbPyLatest();
@@ -3670,7 +3682,7 @@
             var cur = (/(\d+\.\d+\.\d+)/.exec(v) || [])[1] || "", old = !!(lat && cur && sbVerCmp(cur, lat) < 0);
             return { ok: !0, latest: lat, outdated: old, note: (v || "Python") + (old ? " — في أحدث: " + lat : lat ? " — آخر إصدار" : "") }
         },
-        installLabel: function(st) { return st.ok ? st.outdated ? "🔄 تحديث لـ " + st.latest : "🔄 تحديث" : "⬇️ تنزيل" }, always: !0,
+        installLabel: function(st) { return st.ok ? "🔄 تحديث لـ " + st.latest : "⬇️ تنزيل" }, always: !0, showBtn: function(st) { return !st.ok || !!st.outdated },
         install: async function(msg) {
             var st = await this.check();
             if (st.ok && !st.outdated) return void msg("✔ عندك آخر إصدار من Python" + (st.latest ? " (" + st.latest + ")" : ""));
@@ -3694,7 +3706,7 @@
             if (!K()) throw new Error("ما انتهى تثبيت المحرك — شوف آخر رسالة حمرا بالسجل تحت (فشل التثبيت: …).")
         }
     }, {
-        id: "whisper", dep: ["engine", "ffmpeg"], name: "نموذج اللغة Whisper large-v3 (MLX)", need: "أساسي للمطابقة والاقتباس", use: "النموذج اللي بيفهم الكلام (~3 جيجا، مرة وحدة)",
+        id: "whisper", kind: "ai", dep: ["engine", "ffmpeg"], name: "نموذج اللغة Whisper large-v3 (MLX)", need: "أساسي للمطابقة والاقتباس", use: "النموذج اللي بيفهم الكلام (~3 جيجا، مرة وحدة)",
         check: async function() {
             // ويندوز: Whisper العادي بيحفظ النموذج بـ ~/.cache/whisper
             return "win32" === process.platform ? { ok: e.existsSync(r.join(n.homedir(), ".cache", "whisper", "large-v3.pt")) } : { ok: e.existsSync(SB_WHISPER_DIR) }
@@ -3712,16 +3724,29 @@
             }
         }
     }, {
-        id: "mms", dep: ["python"], name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", use: "توقيت أدق للكلمات بالفيديوغراف",
+        id: "mms", kind: "ai", dep: ["python"], name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", use: "توقيت أدق للكلمات بالفيديوغراف",
         check: async function() { var py = mmsPaths().python; if (!e.existsSync(py)) return { ok: !1, note: "darwin" === process.platform ? "" : "التنزيل التلقائي على الماك بس" }; return { ok: null !== await sbExecOk(py, ["-c", "import torch, torchaudio, uroman, soundfile"], 6e4) } },
         install: function() { return installMMS() }, macInstall: !0
     }, {
-        id: "faces", name: "win32" === process.platform ? "كاشف الوجوه (Windows)" : "كاشف الأشخاص (macOS Vision)", need: "للثمبنيل وتتبّع الوجه بالاقتباس", use: "لما يكون باللقطة كذا شخص، بيلاقي المتحدث وبيسنتره",
+        id: "faces", kind: "ai", name: "win32" === process.platform ? "كاشف الوجوه (Windows)" : "كاشف الأشخاص (macOS Vision)", need: "للثمبنيل وتتبّع الوجه بالاقتباس", use: "لما يكون باللقطة كذا شخص، بيلاقي المتحدث وبيسنتره",
         check: async function() {
             if ("win32" === process.platform) return { ok: !!sbFacesPs1(), note: "مدمج بويندوز 10/11 — وجوه بس" };
             return sbFacesCur() ? { ok: !0 } : e.existsSync(SB_FACES_BIN) ? { ok: !1, note: "في نسخة أحدث — دوس تنزيل" } : { ok: !1, note: sbFacesSwiftc() || "arm64" === process.arch ? "" : "بدها أدوات المطوّر: xcode-select --install" }
         },
         install: function(msg) { return sbFacesBuild(msg) }, macInstall: !0
+    }, {
+        id: "track", dep: ["python"], name: "أداة التتبّع والبلور (OpenCV)", need: "أساسي للبلور والتتبّع", use: "تتبّع العناصر، تثبيت الكاميرا، وكشف اللوقوهات والكتابة للبلور التلقائي",
+        check: async function() { var N = window.__sbNetEng; if (!N) return { ok: !1, note: "افتح تبويب «شبكات» مرة وارجع" }; return { ok: !!await N.check() } },
+        install: async function(msg) {
+            var N = window.__sbNetEng;
+            if (!N) throw new Error("افتح تبويب «شبكات» مرة وارجع.");
+            msg("بثبّت أداة التتبّع (OpenCV ~50 ميغا)…");
+            if (!await N.install()) throw new Error("ما اكتمل تثبيت أداة التتبّع — التفاصيل بتبويب «شبكات».")
+        }
+    }, {
+        id: "textdet", kind: "ai", dep: ["track"], name: "نموذج كشف الكتابة (PP-OCRv4)", need: "اختياري — بينزل لحاله أول فحص بلور", use: "بيلاقي أي كتابة على الشاشة (عربي وإنجليزي) عشان تتبلّر (~5 ميغا)",
+        check: async function() { var N = window.__sbNetEng; return { ok: !!(N && N.textOk()) } },
+        install: async function(msg) { var N = window.__sbNetEng; if (!N) throw new Error("افتح تبويب «شبكات» مرة وارجع."); msg("بنزّل نموذج كشف الكتابة (~5 ميغا)…"); await N.textGet() }
     }, {
         id: "winget", name: "winget", need: "لتنزيل ffmpeg و Python على ويندوز", use: "مدير البرامج تبع ويندوز (App Installer)",
         win: !0,
@@ -3736,15 +3761,16 @@
         id: "ps", name: "Adobe Photoshop", need: "للثمبنيل", use: "بناء الثمبنيل من القالب",
         check: async function() { var ps = sbPsApp(); return { ok: !!ps, note: ps.replace(/^Adobe Photoshop\s*/i, "") } }
     }, {
-        id: "tpl", name: "قالب الثمبنيل (PSD)", need: "للثمبنيل", use: "ملف الفوتوشوب اللي بينبنى منه الثمبنيل",
+        id: "tpl", kind: "file", name: "قالب الثمبنيل (PSD)", need: "للثمبنيل", use: "ملف الفوتوشوب اللي بينبنى منه الثمبنيل",
         check: async function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; return { ok: e.existsSync(t), note: r.basename(t) } },
         install: async function() { if (!thumbTpl(!0)) throw new Error("ما اخترت ملف.") }, installLabel: function(st) { return st.ok ? "📂 تغيير" : "📂 اختر القالب" }, always: !0
     }, {
-        id: "gemini", name: "مفتاح Gemini", need: "اختياري", use: "الفحص الذكي للاقتباس (بيسمع ويقارن مع الترجمة)",
-        check: async function() { return { ok: !!String(p("sb.geminikey", "")).trim(), note: String(p("sb.geminikey", "")).trim() ? "محفوظ" : "حطّه من قسم الاقتباس" } }
+        id: "gemini", kind: "key", name: "مفتاح Gemini", need: "اختياري", use: "الفحص الذكي للاقتباس (بيسمع ويقارن مع الترجمة)",
+        field: "sb.geminikey", fieldPh: "الصق مفتاح Gemini API هون",
+        check: async function() { return { ok: !!String(p("sb.geminikey", "")).trim(), note: String(p("sb.geminikey", "")).trim() ? "محفوظ" : "" } }
     }];
     // ترتيب التنزيل حسب الأولوية: مدير البرامج ← Python ← ffmpeg ← yt-dlp ← المحرك ← النموذج ← الباقي
-    var SB_ENGINE_ORDER = ["brew", "winget", "python", "ffmpeg", "ytdlp", "engine", "whisper", "faces", "ps", "tpl", "mms", "gemini"];
+    var SB_ENGINE_ORDER = ["brew", "winget", "python", "ffmpeg", "ytdlp", "engine", "whisper", "track", "faces", "ps", "tpl", "mms", "textdet", "gemini"];
     function sbVerCmp(a, b) { a = String(a).split(".").map(Number), b = String(b).split(".").map(Number); for (var k = 0; k < 3; k++) { var d = (a[k] || 0) - (b[k] || 0); if (d) return d } return 0 }
     var sbPyLat = null;
     // آخر إصدار ثابت من python.org (مرة بالجلسة)
@@ -3778,7 +3804,7 @@
         old && old.remove();
         var box = document.createElement("div");
         box.id = "eng-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:520px;max-height:90vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 4px;font-size:18px;color:#7cc4ff">🔧 المحركات على هالجهاز</h2><div style="font-size:12px;opacity:.8;margin-bottom:10px">كل اللي بتحتاجه الإضافة لتشتغل صح. الناقص إله زر تنزيل.</div><div id="eng-list" style="font-size:13px">بفحص…</div><div id="eng-msg" style="font-size:12px;min-height:16px;margin:8px 0;color:#7bd88f;word-break:break-word"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="eng-re" class="pill">🔄 افحص من جديد</button><button id="eng-close" class="link">إغلاق</button></div></div>';
+        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:520px;max-height:90vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 4px;font-size:18px;color:#7cc4ff">🧰 الأدوات والنماذج على هالجهاز</h2><div style="font-size:12px;opacity:.8;margin-bottom:10px">كل اللي بتحتاجه الإضافة لتشتغل صح: 🛠 أدوات وبرامج، و🤖 نماذج ذكاء اصطناعي. الناقص إله زر تنزيل.</div><div id="eng-list" style="font-size:13px">بفحص…</div><div id="eng-msg" style="font-size:12px;min-height:16px;margin:8px 0;color:#7bd88f;word-break:break-word"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="eng-re" class="pill">🔄 افحص من جديد</button><button id="eng-close" class="link">إغلاق</button></div></div>';
         document.body.appendChild(box);
         var $ = function(x) { return document.getElementById(x) },
             msg = function(t, bad) { $("eng-msg").textContent = String(t || "").split("\n").pop().slice(0, 160), $("eng-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
@@ -3793,9 +3819,10 @@
                 var ok = rw.st.ok, opt = /اختياري/.test(rw.eng.need), dm = depMiss(rw);
                 ok || opt || miss++;
                 var btn = "";
-                (rw.eng.install && (!rw.eng.macInstall || "darwin" === process.platform) && (!ok || rw.eng.always)) && (btn = dm && !ok ? '<button class="pill" disabled style="opacity:.6">⏳ بعد «' + dm + "»</button>" : '<button class="pill" data-eng="' + ix + '" style="' + (ok ? "" : "background:#ffb347;color:#222") + '">' + (rw.eng.installLabel ? rw.eng.installLabel(rw.st) : "⬇️ تنزيل") + "</button>");
+                (rw.eng.install && (!rw.eng.macInstall || "darwin" === process.platform) && (!ok || rw.eng.always && (!rw.eng.showBtn || rw.eng.showBtn(rw.st)))) && (btn = dm && !ok ? '<button class="pill" disabled style="opacity:.6">⏳ بعد «' + dm + "»</button>" : '<button class="pill" data-eng="' + ix + '" style="' + (ok ? "" : "background:#ffb347;color:#222") + '">' + (rw.eng.installLabel ? rw.eng.installLabel(rw.st) : "⬇️ تنزيل") + "</button>");
+                rw.eng.field && (btn = '<span style="display:flex;gap:4px;align-items:center"><input type="password" data-field="' + ix + '" placeholder="' + rw.eng.fieldPh + '" style="width:170px;font-size:12px;padding:5px 7px;border-radius:6px;border:1px solid #555;background:#141414;color:#eee" dir="ltr"><button class="pill" data-fsave="' + ix + '">💾 حفظ</button></span>');
                 !ok && rw.eng.manual && (btn = '<button class="pill" data-copy="' + ix + '">' + (/^ms-windows-store:|^https?:/.test(rw.eng.manual) ? "↗ افتح صفحة التنزيل" : "📋 انسخ أمر التنزيل") + "</button>");
-                html += '<div style="border:1px solid #333;border-radius:8px;padding:8px;margin-bottom:6px;display:flex;gap:8px;align-items:center;justify-content:space-between"><div style="flex:1"><div><b>' + (ix + 1) + ". " + (ok ? "✅" : opt ? "⚪" : "❌") + " " + rw.eng.name + "</b>" + (rw.st.note ? ' <span style="opacity:.7;font-size:11px">(' + rw.st.note + ")</span>" : "") + '</div><div style="opacity:.75;font-size:11px">' + rw.eng.need + " — " + rw.eng.use + "</div></div>" + btn + "</div>"
+                html += '<div style="border:1px solid #333;border-radius:8px;padding:8px;margin-bottom:6px;display:flex;gap:8px;align-items:center;justify-content:space-between"><div style="flex:1"><div><b>' + (ix + 1) + ". " + (ok ? "✅" : opt ? "⚪" : "❌") + " " + rw.eng.name + "</b>" + ' <span style="font-size:10px;padding:1px 6px;border-radius:6px;' + ({ ai: 'background:#3b2f63;color:#cbb8ff">🤖 نموذج ذكاء اصطناعي', file: 'background:#3a3a2c;color:#e6dc9f">📄 ملف', key: 'background:#3a2c35;color:#e6a9cf">🔑 مفتاح لنموذج سحابي' }[rw.eng.kind] || 'background:#2c3a46;color:#9fc7e6">🛠 أداة') + "</span>" + (rw.st.note ? ' <span style="opacity:.7;font-size:11px">(' + rw.st.note + ")</span>" : "") + '</div><div style="opacity:.75;font-size:11px">' + rw.eng.need + " — " + rw.eng.use + "</div></div>" + btn + "</div>"
             });
             $("eng-list").innerHTML = (miss ? '<div style="color:#ffb347;margin-bottom:8px">ناقص ' + miss + ' — نزّلهم بالترتيب (من فوق لتحت) أو دوس <button class="pill" id="eng-all" style="background:#ffb347;color:#222">⬇️ نزّل كل الناقص بالترتيب</button></div>' : '<div style="color:#7bd88f;margin-bottom:8px">✔ كل الأساسي موجود.</div>') + html;
             // كل الناقص الأساسي واحد ورا التاني بالترتيب، ومنوقف عند أول فشل (اللي بعده بيعتمد عليه)
@@ -3825,6 +3852,18 @@
                     try { await rw.eng.install(msg), msg("✔ خلص: " + rw.eng.name), f("🔧 " + rw.eng.name + ": تم", "ok") } catch (err) { msg(String(err.message || err), !0), f("🔧 " + rw.eng.name + ": " + (err.message || err), "e") } finally { busy = !1, render() }
                 }
             });
+            [].forEach.call($("eng-list").querySelectorAll("[data-field]"), function(inp) {
+                var rw = rows[+inp.getAttribute("data-field")];
+                inp.value = p(rw.eng.field, "");
+                var save = function() {
+                    var v = inp.value.trim();
+                    h(rw.eng.field, v);
+                    var q = i("q-geminikey"); q && (q.value = v);
+                    msg(v ? "✔ انحفظ المفتاح" : "انمسح المفتاح"), render()
+                };
+                inp.onkeydown = function(ev) { "Enter" === ev.key && save() };
+                $("eng-list").querySelector('[data-fsave="' + inp.getAttribute("data-field") + '"]').onclick = save
+            });
             [].forEach.call($("eng-list").querySelectorAll("[data-copy]"), function(b) {
                 b.onclick = function() {
                     var rw = rows[+b.getAttribute("data-copy")];
@@ -3843,12 +3882,12 @@
         var gear = i("sb-gear"), upd = i("upd-check"), host = gear ? gear.parentNode : upd ? upd.parentNode : null;
         if (!host) return;
         var bt = document.createElement("button");
-        bt.id = "eng-open", bt.type = "button", bt.className = "link", bt.textContent = "🔧 المحركات", bt.style.cssText = "white-space:nowrap", bt.onclick = sbEnginesPopup, host.insertBefore(bt, gear || upd);
+        bt.id = "eng-open", bt.type = "button", bt.className = "link", bt.textContent = "🧰 الأدوات والنماذج", bt.style.cssText = "white-space:nowrap", bt.onclick = sbEnginesPopup, host.insertBefore(bt, gear || upd);
         // فحص صامت عند الفتح: إذا في شي أساسي ناقص منكتب بالسجل
         setTimeout(async function() {
             try {
                 var rows = await sbEnginesStatus(), miss = rows.filter(function(rw) { return !rw.st.ok && !/اختياري/.test(rw.eng.need) }).map(function(rw) { return rw.eng.name });
-                miss.length && (bt.textContent = "🔧 المحركات (ناقص " + miss.length + ")", bt.style.color = "#ffb347", f("🔧 ناقص على هالجهاز: " + miss.join("، ") + " — اضغط «🔧 المحركات» فوق لتنزيلهم.", "w"));
+                miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ناقص " + miss.length + ")", bt.style.color = "#ffb347", f("🧰 ناقص على هالجهاز: " + miss.join("، ") + " — اضغط «🧰 الأدوات والنماذج» فوق لتنزيلهم.", "w"));
                 // ناقص شي أساسي ← منفتحله نافذة المحركات لحالها (مرة باليوم) فيها زر تنزيل لكل ناقص
                 var today = (new Date).toISOString().slice(0, 10);
                 miss.length && p("sb.eng.nag", "") !== today && !c.busy && !document.getElementById("eng-modal") && !document.getElementById("day-modal") && (h("sb.eng.nag", today), sbEnginesPopup())
@@ -7520,6 +7559,7 @@
         var t = ne.clips.filter(function(t) {
             return t.url || t.file
         });
+        t.length && await matEnsure(t[0].mat || matCur("raw", t[0].url));
         if (t.length) {
             var e = "",
                 n = !1,
@@ -8465,6 +8505,7 @@
         if (!q || !q.lines || !q.lines.length) return bst.textContent = "حلّل السكربت أولاً.", void f("حلّل سكربت الاقتباس أولاً (الخطوة ١).", "w");
         // اللي عدّله المحرر بخانات «راجع البيانات» هو اللي بينزل (مش اللي انقرأ من السكربت)
         [["q-title", "title"], ["q-source", "source"], ["q-location", "location"], ["q-gname", "guestName"], ["q-gtitle", "guestTitle"]].forEach(function(z) { var el = i(z[0]); el && (q[z[1]] = String(el.value || "").trim()) });
+        await matEnsure(matCur("quote"));
         var vfile = (i("q-vfile").value || "").trim();
         if (!vfile && sbQuoteVideoUrl(q)) {
             bst.textContent = "أستنّى تنزيل الفيديو…";
@@ -10190,7 +10231,7 @@
 // ملفات جديدة زي js/net.js (نفس مشكلة سكربت الفوتوشوب، شوف thumbEnsure). فهون main.js بينزّل ملفات «شبكات»
 // بنفسه إذا ناقصة أو أقدم من المطلوب (SB_NET_V)، وبعدين بيشغّلها.
 ! function() {
-    var NEED = 7, FILES = ["js/net.js", "jsx/net.jsx", "js/sbtrack.py"];
+    var NEED = 8, FILES = ["js/net.js", "jsx/net.jsx", "js/sbtrack.py"];
     function run(text) {
         var s = document.createElement("script");
         text ? s.textContent = text : s.src = "js/net.js";
@@ -10222,4 +10263,89 @@
             run(tx[0])
         }).catch(function() { cur && run() })
     } catch (t) { run() }
+}();
+
+// ===== ⓘ شرح مختصر عند المرور بالماوس: النصوص التوضيحية الطويلة بتتحوّل لأيقونة جنب العنوان أو الزر =====
+!function () {
+    // [بداية النص الأصلي، الشرح بالفصحى]
+    var TIPS = [
+        ["نزّل الفيديو بنفسك وأضِفه للمشروع", "حمِّل الفيديو يدويًا وأضِفه إلى المشروع (من رويترز أو AFP أو أي مصدر لا تدعمه الإضافة تلقائيًا)، ثم اكتب اسم الملف هنا."],
+        ["العنوان بيستخدم نفس موقرت عنوان الخام", "يستخدم العنوانُ قالبَ عنوان الخام نفسه (AJ - RAW Title 1)، ويستخدم المكانُ قالب Aj - Location Date، بإعدادات الخام ذاتها."],
+        ["صدّر الترانسكربت من بريمير", "صدِّر النص المفرَّغ من بريمير: افتح Window ← Text، ثم تبويب Transcript وفرِّغ الصوت، ثم اختر من قائمة النقاط الثلاث Export transcript (json) وحدِّد الملف هنا. عند توفّره تعتمد عليه الإضافة في التوقيت بدلًا من التحليل المحلي."],
+        ["بعد البناء: بيفرّغ كلام الضيف", "بعد البناء تُفرِّغ الإضافة كلام الضيف من الفيديو المقصوص فعليًا وتترجمه، ثم تعرض النتيجة بجانب ترجمة السكربت لتقارن بينهما يدويًا. لا تُغيِّر ترجمة السكربت تلقائيًا، فهي المعتمدة."],
+        ["افتح سيكونس قالب الخام", "افتح تسلسل قالب الخام (وفيه القوالب جاهزة على الخط الزمني)، وستملؤها الإضافة تلقائيًا. وإن لم تكن القوالب موجودة في التسلسل، تُضاف من المكتبة وفق الخيارات أدناه."],
+        ["إنستغرام بالعادة بيحتاج تسجيل دخول", "يتطلّب إنستغرام عادةً تسجيل الدخول للتنزيل. تحاول الأداة استخدام تسجيل دخولك من فايرفوكس أو كروم أو Brave أو Edge أو سفاري تلقائيًا، فإن لم تنجح حاولت دون تسجيل دخول. ولتنزيل أضمن: ثبِّت إضافة متصفح مثل «Get cookies.txt LOCALLY»، وسجِّل دخولك إلى إنستغرام في المتصفح، ثم صدِّر منها ملف cookies.txt وحدِّده هنا."],
+        ["موقرتات العنوان والمصدر والموقع والتاريخ", "لا تُقصَّر قوالب العنوان والمصدر والموقع والتاريخ ولا تُمدَّد أبدًا؛ بل تبقى بتوقيتها الأصلي على الخط الزمني كما صُمِّمت في القالب، ويتغيّر نصها فقط. أما نقطتا بداية التسلسل ونهايته (في شريط العمل أعلاه) فتتبعان مدة الفيديو تلقائيًا، أو مجموع مدد الفيديوهات إن كان هناك أكثر من فيديو."],
+        ["ينسخ السيكونس النشط حالياً", "ينسخ التسلسل النشط بكل محتواه باسمه مضافًا إليه «الآن»، ويلوِّن عناوينه بالأحمر، ويستبدل شعار Logo AJA بشعار AJA NOW، دون أي تغيير على الفيديو أو النصوص أو التوقيت."],
+        ["المناطق الحمراء بعيدة عن الأيقونات", "تُظهر المناطق الحمراء المواضع التي تغطيها أيقونات إنستغرام وشعاراته، فأبقِ النص بعيدًا عنها. اختر قالب الهايلايت ثم انقر على الإطار في موضع ظهور نصه، لتُحسَب نقطة التصغير دون قفزة."],
+        ["— تُختار تلقائياً من الموقرتات الموجودة", "تُختار تلقائيًا من القوالب الموجودة، وتُضاف مع زر «طابق»، ويمكنك تغييرها."],
+        ["(بديل عن سحب الحافة", "بديل عن سحب حافة الكليب بالماوس حين يرفض بريمير ذلك."],
+        ["اضغط مرة على الكليب بالتايم لاين", "انقر مرة على الكليب في الخط الزمني، ثم اضغط «اقرأ المحدد»، وعدِّل المدة، ثم اضغط «طبّق»."],
+        ["لو ما تبي المطابقة التلقائية", "إن لم تُرِد المطابقة التلقائية: قسِّم النص، وضع علامة (M) عند بداية كل سطر ترجمة، ثم اضغط هذا الزر."],
+        ["يصنّف ملفات المشروع في مجلدات", "يصنِّف ملفات المشروع في المجلدات 01_Video و02_Audio و03_Images و06_Subtitles و15_Generated، وينقلها في بريمير إلى الحاويات المقابلة، ويعيد ربطها بمسارها الجديد. يعرض الخطة أولًا، ولا ينفِّذ شيئًا إلا بعد أن تضغط «نفّذ»."],
+        ["سكربت بدون تعليق صوتي", "سكربت دون تعليق صوتي: تتناوب النصوص بين الشريط (Strap) وسطر النص (Text Line)، وتظهر المقاطع الفرعية بقالب الهايلايت. أما كلمة «فاصل» فلا تُكتب على الشاشة."],
+        ["بيفتح كل رابط ما إله ملف بكروم", "يفتح في كروم كل رابط لا ملف له؛ اضغط Download وستربط الإضافة الملف بالرابط تلقائيًا."],
+        ["حط فيديو المذيع (FHD)", "ضع فيديو المذيع (FHD) على تسلسل الريل، وانقر عليه مرة في الخط الزمني، ثم اضغط الزر."],
+        ["اختار فريم واضح فيه المذيع", "اختر إطارًا يظهر فيه المذيع بوضوح، وارسم مربعًا حول وجهه وكتفيه (لا الجسم كاملًا ولا الخلفية)."],
+        ["تثبيت الاهتزاز:", "يُلغي تثبيت الاهتزاز ارتجاف يد المصوّر (حين ترتجف الخلفية كلها)، لأن التكبير يُضخِّم الارتجاف. وإن بقي ارتجاف عمودي، فزِد التكبير الإضافي قليلًا (مثلًا 108%) لتتوفّر مساحة للحركة.", "sn-stab"],
+        ["النعومة: كل ما زادت", "كلما زادت النعومة صارت حركة الكاميرا أهدأ وأبطأ.", "sn-smooth", [["لا يتحرك الكادر إلا إذا ابتعد المذيع عن المركز أكثر من هذه المسافة، كما يفعل المصوّر المحترف بدل ملاحقة كل حركة.", "sn-dz"]]],
+        ["بيحط كيفريمات Position", "يضع إطارات مفتاحية للموضع (Position) وقيمة الحجم (Scale) على الكليب نفسه. يجب أن يكون خيار «Scale to Frame Size» مُعطَّلًا على الكليب."]
+    ];
+    var norm = function (t) { return String(t || "").replace(/\s+/g, " ").trim() };
+    var css = document.createElement("style");
+    css.textContent = ".sb-i{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;border:1px solid var(--muted,#888);color:var(--muted,#888);font:700 10px/1 Georgia,serif;font-style:italic;cursor:help;margin-inline-start:6px;vertical-align:middle;flex:none;user-select:none}" +
+        ".sb-i:hover{color:var(--accent,#7cc4ff);border-color:var(--accent,#7cc4ff)}" +
+        "#sb-tip{position:fixed;z-index:100000;max-width:280px;background:#262626;color:#eee;border:1px solid #555;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.6;font-weight:400;font-style:normal;box-shadow:0 6px 20px rgba(0,0,0,.45);pointer-events:none;white-space:normal;text-align:start}";
+    document.head.appendChild(css);
+    var tip = null;
+    function show(ic) {
+        var lang = ""; try { lang = localStorage.getItem("sb.lang") || "ar" } catch (e) {}
+        var src = ic.__sbSrc, txt = "en" === lang && src ? norm(src.textContent) : ic.__sbTxt;
+        tip || (tip = document.createElement("div"), tip.id = "sb-tip", document.body.appendChild(tip));
+        tip.setAttribute("dir", "en" === lang ? "ltr" : "rtl"), tip.textContent = txt, tip.style.display = "block";
+        var r = ic.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, tw = tip.offsetWidth, th = tip.offsetHeight;
+        var x = Math.max(6, Math.min(W - tw - 6, r.left + r.width / 2 - tw / 2)), y = r.bottom + 6;
+        y + th > H - 6 && (y = Math.max(6, r.top - th - 6));
+        tip.style.left = x + "px", tip.style.top = y + "px"
+    }
+    function hide() { tip && (tip.style.display = "none") }
+    function icon(txt, src) {
+        var ic = document.createElement("span");
+        ic.className = "sb-i", ic.textContent = "i", ic.tabIndex = 0, ic.__sbTxt = txt, ic.__sbSrc = src;
+        ic.onmouseenter = ic.onfocus = function () { show(ic) }, ic.onmouseleave = ic.onblur = hide;
+        ic.onclick = function (ev) { ev.preventDefault(), ev.stopPropagation(), show(ic) };
+        return ic
+    }
+    // مكان الأيقونة لما يكون الشرح لخيار معيّن: جوّا الـ label تبعه، أو بعد اسمه بالشبكة
+    function anchorOf(id) {
+        var x = document.getElementById(id);
+        if (!x) return null;
+        var lb = x.closest("label");
+        return lb ? { box: lb } : x.previousElementSibling ? { box: x.previousElementSibling } : null
+    }
+    function convert(el) {
+        if (el.__sbTip) return;
+        var t = norm(el.textContent), hit = null;
+        for (var k = 0; k < TIPS.length; k++) if (0 === t.indexOf(TIPS[k][0])) { hit = TIPS[k]; break }
+        if (!hit) return;
+        el.__sbTip = 1;
+        var ic = icon(hit[1], el), prev = el.previousElementSibling, an = hit[2] && anchorOf(hit[2]);
+        (hit[3] || []).forEach(function (x) { var a2 = anchorOf(x[1]); a2 && a2.box.appendChild(icon(x[0], null)) });
+        if (an) return an.box.appendChild(ic), void (el.style.display = "none");
+        while (prev && (prev.hidden || "none" === getComputedStyle(prev).display || prev.classList.contains("sb-i"))) prev = prev.previousElementSibling;
+        if (prev && /^(BUTTON|INPUT|SELECT|TEXTAREA|A|SPAN)$/.test(prev.tagName)) prev.parentNode.insertBefore(ic, prev.nextSibling);
+        else if (prev && /^(H1|H2|H3|H4|LABEL|SUMMARY|B|STRONG)$/.test(prev.tagName)) prev.appendChild(ic);
+        else if (prev && /^(P|DIV)$/.test(prev.tagName) && prev.children.length <= 6 && prev.lastElementChild && /^(BUTTON|LABEL|SPAN|INPUT|SELECT)$/.test(prev.lastElementChild.tagName)) prev.appendChild(ic); // صف أزرار/خيارات
+        else el.parentNode.insertBefore(ic, el);
+        el.style.display = "none"
+    }
+    function scan(root) {
+        try { [].forEach.call((root || document).querySelectorAll(".muted, .sn-hint"), convert) } catch (e) {}
+    }
+    scan();
+    try {
+        var pend = 0;
+        new MutationObserver(function () { pend || (pend = setTimeout(function () { pend = 0, scan() }, 120)) }).observe(document.body, { childList: !0, subtree: !0 })
+    } catch (e) {}
+    document.addEventListener("scroll", hide, !0);
 }();

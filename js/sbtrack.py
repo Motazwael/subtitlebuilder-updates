@@ -232,6 +232,59 @@ def find_presenter(small, tpls):
             if mx > best[0]: best = (float(mx), (loc[0], loc[1], tw, th))
     return best
 
+def verify_cuts(cap, cuts, f1, fps):
+    """قطع حقيقي = الكادر كله بيتغيّر. إذا جزء كبير منه (المذيع والأرضية والديكور) ضل زي ما هو
+    بعد شوي، فاللي تغيّر بس شاشة الاستوديو ← مش قطع. بترجّع (القطع الحقيقية، القطع الناعمة):
+    الناعمة منضل نقسم عندها التتبع (منرجع نلاقي المذيع بعد ما الشاشة تغيّرت) بس الكليب ما بينقص."""
+    def tiny_gray(f):
+        seek(cap, f); ok, fr = cap.read()
+        if not ok: return None
+        return cv2.cvtColor(cv2.resize(fr, (192, 108), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    keep, soft = [cuts[0]], []
+    for j in range(1, len(cuts)):
+        c = cuts[j]
+        nxt = cuts[j + 1] - 1 if j + 1 < len(cuts) else f1
+        a = tiny_gray(max(keep[-1], c - 2))
+        b = tiny_gray(min(nxt, c + max(2, int(fps * 0.8))))
+        if a is None or b is None: keep.append(c); continue
+        d = cv2.resize(np.abs(a - b), (12, 7), interpolation=cv2.INTER_AREA)
+        if float((d < 8).mean()) >= 0.25: soft.append(c); continue   # ربع الكادر أو أكتر ثابت ← تغيّر بالشاشة بس
+        keep.append(c)
+    return keep, soft
+
+def find_dissolves(cap, cuts, f1):
+    """الانتقال بين لقطتين كتير مرات ديزولف قصير (كم فريم مخلوطين). منلاقي أوله وآخره:
+    أوله = أول فريم بلّش يختلط، آخره = أول فريم صار فيه اللقطة الجديدة نظيفة (٩٠٪+).
+    بيرجّع (القطع بعد ما ننقلها لأول الديزولف، {القطع: عدد فريمات الديزولف})."""
+    def tg(f):
+        seek(cap, f); ok, fr = cap.read()
+        if not ok: return None
+        return cv2.cvtColor(cv2.resize(fr, (192, 108), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    out, dis = [cuts[0]], {}
+    for j in range(1, len(cuts)):
+        c = cuts[j]; prev = out[-1]; nxt = cuts[j + 1] - 1 if j + 1 < len(cuts) else f1
+        a0, b0 = max(prev, c - 6), min(nxt, c + 20)
+        A, B = tg(a0), tg(b0)
+        if A is None or B is None or b0 - a0 < 10: out.append(c); continue
+        d = B - A; den = float((d * d).sum())
+        if den < 1e-3: out.append(c); continue
+        al = {}
+        for f in range(a0 + 1, min(b0, c + 16)):
+            F = tg(f)
+            if F is None: break
+            al[f] = float(((F - A) * d).sum() / den)
+        st = c
+        for f in range(c - 1, a0, -1):
+            if al.get(f, 0) > 0.06: st = f
+            else: break
+        en = None
+        for f in range(c, min(b0, c + 16)):
+            if al.get(f, 0) >= 0.9: en = f; break
+        if en is not None and 2 <= en - st <= 15 and st > prev:
+            out.append(st); dis[st] = en - st
+        else: out.append(c)
+    return out, dis
+
 def scan_shots(cap, f0, f1, fps, thumb_cb, prog):
     """تمريرة سريعة على الكليب كله: بتلاقي أماكن تغيّر اللقطة (قطع المونتاج) وبتحفظ صور المعاينة."""
     seek(cap, f0)
@@ -265,6 +318,12 @@ def scan_shots(cap, f0, f1, fps, thumb_cb, prog):
         prevH, prevG = hist, g
         if (idx - f0) % 15 == 0: prog((idx - f0) / float(total))
     last = idx if 'idx' in locals() else f1
+    hard, soft = verify_cuts(cap, cuts, min(f1, last), fps)
+    hard2, dis = find_dissolves(cap, hard, min(f1, last))
+    mv = dict(zip(hard, hard2))
+    cuts = sorted(set(mv.get(c, c) for c in cuts))
+    scan_shots.soft = set(soft)
+    scan_shots.dis = dis
     bounds = cuts + [min(f1, last) + 1]
     return [(bounds[i], bounds[i + 1] - 1) for i in range(len(bounds) - 1) if bounds[i + 1] - 1 >= bounds[i]]
 
@@ -422,6 +481,18 @@ def cmd_track(cfg_path):
     frames = [res[k] for k in keys_sorted]
     thumbs.sort(key=lambda o: o["t"])
     shot_info.sort(key=lambda o: o["a"])
+    # تغيّر بشاشة الاستوديو بس (مش قطع): منلزّق اللقطتين عشان الكليب ما ينقص والمذيع بيحكي
+    soft = getattr(scan_shots, "soft", set()) if not cfg.get("shots") else set()
+    merged = []
+    for sh in shot_info:
+        if merged and sh["a"] in soft and sh["mode"] == "track" and merged[-1]["mode"] == "track" and merged[-1]["b"] + 1 == sh["a"]:
+            merged[-1]["b"] = sh["b"]; merged[-1]["found"] = min(merged[-1]["found"], sh["found"])
+        else: merged.append(sh)
+    shot_info = merged
+    dis = getattr(scan_shots, "dis", {}) if not cfg.get("shots") else {}
+    for k, sh in enumerate(shot_info):
+        sh["i"] = k
+        if sh["a"] in dis: sh["dis"] = round(dis[sh["a"]] / fps, 4)   # ثواني الديزولف بأول هاللقطة
     for sh in shot_info: sh["t0"], sh["t1"] = sh["a"] / fps, sh["b"] / fps
     progress(1.0)
     json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "frames": frames, "thumbs": thumbs, "shots": shot_info},

@@ -1,6 +1,6 @@
 // تبويب «شبكات» — تتبع المذيع وإبقاؤه بنص الكادر (ريل 9:16 من فيديو FHD مثلاً).
 // بينزل مع التحديث التلقائي، والتبويب ظاهر للكل.
-// SB_NET_V=7 (لما يتغير هالرقم وعدّاد NEED بآخر main.js، main.js بيعيد تنزيل ملفات شبكات بنفسه)
+// SB_NET_V=8 (لما يتغير هالرقم وعدّاد NEED بآخر main.js، main.js بيعيد تنزيل ملفات شبكات بنفسه)
 (function () {
     "use strict";
     if (window.__sbNet) return;
@@ -45,11 +45,11 @@
     function esc(v) {
         return JSON.stringify(v).replace(/[\u007f-\uffff]/g, function (c) { return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4); });
     }
-    function jsx(fn, arg) {
+    function jsx(fn, arg, ms) {
         return new Promise(function (res) {
             var done = false;
             var call = "$.evalFile(new File(" + esc(JSX_FILE) + "));" + fn + "(" + (arg === undefined ? "" : esc(arg)) + ")";
-            var to = setTimeout(function () { done || (done = true, res({ ok: false, error: "بريمير ما رد خلال 20 ثانية." })); }, 20000);
+            var to = setTimeout(function () { done || (done = true, res({ ok: false, error: "بريمير ما رد خلال " + Math.round((ms || 20000) / 1000) + " ثانية." })); }, ms || 20000);
             try {
                 csi.evalScript(call, function (r) {
                     if (done) return;
@@ -232,6 +232,14 @@
         "#view-net .sn-tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:6px;background:var(--accent);color:var(--on-accent);margin-inline-start:6px;vertical-align:middle}";
 
     var HTML = '' +
+        '<div class="step"><div class="num">٠</div><div class="body"><h2>شبكات جاهزة</h2>' +
+        '<div class="sn-hint">بيعمل سيكونس جديد عمودي 1080×1920 بـ 25 فريم، فيه الفيديو واللوقو «Logo AJA» على طول الفيديو، والستراب «AJ - Text Strap» بالعنوان أول 5 ثواني (متل سيكونس الشبكات). بعدين تتبّع المذيع تحت وطبّق، واضغط «اكسبورت».</div>' +
+        '<div class="sn-row"><button class="pill" id="sn-nv">📂 اختار الفيديو</button><span id="sn-nvname" class="muted">ما اخترت فيديو</span></div>' +
+        '<textarea id="sn-ntitle" rows="3" dir="rtl" placeholder="العنوان — كل سطر هون سطر بالستراب (لحد 3)" style="width:100%;box-sizing:border-box;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg2,#141414);color:inherit"></textarea>' +
+        '<div class="sn-row"><button class="pill primary" id="sn-nbuild">🎬 اعمل السيكونس</button><button class="pill" id="sn-nexp" disabled>⬆️ اكسبورت «شبكات»</button></div>' +
+        '<div id="sn-nmsg" class="muted"></div>' +
+        '</div></div>' +
+
         '<div class="step"><div class="num">١</div><div class="body"><h2>الكليب<span class="sn-tag">تجريبي</span></h2>' +
         '<div class="sn-hint">حط فيديو المذيع (FHD) على سيكونس الريل، كليك عليه مرة على التايم لاين، وبعدين اضغط الزر.</div>' +
         '<div class="sn-row"><button class="pill primary" id="sn-read">اقرأ الكليب المحدد</button><span id="sn-clip" class="muted"></span></div>' +
@@ -249,10 +257,10 @@
         '<div id="sn-lost"></div>' +
         '</div></div>' +
 
-        '<div class="step"><div class="num">٣</div><div class="body"><h2>الإطار والحركة</h2>' +
+        '<div class="step"><div class="num">٣</div><div class="body"><h2>الإطار والحركة<button class="link" id="sn-optbtn" type="button" style="margin-inline-start:10px;font-size:12px"></button></h2>' +
         '<div class="sn-prev"><canvas id="sn-full" width="480" height="270"></canvas><canvas id="sn-out" width="135" height="240"></canvas></div>' +
         '<div class="sn-grid"><button class="pill" id="sn-play">▶</button><input type="range" id="sn-scrub" min="0" max="1" step="0.01" value="0"><span class="sn-v" id="sn-scrubv"></span></div>' +
-        '<div class="sn-grid">' +
+        '<div id="sn-opts"><div class="sn-grid">' +
         '<span>زوم إضافي</span><input type="range" id="sn-zoom" min="100" max="250" step="1"><span class="sn-v" id="sn-zoomv"></span>' +
         '<span>مكان المذيع ↔</span><input type="range" id="sn-tx" min="20" max="80" step="1"><span class="sn-v" id="sn-txv"></span>' +
         '<span>مكان المذيع ↕</span><input type="range" id="sn-ty" min="20" max="80" step="1"><span class="sn-v" id="sn-tyv"></span>' +
@@ -262,12 +270,13 @@
         '<div class="sn-row"><label>اتجاه اللحاق <select id="sn-axes"><option value="xy">أفقي وعمودي</option><option value="x">أفقي بس</option><option value="y">عمودي بس</option></select></label>' +
         '<label>الكيفريمات <select id="sn-tol"><option value="f1">كل فريم (الأنعم)</option><option value="f2">كل فريمين</option><option value="rdp">مبسّطة (أقل عدد)</option></select></label>' +
         '<label>اهتزاز الكاميرا <select id="sn-stab"><option value="0">ما في اهتزاز — كاميرا ستوديو/افتراضية (الأنعم)</option><option value="0.35">كاميرا محمولة: تثبيت خفيف</option><option value="0.7">كاميرا محمولة: تثبيت متوسط</option><option value="1.4">كاميرا محمولة: تثبيت قوي</option></select></label></div>' +
-        '<div class="sn-hint">تثبيت الاهتزاز: بيلغي رجفة إيد المصوّر (الخلفية كلها بترجف)، لأن الزوم بيكبّر الرجفة. لو ظل في رجفة فوق وتحت، زيد الزوم الإضافي شوي (مثلاً 108%) عشان يصير في مساحة يتحرك فيها.</div><div class="sn-hint">النعومة: كل ما زادت، حركة الكاميرا بتصير أهدى وأبطأ. منطقة الثبات: الكادر ما بيتحرك إلا إذا طلع المذيع عن هالمسافة من النص (متل مصوّر حقيقي، مش لاحقه بكل حركة).</div>' +
+        '<div class="sn-hint">تثبيت الاهتزاز: بيلغي رجفة إيد المصوّر (الخلفية كلها بترجف)، لأن الزوم بيكبّر الرجفة. لو ظل في رجفة فوق وتحت، زيد الزوم الإضافي شوي (مثلاً 108%) عشان يصير في مساحة يتحرك فيها.</div><div class="sn-hint">النعومة: كل ما زادت، حركة الكاميرا بتصير أهدى وأبطأ. منطقة الثبات: الكادر ما بيتحرك إلا إذا طلع المذيع عن هالمسافة من النص (متل مصوّر حقيقي، مش لاحقه بكل حركة).</div></div>' +
         '<div class="sn-row muted" id="sn-stats"></div>' +
         '</div></div>' +
 
         '<div class="step"><div class="num">٤</div><div class="body"><h2>تطبيق</h2>' +
         '<div class="sn-row"><label><input type="checkbox" id="sn-razor" checked> قص الكليب عند كل تغيير لقطة</label></div>' +
+        '<div class="sn-row"><label><input type="checkbox" id="sn-dis"> شيل فريمات الديزولف بين اللقطات وبطّئ الفيديو المعروض بنفس المقدار (الصوت ما بيتغيّر)</label></div>' +
         '<div class="sn-row"><button class="pill primary" id="sn-apply" disabled>طبّق على الكليب</button><button class="pill" id="sn-reset" disabled>رجّع الكليب لأصله</button></div>' +
         '<div class="sn-hint">بيحط كيفريمات Position (وقيمة Scale) على الكليب نفسه. لازم يكون «Scale to Frame Size» مطفي على الكليب.</div>' +
         '<div id="sn-log"></div>' +
@@ -409,6 +418,59 @@
         el.textContent = msg; el.className = cls === "e" ? "sn-e" : cls === "w" ? "sn-w" : cls === "ok" ? "sn-ok" : "muted";
         cls && cls !== "muted" && log(msg, cls);
     }
+    // ---------------------------------------------------------------- شبكات جاهزة
+    var NET = { video: "", seqId: "" };
+    function netMsg(t, cls) { var m = $("sn-nmsg"); if (m) { m.textContent = t; m.className = cls === "ok" ? "sn-ok" : cls === "e" ? "sn-e" : cls === "w" ? "sn-w" : "muted"; } }
+    function netTitle() { return $("sn-ntitle").value.split(/\n/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 3); }
+    function netPickVideo() {
+        var r = window.cep.fs.showOpenDialog(false, false, "اختار فيديو الشبكات", "", ["mp4", "mov", "mxf", "m4v", "mkv"]);
+        if (!r || r.err || !r.data || !r.data[0]) return;
+        NET.video = r.data[0]; $("sn-nvname").textContent = path.basename(NET.video);
+    }
+    function netDayDir() {
+        if (window.__sbDay) return window.__sbDay.dir();
+        var d = new Date, today = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+        var dir = localStorage.getItem("sb.day.dir") || "";
+        return dir && localStorage.getItem("sb.day.date") === today && exists(dir) ? dir : "";
+    }
+    // بريسيت H.264 «Match Source - High bitrate» من بريمير نفسه
+    function netPreset() {
+        var roots = IS_WIN ? ["C:\\Program Files\\Adobe"] : ["/Applications"], found = [];
+        roots.forEach(function (rt) {
+            try {
+                fs.readdirSync(rt).filter(function (x) { return /^Adobe Premiere Pro/i.test(x); }).forEach(function (pp) {
+                    var base = path.join(rt, pp), cand = IS_WIN ? [path.join(base, "MediaIO", "systempresets", "4E49434B_48323634")] : fs.readdirSync(base).filter(function (x) { return /\.app$/.test(x); }).map(function (a) { return path.join(base, a, "Contents", "MediaIO", "systempresets", "4E49434B_48323634"); });
+                    cand.forEach(function (dir) { ["00 - Match Source - High bitrate.epr", "01 - Match Source - High bitrate.epr"].forEach(function (n) { exists(path.join(dir, n)) && found.push(path.join(dir, n)); }); });
+                });
+            } catch (e) {}
+        });
+        return found.sort().pop() || "";
+    }
+    async function netBuild() {
+        if (!NET.video) return netMsg("اختار الفيديو أول.", "w");
+        var title = netTitle();
+        if (!title.length) return netMsg("اكتب العنوان.", "w");
+        netMsg("بعمل السيكونس…");
+        var r = await jsx("sbn_netBuild", { video: NET.video, title: title, name: "شبكات - " + title.join(" ") }, 120000);
+        if (!r || !r.ok) return netMsg(r && r.error || "ما زبط", "e");
+        NET.seqId = r.seqId; $("sn-nexp").disabled = false;
+        netMsg("✓ " + r.name + " — " + r.w + "×" + r.h + " بـ " + Math.round(r.fps * 100) / 100 + " فريم" + (r.logo ? "، اللوقو" : "، ⚠️ بدون لوقو") + (r.strap ? "، الستراب 5 ث" : "، ⚠️ بدون ستراب") + ". هلقيت حدد المذيع تحت وابدأ التتبع، طبّق، وبعدين «اكسبورت».", "ok");
+        await readClip();
+    }
+    async function netExport() {
+        var dir = netDayDir();
+        if (!dir) return netMsg("ما في مجلد يوم لليوم — اختاره من «📁 مجلد اليوم» فوق وارجع اضغط.", "w");
+        var preset = netPreset();
+        if (!preset) return netMsg("ما لقيت بريسيت H.264 تبع بريمير.", "e");
+        var out = path.join(dir, "شبكات.mp4");
+        for (var k = 2; exists(out); k++) out = path.join(dir, "شبكات " + k + ".mp4");
+        netMsg("بعمل اكسبورت لـ «" + path.basename(out) + "» — بريمير رح يعلّق لحد ما يخلص…");
+        var r = await jsx("sbn_netExport", { seqId: NET.seqId, title: netTitle(), out: out, preset: preset }, 3600000);
+        if (!r || !r.ok) return netMsg(r && r.error || "ما زبط الاكسبورت", "e");
+        if (!exists(out)) return netMsg("بريمير خلص بس ما لقيت الملف: " + out, "e");
+        netMsg("✓ انعمل: " + out, "ok"); log("⬆️ اكسبورت الشبكات: " + out, "ok");
+    }
+
     async function readClip() {
         clipMsg("جارِ قراءة الكليب من بريمير…", "muted");
         if (!exists(JSX_FILE)) return clipMsg("ملف jsx/net.jsx مش موجود بمجلد الإضافة — اعمل «تحقق من تحديث».", "e");
@@ -695,8 +757,10 @@
             var lk = keys[keys.length - 1];
             if (lk[0] < ts[sg.i1] - 1e-6) keys.push([ts[sg.i1], sx[sx.length - 1] / W, sy[sy.length - 1] / H]);
         });
-        var cuts = segs().slice(1).map(function (sg) { return ts[sg.i0]; });
-        S.calc = { s: s, w: w, h: h, W: W, H: H, px: px, py: pyv, ts: ts, keys: keys, cuts: cuts };
+        var sgl = segs(), cuts = sgl.slice(1).map(function (sg) { return ts[sg.i0]; });
+        // لكل قطعة: وضعها (تتبع/تجاوز) وطول الديزولف بأولها — عشان نشيل الفريمات المخلوطة
+        var plan = sgl.map(function (sg) { var sh = (tr.shots || [])[sg.k] || {}; return { mode: sg.mode, dis: Number(sh.dis) || 0 }; });
+        S.calc = { s: s, w: w, h: h, W: W, H: H, px: px, py: pyv, ts: ts, keys: keys, cuts: cuts, plan: plan };
         var stabNote = st.stab > 0 && AY > 1 && (ymax - ymin) < 2 * AY ? " — الرجفة العمودية ما بتنشال على هالزوم: زيد الزوم الإضافي لـ 108% تقريباً" : "";
         stabNote += st.stab > 0 && AX > 1 && (xmax - xmin) < 2 * AX ? " — الرجفة الأفقية ما بتنشال على هالزوم: زيد الزوم الإضافي" : "";
         var fpsNote = c.fps && Math.abs(c.fps - tr.fps) > 0.05 ? " — الفيديو " + tr.fps.toFixed(2) + " فريم/ث والسيكونس " + c.fps.toFixed(2) : "";
@@ -798,10 +862,10 @@
         var posPixels = !!(c.pos && (Math.abs(c.pos[0]) > 2 || Math.abs(c.pos[1]) > 2));
         $("sn-apply").disabled = true;
         log("جارِ وضع " + k.keys.length + " كيفريم…", "muted");
-        var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels, cuts: $("sn-razor").checked ? k.cuts : [] });
+        var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, span: [c.startAbs, c.startAbs + (c.end - c.start)], seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels, cuts: $("sn-razor").checked ? k.cuts : [], plan: $("sn-razor").checked && $("sn-dis").checked ? k.plan : null });
         $("sn-apply").disabled = false;
         if (!r || !r.ok) return log("فشل التطبيق: " + (r && r.error || ""), "e");
-        log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + ". شغّل السيكونس وتأكد.", "ok");
+        log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + (r.pieces ? " — حدّثت كل القطع (" + r.pieces + ")" : "") + (r.dis ? " — شلت " + r.dis + " ديزولف وبطّأت الفيديو المعروض" : "") + ". شغّل السيكونس وتأكد.", "ok");
         r.razorErr && log("القص: " + r.razorErr, "w");
         r.errors && r.errors.length && log("بعض الكيفريمات ما انحطت: " + r.errors.join(" | "), "w");
     }
@@ -822,6 +886,17 @@
         ["sn-zoom", "sn-tx", "sn-ty", "sn-smooth", "sn-dz"].forEach(function (id) { $(id).addEventListener("input", recalc); });
         ["sn-axes", "sn-tol", "sn-stab"].forEach(function (id) { $(id).addEventListener("change", recalc); });
         $("sn-q").addEventListener("change", function () { lsSet("q", this.value); });
+        // خيارات الإطار والحركة: بتنخفى وبتبين بزر (وبنتذكّر آخر اختيار)
+        var optSet = function (show) { $("sn-opts").hidden = !show; $("sn-optbtn").textContent = show ? "⚙️ إخفاء الخيارات ▴" : "⚙️ إظهار الخيارات ▾"; lsSet("opts", show ? "1" : "0"); };
+        optSet(ls("opts", "0") === "1");
+        $("sn-optbtn").onclick = function () { optSet($("sn-opts").hidden); };
+        $("sn-dis").checked = ls("dis", "1") === "1";
+        $("sn-dis").onchange = function () { lsSet("dis", this.checked ? "1" : "0"); };
+        $("sn-nv").onclick = netPickVideo;
+        $("sn-nbuild").onclick = function () { netBuild().catch(function (e) { netMsg("خطأ: " + (e && e.message || e), "e"); }); };
+        $("sn-nexp").onclick = function () { netExport().catch(function (e) { netMsg("خطأ: " + (e && e.message || e), "e"); }); };
+        $("sn-ntitle").value = ls("ntitle", "");
+        $("sn-ntitle").oninput = function () { lsSet("ntitle", this.value); };
         $("sn-read").onclick = function () { readClip().catch(function (e) { clipMsg("خطأ: " + (e && e.message || e), "e"); }); };
         $("sn-install").onclick = install;
         var ftT = null;
@@ -1476,6 +1551,13 @@
         }, 500);
     })();
 
+    // لنافذة «الأدوات والنماذج» بـ main.js
+    window.__sbNetEng = {
+        check: function () { return checkEngine(true); },
+        install: async function () { await install(); return engineOk; },
+        textOk: function () { return exists(path.join(os.homedir(), ".subtitlebuilder", "models", "textdet", "ppocr_v4_det.onnx")); },
+        textGet: async function () { if (!engineOk) await checkEngine(true); if (!engineOk) throw new Error("ثبّت أداة التتبّع والبلور أولاً."); await py(["textget"]); }
+    };
     window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame, pt: function () { return { PT: PT, foot: ptFoot, elem: ptElem, track: ptTrack, open: ptOpen }; }, bl: function () { return { BL: BL, open: blOpen, scan: blScan, track: blScanTrack, apply: blApply, undo: blUndo }; } };
 
     if (!mount()) {
