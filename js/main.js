@@ -3017,7 +3017,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=23\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=24\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -3283,20 +3283,30 @@
             tcIns().forEach(function(x, k) { x.value.replace(/\s+/g, "") && out.push(tcOf(k)) });
             return out
         };
-        tcIns().forEach(function(x) { x.addEventListener("input", rowsToTa) });
+        // أي تعديل بالخانات أو اللون ← المعاينة بتتحدّث لحالها بعد ما توقف كتابة شوي
+        var autoT = null, autoPrev = function() {
+            clearTimeout(autoT), autoT = setTimeout(function() {
+                autoT = null;
+                if (!document.body.contains(box)) return;
+                if (BUSY || "undefined" != typeof ED && ED && ED.busy) return autoPrev();
+                getLines().length && $("th-prev") && $("th-prev").click()
+            }, 1300)
+        };
+        tcIns().forEach(function(x) { x.addEventListener("input", function() { rowsToTa(), autoPrev() }) });
         // الفوتوشوب بيقيس كل سطر على عرض البوكس الحقيقي، وإذا سطر ما وسع بيعيد التقسيم (مثلاً سطرين ← ٣).
         // بعد كل معاينة/حفظ منرجّع تقسيمه للخانات، عشان اللي مكتوب فوق يكون نفس اللي بالثمبنيل بالزبط.
         var syncSplit = function() {
             var L0 = {};
             try { L0 = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
             var got = (L0.lines || []).map(function(x) { return String(x).replace(/\s+/g, " ").trim() }).filter(Boolean), cur = getLines();
-            if (!got.length || got.length > 3 || JSON.stringify(got) === JSON.stringify(cur)) return;
+            // كتبت شي جديد وإنت بتستنى المعاينة ← ما منكتب فوق كلامك (المعاينة الجاية بتتعمل عليه)
+            if (autoT || !got.length || got.length > 3 || JSON.stringify(got) === JSON.stringify(cur)) return;
             if (got.length !== cur.length && TC.some(Boolean)) { var lastC = TC[Math.max(0, cur.length - 1)]; TC = [TC[0], got.length > 1 ? TC[1] || lastC : null, got.length > 2 ? lastC : null] }
             tcIns().forEach(function(x, k) { x.value = got[k] || "" }), rowsToTa(), tcPaint();
             msg("↩️ العنوان ما وسع بالسطور زي ما هو، فالفوتوشوب قسّمه " + got.length + " أسطر — حدّثت الخانات فوق لتطابق الثمبنيل")
         };
-        [].forEach.call(box.querySelectorAll("#th-rows .th-cl"), function(bt) { bt.onclick = function() { var k = +bt.getAttribute("data-i"); TC[k] = "w" === tcOf(k) ? "c" : "w", tcPaint(), msg("🎨 السطر " + (k + 1) + ": " + ("w" === tcOf(k) ? "أبيض" : "ملوّن") + " — اضغط «👁️ معاينة» لتشوف") } });
-        $("th-now").addEventListener("change", tcPaint), tcPaint();
+        [].forEach.call(box.querySelectorAll("#th-rows .th-cl"), function(bt) { bt.onclick = function() { var k = +bt.getAttribute("data-i"); TC[k] = "w" === tcOf(k) ? "c" : "w", tcPaint(), autoPrev(), msg("🎨 السطر " + (k + 1) + ": " + ("w" === tcOf(k) ? "أبيض" : "ملوّن") + " — اضغط «👁️ معاينة» لتشوف") } });
+        $("th-now").addEventListener("change", function() { tcPaint(), autoPrev() }), tcPaint();
         $("th-center").checked = "0" !== p("sb.thumbcenter", "1");
         var photo = "", picShow = function() { $("th-picn").innerHTML = photo ? "الصورة: " + r.basename(photo) + ' <button id="th-picx" class="link">✕ (رجوع للقطة البريمير)</button>' : "اللقطة: من تحت رأس التشغيل بالبريمير"; photo && ($("th-picx").onclick = function() { photo = "", picShow(), makeDraft() }) };
         // استبدال الصورة: بتنعمل معاينة جديدة فوراً

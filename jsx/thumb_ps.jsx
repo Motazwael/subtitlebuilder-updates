@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=23
+// SB_THUMB_V=24
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -358,6 +358,25 @@
     // لو التقسيم اللي إجا من اللوحة فيه سطر أطول من البوكس: منعيد التقسيم هون على قياس الخط الحقيقي (٢ أو ٣ أسطر)
     // بدل ما نوقف — حجم البوكس والخط ما بيتغيّروا أبداً.
     var tlFirst = textOf(n >= 3 ? g3 : g2), firstBad = tlFirst ? tooLongIn(tlFirst, lines) : [];
+    // زي الكتابة العادية: كل سطر بيتعبّى لآخره، والكلمة اللي ما بتوسع بتنزل لأول السطر اللي بعده
+    // (تقسيم المحرر بيضل زي ما هو، بس الزايد بينزل). لو ما زبط بـ ٣ أسطر منرجع للتقسيم المتوازن تحت.
+    if (tlFirst && firstBad.length && !P.keepLines) {
+      var flow = function (tl0, src) {
+        var A = [], q0;
+        for (q0 = 0; q0 < src.length; q0++) A.push(String(src[q0]).replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, ''));
+        for (q0 = 0; q0 < A.length && q0 < 3; q0++) {
+          var ws = A[q0].split(' '), moved = [];
+          while (ws.length > 1 && tooLongIn(tl0, [ws.join(' ')]).length) moved.unshift(ws.pop());
+          A[q0] = ws.join(' ');
+          if (moved.length) { if (q0 + 1 < A.length) A[q0 + 1] = moved.join(' ') + ' ' + A[q0 + 1]; else A.push(moved.join(' ')); }
+        }
+        if (A.length > 3 || tooLongIn(tl0, A).length) return null;
+        return A;
+      };
+      var fl = flow(textOf(g2) || tlFirst, lines);
+      if (fl && fl.length >= 3 && g3 && textOf(g3)) fl = flow(textOf(g3), lines);
+      if (fl && fl.length >= 2 && (fl.length < 3 || g3)) { log.push('flow ' + n + '->' + fl.length + ': ' + fl.join(' / ')); lines = fl; n = lines.length; firstBad = []; }
+    }
     if (tlFirst && firstBad.length && !P.keepLines) {
       var wds = lines.join(' ').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '').split(' '), got = null;
       for (var kk = Math.max(2, n); kk <= 3 && !got; kk++) {
