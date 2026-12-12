@@ -360,3 +360,28 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 /* زر الترس: الأيقونة بنص الدائرة تماماً */
 #sb-gear { display:inline-flex; align-items:center; justify-content:center; padding:0; line-height:1; font-size:16px; }
 #sb-settings-tabs button { flex:none; padding:7px 22px; }
+
+/* ===== الخام — خطوة «القوالب والبناء»: ترتيب الأزرار بمجموعات ===== */
+#view-raw .actions-eq { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#view-raw .actions-eq #raw-build { grid-column:1 / -1; height:46px; font-size:15px; }
+#view-raw .actions-eq #raw-apply, #view-raw .actions-eq #raw-dltest { height:36px; font-size:12.5px; background:transparent; border:1px solid var(--line); opacity:.9; }
+#view-raw .actions-eq #raw-apply:hover:not(:disabled), #view-raw .actions-eq #raw-dltest:hover:not(:disabled) { opacity:1; background:rgba(58,108,255,.14); border-color:var(--accent2); color:#fff; }
+#view-raw .actions-eq #raw-bstate { grid-column:1 / -1; }
+#view-raw .actions-eq #raw-bstate:empty { display:none; }
+#view-raw .actions-special { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; align-items:stretch; padding-top:12px; margin-top:12px; }
+#view-raw .actions-special .tag { grid-column:1 / -1; font-size:12px; letter-spacing:.02em; margin:0 0 2px; }
+#view-raw .actions-special > .pill { position:relative; height:44px; margin:0; border-radius:12px; background:var(--card2); border:1px solid rgba(255,255,255,.07); color:#e9ecf3; font-weight:600; font-size:13px; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:none; }
+#view-raw .actions-special > .pill:hover:not(:disabled) { background:#2c3240; border-color:rgba(255,255,255,.28); color:#fff; filter:none; transform:none; }
+#view-raw .actions-special #thumb-open:hover:not(:disabled) { background:rgba(16,70,229,.3) !important; border-color:#3a6cff !important; color:#fff !important; }
+#view-raw .actions-special #ref-open:hover:not(:disabled) { background:rgba(245,166,35,.22) !important; border-color:#f5a623 !important; color:#ffe7bd !important; }
+#view-raw .actions-special #raw-now:hover:not(:disabled) { background:rgba(217,22,21,.26) !important; border-color:#d91615 !important; color:#fff !important; }
+/* الترتيب: إضافات المحتوى أول، وبعدين نسخ السيكونس */
+#view-raw .actions-special #thumb-open { order:1; background:rgba(16,70,229,.16) !important; border-color:rgba(58,108,255,.45) !important; color:#cfdcff !important; }
+#view-raw .actions-special #ref-open { order:2; background:rgba(245,166,35,.12) !important; border-color:rgba(245,166,35,.45) !important; color:#ffd89a !important; }
+#view-raw .actions-special #bl-open-raw { order:3; }
+#view-raw .actions-special #trk-open-raw { order:4; }
+#view-raw .actions-special #raw-rep-now { order:5; }
+#view-raw .actions-special #raw-now { order:6; background:rgba(217,22,21,.14) !important; border-color:rgba(217,22,21,.5) !important; color:#ffb3b2 !important; }
+#view-raw .actions-special #raw-now .sb-i { position:absolute; top:4px; left:6px; width:13px; height:13px; font-size:9px; }
+#view-raw .actions-special > .sb-i, #view-raw .actions-special > .muted { order:9; }
+@media (max-width:420px) { #view-raw .actions-special { grid-template-columns:repeat(2, minmax(0, 1fr)); } }

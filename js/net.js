@@ -1551,6 +1551,68 @@
         }, 500);
     })();
 
+    // ---------------------------------------------------------------- 🎯 تتبّع (مبسّط) — من الخام
+    // نافذة فيها ٣ خيارات واضحة: عنصر بيلحق شي / عنصر ثابت على سطح (أداة «تراك عنصر») / الكاميرا بتلحق الشخص (تتبّع «شبكات»)
+    function trkChoose() {
+        var old = $("trk-modal"); old && old.remove();
+        var box = document.createElement("div");
+        box.id = "trk-modal"; box.setAttribute("dir", "rtl");
+        box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
+        var card = function (id, ic, t, d) { return '<button type="button" id="' + id + '" class="trk-c"><span class="trk-i">' + ic + '</span><span class="trk-t">' + t + '</span><span class="trk-d">' + d + '</span></button>'; };
+        box.innerHTML = '<style>#trk-modal .trk-c{display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 8px;border-radius:14px;background:var(--card2);border:1px solid rgba(255,255,255,.08);color:#eef1f7;cursor:pointer;font:inherit;text-align:center}#trk-modal .trk-c:hover{border-color:var(--accent2);background:rgba(16,70,229,.16)}#trk-modal .trk-i{font-size:28px;line-height:1.1}#trk-modal .trk-t{font-weight:700;font-size:13.5px}#trk-modal .trk-d{font-size:11.5px;opacity:.7;line-height:1.5}</style>' +
+            '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:14px;padding:16px;width:94%;max-width:560px;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
+            '<h2 style="margin:0 0 4px;font-size:17px;color:var(--accent-t)">🎯 تتبّع</h2><div style="font-size:12px;opacity:.75;margin-bottom:12px">شو بدك تعمل؟</div>' +
+            '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">' +
+            card("trk-obj", "🎯", "إشي بيلحق شخص أو سيارة", "كلمة أو أيقونة أو صورة بتمشي مع الشي") +
+            card("trk-plane", "🏢", "إشي ثابت على مبنى أو حيط", "بيلزق على السطح ويتحرك معه") +
+            card("trk-cam", "🎥", "الكاميرا تلحق الشخص", "الكادر بيلحق الشخص ويضل بالنص") +
+            '</div><div style="text-align:left;margin-top:12px"><button type="button" class="link" id="trk-x">إغلاق</button></div></div>';
+        document.body.appendChild(box);
+        var close = function () { box.remove(); };
+        box.onclick = function (e) { e.target === box && close(); };
+        $("trk-x").onclick = close;
+        $("trk-obj").onclick = function () { close(); ptOpen(); $("pt-m2") && $("pt-m2").click(); };
+        $("trk-plane").onclick = function () { close(); ptOpen(); $("pt-m3") && $("pt-m3").click(); };
+        $("trk-cam").onclick = function () { close(); camOpen(); };
+    }
+    // الكاميرا تلحق الشخص: خطوات التتبّع نفسها تبعت «شبكات» (اقرأ الكليب ← ارسم مربع ← تتبّع ← طبّق) بنافذة لحالها،
+    // ولما تتسكّر بترجع الخطوات لمكانها بتبويب «شبكات»
+    function camOpen() {
+        var view = $("view-net"); if (!view) return;
+        var old = $("cam-modal"); old && old.remove();
+        var steps = Array.prototype.filter.call(view.querySelectorAll(".step"), function (st) { return st.querySelector("#sn-read,#sn-draw,#sn-full,#sn-apply"); });
+        if (!steps.length) return;
+        var box = document.createElement("div");
+        box.id = "cam-modal"; box.setAttribute("dir", "rtl");
+        box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
+        box.innerHTML = '<div id="cam-in" style="background:var(--card);color:#eee;border:1px solid #444;border-radius:14px;padding:14px;width:96%;max-width:640px;max-height:94vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><h2 style="margin:0;font-size:17px;color:var(--accent-t)">🎥 الكاميرا تلحق الشخص</h2><button type="button" class="link" id="cam-x">إغلاق</button></div>' +
+            '<div style="font-size:12px;opacity:.85;line-height:1.8;margin-bottom:8px">١. كليك مرة على كليب الفيديو بالتايم لاين ← «اقرأ الكليب المحدد».<br>٢. ارسم مربع حوالين الشخص (وجهه وكتافه) ← «▶ ابدأ التتبع».<br>٣. «طبّق على الكليب».</div>' +
+            '<div id="cam-steps"></div></div>';
+        document.body.appendChild(box);
+        var holder = $("cam-steps"), back = [];
+        steps.forEach(function (st) { back.push({ el: st, parent: st.parentNode, next: st.nextSibling }); holder.appendChild(st); });
+        var close = function () {
+            for (var i = back.length - 1; i >= 0; i--) { var b = back[i]; b.next && b.next.parentNode === b.parent ? b.parent.insertBefore(b.el, b.next) : b.parent.appendChild(b.el); }
+            box.remove();
+        };
+        $("cam-x").onclick = close;
+        engineOk || checkEngine(true);
+    }
+    // زر «🎯 تتبّع» بقسم «بعد البناء» بالخام
+    (function trkButton() {
+        var tries = 0, iv = setInterval(function () {
+            var host = document.querySelector("#view-raw .actions-special");
+            if (host && !$("trk-open-raw")) {
+                var b = document.createElement("button");
+                b.id = "trk-open-raw"; b.type = "button"; b.className = "pill"; b.textContent = "🎯 تتبّع";
+                b.title = "إشي بيلحق شخص أو سيارة، أو ثابت على مبنى، أو الكاميرا تلحق الشخص";
+                b.onclick = trkChoose; host.appendChild(b);
+            }
+            if ($("trk-open-raw") || ++tries > 40) clearInterval(iv);
+        }, 500);
+    })();
+
     // لنافذة «الأدوات والنماذج» بـ main.js
     window.__sbNetEng = {
         check: function () { return checkEngine(true); },

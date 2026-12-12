@@ -7249,7 +7249,7 @@
             actionsDiv = nowBtn && nowBtn.closest(".actions");
         if (!actionsDiv || document.getElementById("raw-rep-now")) return;
         var btn = document.createElement("button");
-        btn.type = "button", btn.id = "raw-rep-now", btn.className = "pill", btn.textContent = "📻 أضف الصوت من المصدر الأصلي";
+        btn.type = "button", btn.id = "raw-rep-now", btn.className = "pill", btn.textContent = "📻 صوت المصدر الأصلي", btn.title = "أضف الصوت من المصدر الأصلي";
         nowBtn.insertAdjacentElement("afterend", btn);
         btn.onclick = async function() {
             btn.disabled = !0;
@@ -9728,6 +9728,21 @@
 // اسم اللوحة بنسخة كيمو: نكتشفها من وجود #brand-logo (موجود بس بنسخة كيمو) ونغيّر
 // العنوان الظاهر هون عن طريق JS (ملف مشترك) بدل index.html (ملف محلي ما بيتحدث)،
 // عشان تغيير الاسم ينتشر تلقائياً لكل نسخ كيمو المركّبة عن طريق التحديث البعيد.
+// الخام — «القوالب والبناء»: عنوان «بعد البناء» لمجموعة الأزرار الإضافية، وأيقونة الشرح جوّا زر «الآن» (الشرح عنه)
+!function () {
+    var tries = 0;
+    (function fix() {
+        var box = document.querySelector("#view-raw .actions-special");
+        if (box) {
+            var tag = box.querySelector(".tag");
+            tag && /إجراء خاص/.test(tag.textContent) && (tag.textContent = "بعد البناء");
+            var ic = box.querySelector(":scope > .sb-i"), now = document.getElementById("raw-now");
+            if (ic && now) { now.appendChild(ic); return }
+        }
+        ++tries < 40 && setTimeout(fix, 300)
+    })()
+}();
+
 !function () {
     try {
         // اسم الأداة بكل النسخ: DNR Creative، بنص الهيدر
