@@ -1,8 +1,11 @@
-:root { --bg:#101010; --card:#181818; --card2:#212121; --line:#2b2b2b; --text:#f4f4f4; --muted:#8a8a8a; --accent:#e56024; --accent2:#e56024; --on-accent:#140a04; --ok:#3dd68c; --warn:#f5c451; --err:#ff6b6b; }
+:root { /* هوية الجزيرة: أزرق #1046E5 أساسي، أحمر #D91615، فحمي غامق، رمادي الثمبنيل */
+  --bg:#12151b; --card:#1a1e26; --card2:#232833; --line:#2f3542; --text:#f4f5f7; --muted:#8c94a4;
+  --accent:#1046e5; --accent2:#3a6cff; --accent-t:#7fa2ff; --on-accent:#ffffff; --red:#d91615;
+  --ok:#3dd68c; --warn:#f5c451; --err:#ff6b6b; --pill-r:999px; }
 * { box-sizing:border-box; }
 /* بدون overscroll-behavior:none، متصفح بريمير المدمج (CEF) بيعمل "ارتداد مطاطي" لما
    تنزل سكرول بعد آخر المحتوى (أو تصعد قبل أوله) — إحساس "غبي"/مهزوز بالسكرول. بنعطّله هون. */
-html, body { margin:0; background:var(--bg); color:var(--text); font:13px/1.55 "Segoe UI","Geeza Pro","Helvetica Neue",system-ui,sans-serif; overscroll-behavior:none; }
+html, body { margin:0; background:var(--bg); color:var(--text); font:13px/1.6 "SB AJ","Segoe UI","Geeza Pro","Helvetica Neue",system-ui,sans-serif; overscroll-behavior:none; }
 main { padding:14px 14px 28px; }
 header { position:relative; display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px; }
 /* نسخة كيمو بس (كلاس kimo-header مضاف بالـ JS): نثبّت بلوك العنوان بمنتصف الهيدر
@@ -299,3 +302,51 @@ html.sb-modal-open, html.sb-modal-open body { overflow:hidden !important; }
 header #eng-open { margin-inline-start:auto; }
 /* أسهم تحريك صورة الثمبنيل: دواير والسهم بالنص تماماً */
 #th-up, #th-dn, #th-lt, #th-rt, #th-ctr { display:inline-flex; align-items:center; justify-content:center; padding:0; width:100%; aspect-ratio:1/1; line-height:1; text-align:center; font-size:15px; }
+
+/* ================= هوية الجزيرة (شكل اللوحة الكامل) ================= */
+html body, body button, body input, body select, body textarea { font-family:"SB AJ","Al Jazeera New","Segoe UI","Geeza Pro",system-ui,sans-serif !important; }
+/* دواير الريبل متل قالب الثمبنيل: دائرتين ناعمتين ورا المحتوى + توهّج أزرق تحت */
+html { background:var(--bg); }
+body { background:transparent; position:relative; }
+body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+  background:
+    radial-gradient(circle at 88% 6%, rgba(255,255,255,.055) 0 150px, rgba(255,255,255,.0) 151px),
+    radial-gradient(circle at 88% 6%, rgba(255,255,255,.035) 0 250px, rgba(255,255,255,.0) 251px),
+    radial-gradient(circle at 88% 6%, rgba(255,255,255,.02) 0 360px, rgba(255,255,255,.0) 361px),
+    radial-gradient(ellipse 120% 45% at 50% 108%, rgba(16,70,229,.28), rgba(16,70,229,0) 70%),
+    var(--bg); }
+/* الهيدر: العنوان أبيض لأزرق، والاسم بالأزرق الفاتح */
+header h1 { font-weight:900; background:linear-gradient(90deg,#fff 20%,var(--accent-t)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.author { color:var(--accent-t); }
+/* الكروت: فحمي شفاف شوي عشان تبيّن الدواير وراها */
+.step, .adv, #log, .rawcard, .links-wrap { background:rgba(26,30,38,.88); border-color:var(--line); }
+.step { border-radius:18px; }
+.step .num { background:var(--accent); color:#fff; box-shadow:0 0 0 4px rgba(16,70,229,.18); }
+.step.done .num { background:#fff; color:var(--accent); box-shadow:0 0 0 4px rgba(255,255,255,.1); }
+h2 { font-weight:700; }
+/* الأزرار حبوب متل عناوين الثمبنيل: الأساسي أزرق، العادي أبيض شفاف، الخطر أحمر */
+.pill { border-radius:var(--pill-r); background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); color:#fff; font-weight:700; transition:background .12s, color .12s, border-color .12s; }
+.pill:hover:not(:disabled) { background:#fff; color:#12151b; border-color:#fff; }
+.pill.primary { background:var(--accent); color:#fff; border-color:transparent; box-shadow:0 4px 14px rgba(16,70,229,.35); }
+.pill.primary:hover:not(:disabled) { background:var(--accent2); color:#fff; }
+.pill.danger, .sb-red { background:var(--red); color:#fff; border-color:transparent; }
+.pill.danger:hover:not(:disabled) { background:#ef2a29; color:#fff; border-color:transparent; }
+.link { color:var(--accent-t); }
+/* التبويبات: الحبّة الزرقا هي التبويب المفتوح */
+#modes { background:rgba(26,30,38,.92); border-radius:999px; padding:4px; backdrop-filter:blur(6px); }
+#modes button { border-radius:999px; color:var(--muted); font-weight:700; }
+#modes button:hover { color:#fff; }
+#modes button.on { background:var(--accent); color:#fff; box-shadow:0 3px 10px rgba(16,70,229,.4); }
+/* الحقول */
+textarea, input, select { background:rgba(255,255,255,.05); border-color:var(--line); border-radius:10px; }
+textarea:focus, input:focus, select:focus { border-color:var(--accent); outline:none; box-shadow:0 0 0 3px rgba(16,70,229,.22); }
+input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--accent); }
+.chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+#bar-fill, .pbar-fill { background:linear-gradient(90deg,var(--accent),var(--accent2)); }
+/* النوافذ والإعدادات */
+#sb-settings-modal, .sb-dlfail-card { background:var(--card); border-radius:20px; }
+#sb-settings-tabs button, #sb-lang-btns button { border-radius:999px; }
+#sb-settings-tabs button.on, #sb-lang-btns button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+.dditem.on { background:var(--accent); }
+.tile { border-radius:14px; }
+::-webkit-scrollbar { width:8px; height:8px; } ::-webkit-scrollbar-thumb { background:#3a4150; border-radius:8px; } ::-webkit-scrollbar-track { background:transparent; }

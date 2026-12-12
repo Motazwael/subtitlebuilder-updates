@@ -1,5 +1,5 @@
 {
-  "version": "1.8.50",
+  "version": "1.8.51",
   "notes": "تحسينات وإصلاحات",
   "files": [
     "js/cs.js",
@@ -21,7 +21,8 @@
     "css/style.css",
     "js/net.js",
     "jsx/net.jsx",
-    "js/sbtrack.py"
+    "js/sbtrack.py",
+    "css/font.css"
   ],
   "optionalFiles": [
     "css/kimo.css",

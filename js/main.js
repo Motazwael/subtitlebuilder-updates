@@ -2800,7 +2800,7 @@
         old && old.remove();
         var box = document.createElement("div");
         box.id = "ref-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 10px;font-size:18px;color:#ffb347">⚠️ لا تنسى الإحالة</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">بتنزل على V11 بالثانية 00:00:07:00 وصوتها −10 dB</div><select id="ref-sel" style="width:100%;margin-bottom:10px"></select><div id="ref-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="ref-add" class="pill primary">أضف / استبدل الإحالة</button><button id="ref-pick" class="pill">اختيار من الجهاز</button><button id="ref-del" class="pill" style="background:#c0392b;color:#fff">حذف الإحالة</button><button id="ref-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 10px;font-size:18px;color:#ffb347">⚠️ لا تنسى الإحالة</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">بتنزل على V11 بالثانية 00:00:07:00 وصوتها −10 dB</div><select id="ref-sel" style="width:100%;margin-bottom:10px"></select><div id="ref-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="ref-add" class="pill primary">أضف / استبدل الإحالة</button><button id="ref-pick" class="pill">اختيار من الجهاز</button><button id="ref-del" class="pill" style="background:#c0392b;color:#fff">حذف الإحالة</button><button id="ref-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
         var sel = document.getElementById("ref-sel"),
             msg = function(t, bad) {
                 var el = document.getElementById("ref-msg");
@@ -2900,7 +2900,7 @@
             var anchor = z[1];
             if (!anchor || document.getElementById(z[0])) return;
             var bt = document.createElement("button");
-            bt.id = z[0], bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#ffb347;color:#222", bt.textContent = "➕ إضافة الإحالة", bt.onclick = refPopup, anchor.parentNode.insertBefore(bt, anchor.nextSibling)
+            bt.id = z[0], bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#ffb347;color:var(--card2)", bt.textContent = "➕ إضافة الإحالة", bt.onclick = refPopup, anchor.parentNode.insertBefore(bt, anchor.nextSibling)
         })
     }
     setTimeout(refButton, 0);
@@ -3250,7 +3250,7 @@
         old && old.remove();
         var box = document.createElement("div");
         box.id = "thumb-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">كل خانة = شريط بالثمبنيل (لحد ٣ أسطر)، والدائرة جنبها بتبدّل لون الشريط (أبيض / أزرق) — ولون النص بيمشي معه. عدّل العنوان أو اللون أو الصورة وحرّكها. «👁️ معاينة» بتوريك النتيجة بدون حفظ، و«💾 طبّق» بيحفظ — والنافذة بتضل مفتوحة.</div><textarea id="th-lines" style="display:none"></textarea><div id="th-rows" style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px"></div><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label></div><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-center" checked> 🧍 سنتر الشخص بالصورة تلقائياً</label></div><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px"><button id="th-pic" class="pill" title="بدل لقطة البريمير">🖼️ صورة من الجهاز</button><span id="th-picn" style="opacity:.8"></span></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div id="th-ed" style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;padding:8px;border:1px solid #333;border-radius:8px;background:#181818"><div id="th-pv" title="اسحب لتحرّك الصورة · عجلة الماوس للزوم" style="position:relative;overflow:hidden;flex:none;background:#000;border-radius:4px;cursor:grab;touch-action:none"><img id="th-res" draggable="false" style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fr" draggable="false" style="position:absolute;display:none;max-width:none;user-select:none"><div id="th-pvn" style="position:absolute;left:0;right:0;bottom:0;font-size:10px;text-align:center;background:rgba(0,0,0,.55);padding:2px"></div></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;font-size:12px"><b style="color:#7cc4ff">🖼️ تعديل الصورة</b><label style="display:flex;gap:6px;align-items:center;cursor:pointer" title="خطوط الإرشاد (Guides) من قالب الفوتوشوب — حدود الأمان للصورة والنصوص"><input type="checkbox" id="th-gdon"> 📏 حدود الأمان</label><div id="th-edn" style="opacity:.7;font-size:11px;word-break:break-all"></div><label style="display:flex;gap:6px;align-items:center">🔍<input type="range" id="th-z" dir="ltr" min="100" max="300" step="1" value="100" style="flex:1;direction:ltr"><span id="th-zv" style="min-width:36px">100%</span></label><div style="display:grid;grid-template-columns:repeat(3,34px);gap:3px;justify-content:center" dir="ltr"><span></span><button class="pill" id="th-up" title="لفوق">⬆</button><span></span><button class="pill" id="th-lt" title="لليسار">⬅</button><button class="pill" id="th-ctr" title="رجّع زي ما كانت">↺</button><button class="pill" id="th-rt" title="لليمين">➡</button><span></span><button class="pill" id="th-dn" title="لتحت">⬇</button><span></span></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-zm" title="صغّر">➖</button><button class="pill" id="th-zp" title="كبّر">➕</button><button class="pill" id="th-prev" disabled title="بيعمل الثمبنيل كامل بالفوتوشوب لتشوفه — بدون ما يحفظ">👁️ معاينة</button><button class="pill primary" id="th-apply" disabled>💾 طبّق</button></div></div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-man" class="pill" title="بيعمل الثمبنيل وبيفتحه بالفوتوشوب لتعدّل عليه بإيدك">✏️ تعديل يدوي</button><button id="th-mansave" class="pill" title="بعد ما تخلص تعديلك بالفوتوشوب: بيصدّر JPG منه" style="display:none">💾 حفظ JPG من التعديل</button><button id="th-swap" class="pill" title="لقطة جديدة من تحت رأس التشغيل بالبريمير">📷 لقطة جديدة من البريمير</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:var(--accent-t)">📸 ثمبنيل الستوري</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">كل خانة = شريط بالثمبنيل (لحد ٣ أسطر)، والدائرة جنبها بتبدّل لون الشريط (أبيض / أزرق) — ولون النص بيمشي معه. عدّل العنوان أو اللون أو الصورة وحرّكها. «👁️ معاينة» بتوريك النتيجة بدون حفظ، و«💾 طبّق» بيحفظ — والنافذة بتضل مفتوحة.</div><textarea id="th-lines" style="display:none"></textarea><div id="th-rows" style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px"></div><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-now"> نسخة «الآن» (أحمر)</label></div><div style="margin-bottom:6px"><label style="display:inline-flex;gap:4px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="th-center" checked> 🧍 سنتر الشخص بالصورة تلقائياً</label></div><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div id="th-tpl" style="font-size:11px;opacity:.7;margin-bottom:8px;word-break:break-all"></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px"><button id="th-pic" class="pill" title="بدل لقطة البريمير">🖼️ صورة من الجهاز</button><span id="th-picn" style="opacity:.8"></span></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div id="th-ed" style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;padding:8px;border:1px solid #333;border-radius:8px;background:#181818"><div id="th-pv" title="اسحب لتحرّك الصورة · عجلة الماوس للزوم" style="position:relative;overflow:hidden;flex:none;background:#000;border-radius:4px;cursor:grab;touch-action:none"><img id="th-res" draggable="false" style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fr" draggable="false" style="position:absolute;display:none;max-width:none;user-select:none"><div id="th-pvn" style="position:absolute;left:0;right:0;bottom:0;font-size:10px;text-align:center;background:rgba(0,0,0,.55);padding:2px"></div></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;font-size:12px"><b style="color:var(--accent-t)">🖼️ تعديل الصورة</b><label style="display:flex;gap:6px;align-items:center;cursor:pointer" title="خطوط الإرشاد (Guides) من قالب الفوتوشوب — حدود الأمان للصورة والنصوص"><input type="checkbox" id="th-gdon"> 📏 حدود الأمان</label><div id="th-edn" style="opacity:.7;font-size:11px;word-break:break-all"></div><label style="display:flex;gap:6px;align-items:center">🔍<input type="range" id="th-z" dir="ltr" min="100" max="300" step="1" value="100" style="flex:1;direction:ltr"><span id="th-zv" style="min-width:36px">100%</span></label><div style="display:grid;grid-template-columns:repeat(3,34px);gap:3px;justify-content:center" dir="ltr"><span></span><button class="pill" id="th-up" title="لفوق">⬆</button><span></span><button class="pill" id="th-lt" title="لليسار">⬅</button><button class="pill" id="th-ctr" title="رجّع زي ما كانت">↺</button><button class="pill" id="th-rt" title="لليمين">➡</button><span></span><button class="pill" id="th-dn" title="لتحت">⬇</button><span></span></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-zm" title="صغّر">➖</button><button class="pill" id="th-zp" title="كبّر">➕</button><button class="pill" id="th-prev" disabled title="بيعمل الثمبنيل كامل بالفوتوشوب لتشوفه — بدون ما يحفظ">👁️ معاينة</button><button class="pill primary" id="th-apply" disabled>💾 طبّق</button></div></div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="th-man" class="pill" title="بيعمل الثمبنيل وبيفتحه بالفوتوشوب لتعدّل عليه بإيدك">✏️ تعديل يدوي</button><button id="th-mansave" class="pill" title="بعد ما تخلص تعديلك بالفوتوشوب: بيصدّر JPG منه" style="display:none">💾 حفظ JPG من التعديل</button><button id="th-swap" class="pill" title="لقطة جديدة من تحت رأس التشغيل بالبريمير">📷 لقطة جديدة من البريمير</button><button id="th-tplc" class="pill">تغيير القالب</button><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
         // عناصر هالنافذة بس: لو انسكّرت (أو انفتحت نافذة جديدة) والمعاينة لسا شغّالة، التحديثات بتروح على عنصر وهمي بدل ما تضرب خطأ
         var $ = function(x) { return box.querySelector("#" + x) || document.createElement("input") },
             msg = function(t, bad) { $("th-msg").textContent = t, $("th-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
@@ -3284,6 +3284,17 @@
             return out
         };
         tcIns().forEach(function(x) { x.addEventListener("input", rowsToTa) });
+        // الفوتوشوب بيقيس كل سطر على عرض البوكس الحقيقي، وإذا سطر ما وسع بيعيد التقسيم (مثلاً سطرين ← ٣).
+        // بعد كل معاينة/حفظ منرجّع تقسيمه للخانات، عشان اللي مكتوب فوق يكون نفس اللي بالثمبنيل بالزبط.
+        var syncSplit = function() {
+            var L0 = {};
+            try { L0 = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
+            var got = (L0.lines || []).map(function(x) { return String(x).replace(/\s+/g, " ").trim() }).filter(Boolean), cur = getLines();
+            if (!got.length || got.length > 3 || JSON.stringify(got) === JSON.stringify(cur)) return;
+            if (got.length !== cur.length && TC.some(Boolean)) { var lastC = TC[Math.max(0, cur.length - 1)]; TC = [TC[0], got.length > 1 ? TC[1] || lastC : null, got.length > 2 ? lastC : null] }
+            tcIns().forEach(function(x, k) { x.value = got[k] || "" }), rowsToTa(), tcPaint();
+            msg("↩️ العنوان ما وسع بالسطور زي ما هو، فالفوتوشوب قسّمه " + got.length + " أسطر — حدّثت الخانات فوق لتطابق الثمبنيل")
+        };
         [].forEach.call(box.querySelectorAll("#th-rows .th-cl"), function(bt) { bt.onclick = function() { var k = +bt.getAttribute("data-i"); TC[k] = "w" === tcOf(k) ? "c" : "w", tcPaint(), msg("🎨 السطر " + (k + 1) + ": " + ("w" === tcOf(k) ? "أبيض" : "ملوّن") + " — اضغط «👁️ معاينة» لتشوف") } });
         $("th-now").addEventListener("change", tcPaint), tcPaint();
         $("th-center").checked = "0" !== p("sb.thumbcenter", "1");
@@ -3295,7 +3306,7 @@
         $("th-center").onchange = function() { h("sb.thumbcenter", this.checked ? "1" : "0") };
         var showFF = function() {
             var box2 = $("th-ff"), ok = !!ffFind();
-            box2.innerHTML = ok ? '<span style="color:#7bd88f">✔ ffmpeg منزّل — اللقطة بتطلع نظيفة من الفيديو الأصلي</span>' : '<span style="color:#ffb347">⚠️ ffmpeg مش منزّل — اللقطة رح تطلع مع العناوين</span><button id="th-ffi" class="pill" style="background:#ffb347;color:#222">⬇️ تنزيل ffmpeg</button>';
+            box2.innerHTML = ok ? '<span style="color:#7bd88f">✔ ffmpeg منزّل — اللقطة بتطلع نظيفة من الفيديو الأصلي</span>' : '<span style="color:#ffb347">⚠️ ffmpeg مش منزّل — اللقطة رح تطلع مع العناوين</span><button id="th-ffi" class="pill" style="background:#ffb347;color:var(--card2)">⬇️ تنزيل ffmpeg</button>';
             ok || ($("th-ffi").onclick = async function() {
                 var bt = $("th-ffi");
                 bt.disabled = !0;
@@ -3421,7 +3432,7 @@
                 try {
                     var res = asPrev ? thumbCommitDraft() : await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked });
                     res.firstSave ? (msg("✔ انحفظ: " + r.basename(res.jpg) + " (فتحتلك الفولدر)"), f("📸 الثمبنيل انحفظ: " + res.jpg, "ok"), telCount("thumb")) : (msg("✔ عدّلت الصورة: " + r.basename(res.jpg)), f("📸 عدّلت صورة الثمبنيل: " + res.jpg, "ok"));
-                    ED.busy = !1, await edOpen()
+                    syncSplit(), ED.busy = !1, await edOpen()
                 } catch (err) {
                     msg(String(err.message || err), !0), f("📸 تعديل الصورة: " + (err.message || err), "e"), ED && (ED.busy = !1, edDraw())
                 }
@@ -3436,7 +3447,7 @@
                 var R = edCmp(ED.r);
                 try {
                     await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked, preview: !0 });
-                    msg("👁️ هاي المعاينة — إذا عاجبتك اضغط «💾 طبّق» ليحفظ"), ED.busy = !1, await edOpen()
+                    msg("👁️ هاي المعاينة — إذا عاجبتك اضغط «💾 طبّق» ليحفظ"), syncSplit(), ED.busy = !1, await edOpen()
                 } catch (err) {
                     msg(String(err.message || err), !0), f("📸 معاينة: " + (err.message || err), "e"), ED && (ED.busy = !1, edDraw())
                 }
@@ -3482,7 +3493,7 @@
             BUSY = !0, ED = null, edEmpty(), $("th-swap").disabled = !0, $("th-pic").disabled = !0;
             try {
                 await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, kind: src, title: guessT, colors: getColors() });
-                msg("✔ المعاينة جاهزة — حرّك/كبّر الصورة أو عدّل العنوان، اضغط «👁️ معاينة» لتشوف، و«💾 طبّق» ليحفظ")
+                msg("✔ المعاينة جاهزة — حرّك/كبّر الصورة أو عدّل العنوان، اضغط «👁️ معاينة» لتشوف، و«💾 طبّق» ليحفظ"), syncSplit()
             } catch (err) {
                 msg(String(err.message || err), !0), f("📸 الثمبنيل: " + (err.message || err), "e")
             } finally { BUSY = !1, $("th-swap").disabled = !1, $("th-pic").disabled = !1, await edOpen(), ED || edEmpty() }
@@ -3537,7 +3548,7 @@
         var box = document.createElement("div");
         box.id = "day-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
         var esc = function(s) { return "\u2068" + String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "\u2069" };
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:#7cc4ff">📁 مجلد شغل اليوم</h2><div style="font-size:12px;opacity:.85;margin-bottom:10px;line-height:1.6">كل مادة بتنحفظ بمجلد جوّاه: «خام 1 - العنوان»، «اقتباس 1 - …»، «فيديوغراف 1 - …»، «قصة قصيرة 1 - …».<br>الفيديوهات بتنزل بـ «' + MAT_VIDEO + '» والثمبنيل بـ «' + MAT_EXPORT + '».</div>' + (dayDir() ? '<div style="font-size:12px;margin-bottom:8px">الحالي: <b>' + esc(dayDir()) + "</b></div>" : "") + '<div style="display:flex;flex-direction:column;gap:6px">' + (cand ? '<button id="day-cand" class="pill primary" style="text-align:right">' + (has ? "✔ استخدم «" + esc(nm) + "»" : "➕ اعمل مجلد «" + esc(nm) + "»") + ' <span style="opacity:.75;font-size:11px">جوّا ' + esc(r.basename(parent)) + "</span></button>" : "") + '<button id="day-pick" class="pill' + (cand ? "" : " primary") + '">📂 اختار مجلد اليوم</button><div id="day-msg" style="font-size:12px;min-height:14px;color:#ff6b6b"></div><button id="day-skip" class="link">' + (manual ? "إغلاق" : "مش هلقيت") + "</button></div></div>", document.body.appendChild(box);
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:var(--accent-t)">📁 مجلد شغل اليوم</h2><div style="font-size:12px;opacity:.85;margin-bottom:10px;line-height:1.6">كل مادة بتنحفظ بمجلد جوّاه: «خام 1 - العنوان»، «اقتباس 1 - …»، «فيديوغراف 1 - …»، «قصة قصيرة 1 - …».<br>الفيديوهات بتنزل بـ «' + MAT_VIDEO + '» والثمبنيل بـ «' + MAT_EXPORT + '».</div>' + (dayDir() ? '<div style="font-size:12px;margin-bottom:8px">الحالي: <b>' + esc(dayDir()) + "</b></div>" : "") + '<div style="display:flex;flex-direction:column;gap:6px">' + (cand ? '<button id="day-cand" class="pill primary" style="text-align:right">' + (has ? "✔ استخدم «" + esc(nm) + "»" : "➕ اعمل مجلد «" + esc(nm) + "»") + ' <span style="opacity:.75;font-size:11px">جوّا ' + esc(r.basename(parent)) + "</span></button>" : "") + '<button id="day-pick" class="pill' + (cand ? "" : " primary") + '">📂 اختار مجلد اليوم</button><div id="day-msg" style="font-size:12px;min-height:14px;color:#ff6b6b"></div><button id="day-skip" class="link">' + (manual ? "إغلاق" : "مش هلقيت") + "</button></div></div>", document.body.appendChild(box);
         var close = function() { box.remove() };
         i("day-skip").onclick = close;
         i("day-cand") && (i("day-cand").onclick = function() {
@@ -3620,12 +3631,12 @@
         var anchor = i("ref-open") || i("raw-now") || i("raw-build");
         if (!anchor) return;
         var bt = document.createElement("button");
-        bt.id = "thumb-open", bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#7cc4ff;color:#111", bt.textContent = "📸 اعمل الثمبنيل", bt.onclick = function() { thumbPopup("raw") }, anchor.parentNode.insertBefore(bt, anchor.nextSibling);
+        bt.id = "thumb-open", bt.type = "button", bt.className = "pill", bt.style.cssText = "background:var(--accent-t);color:#111", bt.textContent = "📸 اعمل الثمبنيل", bt.onclick = function() { thumbPopup("raw") }, anchor.parentNode.insertBefore(bt, anchor.nextSibling);
         // نفس الثمبنيل بالاقتباس، جنب «ابنِ»
         var qa = i("q-build");
         if (qa && !document.getElementById("thumb-open-q")) {
             var bq = document.createElement("button");
-            bq.id = "thumb-open-q", bq.type = "button", bq.className = "pill", bq.style.cssText = "background:#7cc4ff;color:#111", bq.textContent = "📸 اعمل الثمبنيل", bq.onclick = function() { thumbPopup("quote") }, qa.parentNode.insertBefore(bq, qa.nextSibling)
+            bq.id = "thumb-open-q", bq.type = "button", bq.className = "pill", bq.style.cssText = "background:var(--accent-t);color:#111", bq.textContent = "📸 اعمل الثمبنيل", bq.onclick = function() { thumbPopup("quote") }, qa.parentNode.insertBefore(bq, qa.nextSibling)
         }
     }
     // الفيديوغراف والقصة القصيرة كمان
@@ -3634,7 +3645,7 @@
             var an = i(x[1]);
             if (!an || i(x[0])) return;
             var bt = document.createElement("button");
-            bt.id = x[0], bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#7cc4ff;color:#111", bt.textContent = "📸 اعمل الثمبنيل", bt.onclick = function() { thumbPopup(x[2]) };
+            bt.id = x[0], bt.type = "button", bt.className = "pill", bt.style.cssText = "background:var(--accent-t);color:#111", bt.textContent = "📸 اعمل الثمبنيل", bt.onclick = function() { thumbPopup(x[2]) };
             var after = i(x[3]) || an;
             after.parentNode.insertBefore(bt, after.nextSibling)
         })
@@ -3804,7 +3815,7 @@
         old && old.remove();
         var box = document.createElement("div");
         box.id = "eng-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:520px;max-height:90vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 4px;font-size:18px;color:#7cc4ff">🧰 الأدوات والنماذج على هالجهاز</h2><div style="font-size:12px;opacity:.8;margin-bottom:10px">كل اللي بتحتاجه الإضافة لتشتغل صح: 🛠 أدوات وبرامج، و🤖 نماذج ذكاء اصطناعي. الناقص إله زر تنزيل.</div><div id="eng-list" style="font-size:13px">بفحص…</div><div id="eng-msg" style="font-size:12px;min-height:16px;margin:8px 0;color:#7bd88f;word-break:break-word"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="eng-re" class="pill">🔄 افحص من جديد</button><button id="eng-close" class="link">إغلاق</button></div></div>';
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:520px;max-height:90vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 4px;font-size:18px;color:var(--accent-t)">🧰 الأدوات والنماذج على هالجهاز</h2><div style="font-size:12px;opacity:.8;margin-bottom:10px">كل اللي بتحتاجه الإضافة لتشتغل صح: 🛠 أدوات وبرامج، و🤖 نماذج ذكاء اصطناعي. الناقص إله زر تنزيل.</div><div id="eng-list" style="font-size:13px">بفحص…</div><div id="eng-msg" style="font-size:12px;min-height:16px;margin:8px 0;color:#7bd88f;word-break:break-word"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="eng-re" class="pill">🔄 افحص من جديد</button><button id="eng-close" class="link">إغلاق</button></div></div>';
         document.body.appendChild(box);
         var $ = function(x) { return document.getElementById(x) },
             msg = function(t, bad) { $("eng-msg").textContent = String(t || "").split("\n").pop().slice(0, 160), $("eng-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
@@ -3819,12 +3830,12 @@
                 var ok = rw.st.ok, opt = /اختياري/.test(rw.eng.need), dm = depMiss(rw);
                 ok || opt || miss++;
                 var btn = "";
-                (rw.eng.install && (!rw.eng.macInstall || "darwin" === process.platform) && (!ok || rw.eng.always && (!rw.eng.showBtn || rw.eng.showBtn(rw.st)))) && (btn = dm && !ok ? '<button class="pill" disabled style="opacity:.6">⏳ بعد «' + dm + "»</button>" : '<button class="pill" data-eng="' + ix + '" style="' + (ok ? "" : "background:#ffb347;color:#222") + '">' + (rw.eng.installLabel ? rw.eng.installLabel(rw.st) : "⬇️ تنزيل") + "</button>");
-                rw.eng.field && (btn = '<span style="display:flex;gap:4px;align-items:center"><input type="password" data-field="' + ix + '" placeholder="' + rw.eng.fieldPh + '" style="width:170px;font-size:12px;padding:5px 7px;border-radius:6px;border:1px solid #555;background:#141414;color:#eee" dir="ltr"><button class="pill" data-fsave="' + ix + '">💾 حفظ</button></span>');
+                (rw.eng.install && (!rw.eng.macInstall || "darwin" === process.platform) && (!ok || rw.eng.always && (!rw.eng.showBtn || rw.eng.showBtn(rw.st)))) && (btn = dm && !ok ? '<button class="pill" disabled style="opacity:.6">⏳ بعد «' + dm + "»</button>" : '<button class="pill" data-eng="' + ix + '" style="' + (ok ? "" : "background:#ffb347;color:var(--card2)") + '">' + (rw.eng.installLabel ? rw.eng.installLabel(rw.st) : "⬇️ تنزيل") + "</button>");
+                rw.eng.field && (btn = '<span style="display:flex;gap:4px;align-items:center"><input type="password" data-field="' + ix + '" placeholder="' + rw.eng.fieldPh + '" style="width:170px;font-size:12px;padding:5px 7px;border-radius:6px;border:1px solid #555;background:var(--bg);color:#eee" dir="ltr"><button class="pill" data-fsave="' + ix + '">💾 حفظ</button></span>');
                 !ok && rw.eng.manual && (btn = '<button class="pill" data-copy="' + ix + '">' + (/^ms-windows-store:|^https?:/.test(rw.eng.manual) ? "↗ افتح صفحة التنزيل" : "📋 انسخ أمر التنزيل") + "</button>");
                 html += '<div style="border:1px solid #333;border-radius:8px;padding:8px;margin-bottom:6px;display:flex;gap:8px;align-items:center;justify-content:space-between"><div style="flex:1"><div><b>' + (ix + 1) + ". " + (ok ? "✅" : opt ? "⚪" : "❌") + " " + rw.eng.name + "</b>" + ' <span style="font-size:10px;padding:1px 6px;border-radius:6px;' + ({ ai: 'background:#3b2f63;color:#cbb8ff">🤖 نموذج ذكاء اصطناعي', file: 'background:#3a3a2c;color:#e6dc9f">📄 ملف', key: 'background:#3a2c35;color:#e6a9cf">🔑 مفتاح لنموذج سحابي' }[rw.eng.kind] || 'background:#2c3a46;color:#9fc7e6">🛠 أداة') + "</span>" + (rw.st.note ? ' <span style="opacity:.7;font-size:11px">(' + rw.st.note + ")</span>" : "") + '</div><div style="opacity:.75;font-size:11px">' + rw.eng.need + " — " + rw.eng.use + "</div></div>" + btn + "</div>"
             });
-            $("eng-list").innerHTML = (miss ? '<div style="color:#ffb347;margin-bottom:8px">ناقص ' + miss + ' — نزّلهم بالترتيب (من فوق لتحت) أو دوس <button class="pill" id="eng-all" style="background:#ffb347;color:#222">⬇️ نزّل كل الناقص بالترتيب</button></div>' : '<div style="color:#7bd88f;margin-bottom:8px">✔ كل الأساسي موجود.</div>') + html;
+            $("eng-list").innerHTML = (miss ? '<div style="color:#ffb347;margin-bottom:8px">ناقص ' + miss + ' — نزّلهم بالترتيب (من فوق لتحت) أو دوس <button class="pill" id="eng-all" style="background:#ffb347;color:var(--card2)">⬇️ نزّل كل الناقص بالترتيب</button></div>' : '<div style="color:#7bd88f;margin-bottom:8px">✔ كل الأساسي موجود.</div>') + html;
             // كل الناقص الأساسي واحد ورا التاني بالترتيب، ومنوقف عند أول فشل (اللي بعده بيعتمد عليه)
             $("eng-all") && ($("eng-all").onclick = async function() {
                 if (busy) return;
@@ -4128,7 +4139,7 @@
                         vgScan(!1)
                     }), r.appendChild(sc);
                     var st = document.createElement("div");
-                    st.id = "vg-dlst", st.style.cssText = "display:none;flex-basis:100%;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px solid #4ea3ff;border-radius:6px", st.innerHTML = '<span class="t" style="flex:1"></span><button type="button" class="chip" data-a="skip">⏭️ تخطّي</button><button type="button" class="chip" data-a="stop">⏹️ وقف</button>', st.querySelector('[data-a="skip"]').onclick = function() { VG.cur && f("تخطّيت الرابط " + VG.cur.no, "w"), VG.timer && clearInterval(VG.timer), vgChromeNext() }, st.querySelector('[data-a="stop"]').onclick = function() { vgChromeStop("وقفت تنزيل الوكالات.") }, r.appendChild(st)
+                    st.id = "vg-dlst", st.style.cssText = "display:none;flex-basis:100%;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px solid var(--accent-t);border-radius:6px", st.innerHTML = '<span class="t" style="flex:1"></span><button type="button" class="chip" data-a="skip">⏭️ تخطّي</button><button type="button" class="chip" data-a="stop">⏹️ وقف</button>', st.querySelector('[data-a="skip"]').onclick = function() { VG.cur && f("تخطّيت الرابط " + VG.cur.no, "w"), VG.timer && clearInterval(VG.timer), vgChromeNext() }, st.querySelector('[data-a="stop"]').onclick = function() { vgChromeStop("وقفت تنزيل الوكالات.") }, r.appendChild(st)
                 }
                 VG.links = u.map(function(x) { return x[0] }), vgMarkDone(), vgScan(!0);
                 i("o-autodl") && i("o-autodl").checked && u.forEach(function(t) {
@@ -5920,26 +5931,16 @@
                 })
             }
             // زرار لون الإضافة (برتقالي/أزرق/أخضر) — يبدّل متغيّرات الـCSS مباشرة ويحفظ الاختيار
+            // لون الهوية (أزرق الجزيرة) — لون واحد للكل، فما في أزرار اختيار ألوان
+            try { if (!document.getElementById("sb-font-css")) { var fl = document.createElement("link"); fl.id = "sb-font-css", fl.rel = "stylesheet", fl.href = "css/font.css", document.head.appendChild(fl) } } catch (x) {}
             var THEMES = {
-                orange: {
-                    a: "#e56024",
-                    o: "#140a04"
-                },
-                blue: {
-                    a: "#4f8ef7",
-                    o: "#06142b"
-                },
-                green: {
-                    a: "#2fbf7a",
-                    o: "#06160d"
-                },
-                purple: {
-                    a: "#9b6bf2",
-                    o: "#140c22"
+                aj: {
+                    a: "#1046e5",
+                    o: "#ffffff"
                 }
             };
             var applyTheme = function(name) {
-                var th = THEMES[name] || THEMES.orange,
+                var th = THEMES[name] || THEMES.aj,
                     rs = document.documentElement.style;
                 rs.setProperty("--accent", th.a), rs.setProperty("--accent2", th.a), rs.setProperty("--on-accent", th.o);
                 var btns = document.querySelectorAll("#theme-row .swatch");
@@ -5960,7 +5961,7 @@
                     themeRow.appendChild(b)
                 })
             }
-            applyTheme(p("sb.theme", "orange"));
+            applyTheme("aj"), themeRow && Object.keys(THEMES).length < 2 && (themeRow.querySelectorAll(".swatch").forEach(function(sw) { sw.style.display = "none" }));
             themeRow && themeRow.addEventListener("click", function(e) {
                 var b = e.target.closest ? e.target.closest(".swatch") : null;
                 if (b) {
@@ -6236,7 +6237,7 @@
         };
         if (nSug) {
             var sb2 = document.createElement("div");
-            sb2.style.cssText = "margin:4px 0;color:#4ea3ff", sb2.textContent = nSug + " ملف مقترح حسب ترتيب التنزيل (ما في رقم بالاسم يربطه بالرابط) — تأكد منهم ";
+            sb2.style.cssText = "margin:4px 0;color:var(--accent-t)", sb2.textContent = nSug + " ملف مقترح حسب ترتيب التنزيل (ما في رقم بالاسم يربطه بالرابط) — تأكد منهم ";
             var ok2 = document.createElement("button");
             ok2.type = "button", ok2.textContent = "✔️ اعتمد الاقتراحات", ok2.onclick = function() {
                 var conf = {};
@@ -6245,7 +6246,7 @@
             }, sb2.appendChild(ok2), sum.appendChild(sb2)
         }
         box.innerHTML = '<table class="st-tbl" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th>#</th><th>الموقرت</th><th>النص</th><th>المصدر</th><th>الفيديو</th><th>من</th><th>المدة</th></tr></thead><tbody>' + ST.rows.map(function(rw, k) {
-            return '<tr data-k="' + k + '" style="border-top:1px solid #444;vertical-align:top"><td class="muted">' + (rw.brk ? '<div title="فلاش الانتقال (فاصل) قبل هالنص">⚡</div>' : "") + rw.block + (rw.sub ? "." + rw.sub : "") + (rw.part ? "<br>ج" + rw.part : "") + '</td><td><select data-f="role"' + (rw.cont ? " disabled" : "") + '>' + ["strap", "line", "hl", "int"].map(function(o) { return '<option value="' + o + '"' + (o === rw.role ? " selected" : "") + ">" + ST_ROLE[o] + "</option>" }).join("") + '</select></td><td>' + (rw.cont ? '<div class="muted" title="لقطة تانية لنفس الجملة — النص اللي فوق ممدود عليها">↳ تكملة نفس النص (لقطة تانية)</div>' : '<textarea data-f="lines" dir="rtl" rows="' + Math.max(1, rw.lines.length) + '" style="width:100%;min-width:150px">' + esc(rw.lines.join("\n")) + '</textarea>') + ("int" === rw.role ? '<div class="muted" style="font-size:11px">🎙️ صوت الفيديو الأصلي + سبتايتل' + (rw.guest && rw.guest.name ? " · الاسم: " + esc(rw.guest.name) + (rw.guest.title ? " — " + esc(rw.guest.title) : "") : " · بدون اسم (ما في تعريف ضيف)") + "</div>" : "") + (rw.notes ? '<div class="muted" style="font-size:11px" title="ملاحظة المحرر — ما بتنكتب على الشاشة">📝 ' + esc(rw.notes) + "</div>" : "") + '</td><td><input data-f="src" dir="auto" style="width:80px" value="' + esc(rw.src) + '"></td><td><select data-f="file" style="max-width:150px' + (rw.suggested ? ";border:1px dashed #4ea3ff" : rw.file ? "" : ";border-color:#e0a000") + '">' + fopts(rw.file) + "</select>" + '<div class="st-dl muted" style="font-size:10px;max-width:150px">' + esc(rw.file ? "" : rw.dl || "") + "</div>" + (rw.suggested ? '<div style="font-size:10px;color:#4ea3ff">مقترح حسب ترتيب التنزيل</div>' : "") + (rw.url ? '<div class="muted" style="font-size:10px">' + esc(rw.agency) + ("afp" === rw.agency ? " (+7ث مقدمة)" : "") + "</div>" : "") + '</td><td><input data-f="tc" dir="ltr" style="width:44px" placeholder="أي" value="' + esc(sbStoryFmt(rw.tc)) + '"></td><td><input data-f="dur" type="number" step="0.1" min="1" dir="ltr" style="width:48px" value="' + rw.dur + '"></td></tr>'
+            return '<tr data-k="' + k + '" style="border-top:1px solid #444;vertical-align:top"><td class="muted">' + (rw.brk ? '<div title="فلاش الانتقال (فاصل) قبل هالنص">⚡</div>' : "") + rw.block + (rw.sub ? "." + rw.sub : "") + (rw.part ? "<br>ج" + rw.part : "") + '</td><td><select data-f="role"' + (rw.cont ? " disabled" : "") + '>' + ["strap", "line", "hl", "int"].map(function(o) { return '<option value="' + o + '"' + (o === rw.role ? " selected" : "") + ">" + ST_ROLE[o] + "</option>" }).join("") + '</select></td><td>' + (rw.cont ? '<div class="muted" title="لقطة تانية لنفس الجملة — النص اللي فوق ممدود عليها">↳ تكملة نفس النص (لقطة تانية)</div>' : '<textarea data-f="lines" dir="rtl" rows="' + Math.max(1, rw.lines.length) + '" style="width:100%;min-width:150px">' + esc(rw.lines.join("\n")) + '</textarea>') + ("int" === rw.role ? '<div class="muted" style="font-size:11px">🎙️ صوت الفيديو الأصلي + سبتايتل' + (rw.guest && rw.guest.name ? " · الاسم: " + esc(rw.guest.name) + (rw.guest.title ? " — " + esc(rw.guest.title) : "") : " · بدون اسم (ما في تعريف ضيف)") + "</div>" : "") + (rw.notes ? '<div class="muted" style="font-size:11px" title="ملاحظة المحرر — ما بتنكتب على الشاشة">📝 ' + esc(rw.notes) + "</div>" : "") + '</td><td><input data-f="src" dir="auto" style="width:80px" value="' + esc(rw.src) + '"></td><td><select data-f="file" style="max-width:150px' + (rw.suggested ? ";border:1px dashed #4ea3ff" : rw.file ? "" : ";border-color:#e0a000") + '">' + fopts(rw.file) + "</select>" + '<div class="st-dl muted" style="font-size:10px;max-width:150px">' + esc(rw.file ? "" : rw.dl || "") + "</div>" + (rw.suggested ? '<div style="font-size:10px;color:var(--accent-t)">مقترح حسب ترتيب التنزيل</div>' : "") + (rw.url ? '<div class="muted" style="font-size:10px">' + esc(rw.agency) + ("afp" === rw.agency ? " (+7ث مقدمة)" : "") + "</div>" : "") + '</td><td><input data-f="tc" dir="ltr" style="width:44px" placeholder="أي" value="' + esc(sbStoryFmt(rw.tc)) + '"></td><td><input data-f="dur" type="number" step="0.1" min="1" dir="ltr" style="width:48px" value="' + rw.dur + '"></td></tr>'
         }).join("") + "</tbody></table>";
         box.querySelectorAll("[data-f]").forEach(function(el) {
             el.onchange = function() {
@@ -6539,7 +6540,7 @@
         var v = i("view-reel"), btn = document.querySelector('#modes button[data-mode="reel"]');
         btn && (btn.textContent = "قصة قصيرة");
         if (!v || i("st-text")) return;
-        v.classList.remove("soon"), v.innerHTML = '<h2>قصة قصيرة</h2><p class="muted" style="margin-top:0">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" style="width:100%" placeholder="الصق سكربت القصة القصيرة هون (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">القالب</label><select id="st-tpl" style="flex:1"></select><button type="button" id="st-tpl-r" title="تحديث">⟳</button></div><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">مجلد فيديوهات الوكالات</label><input id="st-dir" dir="ltr" style="flex:1" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b">📁 اختر</button><button type="button" id="st-dir-r" title="إعادة فحص المجلد">⟳</button></div><div style="display:flex;gap:6px;align-items:center;margin:6px 0"><button type="button" id="st-dlgo">⬇️ نزّل الناقص من الوكالات</button><span class="muted" style="font-size:11px">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" style="display:none;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px solid #4ea3ff;border-radius:6px"><span class="t" style="flex:1"></span><button type="button" id="st-dlpick">📂 اختار الملف</button><button type="button" id="st-dlskip">⏭️ تخطّي</button><button type="button" id="st-dlstop">⏹️ وقف</button></div><div id="st-sum" class="muted" style="margin:4px 0"></div><div id="st-table" style="overflow:auto;max-height:420px"></div><div style="display:flex;gap:6px;margin-top:8px"><button type="button" id="st-build" class="primary">🎬 ابنِ القصة</button><button type="button" id="st-clear">🗑️ حذف النصوص</button></div>';
+        v.classList.remove("soon"), v.innerHTML = '<h2>قصة قصيرة</h2><p class="muted" style="margin-top:0">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" style="width:100%" placeholder="الصق سكربت القصة القصيرة هون (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">القالب</label><select id="st-tpl" style="flex:1"></select><button type="button" id="st-tpl-r" title="تحديث">⟳</button></div><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">مجلد فيديوهات الوكالات</label><input id="st-dir" dir="ltr" style="flex:1" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b">📁 اختر</button><button type="button" id="st-dir-r" title="إعادة فحص المجلد">⟳</button></div><div style="display:flex;gap:6px;align-items:center;margin:6px 0"><button type="button" id="st-dlgo">⬇️ نزّل الناقص من الوكالات</button><span class="muted" style="font-size:11px">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" style="display:none;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px solid var(--accent-t);border-radius:6px"><span class="t" style="flex:1"></span><button type="button" id="st-dlpick">📂 اختار الملف</button><button type="button" id="st-dlskip">⏭️ تخطّي</button><button type="button" id="st-dlstop">⏹️ وقف</button></div><div id="st-sum" class="muted" style="margin:4px 0"></div><div id="st-table" style="overflow:auto;max-height:420px"></div><div style="display:flex;gap:6px;margin-top:8px"><button type="button" id="st-build" class="primary">🎬 ابنِ القصة</button><button type="button" id="st-clear">🗑️ حذف النصوص</button></div>';
         i("st-text").value = p("sb.story.text", ""), i("st-dir").value = p("sb.story.dir", "");
         var tmr = null;
         sbTablePaste("st-text");
@@ -9282,7 +9283,7 @@
         var row = i("q-engine");
         row || (row = document.createElement("div"), row.id = "q-engine", row.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;margin:4px 0 8px", lab.parentNode.insertBefore(row, lab.nextSibling));
         var ok = !!K(), model = r.join(n.homedir(), ".cache", "huggingface", "hub", "models--mlx-community--whisper-large-v3-mlx");
-        row.innerHTML = ok ? '<span style="color:#7bd88f">✔ محرك التعرّف على الكلام منزّل' + (e.existsSync(model) ? "" : " (أول استعمال بينزّل نموذج اللغة ~3 جيجا)") + "</span>" : '<span style="color:#ffb347">⚠️ محرك التعرّف على الكلام مش منزّل — بدونه الترجمة بتنزل على توقيت السكربت</span><button id="q-engine-install" class="pill" type="button" style="background:#ffb347;color:#222">⬇️ تنزيل المحرك</button>';
+        row.innerHTML = ok ? '<span style="color:#7bd88f">✔ محرك التعرّف على الكلام منزّل' + (e.existsSync(model) ? "" : " (أول استعمال بينزّل نموذج اللغة ~3 جيجا)") + "</span>" : '<span style="color:#ffb347">⚠️ محرك التعرّف على الكلام مش منزّل — بدونه الترجمة بتنزل على توقيت السكربت</span><button id="q-engine-install" class="pill" type="button" style="background:#ffb347;color:var(--card2)">⬇️ تنزيل المحرك</button>';
         ok || (i("q-engine-install").onclick = async function() {
             this.disabled = !0, this.textContent = "جاري التنزيل… (دقائق)";
             await yt(tt);

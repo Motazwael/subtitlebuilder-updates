@@ -1219,8 +1219,8 @@
         var box = document.createElement("div");
         box.id = "pt-modal"; box.setAttribute("dir", "rtl");
         box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:560px;max-height:94vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
-            '<h2 style="margin:0 0 6px;font-size:17px;color:#7cc4ff">🎯 تراك عنصر</h2>' +
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:560px;max-height:94vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
+            '<h2 style="margin:0 0 6px;font-size:17px;color:var(--accent-t)">🎯 تراك عنصر</h2>' +
             '<div style="display:flex;gap:6px;margin-bottom:8px"><button id="pt-m2" type="button" class="pill" style="flex:1;padding:8px 6px;line-height:1.4">🎯 يمشي مع شي<br><span style="font-size:11px;opacity:.75">راس، شخص، سيارة</span></button><button id="pt-m3" type="button" class="pill" style="flex:1;padding:8px 6px;line-height:1.4">📐 يلزق على سطح 3D<br><span style="font-size:11px;opacity:.75">مبنى، أرض، لافتة — بيلف ويميل مع الكاميرا</span></button></div><input type="checkbox" id="pt-3d" hidden>' +
             '<div id="pt-how" style="font-size:12px;opacity:.85;line-height:1.7;margin-bottom:8px"></div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center"><button id="pt-foot" class="pill">① كليب الفيديو</button><span id="pt-footn" class="muted" style="font-size:12px"></span></div>' +
@@ -1306,7 +1306,7 @@
         var kinds = { static: "لوقو/بانر", text: "كتابة", manual: "يدوي", click: "بكبسة" };
         el.innerHTML = BL.regs.map(function (r, i) {
             var segs = r.segs.slice(0, 3).map(function (g) { return fmt(g[0]) + "–" + fmt(g[1]); }).join("، ") + (r.segs.length > 3 ? " …" : "");
-            return '<label style="display:flex;gap:6px;align-items:center;font-size:12px;padding:3px 0;border-bottom:1px solid #2a2a2a"><input type="checkbox" data-i="' + i + '"' + (r.on ? " checked" : "") + '><b style="color:' + (r.on ? "#ff4d6d" : "#888") + '">' + (i + 1) + '</b> ' + kinds[r.kind] + ' <span class="muted" style="direction:ltr">' + segs + '</span>' + (r.maybe ? ' <span style="color:#f5c451">(ممكن خلفية — علّم إذا لوقو)</span>' : "") + (r.scene ? ' <span class="muted">(كتابة بالمشهد)</span>' : "") + (blOut(r) ? ' <span style="color:#f5c451">(برّا الكادر هلقيت)</span>' : "") + '<button type="button" data-x="' + i + '" class="link" style="margin-inline-start:auto">✕</button></label>';
+            return '<label style="display:flex;gap:6px;align-items:center;font-size:12px;padding:3px 0;border-bottom:1px solid var(--card2)"><input type="checkbox" data-i="' + i + '"' + (r.on ? " checked" : "") + '><b style="color:' + (r.on ? "#ff4d6d" : "#888") + '">' + (i + 1) + '</b> ' + kinds[r.kind] + ' <span class="muted" style="direction:ltr">' + segs + '</span>' + (r.maybe ? ' <span style="color:#f5c451">(ممكن خلفية — علّم إذا لوقو)</span>' : "") + (r.scene ? ' <span class="muted">(كتابة بالمشهد)</span>' : "") + (blOut(r) ? ' <span style="color:#f5c451">(برّا الكادر هلقيت)</span>' : "") + '<button type="button" data-x="' + i + '" class="link" style="margin-inline-start:auto">✕</button></label>';
         }).join("");
         el.querySelectorAll("input[data-i]").forEach(function (c) { c.onchange = function () { BL.regs[+c.dataset.i].on = c.checked; blDraw(); blList(); blGroupsUi(); }; });
         el.querySelectorAll("button[data-x]").forEach(function (b) { b.onclick = function (e) { e.preventDefault(); BL.regs.splice(+b.dataset.x, 1); blDraw(); blList(); blGroupsUi(); }; });
@@ -1490,8 +1490,8 @@
         var box = document.createElement("div");
         box.id = "bl-modal"; box.setAttribute("dir", "rtl");
         box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:560px;max-height:94vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
-            '<h2 style="margin:0 0 6px;font-size:17px;color:#7cc4ff">🫥 بلور تلقائي</h2>' +
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:560px;max-height:94vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
+            '<h2 style="margin:0 0 6px;font-size:17px;color:var(--accent-t)">🫥 بلور تلقائي</h2>' +
             '<div style="font-size:12px;opacity:.85;line-height:1.7;margin-bottom:8px">بيلاقي اللوقوهات والبانرات والأسماء وكل الكتابة اللي على الشاشة (ترجمة، عناوين). راجعهم وعلّم على اللي بدك ياه، وبعدين «طبّق» — بينحط فوق الكليب نسخة مبلّرة بس بمكانهم بحواف ناعمة، وبتقدر تعدّلها ببريمير.</div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center">' + (kind ? '<button id="bl-all" class="pill primary" title="كل الفيديوهات على تراك ' + (kind === "raw" ? "الخام" : "الاقتباس") + ' بالسيكونس المفتوح">🔍 افحص كل الفيديوهات</button>' : "") + '<button id="bl-scan" class="pill' + (kind ? "" : " primary") + '">🔍 افحص الكليب المحدد</button><span id="bl-clip" class="muted" style="font-size:12px"></span></div>' +
             '<select id="bl-g" hidden style="width:100%;margin-bottom:6px"></select>' +
