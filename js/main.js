@@ -9728,6 +9728,35 @@
 // اسم اللوحة بنسخة كيمو: نكتشفها من وجود #brand-logo (موجود بس بنسخة كيمو) ونغيّر
 // العنوان الظاهر هون عن طريق JS (ملف مشترك) بدل index.html (ملف محلي ما بيتحدث)،
 // عشان تغيير الاسم ينتشر تلقائياً لكل نسخ كيمو المركّبة عن طريق التحديث البعيد.
+// الاقتباس — «البناء على التايم لاين»: زر البناء لحاله، وتحته «بعد البناء» (خانات متساوية)، والقالب وتحديث القائمة بسطر،
+// وكل أيقونة شرح جنب الخانة اللي بتشرحها
+!function () {
+    var tries = 0;
+    (function fix() {
+        var b = document.getElementById("q-build"), act = b && b.parentNode, sc = b && b.closest(".step-content");
+        if (act && sc) {
+            act.classList.add("q-actions");
+            if (!act.querySelector(".q-after")) {
+                var hd = document.createElement("span");
+                hd.className = "tag q-after", hd.textContent = "بعد البناء";
+                act.insertBefore(hd, b.nextSibling);
+            }
+            var tpl = document.getElementById("q-tpl"), tl = tpl && tpl.closest("label");
+            tl && tl.classList.add("q-tplrow");
+            // أيقونة شرح «نزّل الفيديو بنفسك…» كانت لحالها فوق ← جنب «اسم ملف الفيديو»، وأيقونة «العنوان بيستخدم موقرت…» ← جنب القالب
+            var vf = document.getElementById("q-vfile"), vl = vf && vf.closest("label"), loose = sc.querySelector(":scope > .sb-i"), inV = vl && vl.querySelector(".sb-i");
+            if (loose && vl && inV && tl && !sc.__sbIcons) {
+                sc.__sbIcons = 1;
+                var ref = document.getElementById("q-tpl-r");
+                ref ? tl.insertBefore(inV, ref) : tl.appendChild(inV);
+                vl.appendChild(loose);
+            }
+            if (sc.__sbIcons && act.querySelector(".q-after")) return;
+        }
+        ++tries < 40 && setTimeout(fix, 300)
+    })()
+}();
+
 // الخام — «القوالب والبناء»: عنوان «بعد البناء» لمجموعة الأزرار الإضافية، وأيقونة الشرح جوّا زر «الآن» (الشرح عنه)
 !function () {
     var tries = 0;

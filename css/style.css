@@ -385,3 +385,22 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 #view-raw .actions-special #raw-now .sb-i { position:absolute; top:4px; left:6px; width:13px; height:13px; font-size:9px; }
 #view-raw .actions-special > .sb-i, #view-raw .actions-special > .muted { order:9; }
 @media (max-width:420px) { #view-raw .actions-special { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+
+/* ===== الاقتباس — «البناء على التايم لاين»: نفس ترتيب الخام ===== */
+#view-quote .q-tplrow { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#view-quote .q-tplrow select { flex:1 1 180px; min-width:0; width:auto; }
+#view-quote .q-actions { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; align-items:stretch; }
+#view-quote .q-actions #q-build { grid-column:1 / -1; height:46px; font-size:15px; margin:0; }
+#view-quote .q-actions .q-after { grid-column:1 / -1; font-size:12px; color:var(--muted); font-weight:600; padding-top:12px; margin-top:4px; border-top:1px dashed var(--line); }
+#view-quote .q-actions #q-bstate { grid-column:1 / -1; order:20; }
+#view-quote .q-actions #q-bstate:empty { display:none; }
+#view-quote .q-actions > .pill:not(#q-build) { position:relative; height:44px; margin:0; border-radius:12px; background:var(--card2); border:1px solid rgba(255,255,255,.07); color:#e9ecf3; font-weight:600; font-size:13px; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:none; }
+#view-quote .q-actions > .pill:not(#q-build):hover:not(:disabled) { background:#2c3240; border-color:rgba(255,255,255,.28); color:#fff; filter:none; transform:none; }
+#view-quote .q-actions #thumb-open-q { order:11; background:rgba(16,70,229,.16) !important; border-color:rgba(58,108,255,.45) !important; color:#cfdcff !important; }
+#view-quote .q-actions #thumb-open-q:hover:not(:disabled) { background:rgba(16,70,229,.3) !important; border-color:#3a6cff !important; color:#fff !important; }
+#view-quote .q-actions #ref-open-q { order:12; background:rgba(245,166,35,.12) !important; border-color:rgba(245,166,35,.45) !important; color:#ffd89a !important; }
+#view-quote .q-actions #ref-open-q:hover:not(:disabled) { background:rgba(245,166,35,.22) !important; border-color:#f5a623 !important; color:#ffe7bd !important; }
+#view-quote .q-actions #bl-open-q { order:13; }
+#view-quote .q-actions #trk-open-q { order:14; }
+#view-quote .q-actions #q-build, #view-quote .q-actions .q-after { order:0; }
+@media (max-width:520px) { #view-quote .q-actions { grid-template-columns:repeat(2, minmax(0, 1fr)); } }

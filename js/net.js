@@ -1609,7 +1609,14 @@
                 b.title = "إشي بيلحق شخص أو سيارة، أو ثابت على مبنى، أو الكاميرا تلحق الشخص";
                 b.onclick = trkChoose; host.appendChild(b);
             }
-            if ($("trk-open-raw") || ++tries > 40) clearInterval(iv);
+            var qh = $("q-build") && $("q-build").parentNode;
+            if (qh && !$("trk-open-q")) {
+                var bq = document.createElement("button");
+                bq.id = "trk-open-q"; bq.type = "button"; bq.className = "pill"; bq.textContent = "🎯 تتبّع";
+                bq.title = "إشي بيلحق شخص أو سيارة، أو ثابت على مبنى، أو الكاميرا تلحق الشخص";
+                bq.onclick = trkChoose; qh.appendChild(bq);
+            }
+            if ($("trk-open-raw") && $("trk-open-q") || ++tries > 40) clearInterval(iv);
         }, 500);
     })();
 
