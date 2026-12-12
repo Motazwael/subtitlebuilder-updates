@@ -3395,12 +3395,13 @@
             var bw = 170, bh = Math.round(bw * P0.ah / P0.aw);
             bh > 300 && (bh = 300, bw = Math.round(bh * P0.aw / P0.ah));
             ED = { draft: !(!L.draft || !e.existsSync(L.draft)), aw: +P0.aw, ah: +P0.ah, bw: bw, ar: P0.w / P0.h, r: edCmp(P0), saved: edCmp(P0), busy: !1 };
-            // wcov = أصغر حجم بيغطي الثمبنيل كامل (١٠٠٪). أصغر منه مسموح لحد ٣٥٪ — والفراغ بيتعبّى بـ «🪄 وسّع الصورة»
+            // wcov = أصغر حجم بيغطي الثمبنيل كامل (١٠٠٪). أصغر منه مسموح — والفراغ بيتعبّى بـ «🪄 وسّع الصورة»
             ED.wcov = Math.max(ED.aw, ED.ah * ED.ar);
             // الفوتوشوب ممكن يكون حاططها أصغر من «أقل زوم» بكسر بكسل — منخلي المحفوظ هو المرجع
             ED.r.w < ED.wcov && ED.r.w > ED.wcov * .995 && (ED.wcov = ED.r.w);
-            ED.wmin = ED.wcov * .35, ED.wmax = Math.max(ED.wcov * 3, ED.r.w * 2);
-            $("th-z").min = "35", $("th-z").max = String(Math.round(ED.wmax / ED.wcov * 100));
+            // أصغر حد: الصورة بتنزل لـ ٤٠٪ من عرض الثمبنيل (فبيبيّن فراغ من الأربع جهات حتى لو اللقطة عريضة 16:9)
+            ED.wmin = Math.min(ED.wcov * .35, ED.aw * .4), ED.wmax = Math.max(ED.wcov * 3, ED.r.w * 2);
+            $("th-z").min = String(Math.max(1, Math.floor(ED.wmin / ED.wcov * 100))), $("th-z").max = String(Math.round(ED.wmax / ED.wcov * 100));
             $("th-gxu").style.display = L.frameOrig && e.existsSync(L.frameOrig) ? "" : "none";
             var pv = $("th-pv");
             pv.style.width = bw + "px", pv.style.height = bh + "px";
