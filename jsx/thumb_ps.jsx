@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=26
+// SB_THUMB_V=27
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -223,6 +223,53 @@
     // «Smart Quotes» بالفوتوشوب بيقلب " لـ « » مع النص العربي — منطفيها وقت الكتابة ومنرجّعها زي ما كانت بالآخر
     var prevSQ = null; try { prevSQ = app.preferences.smartQuotes; app.preferences.smartQuotes = false; } catch (eSQ) {}
     SQ_RESTORE = function () { try { if (prevSQ !== null) app.preferences.smartQuotes = prevSQ; } catch (eSQ2) {} };
+    // توسيع الصورة (Generative Fill): الصورة بحجمها ومكانها اللي اختاره المستخدم على قد الأرتبورد،
+    // والفراغ حواليها بيعبّيه الفوتوشوب بالذكاء الاصطناعي — بملف جديد لحاله (ما منلمس ولا ملف مفتوح)
+    if (P.expand) {
+      var X = P.expand, XR = X.rect;
+      doc = app.documents.add(UnitValue(X.aw, 'px'), UnitValue(X.ah, 'px'), 72, 'sb_expand', NewDocumentMode.RGB, DocumentFill.TRANSPARENT);
+      var xd = new ActionDescriptor();
+      xd.putPath(cTID('null'), new File(P.frame));
+      xd.putEnumerated(cTID('FTcs'), cTID('QCSt'), cTID('Qcsa'));
+      executeAction(cTID('Plc '), xd, DialogModes.NO);
+      var xl = doc.activeLayer, xb = bnd(xl);
+      var xs = XR.w / Math.max(1, xb.r - xb.l) * 100;
+      if (Math.abs(xs - 100) > 0.01) xl.resize(xs, xs, AnchorPosition.MIDDLECENTER);
+      for (var xi = 0; xi < 4; xi++) {
+        xb = bnd(xl);
+        var xdx = Math.round(XR.l - xb.l), xdy = Math.round(XR.t - xb.t);
+        if (!xdx && !xdy) break;
+        xl.translate(xdx, xdy);
+      }
+      // الفراغ = عكس شفافية الصورة
+      var xr1 = new ActionReference(); xr1.putProperty(cTID('Chnl'), cTID('fsel'));
+      var xsd = new ActionDescriptor(); xsd.putReference(cTID('null'), xr1);
+      var xr2 = new ActionReference(); xr2.putEnumerated(cTID('Chnl'), cTID('Chnl'), cTID('Trsp')); xsd.putReference(cTID('T   '), xr2);
+      executeAction(cTID('setd'), xsd, DialogModes.NO);
+      doc.selection.invert();
+      var hasGap = true; try { doc.selection.bounds; } catch (eNoSel) { hasGap = false; }
+      if (!hasGap) throw new Error('الصورة مغطية الثمبنيل كامل — ما في فراغ أوسّعه');
+      // شوي تداخل مع حافة الصورة عشان الوصلة تطلع ناعمة
+      try { doc.selection.expand(UnitValue(8, 'px')); } catch (eEx) {}
+      var g = new ActionDescriptor(), gr = new ActionReference();
+      gr.putEnumerated(cTID('Dcmn'), cTID('Ordn'), cTID('Trgt')); g.putReference(cTID('null'), gr);
+      g.putString(sTID('prompt'), X.prompt || ''); g.putString(sTID('serviceID'), 'clio'); g.putString(sTID('workflow'), 'in_painting');
+      var so = new ActionDescriptor(), cl = new ActionDescriptor();
+      cl.putString(sTID('gi_PROMPT'), X.prompt || ''); cl.putString(sTID('gi_MODE'), 'ginp'); cl.putInteger(sTID('gi_SEED'), -1); cl.putInteger(sTID('gi_NUM_STEPS'), -1);
+      cl.putInteger(sTID('gi_GUIDANCE'), 6); cl.putInteger(sTID('gi_SIMILARITY'), 0); cl.putBoolean(sTID('gi_CROP'), false); cl.putBoolean(sTID('gi_DILATE'), false);
+      cl.putInteger(sTID('gi_CONTENT_PRESERVE'), 0); cl.putBoolean(sTID('gi_ENABLE_PROMPT_FILTER'), true); cl.putBoolean(sTID('dualCrop'), true);
+      cl.putString(sTID('gi_ADVANCED'), '{"enable_mts":true}');
+      so.putObject(sTID('clio'), sTID('clio'), cl); g.putObject(sTID('serviceOptionsList'), sTID('serviceOptionsList'), so);
+      try { executeAction(sTID('syntheticFill'), g, DialogModes.NO); }
+      catch (eGF) { throw new Error('الفوتوشوب ما قدر يعمل Generative Fill (لازم تكون مسجّل دخول بحساب Adobe ومعك إنترنت ورصيد): ' + eGF.message); }
+      doc.flatten();
+      var xo = new JPEGSaveOptions(); xo.quality = 11;
+      doc.saveAs(new File(X.out), xo, true);
+      doc.close(SaveOptions.DONOTSAVECHANGES); doc = null;
+      app.preferences.rulerUnits = prevUnits;
+      done({ ok: true, jpg: X.out });
+      return;
+    }
     // حفظ JPG من ملف التعديل اليدوي المفتوح بالفوتوشوب (بدون ما نسكّره)
     if (P.exportOpen) {
       var ed = null, en;
