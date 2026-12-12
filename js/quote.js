@@ -35,13 +35,6 @@
     // guest actually spoke (English, Farsi, or anything else).
     var FARSI_MARK_RE = /[پچژگ]/;
 
-    function isForeignLine(s) {
-        var str = String(s);
-        if (FARSI_MARK_RE.test(str)) return true;
-        var lat = (str.match(/[A-Za-z]/g) || []).length;
-        var ar = (str.match(/[؀-ۿ]/g) || []).length;
-        return lat > 0 && lat >= ar;
-    }
 
     // ===== تنظيف سطور السابتيتل: عربي بس، بدون تايم كود ولا اسم لغة =====
     // أرقام هندية/فارسية ← إنجليزية حتى التايم كود يتعرّف

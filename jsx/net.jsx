@@ -451,35 +451,6 @@ function sbn_blurTargets(spec) {
     return _snJson({ ok: true, clips: out, seqId: String(seq.sequenceID) });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
-// ===== البلور جوّا الفيديو: منبدّل ملف الكليب (changeMediaPath) — القص والكيفريمات والمؤثرات بيضلوا متل ما هم
-function _sbItemUses(pi) {
-  // وين مستعمل هالملف: بأي سيكونسات
-  var seqs = [], id = ''; try { id = String(pi.nodeId); } catch (e) {}
-  for (var i = 0; i < app.project.sequences.numSequences; i++) {
-    var sq = app.project.sequences[i], hit = false;
-    for (var t = 0; t < sq.videoTracks.numTracks && !hit; t++) { var tr = sq.videoTracks[t]; for (var j = 0; j < tr.clips.numItems; j++) { var c = tr.clips[j]; try { if (c.projectItem && String(c.projectItem.nodeId) === id) { hit = true; break; } } catch (e2) {} } }
-    if (hit) seqs.push(String(sq.sequenceID));
-  }
-  return seqs;
-}
-// spec: { from: مسار الملف الحالي, to: الملف المبلّر, seqId }
-function sbn_blurSwap(spec) {
-  try {
-    var seq = app.project.activeSequence; if (!seq) return _snJson({ ok: false, error: 'no seq' });
-    if (spec.seqId && String(seq.sequenceID) !== spec.seqId) return _snJson({ ok: false, error: '\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633 \u0627\u0644\u0645\u0641\u062a\u0648\u062d \u062a\u063a\u064a\u0651\u0631.' });
-    var items = [], ids = {}, clips = 0;
-    for (var t = 0; t < seq.videoTracks.numTracks; t++) { var tr = seq.videoTracks[t]; for (var j = 0; j < tr.clips.numItems; j++) { var c = tr.clips[j], pi = c.projectItem, mp = ''; if (!pi) continue; try { mp = String(pi.getMediaPath()); } catch (e) {} if (mp !== spec.from) continue; clips++; var id = String(pi.nodeId); if (!ids[id]) { ids[id] = 1; items.push(pi); } } }
-    if (!items.length) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a \u0627\u0644\u0643\u0644\u064a\u0628 \u0628\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633.' });
-    var done = 0, shared = [];
-    for (var k = 0; k < items.length; k++) {
-      var uses = _sbItemUses(items[k]);
-      if (uses.length > 1 && !spec.force) { shared.push(String(items[k].name)); continue; }
-      var r = false; try { r = items[k].changeMediaPath(spec.to, true); } catch (ec) {}
-      if (r) done++;
-    }
-    return _snJson({ ok: done > 0, items: done, clips: clips, shared: shared, error: done ? '' : (shared.length ? 'shared' : 'changeMediaPath failed') });
-  } catch (e) { return _snJson({ ok: false, error: String(e) }); }
-}
 // spec: { map: {مبلّر: أصلي} } — برجّع الأصلي لكل كليب بالسيكونس المفتوح، وبشيل طبقات «بلور SB» القديمة
 function sbn_blurRestore(spec) {
   try {

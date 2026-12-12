@@ -211,30 +211,6 @@ function sb_build(tracks) {
   }
 }
 
-// Drops a motion graphics template at the playhead and lists every editable property it exposes.
-function sb_probe(path) {
-  try {
-    var seq = app.project.activeSequence;
-    if (!seq) return _sbJson({ ok: false, error: 'No active sequence. Click on a timeline first.' });
-    var pos = seq.getPlayerPosition();
-    var vt = Math.max(0, seq.videoTracks.numTracks - 1);
-    var ti = null, err = '';
-    try { ti = seq.importMGT(new File(path).fsName, pos.ticks, vt, 0); } catch (e1) { err = String(e1); }
-    if (!ti) return _sbJson({ ok: false, error: 'importMGT failed. ' + err });
-    var comp = null;
-    try { comp = ti.getMGTComponent(); } catch (e2) { err = String(e2); }
-    if (!comp) return _sbJson({ ok: false, error: 'Template placed on V' + (vt + 1) + ' but its controls could not be read. ' + err });
-    var props = [];
-    for (var i = 0; i < comp.properties.numItems; i++) {
-      var p = comp.properties[i], v = '';
-      try { v = String(p.getValue()); } catch (e3) { v = '(unreadable)'; }
-      props.push({ name: String(p.displayName), value: v.length > 300 ? v.slice(0, 300) + '...' : v });
-    }
-    return _sbJson({ ok: true, track: vt + 1, props: props });
-  } catch (e) {
-    return _sbJson({ ok: false, error: String(e) });
-  }
-}
 
 function _sbIsText(raw) { return raw.charAt(0) === '{' && raw.indexOf('textEditValue') > -1; }
 
@@ -249,44 +225,6 @@ function _sbSetText(prop, text) {
   return back;
 }
 
-// Places a template at the playhead, sets dropdowns by index and writes the text lines.
-// opts: { lines: ["...","..."], menus: [index, index, ...] (in the order the dropdowns appear) }
-function sb_testText(path, opts) {
-  try {
-    var seq = app.project.activeSequence;
-    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
-    var pos = seq.getPlayerPosition();
-    var vt = Math.max(0, seq.videoTracks.numTracks - 1);
-    var ti = null, err = '';
-    try { ti = seq.importMGT(new File(path).fsName, pos.ticks, vt, 0); } catch (e1) { err = String(e1); }
-    if (!ti) return _sbJson({ ok: false, error: 'importMGT failed. ' + err });
-    var comp = ti.getMGTComponent();
-    var log = [], menuPos = 0, textPos = 0, firstRaw = '';
-    for (var i = 0; i < comp.properties.numItems; i++) {
-      var p = comp.properties[i], raw = '';
-      try { raw = String(p.getValue()); } catch (e2) { continue; }
-      if (_sbIsText(raw)) {
-        if (!firstRaw) firstRaw = raw;
-        if (textPos < opts.lines.length) {
-          var want = opts.lines[textPos], got = '';
-          try { got = _sbSetText(p, want); } catch (e3) { got = 'ERROR: ' + e3; }
-          log.push({ name: String(p.displayName), want: want, got: got, ok: got === want });
-        }
-        textPos++;
-      } else if (/^-?\d+$/.test(raw)) {
-        if (menuPos < opts.menus.length) {
-          var ok = false;
-          try { p.setValue(opts.menus[menuPos], true); ok = String(p.getValue()) === String(opts.menus[menuPos]); } catch (e4) {}
-          log.push({ name: String(p.displayName), want: String(opts.menus[menuPos]), got: String(p.getValue()), ok: ok });
-        }
-        menuPos++;
-      }
-    }
-    return _sbJson({ ok: true, track: vt + 1, log: log, firstRaw: firstRaw });
-  } catch (e) {
-    return _sbJson({ ok: false, error: String(e) });
-  }
-}
 
 // JSON text parameter (After Effects templates) or a plain string parameter (Premiere-made templates)
 function _sbSetAny(p, text) {
@@ -1447,57 +1385,7 @@ function sb_findClipsByName(names) {
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
-// sets a literal Color-type property (not a numeric dropdown) on an already-placed mogrt clip to pure red,
-// matched by track + exact clip name + the property's displayName regex. Fallback for templates that use
-// a real color swatch control instead of a numbered "color theme" dropdown.
-function sb_setMogrtColor(track, clipName, labelRe) {
-  try {
-    var seq = app.project.activeSequence;
-    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
-    var trk = seq.videoTracks[Number(track) - 1];
-    if (!trk) return _sbJson({ ok: false, error: 'invalid track' });
-    var ti = null;
-    for (var c = 0; c < trk.clips.numItems; c++) if (String(trk.clips[c].name) === clipName) { ti = trk.clips[c]; break; }
-    if (!ti) return _sbJson({ ok: false, error: 'clip not found: ' + clipName });
-    var comp = ti.getMGTComponent();
-    var re = new RegExp(labelRe, 'i'), tried = [];
-    for (var i = 0; i < comp.properties.numItems; i++) {
-      var p = comp.properties[i], dn = '';
-      try { dn = String(p.displayName); } catch (e) { continue; }
-      if (!re.test(dn)) continue;
-      tried.push(dn);
-      // ComponentParam.setColorValue(alpha, red, green, blue, updateUI) — alpha comes FIRST, not last,
-      // and updateUI wants an Integer (1), not a boolean. Pure opaque red = (255, 255, 0, 0, 1).
-      if (typeof p.setColorValue === 'function') {
-        var err2 = '';
-        try { p.setColorValue(255, 255, 0, 0, 1); return _sbJson({ ok: true, name: dn }); } catch (e2) { err2 = String(e2); }
-        tried[tried.length - 1] = dn + ' (setColorValue: ' + err2 + ')';
-      } else tried[tried.length - 1] = dn + ' (no setColorValue method)';
-    }
-    return _sbJson({ ok: false, error: tried.length ? ('found ' + tried.join(', ')) : ('no property matching "' + labelRe + '" on ' + clipName) });
-  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
-}
 
-// removes an already-placed mogrt clip and drops a different mogrt in its exact place (same track, same
-// start, same duration) — used to swap "Logo AJA" for "AJA NOW" without touching anything else nearby.
-function sb_replaceLogo(track, clipName, newMogrtPath) {
-  try {
-    var seq = app.project.activeSequence;
-    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
-    var vt = Number(track) - 1, trk = seq.videoTracks[vt];
-    if (!trk) return _sbJson({ ok: false, error: 'invalid track' });
-    var ti = null;
-    for (var c = 0; c < trk.clips.numItems; c++) if (String(trk.clips[c].name) === clipName) { ti = trk.clips[c]; break; }
-    if (!ti) return _sbJson({ ok: false, error: 'clip not found: ' + clipName });
-    var startTicks = ti.start.ticks, endTicks = ti.end.ticks;
-    try { ti.remove(false, false); } catch (eRem) { return _sbJson({ ok: false, error: 'remove failed: ' + eRem }); }
-    var err = '', newTi = null;
-    try { newTi = seq.importMGT(new File(newMogrtPath).fsName, startTicks, vt, 0); } catch (e1) { err = String(e1); }
-    if (!newTi) return _sbJson({ ok: false, error: 'importMGT failed for new logo: ' + err });
-    try { var t = new Time(); t.ticks = endTicks; _sbSetEnd(newTi, t); } catch (eDur) {}
-    return _sbJson({ ok: true, name: String(newTi.name) });
-  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
-}
 
 // «نفّذ» من جديد: بيشيل الكليبات اللي نزّلتها المرة الماضية بس (نفس التراك + نفس البداية + نفس الاسم)
 function sb_removeBuilt(seqId, list) {
@@ -1518,46 +1406,6 @@ function sb_removeBuilt(seqId, list) {
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
-// لوغو (موقرت) نسخته جوّا المشروع قديمة/خربانة (بيطلع مربع أبيض): منبدّله بنسخة جديدة من المكتبة بنفس المكان والمدة
-// والإعدادات (القائمة، أبيض/أسود، Motion، Opacity). wantSize = حجم project.aegraphic بالنسخة السليمة؛ النسخ المطابقة ما منلمسها.
-function sb_refreshLogo(namePrefix, libPath, wantSize) {
-  try {
-    var seq = app.project.activeSequence;
-    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
-    var done = 0, kept = 0, errs = [];
-    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
-      var trk = seq.videoTracks[t];
-      for (var c = trk.clips.numItems - 1; c >= 0; c--) {
-        var ti = trk.clips[c];
-        if (String(ti.name).indexOf(namePrefix) !== 0) continue;
-        var mp = '', sz = -1;
-        try { mp = String(ti.projectItem.getMediaPath()); var ff = new File(mp); if (ff.exists) sz = ff.length; } catch (e0) {}
-        if (sz === Number(wantSize)) { kept++; continue; }
-        // نحفظ الإعدادات
-        var saved = [];
-        for (var i = 0; i < ti.components.numItems; i++) {
-          var cp = ti.components[i], mn = String(cp.matchName);
-          if (mn !== 'AE.ADBE Motion' && mn !== 'AE.ADBE Opacity' && mn.indexOf('Capsule') < 0) continue;
-          for (var j = 0; j < cp.properties.numItems; j++) { try { saved.push({ c: mn, n: String(cp.properties[j].displayName), j: j, v: cp.properties[j].getValue() }); } catch (e1) {} }
-        }
-        var st = ti.start.ticks, en = ti.end.ticks, newTi = null;
-        try { ti.remove(false, false); } catch (e2) { errs.push('remove: ' + e2); continue; }
-        try { newTi = seq.importMGT(new File(libPath).fsName, st, t, 0); } catch (e3) { errs.push('import: ' + e3); }
-        if (!newTi) continue;
-        try { var te = new Time(); te.ticks = en; _sbSetEnd(newTi, te); } catch (e4) {}
-        for (i = 0; i < newTi.components.numItems; i++) {
-          var nc = newTi.components[i], nmn = String(nc.matchName);
-          for (j = 0; j < nc.properties.numItems; j++) {
-            var pn = String(nc.properties[j].displayName);
-            for (var k = 0; k < saved.length; k++) if (saved[k].c === nmn && saved[k].n === pn && saved[k].j === j) { try { nc.properties[j].setValue(saved[k].v, true); } catch (e5) {} break; }
-          }
-        }
-        done++;
-      }
-    }
-    return _sbJson({ ok: true, replaced: done, kept: kept, errors: errs });
-  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
-}
 
 // sets the sequence's work-area in/out points to [0, endSec] (from the sequence's own zero point) — ready for export.
 function sb_setSeqIO(endSec) {

@@ -350,3 +350,13 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 .dditem.on { background:var(--accent); }
 .tile { border-radius:14px; }
 ::-webkit-scrollbar { width:8px; height:8px; } ::-webkit-scrollbar-thumb { background:#3a4150; border-radius:8px; } ::-webkit-scrollbar-track { background:transparent; }
+
+/* الإعدادات: أماكن الملفات على الجهاز */
+.sb-loc { padding:10px 0; border-bottom:1px solid var(--line); }
+.sb-loc p { margin:0 0 6px; }
+.sb-loc-row { display:flex; gap:8px; align-items:center; }
+.sb-loc-path { flex:1; min-width:0; font-size:11.5px; direction:rtl; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
+.sb-loc-row .pill { flex:none; padding:5px 12px; font-size:12px; }
+/* زر الترس: الأيقونة بنص الدائرة تماماً */
+#sb-gear { display:inline-flex; align-items:center; justify-content:center; padding:0; line-height:1; font-size:16px; }
+#sb-settings-tabs button { flex:none; padding:7px 22px; }

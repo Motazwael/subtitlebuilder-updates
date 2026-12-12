@@ -1135,43 +1135,7 @@
         btn && (btn.hidden = t);
         su && (su.hidden = t)
     }
-    function findFileByExt(dir, ext) {
-        var items;
-        try {
-            items = e.readdirSync(dir)
-        } catch (t) {
-            return null
-        }
-        for (var k = 0; k < items.length; k++) {
-            var p = r.join(dir, items[k]),
-                st;
-            try {
-                st = e.statSync(p)
-            } catch (t) {
-                continue
-            }
-            if (st.isDirectory()) {
-                var f = findFileByExt(p, ext);
-                if (f) return f
-            } else if (new RegExp("\\." + ext + "$", "i").test(items[k])) return p
-        }
-        return null
-    }
 
-    // lists a directory's immediate entries (marking subfolders), for diagnostics only — never throws.
-    function _sbListDir(dir) {
-        try {
-            return e.readdirSync(dir).map(function(it) {
-                try {
-                    return e.statSync(r.join(dir, it)).isDirectory() ? it + "/" : it
-                } catch (s) {
-                    return it
-                }
-            })
-        } catch (d) {
-            return null
-        }
-    }
 
     function mmsPaths() {
         var venv = r.join(n.homedir(), ".sb_mms_venv");
@@ -3076,17 +3040,6 @@
         if (!params.quiet && !params.draft) try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {}
         return res
     }
-    // تغيير الصورة: ما في PSD — منرجع نعمل نفس آخر ثمبنيل (نفس العنوان والألوان) من القالب باللقطة الجديدة وفوق نفس الـ JPG
-    async function thumbSwap(msg) {
-        var last = {};
-        try { last = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
-        if (!last.jpg || !last.lines || !last.lines.length) throw new Error("ما في ثمبنيل سابق — اعمل واحد بـ «اعمل الثمبنيل» أول");
-        var tpl = last.template && e.existsSync(last.template) ? last.template : thumbTpl(!1);
-        if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
-        var g = await thumbGrab(msg);
-        var subjS = last.center !== !1 ? await sbDetectPerson(g.frame, msg) : null;
-        return thumbPS({ template: tpl, outJpg: r.join(g.tmp, "draft.jpg"), draft: last.jpg, frame: g.frame, lines: last.lines, colors: last.colors || null, now: !!last.now, center: last.center !== !1, subject: subjS }, g.tmp, msg)
-    }
     // شاشة المعاينة: نفس آخر ثمبنيل (نفس اللقطة والعنوان) بس الصورة بالمكان والحجم اللي حدّده المستخدم، وفوق نفس الـ JPG
     async function thumbApplyRect(rect, msg, o) {
         o = o || {};
@@ -3543,7 +3496,8 @@
             var gear = i("sb-gear"), upd = i("upd-check"), host = gear ? gear.parentNode : upd ? upd.parentNode : null;
             if (!host) return;
             bt = document.createElement("button"), bt.id = "day-open", bt.type = "button", bt.className = "link", bt.style.cssText = "white-space:nowrap", bt.onclick = function() { dayPopup(!0) };
-            host.insertBefore(bt, i("eng-open") || gear || upd)
+            var ref0 = [i("eng-open"), gear, upd].filter(function(x) { return x && x.parentNode === host })[0] || null;
+            host.insertBefore(bt, ref0)
         }
         var d = dayDir();
         bt.textContent = "📁 " + (d ? "\u2066" + r.basename(d) + "\u2069" : "مجلد اليوم"), bt.style.color = d ? "" : "#ffb347", bt.title = d ? "مجلد شغل اليوم: " + d + " — اضغط لتغييره" : "ما اخترت مجلد شغل اليوم"
@@ -9690,13 +9644,32 @@
 // عشان تغيير الاسم ينتشر تلقائياً لكل نسخ كيمو المركّبة عن طريق التحديث البعيد.
 !function () {
     try {
-        if (!document.getElementById("brand-logo")) return; // مش نسخة كيمو
+        // اسم الأداة بكل النسخ: DNR Creative، بنص الهيدر
         var h1 = document.querySelector("header h1");
-        if (h1) h1.textContent = "غرفة الأخبار الرقمية DNR";
+        if (h1) h1.textContent = "DNR Creative", h1.setAttribute("dir", "ltr");
         // شرائح "الصوت / المطابقة / الموقرتات" مالها داعي بنسخة كيمو (خام بس) — نشيلها
         // بهاد النسخة تحديداً وما منأثر على النسخة الرسمية (reel/quote) يلي لسا محتاجتها.
-        var chips = document.getElementById("chips");
-        if (chips) chips.remove();
+        // شرائح الحالة (الصوت / المطابقة / الموقرتات) وزر الأدوات والنماذج بينتقلوا لتبويب «عام» بالإعدادات
+        (function moveToSettings(tries) {
+            var gen = document.querySelector('#sb-settings-overlay .sb-tab-panel[data-panel="gen"]');
+            var chips = document.getElementById("chips"), eng = document.getElementById("eng-open");
+            if (gen && eng && !document.getElementById("sb-set-tools")) {
+                var bx = document.createElement("div");
+                bx.id = "sb-set-tools", bx.className = "sb-loc";
+                bx.innerHTML = '<p class="muted">🧰 الأدوات والنماذج على هالجهاز</p><div class="sb-loc-row" id="sb-set-tools-row"></div>';
+                gen.insertBefore(bx, gen.firstChild);
+                eng.className = "pill", eng.style.cssText = "", bx.querySelector("#sb-set-tools-row").appendChild(eng);
+            }
+            if (gen && chips && chips.parentNode && !chips.closest("#sb-settings-overlay")) {
+                var bc = document.createElement("div");
+                bc.className = "sb-loc", bc.innerHTML = '<p class="muted">حالة الأدوات</p>';
+                bc.appendChild(chips);
+                var after = document.getElementById("sb-set-tools");
+                gen.insertBefore(bc, after ? after.nextSibling : gen.firstChild);
+            }
+            var done = (!chips || chips.closest("#sb-settings-overlay")) && (!eng ? false : !!eng.closest("#sb-settings-overlay"));
+            !done && (tries || 0) < 40 && setTimeout(function () { moveToSettings((tries || 0) + 1) }, 250);
+        })(0);
         // flex:1 لحالها ما كانت كافية تخلي العنوان بمنتصف الهيدر فعلياً، لأنه الشعار
         // وزر الإعدادات مش بنفس العرض بالضبط فالمساحة المتبقية مش متناظرة. هون منوسّم
         // الهيدر بكلاس خاص بنسخة كيمو عشان نثبّت العنوان بمنتصف الهيدر فعلياً (بوضعه
@@ -9837,7 +9810,9 @@
     if (!header) return;
 
     var gear = document.createElement("button");
-    gear.type = "button", gear.id = "sb-gear", gear.title = "الإعدادات", gear.textContent = "⚙️", header.appendChild(gear);
+    gear.type = "button", gear.id = "sb-gear", gear.title = "الإعدادات", header.appendChild(gear);
+    // أيقونة مرسومة (مش إيموجي) عشان تكون بنص الدائرة بالزبط
+    gear.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" style="display:block"><path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 .05-.94 7.07 7.07 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.5.5 0 0 0 13.9 2.4h-3.8a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.88a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.04.24.25.42.49.42h3.8c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
 
     var overlay = document.createElement("div");
     overlay.id = "sb-settings-overlay", overlay.hidden = !0;
@@ -9845,21 +9820,21 @@
         '<div id="sb-settings-head"><h2>الإعدادات</h2><button type="button" id="sb-settings-close" title="إغلاق">✕</button></div>' +
         '<nav id="sb-settings-tabs" role="tablist">' +
         '<button type="button" class="on" data-tab="gen">عام</button>' +
-        '<button type="button" data-tab="vg">الفيديوغراف</button>' +
-        '<button type="button" data-tab="raw">الخام</button>' +
-        '<button type="button" data-tab="quote">الاقتباس</button>' +
         "</nav>" +
         '<div id="sb-settings-body">' +
         '<div class="sb-tab-panel" data-panel="gen">' +
+        '<div class="sb-loc" id="sb-loc-thumb"><p class="muted">📸 قالب الثمبنيل على الجهاز (PSD)</p><div class="sb-loc-row"><span class="sb-loc-path">—</span><button type="button" class="pill">📂 تغيير</button></div></div>' +
+        '<div class="sb-loc" id="sb-loc-ref"><p class="muted">🔗 مجلد الإحالات على الجهاز</p><div class="sb-loc-row"><span class="sb-loc-path">—</span><button type="button" class="pill">📂 تغيير</button></div></div>' +
         '<div id="sb-settings-credit"><p class="muted">المطوّر</p><p id="sb-dev-name">Motaz Wael</p></div>' +
         '<div id="sb-settings-ver"><p class="muted" id="sb-ver-label">رقم الإصدار</p><p id="sb-ver-num">—</p></div>' +
         '<div id="sb-settings-lang"><p class="muted" id="sb-lang-label">لغة الواجهة</p>' +
         '<div id="sb-lang-btns"><button type="button" data-lang="ar" class="on">العربية</button><button type="button" data-lang="en">English</button></div>' +
         "</div>" +
         "</div>" +
-        '<div class="sb-tab-panel" data-panel="vg" hidden></div>' +
-        '<div class="sb-tab-panel" data-panel="raw" hidden></div>' +
-        '<div class="sb-tab-panel" data-panel="quote" hidden></div>' +
+        // خيارات الفيديوغراف/الخام/الاقتباس انشالت من الواجهة، بس عناصرها بتضل هون مخفية (الكود بيقرأ قيمها المحفوظة)
+        '<div class="sb-tab-panel" data-panel="vg" hidden style="display:none!important"></div>' +
+        '<div class="sb-tab-panel" data-panel="raw" hidden style="display:none!important"></div>' +
+        '<div class="sb-tab-panel" data-panel="quote" hidden style="display:none!important"></div>' +
         "</div>" +
         "</div>";
     document.body.appendChild(overlay);
@@ -9878,7 +9853,27 @@
         } catch (eV) {}
     }();
 
-    function openModal() { overlay.hidden = !1 }
+    // مكان قالب الثمبنيل ومجلد الإحالات: بيتبيّن المسار الحالي وبتقدر تغيّره من هون
+    var locShow = function () {
+        var LS = function (k) { try { return localStorage.getItem(k) || "" } catch (x) { return "" } }, fsL = require("fs");
+        var set = function (id, v, fallback) {
+            var el = overlay.querySelector("#" + id + " .sb-loc-path"); if (!el) return;
+            var ok = v && fsL.existsSync(v);
+            el.textContent = v ? "\u2066" + v + "\u2069" : fallback, el.title = v || "", el.style.color = v && !ok ? "var(--warn)" : "";
+            v && !ok && (el.textContent += "  (مش موجود)")
+        };
+        set("sb-loc-thumb", LS("sb.thumbtpl") || "/Volumes/Crucial X9/الهوية الجديدة/ثمبنيل الفديوغراف + الخام/Thumbnail story + HD V03.psd", "—");
+        set("sb-loc-ref", LS("sb.refdir"), "بتدوّر عليه لحالها (مجلد Floating Live) — أو اختاره");
+    };
+    overlay.querySelector("#sb-loc-thumb button").onclick = function () {
+        var rr = window.cep.fs.showOpenDialog(!1, !1, "اختار قالب الثمبنيل (PSD)", "", ["psd", "psb"]);
+        rr && rr.data && rr.data[0] && (localStorage.setItem("sb.thumbtpl", rr.data[0]), locShow())
+    };
+    overlay.querySelector("#sb-loc-ref button").onclick = function () {
+        var rr = window.cep.fs.showOpenDialog(!1, !0, "اختار مجلد الإحالات", localStorage.getItem("sb.refdir") || "");
+        rr && rr.data && rr.data[0] && (localStorage.setItem("sb.refdir", rr.data[0]), locShow())
+    };
+    function openModal() { locShow(), overlay.hidden = !1 }
 
     function closeModal() { overlay.hidden = !0 }
     gear.onclick = openModal;
