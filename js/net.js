@@ -89,6 +89,27 @@
             });
         });
     }
+    function lastJson(out) {
+        var lines = String(out || "").split(/\r?\n/).filter(function (l) { return /^\s*\{/.test(l); });
+        for (var i = lines.length - 1; i >= 0; i--) { try { return JSON.parse(lines[i]); } catch (e) {} }
+        return null;
+    }
+    async function py(args, onProgress) {
+        var out;
+        try {
+            out = await run(VPY, ["-u", PY_SCRIPT].concat(args), function (ln) {
+                var m = /^PROGRESS\s+([\d.]+)/.exec(ln);
+                if (m && onProgress) onProgress(Number(m[1]));
+            });
+        } catch (e) {
+            var j0 = lastJson(e.out);
+            throw new Error(j0 && j0.error ? j0.error : e.message);
+        }
+        var j = lastJson(out);
+        if (!j) throw new Error("محرك التتبع ما رجّع نتيجة.");
+        if (!j.ok) throw new Error(j.error || "فشل غير معروف");
+        return j;
+    }
 
     // ---------------------------------------------------------------- تثبيت المحرك
     function exists(p) { try { return fs.existsSync(p); } catch (e) { return false; } }

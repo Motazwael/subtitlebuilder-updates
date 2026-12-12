@@ -3785,7 +3785,8 @@
         box.id = "eng-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
         box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:520px;max-height:90vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 4px;font-size:18px;color:var(--accent-t)">🧰 الأدوات والنماذج على هالجهاز</h2><div style="font-size:12px;opacity:.8;margin-bottom:10px">كل اللي بتحتاجه الإضافة لتشتغل صح: 🛠 أدوات وبرامج، و🤖 نماذج ذكاء اصطناعي. الناقص إله زر تنزيل.</div><div id="eng-list" style="font-size:13px">بفحص…</div><div id="eng-msg" style="font-size:12px;min-height:16px;margin:8px 0;color:#7bd88f;word-break:break-word"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="eng-re" class="pill">🔄 افحص من جديد</button><button id="eng-close" class="link">إغلاق</button></div></div>';
         document.body.appendChild(box);
-        var $ = function(x) { return document.getElementById(x) },
+        // النافذة ممكن تتسكّر وهي لسا بتفحص: بعدها منكتب على عنصر وهمي بدل ما يطلع خطأ
+        var $ = function(x) { return box.isConnected && document.getElementById(x) || (x === "eng-all" ? null : document.createElement("div")) },
             msg = function(t, bad) { $("eng-msg").textContent = String(t || "").split("\n").pop().slice(0, 160), $("eng-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
             busy = !1;
         box.onclick = function(ev) { ev.target === box && !busy && box.remove() }, $("eng-close").onclick = function() { box.remove() };
@@ -3866,7 +3867,7 @@
         setTimeout(async function() {
             try {
                 var rows = await sbEnginesStatus(), miss = rows.filter(function(rw) { return !rw.st.ok && !/اختياري/.test(rw.eng.need) }).map(function(rw) { return rw.eng.name });
-                miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ناقص " + miss.length + ")", bt.style.color = "#ffb347", f("🧰 ناقص على هالجهاز: " + miss.join("، ") + " — اضغط «🧰 الأدوات والنماذج» فوق لتنزيلهم.", "w"));
+                miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ناقص " + miss.length + ")", bt.style.color = "#ffb347", f("🧰 ناقص على هالجهاز: " + miss.join("، ") + " — افتح الإعدادات ⚙️ واضغط «🧰 الأدوات والنماذج» لتنزيلهم.", "w"));
                 // ناقص شي أساسي ← منفتحله نافذة المحركات لحالها (مرة باليوم) فيها زر تنزيل لكل ناقص
                 var today = (new Date).toISOString().slice(0, 10);
                 miss.length && p("sb.eng.nag", "") !== today && !c.busy && !document.getElementById("eng-modal") && !document.getElementById("day-modal") && (h("sb.eng.nag", today), sbEnginesPopup())
@@ -7543,6 +7544,14 @@
                 r = o.replace(/[\\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
                 var rto = i("raw-tpl").options[i("raw-tpl").selectedIndex],
                     s = await m("sb_cloneSequence", i("raw-tpl").value, o, r, rto ? String(rto.text || "") : "");
+                // قائمة القوالب ممكن تكون من مشروع تاني (انفتح مشروع جديد): منحدّثها ومنجرب مرة كمان
+                if (s && !s.ok && /not found/i.test(s.error || "")) {
+                    var tplWas = rto ? String(rto.text || "") : "";
+                    try { await Ne() } catch (t) {}
+                    var rt2 = i("raw-tpl").options[i("raw-tpl").selectedIndex];
+                    if (i("raw-tpl").value) s = await m("sb_cloneSequence", i("raw-tpl").value, o, r, rt2 ? String(rt2.text || "") : "");
+                    if (!s || !s.ok) return void f("ما لقيت سيكونس القالب" + (tplWas ? " «" + tplWas + "»" : "") + " بالمشروع المفتوح هلقيت. افتح المشروع اللي فيه القالب، أو اختار قالب تاني من قائمة «سيكونس القالب» بتبويب الخام، وجرّب كمان مرة.", "e")
+                }
                 if (!s || !s.ok) return void f("تعذّر نسخ سيكونس القالب، لم أغيّر شيئاً: " + (s && s.error || ""), "e");
                 r && f(s.bin ? "المجلد في المشروع: " + s.bin : "تعذّر إنشاء/نقل المجلد (" + (s.binErr || "") + "). السيكونس موجود في جذر المشروع.", s.bin ? "ok" : "w"), f("أنشأت سيكونساً جديداً باسم: " + s.name + (s.active ? "" : " (افتحه من لوحة المشروع إن لم يفتح تلقائياً)"), "ok");
                 for (var seqActivated = !1, u = 0; u < 20 && !seqActivated; u++) {
