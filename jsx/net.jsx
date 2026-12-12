@@ -69,6 +69,23 @@ function _snFind(seq, ref) {
 }
 function _snTime(sec) { var t = new Time(); t.seconds = sec; return t; }
 
+// \u0645\u0633\u0627\u0631 \u0645\u0644\u0641 \u0627\u0644\u0643\u0644\u064a\u0628. \u0644\u0648 \u0627\u0644\u0643\u0644\u064a\u0628 \u0646\u0650\u0633\u062a (\u0645\u062a\u0644 \u00ab\u2026 (Enhanced)\u00bb \u0627\u0644\u0644\u064a \u0628\u064a\u0639\u0645\u0644\u0647 \u0628\u0631\u064a\u0645\u064a\u0631 \u0644\u062a\u062d\u0633\u064a\u0646 \u0627\u0644\u0635\u0648\u062a) \u0648\u062c\u0648\u0651\u0627\u0647 \u0641\u064a\u062f\u064a\u0648 \u0648\u0627\u062d\u062f
+// \u0628\u0646\u0641\u0633 \u0627\u0644\u062a\u0648\u0642\u064a\u062a (\u0628\u064a\u0628\u0644\u0651\u0634 \u0645\u0646 \u0635\u0641\u0631\u060c \u0633\u0631\u0639\u0629 100%) \u2190 \u0645\u0646\u0631\u062c\u0651\u0639 \u0645\u0644\u0641 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0627\u0644\u0644\u064a \u062c\u0648\u0651\u0627\u060c \u0644\u0623\u0646 \u0648\u0642\u062a \u0627\u0644\u0646\u0650\u0633\u062a = \u0648\u0642\u062a \u0627\u0644\u0645\u0644\u0641.
+function _snPathOf(ti) {
+  var it = ti && ti.projectItem, path = '';
+  if (!it) return { path: '', item: null };
+  try { path = String(it.getMediaPath() || ''); } catch (e0) {}
+  if (path) return { path: path, item: it };
+  var ns = null;
+  try { for (var s = 0; s < app.project.sequences.numSequences; s++) { var q = app.project.sequences[s]; if (q.projectItem && String(q.projectItem.nodeId) === String(it.nodeId)) { ns = q; break; } } } catch (e1) {}
+  if (!ns) return { path: '', item: it };
+  var vids = [];
+  for (var t = 0; t < ns.videoTracks.numTracks; t++) { var tr = ns.videoTracks[t]; for (var j = 0; j < tr.clips.numItems; j++) { var c = tr.clips[j], p = ''; try { p = c.projectItem ? String(c.projectItem.getMediaPath() || '') : ''; } catch (e2) {} if (/\.(mp4|mov|m4v|mkv|webm|mxf|avi|mts|m2ts|ts)$/i.test(p)) vids.push({ c: c, p: p }); } }
+  if (vids.length !== 1) return { path: '', item: it, nest: vids.length ? 'many' : 'none' };
+  var v = vids[0].c, sp = 1; try { sp = Number(v.getSpeed()); } catch (e3) {}
+  if (Math.abs(v.start.seconds - v.inPoint.seconds) > 0.01 || Math.abs(sp - 1) > 0.001) return { path: '', item: it, nest: 'offset' };
+  return { path: vids[0].p, item: v.projectItem, nested: true };
+}
 function sbn_clipInfo(spec) {
   var any = !!(spec && spec.any);
   try {
@@ -87,8 +104,7 @@ function sbn_clipInfo(spec) {
       }
     }
     if (!ti) return _snJson({ ok: false, error: '\u062d\u062f\u062f \u0643\u0644\u064a\u0628 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0639\u0644\u0649 \u0627\u0644\u062a\u0627\u064a\u0645 \u0644\u0627\u064a\u0646 (\u0643\u0644\u064a\u0643 \u0648\u0627\u062d\u062f \u0639\u0644\u064a\u0647) \u0648\u0628\u0639\u062f\u064a\u0646 \u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631.' });
-    var item = ti.projectItem, path = '';
-    try { path = String(item.getMediaPath() || ''); } catch (ep) {}
+    var po = _snPathOf(ti), item = po.item || ti.projectItem, path = po.path;
     if (!path && !any) return _snJson({ ok: false, error: '\u0627\u0644\u0643\u0644\u064a\u0628 \u0627\u0644\u0645\u062d\u062f\u062f \u0645\u0627 \u0625\u0644\u0647 \u0645\u0644\u0641 \u0645\u064a\u062f\u064a\u0627 (\u064a\u0645\u0643\u0646 \u0646\u0650\u0633\u062a \u0623\u0648 \u0645\u0648\u0642\u0631\u062a). \u062d\u062f\u062f \u0643\u0644\u064a\u0628 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0646\u0641\u0633\u0647.' });
     var sz = item ? _snMediaSize(item) : [0, 0], zero = _snZero(seq);
     var speed = 1; try { speed = Number(ti.getSpeed()); } catch (es) {}
@@ -171,10 +187,10 @@ function sbn_apply(spec) {
     // \u0627\u0646\u0637\u0628\u0651\u0642 \u0642\u0628\u0644 \u0648\u0627\u0646\u0642\u0635\u0651 \u0644\u0642\u0637\u0639\u061f \u0645\u0646\u062d\u062f\u0651\u062b \u0643\u0644 \u0627\u0644\u0642\u0637\u0639 (\u0646\u0641\u0633 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0639\u0644\u0649 \u0646\u0641\u0633 \u0627\u0644\u062a\u0631\u0627\u0643 \u062c\u0648\u0651\u0627 \u0645\u062f\u0629 \u0627\u0644\u0643\u0644\u064a\u0628 \u0627\u0644\u0623\u0635\u0644\u064a) \u2014 \u0645\u0634 \u0628\u0633 \u0627\u0644\u0623\u0648\u0644\u0649
     if (spec.span && !spec.piece) {
       var tr0 = seq.videoTracks[spec.ref.track], pieces = [], mp0 = '';
-      try { mp0 = String(ti.projectItem.getMediaPath()); } catch (e00) {}
+      mp0 = _snPathOf(ti).path || ('#' + String(ti.projectItem && ti.projectItem.nodeId));
       for (var pc = 0; pc < tr0.clips.numItems; pc++) {
         var pcl = tr0.clips[pc], pmp = '';
-        try { pmp = String(pcl.projectItem.getMediaPath()); } catch (e01) {}
+        try { pmp = _snPathOf(pcl).path || ('#' + String(pcl.projectItem && pcl.projectItem.nodeId)); } catch (e01) {}
         if (pmp === mp0 && pcl.start.seconds >= spec.span[0] - 0.02 && pcl.end.seconds <= spec.span[1] + 0.02) pieces.push(pcl.start.seconds);
       }
       if (pieces.length > 1) {
