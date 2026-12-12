@@ -641,35 +641,47 @@ def cmd_point(cfg_path):
 # المستخدم بيرسم مربع على سطح مسطّح (واجهة مبنى، أرض، لافتة). منتتبع نقاط كتير عليه ومنحسب Homography (إزاحة + دوران +
 # تكبير + ميلان منظور) من فريم رأس التشغيل لكل فريم. كل فريم منصحّح الانجراف بمطابقته مع فريم البداية مباشرة.
 class PlaneTracker(object):
-    def __init__(self, gI, box_px):
+    def __init__(self, gI, box_px, mask=None):
         self.gR = gI
+        self.mask0 = mask
         self.H = np.eye(3)
         self.h, self.w = gI.shape[:2]
         x, y, bw, bh = box_px
         self.quad0 = np.float32([[x, y], [x + bw, y], [x + bw, y + bh], [x, y + bh]]).reshape(-1, 1, 2)
-        self.ref_pts = self._feats(gI, self.quad0, 500)
+        self.ref_pts = self._feats(gI, self.quad0, 500, mask)
         self.cur_pts = None
         self.lk = dict(winSize=(21, 21), maxLevel=4, criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01))
 
-    def _feats(self, g, quad, n):
-        mask = np.zeros_like(g)
-        cv2.fillConvexPoly(mask, quad.reshape(-1, 2).astype(np.int32), 255)
+    def _feats(self, g, quad, n, mask=None):
+        if mask is None:
+            mask = np.zeros_like(g)
+            cv2.fillConvexPoly(mask, quad.reshape(-1, 2).astype(np.int32), 255)
         p = cv2.goodFeaturesToTrack(g, maxCorners=n, qualityLevel=0.003, minDistance=5, mask=mask, blockSize=7)
         return None if p is None else p.astype(np.float32)
 
     def quad(self):
         return cv2.perspectiveTransform(self.quad0, self.H)
 
-    def step(self, g0, g1):
+    def step(self, g0, g1, m0=None, m1=None):
+        # m0/m1: قناع الشي بالفريمين (من SAM 2) — النقاط بتنأخد من جوّا الشي بس
+        if m0 is not None:
+            self.cur_pts = self._feats(g0, self.quad(), 500, cv2.erode(m0, np.ones((5, 5), np.uint8)))
         # ١) حركة من الفريم السابق (نقاط على السطح الحالي)
         if self.cur_pts is None or len(self.cur_pts) < 40:
-            self.cur_pts = self._feats(g0, self.quad(), 500)
+            mk = None
+            if self.mask0 is not None:
+                mk = cv2.warpPerspective(self.mask0, self.H, (self.w, self.h), flags=cv2.INTER_NEAREST)
+            self.cur_pts = self._feats(g0, self.quad(), 500, mk)
         st = "lost"
         if self.cur_pts is not None and len(self.cur_pts) >= 8:
             p1, s1, _ = cv2.calcOpticalFlowPyrLK(g0, g1, self.cur_pts, None, **self.lk)
             pb, s2, _ = cv2.calcOpticalFlowPyrLK(g1, g0, p1, None, **self.lk)
             fb = np.linalg.norm((pb - self.cur_pts).reshape(-1, 2), axis=1)
             ok = (s1.reshape(-1) == 1) & (s2.reshape(-1) == 1) & (fb < 1.0)
+            if m1 is not None:
+                q = np.round(p1.reshape(-1, 2)).astype(int)
+                q[:, 0] = np.clip(q[:, 0], 0, self.w - 1); q[:, 1] = np.clip(q[:, 1], 0, self.h - 1)
+                ok &= m1[q[:, 1], q[:, 0]] > 0
             A = self.cur_pts.reshape(-1, 2)[ok]; B = p1.reshape(-1, 2)[ok]
             if len(A) >= 8:
                 Hs, inl = cv2.findHomography(A, B, cv2.RANSAC, 2.0)
@@ -687,6 +699,11 @@ class PlaneTracker(object):
                 qb, r2, _ = cv2.calcOpticalFlowPyrLK(warped, self.gR, q1, None, **self.lk)
                 fb = np.linalg.norm((qb - self.ref_pts).reshape(-1, 2), axis=1)
                 ok = (r1.reshape(-1) == 1) & (r2.reshape(-1) == 1) & (fb < 1.0)
+                if m1 is not None:
+                    qq = cv2.perspectiveTransform(q1.reshape(-1, 1, 2), self.H).reshape(-1, 2)
+                    qi = np.round(qq).astype(int); inb = (qi[:, 0] >= 0) & (qi[:, 0] < self.w) & (qi[:, 1] >= 0) & (qi[:, 1] < self.h)
+                    qi[:, 0] = np.clip(qi[:, 0], 0, self.w - 1); qi[:, 1] = np.clip(qi[:, 1], 0, self.h - 1)
+                    ok &= inb & (m1[qi[:, 1], qi[:, 0]] > 0)
                 A = self.ref_pts.reshape(-1, 2)[ok]; B = q1.reshape(-1, 2)[ok]
                 if len(A) >= 12:
                     Hr, inl = cv2.findHomography(A, B, cv2.RANSAC, 1.5)
@@ -700,6 +717,122 @@ class PlaneTracker(object):
                 pass
         self.H = self.H / self.H[2, 2]
         return st
+
+# ================================================================ SAM 2 (Meta, Apache-2.0): قناع الشي بكل فريم
+SAM2_URL = "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt"
+SAM2_CKPT = os.path.join(os.path.expanduser("~"), ".subtitlebuilder", "models", "sam2", "sam2.1_hiera_tiny.pt")
+SAM2_SIZE = 156008466
+
+def sam2_ready():
+    try:
+        import torch, sam2  # noqa
+    except Exception:
+        return False
+    return os.path.isfile(SAM2_CKPT) and os.path.getsize(SAM2_CKPT) == SAM2_SIZE
+
+def sam2_masks(frames, init_j, px, py, prog):
+    """frames: صور ملونة (قائمة) — بيرجع قائمة أقنعة uint8 (255 = الشي)"""
+    import torch, tempfile, shutil
+    from sam2.build_sam import build_sam2_video_predictor
+    os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    dev = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
+    pred = build_sam2_video_predictor("configs/sam2.1/sam2.1_hiera_t.yaml", SAM2_CKPT, device=torch.device(dev),
+                                      hydra_overrides_extra=["++model.image_size=512"])
+    td = tempfile.mkdtemp(prefix="sbsam2_")
+    try:
+        for j, fr in enumerate(frames):
+            cv2.imwrite(os.path.join(td, "%05d.jpg" % j), fr, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        h, w = frames[0].shape[:2]; out_m = [None] * len(frames); done = [0]
+        with torch.inference_mode():
+            st = pred.init_state(video_path=td, offload_video_to_cpu=True)
+            pred.add_new_points_or_box(st, frame_idx=init_j, obj_id=1, points=np.float32([[px * w, py * h]]), labels=np.int32([1]))
+            for rev in (False, True):
+                if rev and init_j == 0: break
+                for idx, ids, lg in pred.propagate_in_video(st, start_frame_idx=init_j, reverse=rev):
+                    out_m[idx] = ((lg[0, 0] > 0).cpu().numpy().astype(np.uint8) * 255)
+                    done[0] += 1; prog(min(0.7, 0.7 * done[0] / float(len(frames))))
+        return out_m
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+def plane_finish(cfg, res, fps, W, H, k, box_px):
+    idx = sorted(res)
+    Hs = [np.array(res[i][0], dtype=np.float64).reshape(3, 3) for i in idx]
+    # المنظور بس لما اللقطة فعلاً فيها ميلان/لفّة كاميرا. لو الحركة إزاحة/دوران/تكبير بس (شي بيمشي، كاميرا بتلحق)،
+    # المنظور بيكون رجفة بالأرقام وبيشوّه العنصر — فمنستبدله بحركة «مسطّحة» (إزاحة + دوران + تكبير).
+    q0 = np.float32([[box_px[0], box_px[1]], [box_px[0] + box_px[2], box_px[1]], [box_px[0] + box_px[2], box_px[1] + box_px[3]], [box_px[0], box_px[1] + box_px[3]]]) / k
+    size = max(10.0, math.hypot(box_px[2], box_px[3]) / k)
+    sims, R = [], []
+    for Hm in Hs:
+        q = cv2.perspectiveTransform(q0.reshape(-1, 1, 2), Hm).reshape(-1, 2)
+        A, _ = cv2.estimateAffinePartial2D(q0, q)
+        if A is None: A = np.float64([[1, 0, 0], [0, 1, 0]])
+        qs = (A[:, :2] @ q0.T).T + A[:, 2]
+        sims.append(qs); R.append((q - qs).reshape(-1))
+    R = np.array(R, dtype=np.float64)
+    sg = 6.0; rr = int(3 * sg); kern = np.exp(-np.arange(-rr, rr + 1) ** 2 / (2 * sg * sg)); Rs = np.zeros_like(R)
+    for i in range(len(R)):
+        lo, hi = max(0, i - rr), min(len(R), i + rr + 1); wk = kern[lo - i + rr:hi - i + rr]
+        Rs[i] = (R[lo:hi] * wk[:, None]).sum(0) / wk.sum()
+    dv = float(np.percentile(np.abs(Rs).max(1), 90)) / size if len(R) else 0.0
+    jt = float(np.percentile(np.abs(R - Rs).max(1), 90)) / size if len(R) else 0.0
+    # منظور حقيقي = ميلان كبير وثابت (مش رجفة)
+    # والشي لازم يكون كبير كفاية (شي صغير = نقاط قليلة = منظور مش موثوق)
+    big = math.hypot(box_px[2], box_px[3]) >= float(cfg.get("perspMinSize", 140))
+    persp = big and dv > float(cfg.get("perspMin", 0.045)) and dv > 5 * jt
+    Hs = []
+    for qs, rs in zip(sims, Rs):
+        qf = qs + (rs.reshape(-1, 2) if persp else 0)
+        Hs.append(cv2.getPerspectiveTransform(q0.astype(np.float32), qf.astype(np.float32)).astype(np.float64))
+    # تنعيم الرجفة الصغيرة بالمنظور (الحركة الكبيرة بتنعّم بالنافذة)
+    frames = [{"t": i / fps, "H": [round(float(v), 8) for v in (Hm / Hm[2, 2]).reshape(-1)], "st": res[i][1]} for i, Hm in zip(idx, Hs)]
+    progress(1.0)
+    json.dump({"ok": True, "fps": fps, "w": W, "h": H, "persp": persp, "dev": round(dv, 4), "jit": round(jt, 4), "sam2": cfg.get("_sam2used"), "frames": frames}, open(cfg["out"], "w", encoding="utf-8"))
+    out({"ok": True, "out": cfg["out"], "count": len(frames), "persp": persp, "dev": round(dv, 4), "lost": sum(1 for f in frames if f["st"] == "lost")})
+
+def plane_sam2(cfg, cap, fps, f0, f1, fi, W, H, k, box_px, click):
+    def small(fr):
+        return cv2.resize(fr, (int(round(W * k)), int(round(H * k))), interpolation=cv2.INTER_AREA) if k < 1 else fr
+    seek(cap, f0); cols = []
+    for idx in range(f0, f1 + 1):
+        ok, fr = cap.read()
+        if not ok: break
+        cols.append(small(fr))
+    if not cols: raise RuntimeError("تعذّر قراءة الفيديو")
+    fi = min(fi, f0 + len(cols) - 1); j0 = fi - f0
+    progress(0.02, "SAM 2")
+    ms = sam2_masks(cols, j0, float(click[0]), float(click[1]), progress)
+    gs = [cv2.cvtColor(c, cv2.COLOR_BGR2GRAY) for c in cols]
+    m0 = ms[j0]
+    if m0 is None or not m0.any(): raise RuntimeError("SAM 2 ما لقى الشي بفريم البداية")
+    K = np.diag([k, k, 1.0]); Ki = np.diag([1.0 / k, 1.0 / k, 1.0])
+    def full(Hm):
+        F = Ki @ Hm @ K
+        return [round(float(v), 8) for v in (F / F[2, 2]).reshape(-1)]
+    res = {fi: (full(np.eye(3)), "init")}
+    n = len(gs); done = [0]
+    def tick():
+        done[0] += 1
+        if done[0] % 5 == 0: progress(0.7 + 0.29 * done[0] / float(n))
+    area0 = float((m0 > 0).sum())
+    used = [0]
+    def mk(j, Hm):
+        # قناع SAM 2 بس لما يكون منطقي (موجود، وحجمه قريب من المتوقع حسب التتبع) — غير هيك منكمّل بالطريقة العادية
+        m = ms[j]
+        if m is None or not m.any(): return None
+        exp = area0 * abs(np.linalg.det(Hm[:2, :2] / Hm[2, 2]))
+        r = float((m > 0).sum()) / max(1.0, exp)
+        return m if 0.6 < r < 1.6 else None
+    for direction in (1, -1):
+        tr = PlaneTracker(gs[j0], box_px, m0); j = j0
+        while 0 <= j + direction < n:
+            a, b = j, j + direction
+            ma, mb = mk(a, tr.H), mk(b, tr.H)
+            if mb is not None: used[0] += 1
+            st = tr.step(gs[a], gs[b], ma, mb)
+            res[f0 + b] = (full(tr.H), st); j = b; tick()
+    cfg["_sam2used"] = round(used[0] / float(max(1, n - 1)), 3)
+    plane_finish(cfg, res, fps, W, H, k, box_px)
 
 def cmd_plane(cfg_path):
     cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
@@ -729,14 +862,19 @@ def cmd_plane(cfg_path):
     def tick():
         done[0] += 1
         if done[0] % 5 == 0: progress(min(0.99, done[0] / float(total)))
-    tr = PlaneTracker(gI, box_px)
+    mask = load_mask(cfg, W, H, k)
+    click = cfg.get("click")
+    # SAM 2 تجريبي (مش مفعّل بالنافذة): ممتاز للأشياء اللي بتتحرك لحالها، بس على الأسطح البعيدة بيمسك جزء صغير وبيخرب المنظور
+    if cfg.get("sam2") and click and sam2_ready():
+        return plane_sam2(cfg, cap, fps, f0, f1, fi, W, H, k, box_px, click)
+    tr = PlaneTracker(gI, box_px, mask)
     if tr.ref_pts is None or len(tr.ref_pts) < 12: raise RuntimeError("المربع ما فيه تفاصيل كفاية للتتبع — ارسمه على جزء فيه شبابيك/حواف/تفاصيل")
     gp = gI
     for idx in range(fi + 1, f1 + 1):
         ok, fr = cap.read()
         if not ok: break
         g = gray(fr); st = tr.step(gp, g); res[idx] = (full(tr.H), st); gp = g; tick()
-    tr = PlaneTracker(gI, box_px); gp = gI; b = fi - 1
+    tr = PlaneTracker(gI, box_px, mask); gp = gI; b = fi - 1
     while b >= f0:
         a = max(f0, b - 59); seek(cap, a); chunk = []
         for idx in range(a, b + 1):
@@ -746,10 +884,395 @@ def cmd_plane(cfg_path):
         for j in range(len(chunk) - 1, -1, -1):
             st = tr.step(gp, chunk[j]); res[a + j] = (full(tr.H), st); gp = chunk[j]; tick()
         b = a - 1
-    frames = [{"t": i / fps, "H": res[i][0], "st": res[i][1]} for i in sorted(res)]
+    plane_finish(cfg, res, fps, W, H, k, box_px)
+
+# ================================================================ تحديد الشي بكبسة (MobileSAM)
+# نموذج MobileSAM (Apache-2.0) من Qualcomm AI Hub، بينزل مرة وحدة (~40 ميغا) وبيشتغل على OpenCV DNN بدون إنترنت.
+SAM_URL = "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/mobilesam/releases/v0.68.0/mobilesam-onnx-float.zip"
+SAM_DIR = os.path.join(os.path.expanduser("~"), ".subtitlebuilder", "models", "mobilesam")
+SAM_FILES = {"encoder_onnx/encoder.onnx": 1157661, "encoder_onnx/encoder.data": 27768304,
+             "decoder_onnx/decoder.onnx": 2289752, "decoder_onnx/decoder.data": 24612864}
+
+def sam_ready():
+    return all(os.path.isfile(os.path.join(SAM_DIR, f)) and os.path.getsize(os.path.join(SAM_DIR, f)) == n for f, n in SAM_FILES.items())
+
+def cmd_samget():
+    if sam_ready():
+        out({"ok": True, "dir": SAM_DIR}); return
+    import urllib.request, zipfile, tempfile, shutil
+    tmp = tempfile.mkdtemp(prefix="sbsam_")
+    try:
+        zp = os.path.join(tmp, "m.zip")
+        r = urllib.request.urlopen(SAM_URL, timeout=60)
+        total = int(r.headers.get("Content-Length") or 0); got = 0
+        with open(zp, "wb") as f:
+            while True:
+                b = r.read(1 << 20)
+                if not b: break
+                f.write(b); got += len(b)
+                if total: progress(0.95 * got / total)
+        z = zipfile.ZipFile(zp)
+        for name in z.namelist():
+            rel = name.split("/", 1)[1] if "/" in name else name
+            if rel not in SAM_FILES: continue
+            dst = os.path.join(SAM_DIR, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with z.open(name) as a, open(dst + ".part", "wb") as b2: shutil.copyfileobj(a, b2)
+            os.replace(dst + ".part", dst)
+        if not sam_ready(): raise RuntimeError("ملفات النموذج ناقصة بعد التنزيل")
+        progress(1.0)
+        out({"ok": True, "dir": SAM_DIR})
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def sam_mask(img, px, py):
+    """قناع الشي اللي تحت النقطة (px,py بكسلات الصورة)"""
+    enc = cv2.dnn.readNetFromONNX(os.path.join(SAM_DIR, "encoder_onnx", "encoder.onnx"))
+    dec = cv2.dnn.readNetFromONNX(os.path.join(SAM_DIR, "decoder_onnx", "decoder.onnx"))
+    H, W = img.shape[:2]; s = 1024.0 / max(W, H); nw, nh = int(round(W * s)), int(round(H * s))
+    pad = np.zeros((1024, 1024, 3), np.float32)
+    pad[:nh, :nw] = cv2.cvtColor(cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB) / 255.0
+    enc.setInput(pad.transpose(2, 0, 1)[None].copy()); emb = enc.forward()
+    dec.setInput(emb, "image_embeddings")
+    dec.setInput(np.float32([[[px * s, py * s]]]), "point_coords")
+    dec.setInput(np.float32([[1]]), "point_labels")
+    m, sc = dec.forward(["masks", "scores"])
+    m = cv2.resize(m[0, 0], (1024, 1024), interpolation=cv2.INTER_LINEAR)[:nh, :nw]
+    m = (cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR) > 0).astype(np.uint8)
+    # القطعة اللي فيها النقطة بس (أو الأقرب لها)
+    n, lab, st, cen = cv2.connectedComponentsWithStats(m, 8)
+    if n > 2:
+        li = lab[min(H - 1, int(py)), min(W - 1, int(px))]
+        if li == 0:
+            d = [((cen[i][0] - px) ** 2 + (cen[i][1] - py) ** 2) if st[i][4] > 30 else 1e18 for i in range(1, n)]
+            li = 1 + int(np.argmin(d))
+        m = (lab == li).astype(np.uint8)
+    return m, float(np.array(sc).reshape(-1)[0])
+
+def cmd_sam2get():
+    if sam2_ready():
+        out({"ok": True}); return
+    import subprocess, urllib.request
+    try:
+        import torch, sam2  # noqa
+    except Exception:
+        progress(0.02, "PyTorch")
+        env = dict(os.environ, SAM2_BUILD_CUDA="0")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "--upgrade", "torch", "torchvision"], env=env)
+        progress(0.5, "SAM 2")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "git+https://github.com/facebookresearch/sam2.git"], env=env)
+    if not (os.path.isfile(SAM2_CKPT) and os.path.getsize(SAM2_CKPT) == SAM2_SIZE):
+        os.makedirs(os.path.dirname(SAM2_CKPT), exist_ok=True)
+        r = urllib.request.urlopen(SAM2_URL, timeout=60); got = 0
+        with open(SAM2_CKPT + ".part", "wb") as f:
+            while True:
+                b = r.read(1 << 20)
+                if not b: break
+                f.write(b); got += len(b); progress(0.7 + 0.29 * got / float(SAM2_SIZE))
+        os.replace(SAM2_CKPT + ".part", SAM2_CKPT)
+    if not sam2_ready(): raise RuntimeError("تثبيت SAM 2 ما كمل")
+    progress(1.0); out({"ok": True})
+
+def cmd_segment(path, sec, nx, ny, dst):
+    if not sam_ready():
+        out({"ok": False, "need": "model", "error": "نموذج تحديد العناصر مش منزّل"}); return
+    cap = open_video(path); info = video_info(cap)
+    seek(cap, int(round(float(sec) * info["fps"])))
+    ok, fr = cap.read()
+    if not ok: raise RuntimeError("تعذّر قراءة الفريم")
+    H, W = fr.shape[:2]
+    m, sc = sam_mask(fr, float(nx) * W, float(ny) * H)
+    ys, xs = np.nonzero(m)
+    if len(xs) < 20: raise RuntimeError("ما قدرت أحدد شي هون — جرّب تكبس بنص الشي")
+    cv2.imwrite(dst, m * 255)
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    c = max(cs, key=cv2.contourArea)
+    c = cv2.approxPolyDP(c, max(1.0, 0.003 * cv2.arcLength(c, True)), True).reshape(-1, 2)
+    out({"ok": True, "mask": dst, "score": round(sc, 3), "w": W, "h": H,
+         "box": [x0 / float(W), y0 / float(H), (x1 - x0) / float(W), (y1 - y0) / float(H)],
+         "poly": [[round(float(p[0]) / W, 5), round(float(p[1]) / H, 5)] for p in c[:400]]})
+
+def load_mask(cfg, W, H, k):
+    """قناع الشي (لو المستخدم حدده بكبسة) بحجم التحليل"""
+    p = cfg.get("mask")
+    if not p or not os.path.isfile(p): return None
+    m = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+    if m is None: return None
+    m = cv2.resize(m, (int(round(W * k)), int(round(H * k))), interpolation=cv2.INTER_NEAREST)
+    return (m > 127).astype(np.uint8) * 255
+
+# ================================================================ بلور تلقائي: لوقوهات/بانرات ثابتة فوق الفيديو
+# الفكرة: الفيديو بيتغيّر، بس اللوقو والبانر بيضلوا نفس البكسلات ونفس الحواف بنفس المكان.
+def blur_frames(cap, info, t0, t1, step, width=640):
+    fps = info["fps"]; W, H = info["w"], info["h"]; k = float(width) / W
+    out_f = []; t = t0
+    while t <= t1 + 1e-6:
+        seek(cap, int(round(t * fps))); ok, fr = cap.read()
+        if ok: out_f.append((t, cv2.resize(fr, (width, int(round(H * k))), interpolation=cv2.INTER_AREA)))
+        t += step
+    return out_f, k
+
+TEXT_URL = "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_det_infer.onnx"
+TEXT_PATH = os.path.join(os.path.expanduser("~"), ".subtitlebuilder", "models", "textdet", "ppocr_v4_det.onnx")
+TEXT_SIZE = 4745517
+
+def text_ready():
+    return os.path.isfile(TEXT_PATH) and os.path.getsize(TEXT_PATH) == TEXT_SIZE
+
+def cmd_textget():
+    if not text_ready():
+        import urllib.request
+        os.makedirs(os.path.dirname(TEXT_PATH), exist_ok=True)
+        r = urllib.request.urlopen(TEXT_URL, timeout=60)
+        with open(TEXT_PATH + ".part", "wb") as f: f.write(r.read())
+        os.replace(TEXT_PATH + ".part", TEXT_PATH)
+        if not text_ready(): raise RuntimeError("تنزيل كاشف النص ما كمل")
+    out({"ok": True})
+
+def text_boxes(net, img):
+    """صناديق الكتابة (نسبة 0-1) — PP-OCR DB: خريطة احتمال نص"""
+    H, W = img.shape[:2]; s = min(1.0, 960.0 / max(W, H))
+    nw, nh = max(32, int(W * s) // 32 * 32), max(32, int(H * s) // 32 * 32)
+    x = cv2.resize(img, (nw, nh)).astype(np.float32) / 255.0
+    x = (x - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
+    net.setInput(x.transpose(2, 0, 1)[None].astype(np.float32)); p = net.forward()[0, 0]
+    m = cv2.dilate((p > 0.3).astype(np.uint8), np.ones((3, 3), np.uint8))
+    cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE); bx = []
+    for c in cs:
+        x0, y0, w, h = cv2.boundingRect(c)
+        if w * h < 80 or h < 6: continue
+        if float(p[y0:y0 + h, x0:x0 + w].mean()) < 0.35: continue
+        bx.append([x0 / float(nw), y0 / float(nh), w / float(nw), h / float(nh)])
+    return bx
+
+def iou(a, b):
+    ax1, ay1, bx1, by1 = a[0] + a[2], a[1] + a[3], b[0] + b[2], b[1] + b[3]
+    iw = max(0.0, min(ax1, bx1) - max(a[0], b[0])); ih = max(0.0, min(ay1, by1) - max(a[1], b[1]))
+    inter = iw * ih; u = a[2] * a[3] + b[2] * b[3] - inter
+    return inter / u if u > 0 else 0.0
+
+def inside(a, b, tol=0.8):
+    """قديش a جوّا b"""
+    iw = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])); ih = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    return iw * ih >= tol * a[2] * a[3]
+
+def cmd_blurscan(cfg_path):
+    cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
+    cap = open_video(cfg["video"]); info = video_info(cap)
+    t0 = float(cfg.get("t0", 0)); t1 = float(cfg.get("t1", info["frames"] / info["fps"]))
+    t1 = min(t1, (info["frames"] - 2) / info["fps"])
+    n = int(cfg.get("samples", 48)); step = max(1.0 / info["fps"], (t1 - t0) / max(1, n - 1))
+    frs, k = blur_frames(cap, info, t0, t1, step)
+    progress(0.4)
+    if len(frs) < 4: raise RuntimeError("الكليب قصير كتير")
+    g = np.array([cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for _, f in frs], dtype=np.float32)
+    h, w = g.shape[1:]
+    E = np.mean([cv2.Canny(x.astype(np.uint8), 60, 160) > 0 for x in g], axis=0)      # حواف موجودة بأغلب الفريمات
+    S = g.std(axis=0)                                                                   # قديش البكسل بيتغيّر
+    moving = float(np.median(S))
+    # كاميرا ثابتة (مقابلة، شخص بيحكي): الخلفية ما بتتحرك فما منقدر نفرّق اللوقو عنها — منتخطى الثابت ومندوّر عالكتابة بس
+    still_shot = moving < 6
+    edge = (E > 0.6).astype(np.uint8)
+    still = (S < max(6.0, 0.35 * moving)).astype(np.uint8)
+    seed = cv2.dilate(edge, np.ones((3, 3), np.uint8))
+    reg = cv2.morphologyEx(seed, cv2.MORPH_CLOSE, np.ones((int(h * 0.025) | 1, int(w * 0.025) | 1), np.uint8))
+    reg = reg & cv2.dilate(still, np.ones((5, 5), np.uint8))
+    reg = cv2.morphologyEx(reg, cv2.MORPH_CLOSE, np.ones((int(h * 0.04) | 1, int(w * 0.04) | 1), np.uint8))
+    nlab, lab, st, _ = cv2.connectedComponentsWithStats(reg, 8)
+    regions = []
+    for i in range(1 if not still_shot else nlab, nlab):
+        x, y, bw, bh, area = st[i]
+        if area < 0.0015 * w * h or area > 0.3 * w * h: continue
+        if bw < 0.02 * w or bh < 0.012 * h: continue
+        edges_in = float(edge[y:y + bh, x:x + bw].mean())
+        if edges_in < 0.02: continue
+        # هامش صغير حوالين المنطقة
+        mx, my = int(0.012 * w) + 2, int(0.012 * h) + 2
+        x0, y0, x1, y1 = max(0, x - mx), max(0, y - my), min(w, x + bw + mx), min(h, y + bh + my)
+        # وين بيبيّن بالزمن: الفريمات اللي المنطقة فيها شبه القالب الثابت
+        # (بالحواف الثابتة: اللوقو الشفاف لونه بيتغيّر مع الخلفية بس حوافه بتضل)
+        em = edge[y:y + bh, x:x + bw] > 0; ne = max(1, int(em.sum()))
+        vis = []
+        for (t, _), fr in zip(frs, g):
+            fe = cv2.dilate(cv2.Canny(fr[y:y + bh, x:x + bw].astype(np.uint8), 60, 160), np.ones((3, 3), np.uint8)) > 0
+            vis.append((t, float((fe & em).sum()) / ne > 0.45))
+        segs = []; cur = None
+        for t, v in vis:
+            if v and cur is None: cur = [t, t]
+            elif v: cur[1] = t
+            elif cur is not None: segs.append(cur); cur = None
+        if cur is not None: segs.append(cur)
+        segs = [[max(t0, a - step / 2), min(t1, b + step / 2)] for a, b in segs if b - a >= step * 0.9 or len(vis) < 6]
+        if not segs: continue
+        # اللوقو بالزوايا، والبانر شريط عريض فوق أو تحت — غير هيك غالباً خلفية ثابتة (علم، جدار، شعار ورا الضيف) مش شي فوق الفيديو
+        nx, ny, nw, nh = x0 / float(w), y0 / float(h), (x1 - x0) / float(w), (y1 - y0) / float(h)
+        cy_ = ny + nh / 2; near_x = min(nx, 1 - nx - nw) <= 0.2; near_y = min(ny, 1 - ny - nh) <= 0.2
+        corner = nw * nh <= 0.06 and near_x and near_y
+        edge_logo = nw * nh <= 0.04 and (ny <= 0.12 or ny + nh >= 0.88)
+        bar = nw >= 0.35 and (nw * w) / max(1.0, nh * h) >= 2.5 and (cy_ <= 0.3 or cy_ >= 0.6)
+        if not (corner or edge_logo or bar): continue
+        # اللي حوالين اللوقو لازم يتحرك — إذا كمان ثابت (كاميرا ثابتة) ما في دليل إنه شي فوق الفيديو
+        rx, ry = int(bw * 0.4) + 6, int(bh * 0.4) + 6
+        ring = np.zeros((h, w), np.uint8); ring[max(0, y - ry):min(h, y + bh + ry), max(0, x - rx):min(w, x + bw + rx)] = 1; ring[y:y + bh, x:x + bw] = 0
+        rv = S[ring > 0]
+        # ...إلا إذا حوافه كثيفة وثابتة كتير (لوقو حقيقي) — الخلفية الثابتة حوافها أقل بكتير
+        maybe = (rv.size < 20 or float(np.median(rv)) < max(8.0, 2.0 * float(np.median(S[y:y + bh, x:x + bw])))) and edges_in < 0.09
+        regions.append({"maybe": bool(maybe), "box": [nx, ny, nw, nh],
+                        "kind": "static", "score": round(edges_in, 3), "segs": [[round(a, 3), round(b, 3)] for a, b in segs]})
+    # ===== كتابة فوق الفيديو: أسماء، ترجمة كلمة بكلمة، عناوين بتتحرك
+    # منجمّع كل الكتابة اللي بتطلع بنفس «المنطقة» (نفس الشريط الأفقي) عبر الزمن. بالرندر منلاقي الكلمات بكل لحظة ومنبلّرها هي بالزبط.
+    if cfg.get("text", True) and text_ready():
+        net = cv2.dnn.readNetFromONNX(TEXT_PATH)
+        tstep = float(cfg.get("textStep", 0.25))
+        tfr, _ = blur_frames(cap, info, t0, t1, tstep, 960)
+        zones = []; dets = []
+        for j, (t, im) in enumerate(tfr):
+            bb_ = text_boxes(net, im); dets.append(bb_)
+            for b in bb_:
+                if any(inside(b, r["box"], 0.7) for r in regions): continue
+                bx0, by0, bx1, by1 = b[0], b[1], b[0] + b[2], b[1] + b[3]
+                hit = None
+                for z in zones:
+                    lh = z["lh"]
+                    vo = min(by1, z["y1"] + 0.6 * lh) - max(by0, z["y0"] - 0.6 * lh)
+                    hg = max(bx0, z["x0"]) - min(bx1, z["x1"])
+                    if vo > 0.4 * min(b[3], lh) and hg < 0.15: hit = z; break
+                if hit is None:
+                    hit = {"x0": bx0, "y0": by0, "x1": bx1, "y1": by1, "lh": b[3], "hs": [], "times": set()}; zones.append(hit)
+                hit["x0"] = min(hit["x0"], bx0); hit["y0"] = min(hit["y0"], by0); hit["x1"] = max(hit["x1"], bx1); hit["y1"] = max(hit["y1"], by1)
+                hit["hs"].append(b[3]); hit["lh"] = float(np.median(hit["hs"])); hit["times"].add(j)
+            progress(0.4 + 0.5 * (j + 1) / float(len(tfr)))
+        # مناطق متداخلة بعد ما كبرت ← وحدة
+        changed = True
+        while changed:
+            changed = False
+            for a_ in range(len(zones)):
+                for b_ in range(a_ + 1, len(zones)):
+                    A, B = zones[a_], zones[b_]
+                    if min(A["x1"], B["x1"]) > max(A["x0"], B["x0"]) and min(A["y1"], B["y1"]) > max(A["y0"], B["y0"]):
+                        A["x0"] = min(A["x0"], B["x0"]); A["y0"] = min(A["y0"], B["y0"]); A["x1"] = max(A["x1"], B["x1"]); A["y1"] = max(A["y1"], B["y1"])
+                        A["times"] |= B["times"]; A["hs"] += B["hs"]; zones.pop(b_); changed = True; break
+                if changed: break
+        N = float(max(1, len(tfr)))
+        grays = [cv2.cvtColor(im, cv2.COLOR_BGR2GRAY) for _, im in tfr]
+        def zcrop(q, z):
+            gq = grays[q]; H_, W_ = gq.shape
+            ya, yb, xa, xb = int(z["y0"] * H_), int(z["y1"] * H_), int(z["x0"] * W_), int(z["x1"] * W_)
+            return cv2.resize(gq[ya:max(ya + 2, yb), xa:max(xa + 2, xb)], (96, 24)).astype(np.float32)
+        for z in zones:
+            ts = sorted(z["times"])
+            if len(ts) < 3: continue
+            # صندوق الكتابة بكل لحظة جوّا هالمنطقة
+            per = []
+            for q in ts:
+                inz = [b for b in dets[q] if z["x0"] - 0.01 <= b[0] + b[2] / 2 <= z["x1"] + 0.01 and z["y0"] - 0.01 <= b[1] + b[3] / 2 <= z["y1"] + 0.01]
+                if inz: per.append([min(b[0] for b in inz), min(b[1] for b in inz), max(b[0] + b[2] for b in inz), max(b[1] + b[3] for b in inz)])
+            if len(per) < 3: continue
+            pa = np.array(per); lh = z["lh"]
+            ystable = float(np.std((pa[:, 1] + pa[:, 3]) / 2)) < 0.6 * lh + 0.004
+            xstable = min(float(np.std(pa[:, 0])), float(np.std(pa[:, 2])), float(np.std((pa[:, 0] + pa[:, 2]) / 2))) < 0.03
+            scene = not (ystable and xstable)      # كتابة بتمشي مع المشهد (على سفينة، يافطة والكاميرا ماشية) — برضو بتنبلّر، بس منعلّم عليها
+            # كتابة بالمشهد نفسه (يافطة، شعار ورا الضيف): موجودة طول الوقت وما بتتغير ← مش إلنا
+            gx0, gy0 = int(z["x0"] * w), int(z["y0"] * h); gx1, gy1 = max(gx0 + 2, int(z["x1"] * w)), max(gy0 + 2, int(z["y1"] * h))
+            crops = [cv2.resize(cv2.cvtColor(tfr[q][1], cv2.COLOR_BGR2GRAY)[int(z["y0"] * tfr[q][1].shape[0]):max(int(z["y0"] * tfr[q][1].shape[0]) + 2, int(z["y1"] * tfr[q][1].shape[0])),
+                                 int(z["x0"] * tfr[q][1].shape[1]):max(int(z["x0"] * tfr[q][1].shape[1]) + 2, int(z["x1"] * tfr[q][1].shape[1]))], (96, 24)).astype(np.float32) for q in ts]
+            change = float(np.mean([np.abs(crops[q] - crops[q - 1]).mean() for q in range(1, len(crops))])) if len(crops) > 1 else 0.0
+            cover = len(ts) / N
+            if cover > 0.85 and change < 10: scene = True
+            if change < 10 and not scene:
+                # كتابة ثابتة: لما الكاشف ما شافها، المكان لازم يكون شكله غير (يعني فعلاً اختفت) — وإلا هي جزء من المشهد والكاشف بس بيرمش
+                absent = [q for q in range(len(tfr)) if q not in z["times"]]
+                if absent:
+                    pm = np.mean([zcrop(q, z) for q in ts], axis=0)
+                    dpa = float(np.mean([np.abs(zcrop(q, z) - pm).mean() for q in absent[::max(1, len(absent) // 40)]]))
+                    if dpa < 12: scene = True
+            segs = []; cur = None
+            for q in ts:
+                tq = tfr[q][0]
+                if cur and tq - cur[1] <= 0.8: cur[1] = tq
+                else:
+                    cur and segs.append(cur); cur = [tq, tq]
+            cur and segs.append(cur)
+            segs = [[round(max(t0, a - tstep), 3), round(min(t1, b2 + tstep), 3)] for a, b2 in segs]
+            lh = z["lh"]; px, py = 0.6 * lh + 0.01, 0.6 * lh + 0.006
+            regions.append({"box": [max(0, z["x0"] - px), max(0, z["y0"] - py), min(1, z["x1"] - z["x0"] + 2 * px), min(1, z["y1"] - z["y0"] + 2 * py)],
+                            "kind": "text", "scene": bool(scene), "score": len(ts), "change": round(change, 1), "segs": segs})
+    regions.sort(key=lambda r: (r["kind"] != "static", -r["box"][2] * r["box"][3]))
     progress(1.0)
-    json.dump({"ok": True, "fps": fps, "w": W, "h": H, "frames": frames}, open(cfg["out"], "w", encoding="utf-8"))
-    out({"ok": True, "out": cfg["out"], "count": len(frames), "lost": sum(1 for f in frames if f["st"] == "lost")})
+    out({"ok": True, "regions": regions[:16], "w": info["w"], "h": info["h"], "t0": t0, "t1": t1, "text": text_ready()})
+
+def find_ffmpeg():
+    import shutil
+    for c in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", shutil.which("ffmpeg") or "",
+              os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links", "ffmpeg.exe"), "C:\\ffmpeg\\bin\\ffmpeg.exe"]:
+        if c and os.path.isfile(c): return c
+    return None
+
+def cmd_blurrender(cfg_path):
+    """البلور جوّا الفيديو نفسه: نفس الطول والفريمات والصوت، بس اللوقوهات/البانرات مبلّرة بحواف ناعمة"""
+    import subprocess
+    cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
+    src, dst = cfg["video"], cfg["out"]
+    ff = cfg.get("ffmpeg") or find_ffmpeg()
+    if not ff: raise RuntimeError("ffmpeg مش منزّل — نزّله من «🔧 المحركات» وارجع.")
+    cap = open_video(src); info = video_info(cap); fps = info["fps"]; W, H = info["w"], info["h"]
+    rate = cfg.get("rate") or fps
+    k = H / 1080.0
+    sigma = max(2.0, float(cfg.get("amount", 40)) * 1.0 * k)
+    fea = max(0.0, float(cfg.get("feather", 15)) * 1.6 * k)
+    regs = []
+    for r in cfg["regions"]:
+        x, y, w, h = r["box"]
+        x0, y0 = max(0, int(round(x * W))), max(0, int(round(y * H)))
+        x1, y1 = min(W, int(round((x + w) * W))), min(H, int(round((y + h) * H)))
+        if x1 - x0 < 4 or y1 - y0 < 4: continue
+        # الحافة الناعمة بتطلع لبرّا شوي ولجوّا شوي — منشتغل على صندوق أكبر
+        pad = int(fea * 1.2) + 2
+        X0, Y0, X1, Y1 = max(0, x0 - pad), max(0, y0 - pad), min(W, x1 + pad), min(H, y1 + pad)
+        m = np.zeros((Y1 - Y0, X1 - X0), np.float32)
+        rr = int(min(x1 - x0, y1 - y0) * 0.12)
+        cv2.rectangle(m, (x0 - X0 + rr, y0 - Y0), (x1 - X0 - rr, y1 - Y0 - 1), 1.0, -1)
+        cv2.rectangle(m, (x0 - X0, y0 - Y0 + rr), (x1 - X0 - 1, y1 - Y0 - rr), 1.0, -1)
+        for cx_, cy_ in [(x0 + rr, y0 + rr), (x1 - rr - 1, y0 + rr), (x0 + rr, y1 - rr - 1), (x1 - rr - 1, y1 - rr - 1)]:
+            cv2.circle(m, (cx_ - X0, cy_ - Y0), rr, 1.0, -1)
+        if fea > 0.5: m = cv2.GaussianBlur(m, (0, 0), fea / 2.0)
+        regs.append({"r": (X0, Y0, X1, Y1), "m": m[:, :, None], "segs": r["segs"]})
+    if not regs: raise RuntimeError("ما في مناطق للبلور")
+    tmp = dst + ".part.mp4"
+    enc = cfg.get("encoder") or "libx264"
+    venc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-pix_fmt", "yuv420p"] if enc == "libx264" else ["-c:v", "h264_videotoolbox", "-b:v", "40M", "-pix_fmt", "yuv420p"]
+    cmd = [ff, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "%dx%d" % (W, H), "-r", str(rate), "-i", "-",
+           "-i", src, "-map", "0:v:0", "-map", "1:a?", "-c:a", "copy", "-shortest"] + venc + ["-movflags", "+faststart", tmp]
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    seek(cap, 0)
+    n = info["frames"]; i = 0
+    try:
+        while True:
+            ok, fr = cap.read()
+            if not ok: break
+            t = i / fps
+            for g in regs:
+                if not any(a - 0.5 / fps <= t <= b + 0.5 / fps for a, b in g["segs"]): continue
+                X0, Y0, X1, Y1 = g["r"]; roi = fr[Y0:Y1, X0:X1].astype(np.float32)
+                # بلور قوي = منصغّر، منبلّر، منكبّر (نفس الشكل وأسرع ٢٥ مرة)
+                q = 4 if sigma >= 8 else 1
+                sm = cv2.resize(roi, None, fx=1.0 / q, fy=1.0 / q, interpolation=cv2.INTER_AREA) if q > 1 else roi
+                bl = cv2.GaussianBlur(sm, (0, 0), sigma / q, borderType=cv2.BORDER_REPLICATE)
+                if q > 1: bl = cv2.resize(bl, (roi.shape[1], roi.shape[0]), interpolation=cv2.INTER_LINEAR)
+                fr[Y0:Y1, X0:X1] = (roi + (bl - roi) * g["m"]).clip(0, 255).astype(np.uint8)
+            p.stdin.write(fr.tobytes()); i += 1
+            if i % 15 == 0: progress(min(0.99, i / float(max(1, n))))
+        p.stdin.close(); err = p.stderr.read().decode("utf-8", "ignore"); p.wait()
+    except BrokenPipeError:
+        err = p.stderr.read().decode("utf-8", "ignore"); p.wait()
+    if p.returncode != 0 or not os.path.isfile(tmp):
+        try: os.remove(tmp)
+        except OSError: pass
+        raise RuntimeError("ffmpeg: " + err.strip()[-300:])
+    os.replace(tmp, dst)
+    progress(1.0)
+    out({"ok": True, "out": dst, "frames": i})
 
 if __name__ == "__main__":
     try:
@@ -759,6 +1282,13 @@ if __name__ == "__main__":
         elif c == "track": cmd_track(sys.argv[2])
         elif c == "point": cmd_point(sys.argv[2])
         elif c == "plane": cmd_plane(sys.argv[2])
+        elif c == "samget": cmd_samget()
+        elif c == "blurscan": cmd_blurscan(sys.argv[2])
+        elif c == "textget": cmd_textget()
+        elif c == "blurrender": cmd_blurrender(sys.argv[2])
+        elif c == "sam2get": cmd_sam2get()
+        elif c == "sam2check": out({"ok": True, "ready": sam2_ready()})
+        elif c == "segment": cmd_segment(*sys.argv[2:7])
         elif c == "check": out({"ok": True, "cv": cv2.__version__, "csrt": bool(make_tracker())})
         else: out({"ok": False, "error": "أمر غير معروف: " + c})
     except Exception as e:

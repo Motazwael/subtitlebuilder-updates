@@ -3866,7 +3866,7 @@
                 f(t.message, "e")
             } finally {
                 c.busy = !1, ut();
-                if (window.__sbHit) { var hk = window.__sbHit; window.__sbHit = ""; telCount(hk); refAuto() }
+                if (window.__sbHit) { var hk = window.__sbHit; window.__sbHit = ""; telCount(hk); Promise.resolve(refAuto()).then(function() { try { window.__sbAutoBlur && window.__sbAutoBlur(hk, f) } catch (x) {} }) }
             }
         }
     }
@@ -8463,6 +8463,8 @@
         var bst = i("q-bstate"),
             q = c.quote;
         if (!q || !q.lines || !q.lines.length) return bst.textContent = "حلّل السكربت أولاً.", void f("حلّل سكربت الاقتباس أولاً (الخطوة ١).", "w");
+        // اللي عدّله المحرر بخانات «راجع البيانات» هو اللي بينزل (مش اللي انقرأ من السكربت)
+        [["q-title", "title"], ["q-source", "source"], ["q-location", "location"], ["q-gname", "guestName"], ["q-gtitle", "guestTitle"]].forEach(function(z) { var el = i(z[0]); el && (q[z[1]] = String(el.value || "").trim()) });
         var vfile = (i("q-vfile").value || "").trim();
         if (!vfile && sbQuoteVideoUrl(q)) {
             bst.textContent = "أستنّى تنزيل الفيديو…";
@@ -10188,7 +10190,7 @@
 // ملفات جديدة زي js/net.js (نفس مشكلة سكربت الفوتوشوب، شوف thumbEnsure). فهون main.js بينزّل ملفات «شبكات»
 // بنفسه إذا ناقصة أو أقدم من المطلوب (SB_NET_V)، وبعدين بيشغّلها.
 ! function() {
-    var NEED = 4, FILES = ["js/net.js", "jsx/net.jsx", "js/sbtrack.py"];
+    var NEED = 7, FILES = ["js/net.js", "jsx/net.jsx", "js/sbtrack.py"];
     function run(text) {
         var s = document.createElement("script");
         text ? s.textContent = text : s.src = "js/net.js";

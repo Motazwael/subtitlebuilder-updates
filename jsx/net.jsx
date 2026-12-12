@@ -231,6 +231,200 @@ function sbn_cornerPin(spec) {
     return _snJson({ ok: n2 > 0, keys: n2, errors: errs, error: n2 ? '' : errs.join(' | ') });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
+// ================================================================ بلور تلقائي
+// spec: { ref, seqId, regions:[{box:[x,y,w,h] (0-1 من صورة الفيديو), segs:[[mediaA, mediaB],...]}], amount, feather, round }
+// لكل منطقة: نسخة من الكليب على تراك فاضي فوقه ← Gaussian Blur ثم Rounded Crop (حواف ناعمة). بدون صوت.
+var SB_BLUR_NAME = '\u0628\u0644\u0648\u0631 SB';
+function _sbBlurEffect(qi, names) {
+  for (var i = 0; i < names.length; i++) {
+    var e = null; try { e = qe.project.getVideoEffectByName(names[i]); } catch (x) {}
+    if (e) { var r = false; try { r = qi.addVideoEffect(e); } catch (x2) {} if (r !== false) return names[i]; }
+  }
+  return null;
+}
+function _sbComp(ti, re) { for (var i = ti.components.numItems - 1; i >= 0; i--) if (re.test(String(ti.components[i].displayName))) return ti.components[i]; return null; }
+function _sbProp(c, re, nth) { var k = 0; for (var i = 0; i < c.properties.numItems; i++) if (re.test(String(c.properties[i].displayName))) { if (k === (nth || 0)) return c.properties[i]; k++; } return null; }
+function sbn_blur(spec) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _snJson({ ok: false, error: '\u0645\u0627 \u0641\u064a \u0633\u064a\u0643\u0648\u0646\u0633 \u0645\u0641\u062a\u0648\u062d.' });
+    if (spec.seqId && String(seq.sequenceID) !== spec.seqId) return _snJson({ ok: false, error: '\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633 \u0627\u0644\u0645\u0641\u062a\u0648\u062d \u0645\u0634 \u0646\u0641\u0633 \u0627\u0644\u0644\u064a \u062d\u062f\u062f\u062a \u0645\u0646\u0647 \u0627\u0644\u0643\u0644\u064a\u0628.' });
+    var ti = _snFind(seq, spec.ref);
+    if (!ti) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a \u0627\u0644\u0643\u0644\u064a\u0628 \u2014 \u062d\u062f\u062f\u0647 \u0645\u0646 \u062c\u062f\u064a\u062f.' });
+    var pi = ti.projectItem; if (!pi) return _snJson({ ok: false, error: 'no project item' });
+    app.enableQE();
+    var src = spec.ref.track, made = 0, warn = [], added = 0;
+    var cs = ti.start.seconds, ci = ti.inPoint.seconds, co = ti.outPoint.seconds;
+    var mo0 = _snMotion(ti), keyed = false; try { keyed = !!_snParam(mo0, ['Position'], 0).isTimeVarying(); } catch (ek) {}
+
+    var amount = Number(spec.amount) || 60, feather = Number(spec.feather); if (!(feather >= 0)) feather = 25;
+    var round = Number(spec.round); if (!(round >= 0)) round = 15;
+    for (var r = 0; r < spec.regions.length; r++) {
+      var R = spec.regions[r], b = R.box;
+      for (var g = 0; g < R.segs.length; g++) {
+        var ma = Math.max(ci, Number(R.segs[g][0])), mb = Math.min(co, Number(R.segs[g][1]));
+        if (mb - ma < 0.04) continue;
+        var sa = cs + (ma - ci), sb = cs + (mb - ci);
+        // تراك فاضي فوق الكليب بهالوقت
+        var tk = -1;
+        for (var t = src + 1; t < seq.videoTracks.numTracks; t++) {
+          var tr = seq.videoTracks[t], busy = false;
+          try { if (tr.isLocked && tr.isLocked()) continue; } catch (el) {}
+          for (var j = 0; j < tr.clips.numItems; j++) { var c = tr.clips[j]; if (c.end.seconds > sa + 0.001 && c.start.seconds < sb - 0.001) { busy = true; break; } }
+          if (!busy) { tk = t; break; }
+        }
+        if (tk < 0) {
+          try { qe.project.getActiveSequence().addTracks(1, seq.videoTracks.numTracks, 0); added++; } catch (ea) {}
+          if (seq.videoTracks.numTracks - 1 > src) tk = seq.videoTracks.numTracks - 1;
+        }
+        if (tk < 0) { warn.push('notrack'); continue; }
+        // لقطة الصوت قبل (overwriteClip بيحط الصوت كمان — منشيله)
+        var aBefore = {};
+        for (var at = 0; at < seq.audioTracks.numTracks; at++) for (var aj = 0; aj < seq.audioTracks[at].clips.numItems; aj++) { var ac = seq.audioTracks[at].clips[aj]; aBefore[at + ':' + ac.start.ticks + ':' + ac.end.ticks] = 1; }
+        seq.videoTracks[tk].overwriteClip(pi, sa);
+        var nc = null, vt = seq.videoTracks[tk];
+        for (j = 0; j < vt.clips.numItems; j++) if (Math.abs(vt.clips[j].start.seconds - sa) < 0.02) { nc = vt.clips[j]; break; }
+        for (at = 0; at < seq.audioTracks.numTracks; at++) for (aj = seq.audioTracks[at].clips.numItems - 1; aj >= 0; aj--) { ac = seq.audioTracks[at].clips[aj]; if (!aBefore[at + ':' + ac.start.ticks + ':' + ac.end.ticks]) { try { ac.remove(false, false); } catch (er) {} } }
+        if (!nc) { warn.push('noclip'); continue; }
+        var tin = new Time(); tin.seconds = ma; nc.inPoint = tin;
+        var tend = new Time(); tend.seconds = sb; nc.end = tend;
+        try { nc.name = SB_BLUR_NAME; } catch (en) {}
+        // نفس Motion تبع الأصل
+        var mo1 = _snMotion(nc);
+        if (mo0 && mo1) for (var pp = 0; pp < mo0.properties.numItems && pp < mo1.properties.numItems; pp++) {
+          var P0 = mo0.properties[pp], P1 = mo1.properties[pp], dn = String(P0.displayName); if (/Crop/i.test(dn)) continue;
+          var tv = false; try { tv = !!P0.isTimeVarying(); } catch (et) {}
+          if (tv) {
+            // كيفريمات (مثلاً تتبّع وجه الضيف بالاقتباس): وقتها وقت المصدر، فبتنسخ متل ما هي
+            try {
+              var ks = P0.getKeys(); P1.setTimeVarying(true);
+              for (var kk = 0; ks && kk < ks.length; kk++) { var kt = ks[kk]; P1.addKey(kt); P1.setValueAtKey(kt, P0.getValueAtKey(kt), true); }
+            } catch (ek2) { try { P1.setValue(P0.getValueAtTime(tin), true); } catch (ek3) {} }
+          } else { try { P1.setValue(P0.getValue(), true); } catch (ec) {} }
+        }
+        // المؤثرات: QE بيضيف الجديد فوق — فمنضيف القص أول وبعدين البلور (بيصير البلور أول، والقص الناعم بعده)
+        var qt = qe.project.getActiveSequence().getVideoTrackAt(tk), qi = null;
+        for (j = 0; j < qt.numItems; j++) { var it = qt.getItemAt(j); if (it && String(it.type) !== 'Empty' && Math.abs(Number(it.start.secs) - sa) < 0.02) { qi = it; break; } }
+        if (!qi) { warn.push('noqe'); continue; }
+        // الترتيب هاد (البلور أول بالإضافة) هو اللي بيطلع فيه البلور محصور جوّا الصندوق — مقاس على الرندر
+        var blurName = _sbBlurEffect(qi, ['Gaussian Blur', 'Gaussian Blur (Legacy)', 'Fast Blur']);
+        var cropName = _sbBlurEffect(qi, ['Rounded Crop', 'Crop (Legacy)', 'Crop']);
+        var L = b[0] * 100, T = b[1] * 100, Rr = (1 - b[0] - b[2]) * 100, B = (1 - b[1] - b[3]) * 100;
+        var cc = cropName ? _sbComp(nc, /Rounded Crop|^Crop/) : null;
+        if (cc && cropName === 'Rounded Crop') {
+          // Rounded Crop: الأطراف بتحدد حجم الصندوق بالنص، والـ Offset بيحركه (بوحدات الصورة 0-1) — مجرّب
+          var hw = (1 - b[2]) * 50, hh = (1 - b[3]) * 50;
+          try { _sbProp(cc, /^Left$/).setValue(hw, true); _sbProp(cc, /^Right$/).setValue(hw, true); _sbProp(cc, /^Top$/).setValue(hh, true); _sbProp(cc, /^Bottom$/).setValue(hh, true);
+                _sbProp(cc, /^Offset$/).setValue([b[0] + b[2] / 2 - 0.5, b[1] + b[3] / 2 - 0.5], true); } catch (e1) { warn.push('crop:' + e1); }
+          // النعومة بتاكل من الصندوق (~٥ بكسل لكل درجة): صندوق رفيع (سطر ترجمة) لازم نعومة أقل وإلا بيصير شفاف بالنص وبتبين الكتابة
+          var msz = _snMediaSize(pi), minPx = Math.min(b[2] * (msz[0] || 1920), b[3] * (msz[1] || 1080));
+          var fe2 = Math.max(0, Math.min(feather, minPx * 0.12 / 5));
+          var pf = _sbProp(cc, /Feather/); if (pf) try { pf.setValue(fe2, true); } catch (e2) {}
+          var pr = _sbProp(cc, /^Roundness$/); if (pr) try { pr.setValue(Math.min(round, fe2 + 4), true); } catch (e3) {}
+        } else if (cc) {
+          var pL = _sbProp(cc, /^Left$/), pR = _sbProp(cc, /^Right$/), pT = _sbProp(cc, /^Top$/), pB = _sbProp(cc, /^Bottom$/);
+          try { pL.setValue(L, true); pR.setValue(Rr, true); pT.setValue(T, true); pB.setValue(B, true); } catch (e1) { warn.push('crop:' + e1); }
+          var pf = _sbProp(cc, /Feather/); if (pf) try { pf.setValue(feather, true); } catch (e2) {}
+          var pr = _sbProp(cc, /^Roundness$/); if (pr) try { pr.setValue(round, true); } catch (e3) {}
+        } else {
+          // بدون قص كمؤثر: قص Motion (حواف حادة)
+          try { _snParam(mo1, ['Crop Left'], 12).setValue(L, true); _snParam(mo1, ['Crop Top'], 13).setValue(T, true); _snParam(mo1, ['Crop Right'], 14).setValue(Rr, true); _snParam(mo1, ['Crop Bottom'], 15).setValue(B, true); warn.push('hardcrop'); } catch (e4) { warn.push('nocrop'); }
+        }
+        var bc = blurName ? _sbComp(nc, /Blur/) : null;
+        if (bc) {
+          var pa = _sbProp(bc, /^(Amount|Blurriness)$/); if (pa) try { pa.setValue(amount, true); } catch (e5) {}
+          var pe = _sbProp(bc, /Edge Behavior|Repeat Edge/); if (pe) try { pe.setValue(1, true); } catch (e6) {}
+        } else warn.push('noblur');
+        made++;
+      }
+    }
+    return _snJson({ ok: made > 0, made: made, tracksAdded: added, warn: warn, error: made ? '' : ('\u0645\u0627 \u0627\u0646\u0639\u0645\u0644 \u0628\u0644\u0648\u0631: ' + warn.join(',')) });
+  } catch (e) { return _snJson({ ok: false, error: String(e) + ' line ' + e.line }); }
+}
+// كل كليبات الفيديو على تراك (1 = V1) بالسيكونس المفتوح — للبلور التلقائي بعد بناء الخام/الاقتباس
+function sbn_blurTargets(spec) {
+  try {
+    var seq = app.project.activeSequence; if (!seq) return _snJson({ ok: false, error: 'no seq' });
+    var t = Math.max(1, Number(spec && spec.track) || 1) - 1, out = [], zero = _snZero(seq);
+    if (t >= seq.videoTracks.numTracks) return _snJson({ ok: true, clips: [] });
+    var tr = seq.videoTracks[t];
+    for (var c = 0; c < tr.clips.numItems; c++) {
+      var ti = tr.clips[c], it = ti.projectItem, path = '';
+      if (!it || String(ti.name) === SB_BLUR_NAME) continue;
+      try { path = String(it.getMediaPath() || ''); } catch (ep) {}
+      if (!/\.(mp4|mov|m4v|mkv|webm|mxf|avi|mts|m2ts|ts)$/i.test(path)) continue;
+      var speed = 1; try { speed = Number(ti.getSpeed()); } catch (es) {}
+      var rev = false; try { rev = !!ti.isSpeedReversed(); } catch (er) {}
+      if (Math.abs(speed - 1) > 0.001 || rev) continue;
+      var sz = _snMediaSize(it), mo = _snMotion(ti), pos = null, scl = null;
+      if (mo) { try { var pv = _snParam(mo, ['Position'], 0).getValue(); pos = [Number(pv[0]), Number(pv[1])]; } catch (e1) {} try { scl = Number(_snParam(mo, ['Scale'], 1).getValue()); } catch (e2) {} }
+      var nid = ''; try { nid = String(ti.nodeId); } catch (en) {}
+      out.push({ name: String(ti.name), path: path, track: t, nodeId: nid, startAbs: ti.start.seconds, start: ti.start.seconds - zero, end: ti.end.seconds - zero,
+        inPoint: ti.inPoint.seconds, outPoint: ti.outPoint.seconds, mediaW: sz[0], mediaH: sz[1], seqW: Number(seq.frameSizeHorizontal) || 0, seqH: Number(seq.frameSizeVertical) || 0, pos: pos, scale: scl });
+    }
+    return _snJson({ ok: true, clips: out, seqId: String(seq.sequenceID) });
+  } catch (e) { return _snJson({ ok: false, error: String(e) }); }
+}
+// ===== البلور جوّا الفيديو: منبدّل ملف الكليب (changeMediaPath) — القص والكيفريمات والمؤثرات بيضلوا متل ما هم
+function _sbItemUses(pi) {
+  // وين مستعمل هالملف: بأي سيكونسات
+  var seqs = [], id = ''; try { id = String(pi.nodeId); } catch (e) {}
+  for (var i = 0; i < app.project.sequences.numSequences; i++) {
+    var sq = app.project.sequences[i], hit = false;
+    for (var t = 0; t < sq.videoTracks.numTracks && !hit; t++) { var tr = sq.videoTracks[t]; for (var j = 0; j < tr.clips.numItems; j++) { var c = tr.clips[j]; try { if (c.projectItem && String(c.projectItem.nodeId) === id) { hit = true; break; } } catch (e2) {} } }
+    if (hit) seqs.push(String(sq.sequenceID));
+  }
+  return seqs;
+}
+// spec: { from: مسار الملف الحالي, to: الملف المبلّر, seqId }
+function sbn_blurSwap(spec) {
+  try {
+    var seq = app.project.activeSequence; if (!seq) return _snJson({ ok: false, error: 'no seq' });
+    if (spec.seqId && String(seq.sequenceID) !== spec.seqId) return _snJson({ ok: false, error: '\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633 \u0627\u0644\u0645\u0641\u062a\u0648\u062d \u062a\u063a\u064a\u0651\u0631.' });
+    var items = [], ids = {}, clips = 0;
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) { var tr = seq.videoTracks[t]; for (var j = 0; j < tr.clips.numItems; j++) { var c = tr.clips[j], pi = c.projectItem, mp = ''; if (!pi) continue; try { mp = String(pi.getMediaPath()); } catch (e) {} if (mp !== spec.from) continue; clips++; var id = String(pi.nodeId); if (!ids[id]) { ids[id] = 1; items.push(pi); } } }
+    if (!items.length) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a \u0627\u0644\u0643\u0644\u064a\u0628 \u0628\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633.' });
+    var done = 0, shared = [];
+    for (var k = 0; k < items.length; k++) {
+      var uses = _sbItemUses(items[k]);
+      if (uses.length > 1 && !spec.force) { shared.push(String(items[k].name)); continue; }
+      var r = false; try { r = items[k].changeMediaPath(spec.to, true); } catch (ec) {}
+      if (r) done++;
+    }
+    return _snJson({ ok: done > 0, items: done, clips: clips, shared: shared, error: done ? '' : (shared.length ? 'shared' : 'changeMediaPath failed') });
+  } catch (e) { return _snJson({ ok: false, error: String(e) }); }
+}
+// spec: { map: {مبلّر: أصلي} } — برجّع الأصلي لكل كليب بالسيكونس المفتوح، وبشيل طبقات «بلور SB» القديمة
+function sbn_blurRestore(spec) {
+  try {
+    var seq = app.project.activeSequence; if (!seq) return _snJson({ ok: false, error: 'no seq' });
+    var map = spec.map || {}, ids = {}, back = 0, layers = 0;
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+      var tr = seq.videoTracks[t];
+      for (var j = tr.clips.numItems - 1; j >= 0; j--) {
+        var c = tr.clips[j];
+        if (String(c.name) === SB_BLUR_NAME) { try { c.remove(false, false); layers++; } catch (er) {} continue; }
+        var pi = c.projectItem, mp = ''; if (!pi) continue; try { mp = String(pi.getMediaPath()); } catch (e) {}
+        var orig = map[mp]; if (!orig || ids[String(pi.nodeId)]) continue;
+        ids[String(pi.nodeId)] = 1;
+        try { if (pi.changeMediaPath(orig, true)) back++; } catch (ec) {}
+      }
+    }
+    return _snJson({ ok: true, restored: back, layers: layers });
+  } catch (e) { return _snJson({ ok: false, error: String(e) }); }
+}
+// شيل البلور اللي عملناه فوق كليب (حسب الاسم والوقت)
+function sbn_unblur(spec) {
+  try {
+    var seq = app.project.activeSequence, ti = _snFind(seq, spec.ref), n = 0;
+    if (!ti) return _snJson({ ok: false, error: 'no clip' });
+    for (var t = spec.ref.track + 1; t < seq.videoTracks.numTracks; t++) {
+      var tr = seq.videoTracks[t];
+      for (var j = tr.clips.numItems - 1; j >= 0; j--) { var c = tr.clips[j]; if (String(c.name) === SB_BLUR_NAME && c.start.seconds >= ti.start.seconds - 0.01 && c.end.seconds <= ti.end.seconds + 0.01) { c.remove(false, false); n++; } }
+    }
+    return _snJson({ ok: true, removed: n });
+  } catch (e) { return _snJson({ ok: false, error: String(e) }); }
+}
 function sbn_reset(spec) {
   try {
     var seq = app.project.activeSequence;

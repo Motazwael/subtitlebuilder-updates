@@ -1,6 +1,6 @@
 // تبويب «شبكات» — تتبع المذيع وإبقاؤه بنص الكادر (ريل 9:16 من فيديو FHD مثلاً).
 // بينزل مع التحديث التلقائي، والتبويب ظاهر للكل.
-// SB_NET_V=4 (لما يتغير هالرقم وعدّاد NEED بآخر main.js، main.js بيعيد تنزيل ملفات شبكات بنفسه)
+// SB_NET_V=7 (لما يتغير هالرقم وعدّاد NEED بآخر main.js، main.js بيعيد تنزيل ملفات شبكات بنفسه)
 (function () {
     "use strict";
     if (window.__sbNet) return;
@@ -858,21 +858,80 @@
         if (!im) { cx.fillStyle = "#000"; cx.fillRect(0, 0, cv.width, cv.height); cx.fillStyle = "#777"; cx.font = "15px sans-serif"; cx.textAlign = "center"; cx.fillText("حدد كليب الفيديو واضغط «①»", cv.width / 2, cv.height / 2); return; }
         cv.width = im.naturalWidth; cv.height = im.naturalHeight; cx.drawImage(im, 0, 0);
         var W = cv.width, H = cv.height, lw = Math.max(2, W / 300);
+        ptShade(cx, W, H, lw);
         if (PT.data && PT.foot && PT.data.frames[0] && PT.data.frames[0].x != null) {
             var fr = PT.data.frames, sx = W / PT.data.w, sy = H / PT.data.h;
             cx.lineWidth = lw; cx.strokeStyle = "rgba(61,214,140,.9)"; cx.beginPath();
             fr.forEach(function (f, i) { i ? cx.lineTo(f.x * sx, f.y * sy) : cx.moveTo(f.x * sx, f.y * sy); }); cx.stroke();
             cx.fillStyle = "#ff6b6b"; fr.forEach(function (f) { f.st === "lost" && cx.fillRect(f.x * sx - lw, f.y * sy - lw, 2 * lw, 2 * lw); });
         }
+        if (PT.poly && !ptDrag) {
+            cx.beginPath(); PT.poly.forEach(function (q, i) { i ? cx.lineTo(q[0] * W, q[1] * H) : cx.moveTo(q[0] * W, q[1] * H); }); cx.closePath();
+            cx.fillStyle = "rgba(255,120,30,.45)"; cx.fill(); cx.strokeStyle = "#ffb070"; cx.lineWidth = lw; cx.stroke();
+            ptPin(cx, W, H, lw);
+            return;
+        }
         var b = ptDrag ? ptDrag.box : PT.box;
         if (b) {
             cx.strokeStyle = "#3dd68c"; cx.lineWidth = lw; cx.strokeRect(b[0] * W, b[1] * H, b[2] * W, b[3] * H);
             var mx = (b[0] + b[2] / 2) * W, my = (b[1] + b[3] / 2) * H;
             cx.beginPath(); cx.moveTo(mx - 4 * lw, my); cx.lineTo(mx + 4 * lw, my); cx.moveTo(mx, my - 4 * lw); cx.lineTo(mx, my + 4 * lw); cx.stroke();
+            ptPin(cx, W, H, lw);
         }
     }
     var ptDrag = null;
-    function ptPt(e) { var r = $("pt-cv").getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; }
+    // نقطة العنصر (نسبة من صورة الفيديو): نص الشي، أو الدبوس اللي اختاره المستخدم
+    function ptAnchor() {
+        if (PT.place === "spot" && PT.spot) return PT.spot;
+        if (PT.place !== "keep" && PT.box) return [PT.box[0] + PT.box[2] / 2, PT.box[1] + PT.box[3] / 2];
+        return null;
+    }
+    // الجزء من الفيديو اللي باين فعلاً بالسيكونس (نسبة من صورة الفيديو) — الباقي برّا الكادر
+    function ptView() {
+        var f = PT.foot; if (!f || !f.mediaW || !f.mediaH || !f.seqW || !f.seqH || !f.pos) return null;
+        var P = f.pos; if (!(Math.abs(P[0]) > 2 || Math.abs(P[1]) > 2)) P = [P[0] * f.seqW, P[1] * f.seqH];
+        var ks = (Number(f.scale) || 100) / 100, x0 = P[0] - ks * f.mediaW / 2, y0 = P[1] - ks * f.mediaH / 2;
+        return [(-x0) / (ks * f.mediaW), (-y0) / (ks * f.mediaH), (f.seqW - x0) / (ks * f.mediaW), (f.seqH - y0) / (ks * f.mediaH)];
+    }
+    function ptVisible(a) { var v = ptView(); return !v || !a || (a[0] >= v[0] && a[0] <= v[2] && a[1] >= v[1] && a[1] <= v[3]); }
+    function ptShade(cx, W, H, lw) {
+        var v = ptView(); if (!v) return;
+        var x0 = Math.max(0, v[0]) * W, y0 = Math.max(0, v[1]) * H, x1 = Math.min(1, v[2]) * W, y1 = Math.min(1, v[3]) * H;
+        if (x0 <= 0 && y0 <= 0 && x1 >= W && y1 >= H) return;
+        cx.fillStyle = "rgba(0,0,0,.6)";
+        cx.fillRect(0, 0, W, y0); cx.fillRect(0, y1, W, H - y1); cx.fillRect(0, y0, x0, y1 - y0); cx.fillRect(x1, y0, W - x1, y1 - y0);
+        cx.setLineDash([6 * lw, 4 * lw]); cx.strokeStyle = "rgba(255,255,255,.85)"; cx.lineWidth = lw; cx.strokeRect(x0, y0, x1 - x0, y1 - y0); cx.setLineDash([]);
+        cx.fillStyle = "#fff"; cx.font = Math.round(13 * lw / 2) + "px sans-serif"; cx.textAlign = "left"; cx.fillText("اللي باين بالسيكونس", x0 + 4 * lw, y0 + 9 * lw);
+    }
+    function ptPin(cx, W, H, lw) {
+        var a = ptAnchor(); if (!a) return;
+        var x = a[0] * W, y = a[1] * H, r = 7 * lw;
+        cx.fillStyle = "#ff3b5c"; cx.strokeStyle = "#fff"; cx.lineWidth = lw;
+        cx.beginPath(); cx.arc(x, y - 2.2 * r, r, Math.PI * 0.82, Math.PI * 2.18); cx.lineTo(x, y); cx.closePath(); cx.fill(); cx.stroke();
+        cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(x, y - 2.2 * r, r * 0.38, 0, 7); cx.fill();
+    }
+    // يحط العنصر (Position) فوق نقطة الفيديو المختارة بفريم البداية — قبل حساب التتبع
+    async function ptPlaceElem() {
+        var a = ptAnchor(), e = PT.elem, f = PT.foot;
+        if (!a || !e || !f) return true;
+        var W = e.seqW || f.seqW, H = e.seqH || f.seqH, mw = f.mediaW || (PT.data && PT.data.w), mh = f.mediaH || (PT.data && PT.data.h);
+        if (!mw || !mh) return true;
+        var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, times: [PT.t] });
+        var P = fp && fp.ok && fp.pos && fp.pos[0] ? fp.pos[0] : f.pos;
+        if (!P) return true;
+        if (!(Math.abs(P[0]) > 2 || Math.abs(P[1]) > 2)) P = [P[0] * W, P[1] * H];
+        var ks = (Number(f.scale) || 100) / 100;
+        var x = P[0] + ks * (a[0] * mw - mw / 2), y = P[1] + ks * (a[1] * mh - mh / 2);
+        var pix = Math.abs(e.pos[0]) > 2 || Math.abs(e.pos[1]) > 2;
+        e.pos = pix ? [x, y] : [x / W, y / H];
+        return true;
+    }
+    function ptPt(e) {
+        // الكانفاس object-fit:contain — الصورة ممكن يكون حواليها أسود؛ منحسب على الصورة نفسها
+        var cv = $("pt-cv"), r = cv.getBoundingClientRect(), iw = cv.width, ih = cv.height;
+        var k = Math.min(r.width / iw, r.height / ih), dw = iw * k, dh = ih * k, ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
+        return [Math.min(1, Math.max(0, (e.clientX - ox) / dw)), Math.min(1, Math.max(0, (e.clientY - oy) / dh))];
+    }
     async function ptFoot() {
         ptMsg("جارِ قراءة كليب الفيديو…");
         var c = await jsx("sbn_clipInfo");
@@ -883,13 +942,38 @@
         if (!c.mediaW || !c.mediaH) { try { var inf = await py(["info", c.path]); c.mediaW = inf.w; c.mediaH = inf.h; } catch (e) {} }
         var t = c.inPoint + (c.playhead - c.start);
         if (!(c.playhead >= c.start && c.playhead < c.end)) { t = c.inPoint; ptMsg("رأس التشغيل مش فوق الكليب — أخدت أول فريم. حط رأس التشغيل على الفريم اللي حطيت فيه العنصر وأعد «①».", "w"); }
-        PT.foot = c; PT.t = t; PT.box = null; PT.data = null;
+        PT.foot = c; PT.t = t; PT.box = null; PT.data = null; PT.mask = null; PT.poly = null; PT.spot = null; PT.pick = false;
         $("pt-footn").textContent = c.name + " — " + (c.mediaW || "?") + "×" + (c.mediaH || "?");
         var f = path.join(tmpDir(), "pt_" + Date.now() + ".jpg");
         try { await py(["frame", c.path, String(t), f, "960"]); PT.img = await loadImg(f); }
         catch (e) { return ptMsg("تعذّر جلب الفريم: " + e.message, "e"); }
         ptDraw();
-        /مش فوق/.test($("pt-msg").textContent) || ptMsg("ارسم مربع حوالين الشي اللي بدك تتبعه (اسحب بالماوس).");
+        /مش فوق/.test($("pt-msg").textContent) || ptMsg("👆 اكبس على الشي اللي بدك تلزق عليه (المبنى، الراس…) — بيتحدد لحاله. (أو اسحب مربع يدوي)");
+    }
+    // كبسة على الصورة ← MobileSAM بيحدد الشي كله (ينزل النموذج أول مرة ~40 ميغا)
+    var segBusy = false;
+    async function ptSeg(pt) {
+        if (!PT.foot || !PT.img || segBusy) return;
+        segBusy = true;
+        try {
+            var out = path.join(tmpDir(), "pt_mask_" + Date.now() + ".png"), r;
+            ptMsg("🔍 جارِ تحديد الشي…");
+            try { r = await py(["segment", PT.foot.path, String(PT.t), String(pt[0]), String(pt[1]), out]); }
+            catch (e) {
+                if (!/مش منزّل/.test(e.message)) throw e;
+                ptMsg("⬇️ أول مرة: جارِ تنزيل نموذج تحديد العناصر (~40 ميغا، مرة وحدة بس)…");
+                $("pt-bar").hidden = false; $("pt-fill").style.width = "0";
+                try { await py(["samget"], function (p) { $("pt-fill").style.width = Math.round(p * 100) + "%"; }); }
+                catch (e2) { throw new Error("تعذّر تنزيل النموذج: " + e2.message + " — بتقدر ترسم مربع يدوي بالسحب."); }
+                finally { $("pt-bar").hidden = true; }
+                ptMsg("🔍 جارِ تحديد الشي…");
+                r = await py(["segment", PT.foot.path, String(PT.t), String(pt[0]), String(pt[1]), out]);
+            }
+            PT.box = r.box; PT.mask = r.mask; PT.poly = r.poly; PT.data = null;
+            ptDraw();
+            if (PT.place === "spot") { PT.spot = null; PT.pick = true; return ptMsg("✓ تحدد الشي (البرتقالي). هلق 📍 اكبس على المكان اللي بدك العنصر يكون فيه.", "ok"); }
+            ptMsg("✓ تحدد (البرتقالي). إذا مش هو، اكبس بمكان تاني. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "هلق حدد العنصر بالتايملاين واضغط «②»."), "ok");
+        } finally { segBusy = false; }
     }
     async function ptElem() {
         var e = await jsx("sbn_clipInfo", { any: true });
@@ -912,11 +996,12 @@
         if (!PT.elem) return ptMsg("حدد العنصر واضغط «②».", "w");
         var rg = ptRange();
         if (!rg) return ptMsg("العنصر مش فوق كليب الفيديو بالتايملاين (ما في وقت مشترك بينهم).", "e");
+        if (PT.place !== "keep" && !ptVisible(ptAnchor())) return ptMsg("⚠️ المكان اللي اخترته برّا الكادر بالسيكونس (المنطقة الغامقة بالصورة) — العنصر ما رح يبيّن. اختار شي جوّا المربع المنقّط.", "e");
         var f = PT.foot, t0 = f.inPoint + (rg[0] - f.start), t1 = f.inPoint + (rg[1] - f.start);
         t0 = Math.min(t0, PT.t); t1 = Math.max(t1, PT.t);
         var out = path.join(tmpDir(), "pt_" + Date.now() + ".json"), cfgF = path.join(tmpDir(), "pt_cfg.json");
         var plane = !!($("pt-3d") && $("pt-3d").checked);
-        fs.writeFileSync(cfgF, JSON.stringify({ video: f.path, t0: t0, t1: t1, tInit: PT.t, box: PT.box, analysis: plane ? 1280 : 1920, out: out }), "utf8");
+        fs.writeFileSync(cfgF, JSON.stringify({ video: f.path, t0: t0, t1: t1, tInit: PT.t, box: PT.box, mask: PT.mask || null, analysis: plane ? 1280 : 1920, out: out }), "utf8");
         $("pt-bar").hidden = false; $("pt-fill").style.width = "0"; $("pt-go").disabled = true; $("pt-cancel").hidden = false;
         ptMsg("جارِ التتبع (" + fmt(t1 - t0) + ")…");
         var tm = Date.now();
@@ -948,6 +1033,7 @@
     async function ptApply(head) {
         var d = PT.data, f = PT.foot, e = PT.elem, rg = ptRange();
         if (!d || !rg) return;
+        await ptPlaceElem();
         if (d.frames[0] && d.frames[0].H) return ptApplyPlane(head);
         var fr = d.frames, ts = fr.map(function (x) { return x.t; }), xs = [], ys = [];
         // الفريمات الضايعة: خط مستقيم بين آخر مكان صح وأول مكان صح بعده
@@ -1041,7 +1127,9 @@
         var r = await jsx("sbn_cornerPin", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, keys: keys, pos: e.pos });
         if (!r || !r.ok) return ptMsg("فشل وضع الـ Corner Pin: " + (r && r.error || ""), "e");
         $("pt-redo").disabled = false; PT.planeApplied = true;
-        ptMsg("✓ " + (head ? head + " — " : "") + "العنصر صار لازق عالسطح ويلف ويميل معه (" + r.keys + " كيفريم Corner Pin). شغّل وشوف.", "ok");
+        ptMsg("✓ " + (head ? head + " — " : "") + (d.persp === false
+            ? "اللقطة ما فيها ميلان منظور، فالعنصر بيمشي مع الشي (إزاحة + دوران + تكبير) بدون تشويه"
+            : "العنصر صار لازق عالسطح ويلف ويميل معه") + " (" + r.keys + " كيفريم). شغّل وشوف.", "ok");
     }
     async function ptReset() {
         var e = PT.elem; if (!e) return;
@@ -1058,17 +1146,37 @@
         box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
         box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:560px;max-height:94vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
             '<h2 style="margin:0 0 6px;font-size:17px;color:#7cc4ff">🎯 تراك عنصر</h2>' +
-            '<div style="font-size:12px;opacity:.85;line-height:1.7;margin-bottom:8px">١. حط العنصر (كلمة، أيقونة، صورة…) على تراك فوق الفيديو، بالمكان اللي بدك ياه جنب الشي، وخلي رأس التشغيل على هالفريم.<br>٢. حدد كليب الفيديو واضغط «①»، وارسم مربع حوالين الشي (سيارة، وجه، لافتة…).<br>٣. حدد العنصر واضغط «②»، وبعدين «🎯 تتبّع وطبّق».</div>' +
+            '<div style="display:flex;gap:6px;margin-bottom:8px"><button id="pt-m2" type="button" class="pill" style="flex:1;padding:8px 6px;line-height:1.4">🎯 يمشي مع شي<br><span style="font-size:11px;opacity:.75">راس، شخص، سيارة</span></button><button id="pt-m3" type="button" class="pill" style="flex:1;padding:8px 6px;line-height:1.4">📐 يلزق على سطح 3D<br><span style="font-size:11px;opacity:.75">مبنى، أرض، لافتة — بيلف ويميل مع الكاميرا</span></button></div><input type="checkbox" id="pt-3d" hidden>' +
+            '<div id="pt-how" style="font-size:12px;opacity:.85;line-height:1.7;margin-bottom:8px"></div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center"><button id="pt-foot" class="pill">① كليب الفيديو</button><span id="pt-footn" class="muted" style="font-size:12px"></span></div>' +
-            '<canvas id="pt-cv" width="640" height="360" style="display:block;width:100%;background:#000;border:1px solid #333;border-radius:6px;cursor:crosshair"></canvas>' +
+            '<canvas id="pt-cv" width="640" height="360" style="display:block;width:100%;max-height:42vh;object-fit:contain;background:#000;border:1px solid #333;border-radius:6px;cursor:crosshair"></canvas>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center;font-size:12px">📍 وين ينحط العنصر: <button id="pt-pl-obj" type="button" class="pill" style="padding:3px 10px">بنص الشي</button><button id="pt-pl-spot" type="button" class="pill" style="padding:3px 10px">بمكان بختاره</button><button id="pt-pl-keep" type="button" class="pill" style="padding:3px 10px">مكانه بالبريمير</button></div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center"><button id="pt-elem" class="pill">② العنصر اللي بيمشي</button><span id="pt-elemn" class="muted" style="font-size:12px"></span></div>' +
-            '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:6px;cursor:pointer" title="للمباني والأرض واللافتات: العنصر بيلزق عالسطح وبيلف ويميل معه لما الكاميرا تلف (متل Mocha/Corner Pin بالأفتر). ارسم المربع على السطح نفسه."><input type="checkbox" id="pt-3d"> 📐 تثبيت على سطح — منظور 3D (مبنى، أرض، لافتة)</label>' +
             '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:6px" title="أعلى = أنعم (بيشيل الرجفة) بس بيتأخر شوي عن الحركات السريعة">النعومة <input id="pt-sm" type="range" min="0" max="6" step="0.5" style="flex:1;direction:ltr"><span id="pt-smv" style="min-width:24px"></span></label>' +
             '<div id="pt-bar" class="pbar" hidden><div id="pt-fill" class="pbar-fill"></div></div>' +
             '<div id="pt-msg" style="font-size:12px;min-height:16px;margin:6px 0"></div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pt-go" class="pill primary">🎯 تتبّع وطبّق</button><button id="pt-redo" class="pill" disabled title="نفس التتبع بنعومة جديدة (بدون ما يعيد التتبع)">↻ طبّق النعومة</button><button id="pt-cancel" class="pill" hidden>إلغاء</button><button id="pt-reset" class="pill" disabled>↩️ رجّع العنصر</button><button id="pt-close" class="link">إغلاق</button></div></div>';
         document.body.appendChild(box);
-        $("pt-3d").checked = ls("pt.3d", "0") === "1"; $("pt-3d").addEventListener("change", function () { lsSet("pt.3d", this.checked ? "1" : "0"); PT.data = null; });
+        var setMode = function (m3) {
+            $("pt-3d").checked = m3; lsSet("pt.3d", m3 ? "1" : "0"); PT.data = null;
+            $("pt-m3").classList.toggle("primary", m3); $("pt-m2").classList.toggle("primary", !m3);
+            $("pt-how").innerHTML = m3
+                ? "١. حط العنصر على تراك فوق الفيديو، وخلي رأس التشغيل على الفريم اللي بدك تبلّش منه.<br>٢. حدد كليب الفيديو واضغط «①»، و<b>اكبس على المبنى</b> (أو الواجهة/الأرض) بالصورة — بيتحدد لحاله بالبرتقالي.<br>٣. حدد العنصر واضغط «②»، وبعدين «📐 ثبّت على السطح». بينحط عليه Corner Pin بيلف ويميل مع المبنى."
+                : "١. حط العنصر (كلمة، أيقونة، صورة…) على تراك فوق الفيديو، وخلي رأس التشغيل على الفريم اللي بدك تبلّش منه.<br>٢. حدد كليب الفيديو واضغط «①»، و<b>اكبس على الشي</b> (راس، سيارة…) بالصورة — بيتحدد لحاله بالبرتقالي.<br>٣. حدد العنصر واضغط «②»، وبعدين «🎯 تتبّع وطبّق».";
+            $("pt-go").textContent = m3 ? "📐 ثبّت على السطح" : "🎯 تتبّع وطبّق";
+        };
+        $("pt-m2").onclick = function () { setMode(false); }; $("pt-m3").onclick = function () { setMode(true); };
+        setMode(ls("pt.3d", "0") === "1");
+        var setPlace = function (m) {
+            PT.place = m; lsSet("pt.place", m); PT.pick = m === "spot" && !PT.spot;
+            ["obj", "spot", "keep"].forEach(function (k) { $("pt-pl-" + k).classList.toggle("primary", k === m); });
+            if (m === "spot" && PT.img) ptMsg("📍 اكبس بالصورة على المكان اللي بدك العنصر يكون فيه (الشي اللي بيتتبع بيضل نفسه).");
+            ptDraw();
+        };
+        $("pt-pl-obj").onclick = function () { setPlace("obj"); };
+        $("pt-pl-spot").onclick = function () { PT.spot = null; setPlace("spot"); };
+        $("pt-pl-keep").onclick = function () { setPlace("keep"); };
+        setPlace(ls("pt.place", "obj"));
         var sm = $("pt-sm"); sm.value = ls("pt.sm", "2"); $("pt-smv").textContent = sm.value;
         sm.addEventListener("input", function () { $("pt-smv").textContent = this.value; lsSet("pt.sm", this.value); });
         var cv = $("pt-cv");
@@ -1076,7 +1184,10 @@
         var mv = function (e) { if (!ptDrag) return; var p = ptPt(e), a = ptDrag.a; ptDrag.box = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.abs(p[0] - a[0]), Math.abs(p[1] - a[1])]; ptDraw(); };
         var up = function () {
             if (!ptDrag) return;
-            if (ptDrag.box && ptDrag.box[2] > 0.008 && ptDrag.box[3] > 0.008) { PT.box = ptDrag.box; PT.data = null; ptMsg(PT.elem ? "✓ تمام — اضغط «🎯 تتبّع وطبّق»." : "✓ تمام — هلق حدد العنصر بالتايملاين واضغط «②».", "ok"); }
+            if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && !ptVisible(ptDrag.a)) { ptDrag = null; ptDraw(); return ptMsg("⚠️ هاد المكان برّا الكادر بالسيكونس (الغامق) — اكبس على شي جوّا المربع المنقّط.", "w"); }
+            if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && PT.pick && PT.box) { PT.spot = ptDrag.a; PT.pick = false; ptDrag = null; ptDraw(); ptMsg("✓ العنصر رح ينحط عند الدبوس 📍. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "هلق حدد العنصر واضغط «②»."), "ok"); return; }
+            if (!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) { var a0 = ptDrag.a; ptDrag = null; ptDraw(); ptSeg(a0).catch(function (e) { ptMsg("خطأ: " + (e && e.message || e), "e"); }); return; }
+            if (ptDrag.box && ptDrag.box[2] > 0.008 && ptDrag.box[3] > 0.008) { PT.box = ptDrag.box; PT.mask = null; PT.poly = null; PT.data = null; if (PT.place === "spot") { PT.spot = null; PT.pick = true; ptDrag = null; ptDraw(); return ptMsg("✓ تمام. هلق 📍 اكبس على المكان اللي بدك العنصر يكون فيه.", "ok"); } ptMsg(PT.elem ? "✓ تمام — اضغط «🎯 تتبّع وطبّق»." : "✓ تمام — هلق حدد العنصر بالتايملاين واضغط «②».", "ok"); }
             ptDrag = null; ptDraw();
         };
         window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
@@ -1086,6 +1197,239 @@
         $("pt-cancel").onclick = function () { try { running && running.kill(); } catch (e) {} };
         $("pt-close").onclick = function () { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); box.remove(); };
         ptDraw();
+        engineOk || checkEngine(true);
+    }
+    // ================================================================ 🫥 بلور تلقائي — لوقوهات، أسماء، بانرات
+    var BL = { foot: null, img: null, t: null, regs: [], drag: null, busy: false };
+    function blMsg(t, cls) { var el = $("bl-msg"); if (!el) return; el.textContent = t; el.style.color = cls === "e" ? "#ff6b6b" : cls === "w" ? "#f5c451" : cls === "ok" ? "#7bd88f" : "#bbb"; }
+    function blView() { var s = PT.foot; PT.foot = BL.foot; var v = ptView(); PT.foot = s; return v; }
+    function blOn(r, t) { return r.segs.some(function (g) { return t >= g[0] - 0.01 && t <= g[1] + 0.01; }); }
+    function blOut(r) { var v = blView(), b = r.box; return v && (b[0] > v[2] || b[0] + b[2] < v[0] || b[1] > v[3] || b[1] + b[3] < v[1]); }
+    function blDraw() {
+        var cv = $("bl-cv"); if (!cv) return;
+        var cx = cv.getContext("2d"), im = BL.img;
+        if (!im) { cx.fillStyle = "#000"; cx.fillRect(0, 0, cv.width, cv.height); cx.fillStyle = "#777"; cx.font = "15px sans-serif"; cx.textAlign = "center"; cx.fillText("حدد كليب الفيديو بالتايملاين واضغط «🔍 افحص الكليب»", cv.width / 2, cv.height / 2); return; }
+        cv.width = im.naturalWidth; cv.height = im.naturalHeight; cx.drawImage(im, 0, 0);
+        var W = cv.width, H = cv.height, lw = Math.max(2, W / 320);
+        var sv = PT.foot; PT.foot = BL.foot; ptShade(cx, W, H, lw); PT.foot = sv;
+        BL.regs.forEach(function (r, i) {
+            var b = r.box, on = blOn(r, BL.t);
+            cx.setLineDash(on ? [] : [5 * lw, 4 * lw]);
+            cx.strokeStyle = r.on ? "#ff4d6d" : "rgba(255,255,255,.55)"; cx.lineWidth = lw * (r.on ? 1.5 : 1);
+            cx.strokeRect(b[0] * W, b[1] * H, b[2] * W, b[3] * H);
+            if (r.on && on) { cx.fillStyle = "rgba(255,77,109,.18)"; cx.fillRect(b[0] * W, b[1] * H, b[2] * W, b[3] * H); }
+            cx.setLineDash([]);
+            var tag = String(i + 1), fs = Math.round(11 * lw); cx.font = "bold " + fs + "px sans-serif";
+            cx.fillStyle = r.on ? "#ff4d6d" : "#666"; cx.fillRect(b[0] * W, b[1] * H, fs * 1.4, fs * 1.3);
+            cx.fillStyle = "#fff"; cx.textAlign = "center"; cx.fillText(tag, b[0] * W + fs * 0.7, b[1] * H + fs);
+        });
+        if (BL.drag && BL.drag.box) { var d = BL.drag.box; cx.strokeStyle = "#7cc4ff"; cx.lineWidth = lw; cx.strokeRect(d[0] * W, d[1] * H, d[2] * W, d[3] * H); }
+    }
+    function blList() {
+        var el = $("bl-list"); if (!el) return;
+        if (!BL.regs.length) { el.innerHTML = '<div class="muted" style="font-size:12px">ما في مناطق بعد.</div>'; return; }
+        var kinds = { static: "لوقو/بانر", text: "كتابة", manual: "يدوي", click: "بكبسة" };
+        el.innerHTML = BL.regs.map(function (r, i) {
+            var segs = r.segs.slice(0, 3).map(function (g) { return fmt(g[0]) + "–" + fmt(g[1]); }).join("، ") + (r.segs.length > 3 ? " …" : "");
+            return '<label style="display:flex;gap:6px;align-items:center;font-size:12px;padding:3px 0;border-bottom:1px solid #2a2a2a"><input type="checkbox" data-i="' + i + '"' + (r.on ? " checked" : "") + '><b style="color:' + (r.on ? "#ff4d6d" : "#888") + '">' + (i + 1) + '</b> ' + kinds[r.kind] + ' <span class="muted" style="direction:ltr">' + segs + '</span>' + (r.maybe ? ' <span style="color:#f5c451">(ممكن خلفية — علّم إذا لوقو)</span>' : "") + (r.scene ? ' <span class="muted">(كتابة بالمشهد)</span>' : "") + (blOut(r) ? ' <span style="color:#f5c451">(برّا الكادر هلقيت)</span>' : "") + '<button type="button" data-x="' + i + '" class="link" style="margin-inline-start:auto">✕</button></label>';
+        }).join("");
+        el.querySelectorAll("input[data-i]").forEach(function (c) { c.onchange = function () { BL.regs[+c.dataset.i].on = c.checked; blDraw(); blList(); blGroupsUi(); }; });
+        el.querySelectorAll("button[data-x]").forEach(function (b) { b.onclick = function (e) { e.preventDefault(); BL.regs.splice(+b.dataset.x, 1); blDraw(); blList(); blGroupsUi(); }; });
+    }
+    async function blFrame(t) {
+        var f = path.join(tmpDir(), "bl_" + Date.now() + ".jpg");
+        await py(["frame", blOrig(BL.foot.path), String(t), f, "960"]); BL.img = await loadImg(f); BL.t = t; blDraw();
+    }
+    // كل مجموعة = ملف فيديو واحد (ممكن إله كذا كليب على التايملاين، متل قطع الاقتباس)
+    function blSave() { var g = BL.groups[BL.gi]; if (g) { g.regs = BL.regs; g.img = BL.img; g.t = BL.t; } }
+    async function blSel(i) {
+        blSave(); BL.gi = i; var g = BL.groups[i]; if (!g) return;
+        BL.foot = g.clips[0]; BL.regs = g.regs; BL.img = g.img; BL.t = g.t; BL.span = [g.t0, g.t1];
+        $("bl-clip").textContent = g.name + (g.clips.length > 1 ? " (" + g.clips.length + " قطع)" : "");
+        var sl = $("bl-t"); sl.min = g.t0; sl.max = g.t1; sl.step = 0.04; sl.value = g.t != null ? g.t : g.t0; sl.disabled = false;
+        if (!g.img) await blFrame(g.t != null ? g.t : (g.t0 + g.t1) / 2); else blDraw();
+        blList();
+    }
+    function blGroupsUi() {
+        var sel = $("bl-g"); if (!sel) return;
+        sel.hidden = BL.groups.length < 2;
+        sel.innerHTML = BL.groups.map(function (g, i) { var n = g.regs.filter(function (r) { return r.on; }).length; return '<option value="' + i + '"' + (i === BL.gi ? " selected" : "") + ">" + (i + 1) + ". " + g.name.slice(0, 40) + " — " + n + " بلور</option>"; }).join("");
+    }
+    async function blScanGroups(groups, prog) {
+        if (!engineOk) await checkEngine();
+        if (!engineOk) throw new Error("أداة التتبع (Python + OpenCV) مش مثبتة — ثبّتها مرة وحدة من تبويب «شبكات» وارجع.");
+        try { await py(["textget"]); } catch (e) {}
+        var found = 0;
+        for (var i = 0; i < groups.length; i++) {
+            var g = groups[i], cfg = path.join(tmpDir(), "bl_cfg_" + Date.now() + ".json");
+            fs.writeFileSync(cfg, JSON.stringify({ video: blOrig(g.path), t0: g.t0, t1: g.t1 }));
+            var r = await py(["blurscan", cfg], function (p) { prog && prog((i + p) / groups.length); });
+            // الكتابة كلها معلّمة (أسماء، ترجمة، عناوين). اللوقو المشكوك فيه (ممكن خلفية ثابتة) مش معلّم — علّم عليه إذا هو لوقو
+            g.regs = r.regions.map(function (q) { return { box: q.box, segs: q.segs, kind: q.kind, on: !q.maybe, maybe: !!q.maybe, scene: !!q.scene }; });
+            found += g.regs.length;
+        }
+        return found;
+    }
+    function blGroup(c) { return { path: c.path, name: c.name, clips: [c], t0: c.inPoint, t1: c.inPoint + (c.end - c.start), regs: [], img: null, t: null }; }
+    async function blRun(groups, label) {
+        if (BL.busy) return; BL.busy = true;
+        try {
+            BL.groups = groups; BL.gi = 0;
+            $("bl-bar").hidden = false; $("bl-fill").style.width = "0";
+            blMsg("🔍 جارِ فحص " + label + " (لوقوهات، بانرات، أسماء، ترجمة)…");
+            var found;
+            try { found = await blScanGroups(groups, function (p) { $("bl-fill").style.width = Math.round(p * 100) + "%"; }); }
+            finally { $("bl-bar").hidden = true; }
+            BL.img = null; BL.gi = -1; await blSel(0); blGroupsUi(); $("bl-go").disabled = false;
+            blMsg(found ? "✓ لقيت " + found + (groups.length > 1 ? " بـ " + groups.length + " فيديوهات (بدّل بينهم من القائمة فوق)" : "") + " — راجعهم: شيل الصح عن اللي ما بدك ياه، علّم على اللي ناقص، واسحب مربع لتضيف. بعدين «🫥 طبّق البلور»." : "ما لقيت إشي — اسحب مربع على اللي بدك تبلّره.", found ? "ok" : "w");
+        } finally { BL.busy = false; }
+    }
+    async function blScan() {
+        blMsg("جارِ قراءة الكليب…");
+        var c = await jsx("sbn_clipInfo");
+        if (!c || !c.ok) return blMsg(c && c.error || "حدد كليب الفيديو بالتايملاين", "e");
+        if (Math.abs(c.speed - 1) > 0.001 || c.reversed) return blMsg("الكليب عليه تغيير سرعة — البلور بيشتغل على سرعة 100% بس.", "e");
+        if (!c.mediaW || !c.mediaH) { try { var inf = await py(["info", c.path]); c.mediaW = inf.w; c.mediaH = inf.h; } catch (e) {} }
+        var g = blGroup(c); g.t = c.playhead >= c.start && c.playhead < c.end ? c.inPoint + (c.playhead - c.start) : null;
+        await blRun([g], "الكليب");
+    }
+    async function blScanTrack(kind) {
+        var el = document.getElementById(kind === "raw" ? "raw-vtrack" : "q-vtrack"), trk = Math.max(1, Math.round(Number(el && el.value) || 1));
+        var T = await jsx("sbn_blurTargets", { track: trk });
+        if (!T || !T.ok) return blMsg(T && T.error || "تعذّر قراءة السيكونس", "e");
+        if (!T.clips.length) return blMsg("ما في فيديوهات على V" + trk + " بالسيكونس المفتوح.", "w");
+        var by = {}, groups = [];
+        T.clips.forEach(function (c) {
+            c.seqId = T.seqId;
+            var g = by[c.path]; if (!g) { g = by[c.path] = blGroup(c); groups.push(g); return; }
+            g.clips.push(c); g.t0 = Math.min(g.t0, c.inPoint); g.t1 = Math.max(g.t1, c.outPoint);
+        });
+        await blRun(groups, groups.length > 1 ? groups.length + " فيديوهات" : "الفيديو");
+    }
+    async function blClick(p) {
+        // كبسة جوّا منطقة = شغّل/طفّي؛ برّا = MobileSAM يحدد الشي
+        for (var i = BL.regs.length - 1; i >= 0; i--) { var b = BL.regs[i].box; if (p[0] >= b[0] && p[0] <= b[0] + b[2] && p[1] >= b[1] && p[1] <= b[1] + b[3]) { BL.regs[i].on = !BL.regs[i].on; blDraw(); blList(); return; } }
+        if (BL.busy) return; BL.busy = true;
+        try {
+            blMsg("🔍 جارِ تحديد الشي…");
+            var out = path.join(tmpDir(), "bl_mask_" + Date.now() + ".png"), r;
+            try { r = await py(["segment", BL.foot.path, String(BL.t), String(p[0]), String(p[1]), out]); }
+            catch (e) {
+                if (!/مش منزّل/.test(e.message)) throw e;
+                blMsg("⬇️ أول مرة: جارِ تنزيل نموذج تحديد العناصر (~40 ميغا)…");
+                await py(["samget"]);
+                r = await py(["segment", BL.foot.path, String(BL.t), String(p[0]), String(p[1]), out]);
+            }
+            var bx = r.box, m = 0.01;
+            BL.regs.push({ box: [Math.max(0, bx[0] - m), Math.max(0, bx[1] - m), Math.min(1, bx[2] + 2 * m), Math.min(1, bx[3] + 2 * m)], segs: [BL.span.slice()], kind: "click", on: true });
+            blDraw(); blList(); blGroupsUi(); blMsg("✓ انضاف (على طول الكليب). إذا مسك أكبر من اللازم، اسحب مربع يدوي بداله.", "ok");
+        } finally { BL.busy = false; }
+    }
+    // سجل الملفات المبلّرة من النسخة اللي كانت تبدّل الفيديو (عشان «شيل البلور» يرجّع الأصلي)
+    var BL_MAP = path.join(os.homedir(), ".subtitlebuilder", "blur_map.json");
+    function blMap() { try { return JSON.parse(fs.readFileSync(BL_MAP, "utf8")) || {}; } catch (e) { return {}; } }
+    function blOrig(p) { var m = blMap(), seen = 0; while (m[p] && seen++ < 10) p = m[p]; return p; }
+    // طبّق: فوق كل كليب نسخة منه مبلّرة بس بالمناطق المعلّمة (Gaussian Blur + Rounded Crop بحواف ناعمة) — طبقة بتقدر تعدّلها
+    async function blApply() {
+        blSave();
+        var todo = BL.groups.filter(function (g) { return g.regs.some(function (r) { return r.on; }); });
+        if (!todo.length) return blMsg("ما في ولا منطقة معلّمة.", "w");
+        $("bl-go").disabled = true;
+        try {
+            var made = 0, nclips = 0, errs = [], added = 0;
+            for (var i = 0; i < todo.length; i++) {
+                // مقاطع قريبة من بعض (أقل من ٣ ثواني بيناتهم) = طبقة وحدة، حتى ما تكتر الطبقات
+                var g = todo[i], regs = g.regs.filter(function (r) { return r.on; }).map(function (q) {
+                    var sg = q.segs.slice().sort(function (a, b) { return a[0] - b[0]; }), m = [];
+                    sg.forEach(function (x) { var l = m[m.length - 1]; if (l && x[0] - l[1] < 3) l[1] = Math.max(l[1], x[1]); else m.push([x[0], x[1]]); });
+                    return { box: q.box, segs: m };
+                });
+                for (var k = 0; k < g.clips.length; k++) {
+                    var c = g.clips[k], ref = { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs };
+                    blMsg("جارِ تطبيق البلور… (" + (i + 1) + "/" + todo.length + ")");
+                    await jsx("sbn_unblur", { ref: ref });
+                    var a = await jsx("sbn_blur", { ref: ref, seqId: c.seqId, regions: regs, amount: Number($("bl-amt").value), feather: Number($("bl-fe").value), round: 10 });
+                    if (a && a.ok) { made += a.made; nclips++; added += a.tracksAdded || 0; } else errs.push(c.name + ": " + (a && a.error || "?"));
+                }
+            }
+            blMsg((made ? "✓ تم: " + made + " طبقة «بلور SB» فوق " + nclips + " كليب بحواف ناعمة." + (added ? " انضاف " + added + " تراك." : "") + " بتقدر تعدّلها ببريمير (Effect Controls: Rounded Crop / Gaussian Blur)." : "") + (errs.length ? " ⚠️ " + errs.slice(0, 2).join(" | ") : ""), errs.length ? "w" : "ok");
+        } finally { $("bl-go").disabled = false; }
+    }
+    async function blUndo() {
+        var r = await jsx("sbn_blurRestore", { map: blMap() });
+        if (!r || !r.ok) return blMsg(r && r.error || "فشل", "e");
+        var parts = []; r.layers && parts.push("شلت " + r.layers + " طبقة بلور"); r.restored && parts.push("رجّعت " + r.restored + " فيديو أصلي");
+        blMsg(parts.length ? "✓ " + parts.join(" و") + " بالسيكونس المفتوح." : "ما في بلور بالسيكونس المفتوح.", "ok");
+    }
+    // بعد «ابنِ الخام» / «ابنِ الاقتباس»: بيفتح النافذة وبيفحص لحاله — إنت بتراجع وبتعلّم وبتضغط «طبّق»
+    async function blAuto(kind, log) {
+        log = log || function () {};
+        if (kind !== "raw" && kind !== "quote") return;
+        if (ls("bl.auto", "1") !== "1" || $("bl-modal")) return;
+        blOpen(kind);
+        try { await blScanTrack(kind); log("🫥 فحصت الفيديو عن لوقوهات وكتابة — راجعهم بنافذة البلور واضغط «طبّق».", "ok"); }
+        catch (e) { blMsg("خطأ: " + (e && e.message || e), "e"); }
+    }
+    window.__sbAutoBlur = blAuto;
+    // زر «🫥 بلور» جنب زر البناء بالخام والاقتباس
+    (function blTabButtons() {
+        var tries = 0, iv = setInterval(function () {
+            [["bl-open-raw", "raw-now", "raw-build", "raw"], ["bl-open-q", "q-build", "", "quote"]].forEach(function (z) {
+                var anchor = $(z[1]) || (z[2] && $(z[2])); if (!anchor || $(z[0])) return;
+                var after = $(z[3] === "raw" ? "ref-open" : "ref-open-q"); after = after && after.parentNode === anchor.parentNode ? after : anchor;
+                var b = document.createElement("button"); b.id = z[0]; b.type = "button"; b.className = "pill"; b.textContent = "🫥 بلور";
+                b.title = "بلور اللوقوهات والبانرات والأسماء بالفيديو (وتشغيل/إطفاء البلور التلقائي بعد البناء)";
+                b.onclick = function () { blOpen(z[3]); }; after.parentNode.insertBefore(b, after.nextSibling);
+            });
+            if ($("bl-open-raw") && $("bl-open-q") || ++tries > 40) clearInterval(iv);
+        }, 500);
+    })();
+    function blOpen(kind) {
+        kind = kind === "raw" || kind === "quote" ? kind : "";
+        var old = $("bl-modal"); old && old.remove();
+        BL = { foot: null, img: null, t: null, regs: [], drag: null, busy: false, groups: [], gi: 0, span: null };
+        var box = document.createElement("div");
+        box.id = "bl-modal"; box.setAttribute("dir", "rtl");
+        box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
+        box.innerHTML = '<div style="background:#1f1f1f;color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:560px;max-height:94vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
+            '<h2 style="margin:0 0 6px;font-size:17px;color:#7cc4ff">🫥 بلور تلقائي</h2>' +
+            '<div style="font-size:12px;opacity:.85;line-height:1.7;margin-bottom:8px">بيلاقي اللوقوهات والبانرات والأسماء وكل الكتابة اللي على الشاشة (ترجمة، عناوين). راجعهم وعلّم على اللي بدك ياه، وبعدين «طبّق» — بينحط فوق الكليب نسخة مبلّرة بس بمكانهم بحواف ناعمة، وبتقدر تعدّلها ببريمير.</div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center">' + (kind ? '<button id="bl-all" class="pill primary" title="كل الفيديوهات على تراك ' + (kind === "raw" ? "الخام" : "الاقتباس") + ' بالسيكونس المفتوح">🔍 افحص كل الفيديوهات</button>' : "") + '<button id="bl-scan" class="pill' + (kind ? "" : " primary") + '">🔍 افحص الكليب المحدد</button><span id="bl-clip" class="muted" style="font-size:12px"></span></div>' +
+            '<select id="bl-g" hidden style="width:100%;margin-bottom:6px"></select>' +
+            '<canvas id="bl-cv" width="640" height="360" style="display:block;width:100%;max-height:40vh;object-fit:contain;background:#000;border:1px solid #333;border-radius:6px;cursor:crosshair"></canvas>' +
+            '<input id="bl-t" type="range" disabled style="width:100%;direction:ltr;margin:4px 0" title="شوف فريمات تانية">' +
+            '<div id="bl-bar" class="pbar" hidden><div id="bl-fill" class="pbar-fill"></div></div>' +
+            '<div id="bl-list" style="max-height:22vh;overflow:auto;margin:4px 0"></div>' +
+            '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0">قوة البلور <input id="bl-amt" type="range" min="10" max="100" step="5" style="flex:1;direction:ltr"><span id="bl-amtv" style="min-width:24px"></span></label>' +
+            '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0">نعومة الحواف <input id="bl-fe" type="range" min="0" max="40" step="1" style="flex:1;direction:ltr"><span id="bl-fev" style="min-width:24px"></span></label>' +
+            '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0"><input id="bl-auto" type="checkbox"> افحص لحالك بعد «ابنِ الخام» و«ابنِ الاقتباس» وافتحلي هالنافذة</label>' +
+            '<div id="bl-msg" style="font-size:12px;min-height:16px;margin:6px 0"></div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap"><button id="bl-go" class="pill primary" disabled>🫥 طبّق البلور</button><button id="bl-undo" class="pill" title="شيل كل طبقات «بلور SB» من السيكونس المفتوح">↩️ شيل البلور</button><button id="bl-close" class="link">إغلاق</button></div></div>';
+        document.body.appendChild(box);
+        var sl2 = function (id, key, def) { var s = $(id); s.value = ls(key, def); $(id + "v").textContent = s.value; s.addEventListener("input", function () { $(id + "v").textContent = this.value; lsSet(key, this.value); }); };
+        sl2("bl-amt", "bl.amt", "40"); sl2("bl-fe", "bl.fe", "15");
+        $("bl-auto").checked = ls("bl.auto", "1") === "1"; $("bl-auto").onchange = function () { lsSet("bl.auto", this.checked ? "1" : "0"); };
+        var cv = $("bl-cv"), tmr = null;
+        $("bl-t").addEventListener("input", function () { var v = Number(this.value); clearTimeout(tmr); tmr = setTimeout(function () { blFrame(v).catch(function () {}); }, 250); });
+        var blPt = function (e) { var s = $("pt-cv"); return (function () { var r = cv.getBoundingClientRect(), iw = cv.width, ih = cv.height, k = Math.min(r.width / iw, r.height / ih), dw = iw * k, dh = ih * k, ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2; return [Math.min(1, Math.max(0, (e.clientX - ox) / dw)), Math.min(1, Math.max(0, (e.clientY - oy) / dh))]; })(); };
+        cv.addEventListener("mousedown", function (e) { if (BL.img) BL.drag = { a: blPt(e), box: null }; });
+        var mv = function (e) { if (!BL.drag) return; var p = blPt(e), a = BL.drag.a; BL.drag.box = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.abs(p[0] - a[0]), Math.abs(p[1] - a[1])]; blDraw(); };
+        var up = function () {
+            if (!BL.drag) return; var d = BL.drag; BL.drag = null;
+            if (d.box && d.box[2] > 0.01 && d.box[3] > 0.01) {
+                BL.regs.push({ box: d.box, segs: [BL.span.slice()], kind: "manual", on: true });
+                blDraw(); blList(); blGroupsUi(); $("bl-go").disabled = false; return blMsg("✓ انضافت منطقة (على طول الكليب).", "ok");
+            }
+            blDraw(); blClick(d.a).catch(function (e) { blMsg("خطأ: " + (e && e.message || e), "e"); });
+        };
+        window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+        var wrap = function (fn) { return function () { fn().catch(function (e) { BL.busy = false; blMsg("خطأ: " + (e && e.message || e), "e"); }); }; };
+        $("bl-scan").onclick = wrap(blScan);
+        if (kind) $("bl-all").onclick = wrap(function () { return blScanTrack(kind); });
+        $("bl-g").onchange = wrap(function () { return blSel(Number($("bl-g").value)); });
+        $("bl-go").onclick = wrap(blApply); $("bl-undo").onclick = wrap(blUndo);
+        $("bl-close").onclick = function () { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); box.remove(); };
+        blDraw(); blList();
         engineOk || checkEngine(true);
     }
     // الزر بشريط تبويب الفيديوغراف (بيبين بالواجهة المبسّطة والكاملة)
@@ -1098,11 +1442,17 @@
                 b.title = "عنصر (كلمة، أيقونة، صورة) بيمشي مع شي بالفيديو — متل Track بالأفتر";
                 b.onclick = ptOpen; bar.appendChild(b);
             }
-            if ($("vg-ptrack") || ++tries > 40) clearInterval(iv);
+            if (bar && !$("vg-blur")) {
+                var b2 = document.createElement("button");
+                b2.id = "vg-blur"; b2.type = "button"; b2.className = "pill"; b2.textContent = "🫥 بلور تلقائي";
+                b2.title = "بلور تلقائي على اللوقوهات والأسماء والبانرات بالفيديو، بحواف ناعمة";
+                b2.onclick = function () { blOpen(); }; bar.appendChild(b2);
+            }
+            if ($("vg-ptrack") && $("vg-blur") || ++tries > 40) clearInterval(iv);
         }, 500);
     })();
 
-    window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame, pt: function () { return { PT: PT, foot: ptFoot, elem: ptElem, track: ptTrack, open: ptOpen }; } };
+    window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame, pt: function () { return { PT: PT, foot: ptFoot, elem: ptElem, track: ptTrack, open: ptOpen }; }, bl: function () { return { BL: BL, open: blOpen, scan: blScan, track: blScanTrack, apply: blApply, undo: blUndo }; } };
 
     if (!mount()) {
         var tries = 0, iv = setInterval(function () {

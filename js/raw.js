@@ -25,6 +25,17 @@
         platformOnly = new RegExp("^\\s*(?:" + platformWord + ")\\s*$", "i"),
         platformPrefix = new RegExp("^\\s*(?:" + platformWord + ")\\s+(?=\\S)", "i"),
         mdLinkRe = /\[([^\]]+)\]\(https?:\/\/[^\s)]+\)/g,
+        // رابط خام جنب اسم المصدر («YemenAFMedia https://x.com/YemenAFMedia») — الرابط مش جزء من الاسم.
+        // إذا ما في غير الرابط، منطلع اسم الحساب منه (x.com/فلان ← فلان).
+        srcClean = function (v) {
+            var urls = [];
+            var t = String(v || "").replace(/[(<\[]?\s*(?:https?:\/\/|www\.)[^\s)>\]]+\s*[)>\]]?/gi, function (u) { urls.push(u.replace(/^[(<\[\s]+|[)>\]\s]+$/g, "")); return " " }).replace(/\s+/g, " ").trim();
+            if (t || !urls.length) return t;
+            var u = urls[0], m = /^(?:https?:\/\/)?(?:www\.|m\.|mobile\.)?([^\/?#]+)\/@?([^\/?#]+)/i.exec(u);
+            if (m && !/^(status|watch|reel|reels|p|share|video|videos|story|stories|posts|photo|channel|c|user|shorts|i)$/i.test(m[2])) return decodeURIComponent(m[2]);
+            var h = /^(?:https?:\/\/)?(?:www\.)?([^\/?#]+)/i.exec(u);
+            return h ? h[1] : ""
+        },
         // سطر عنوان فرعي داخل خانة اللينك نفسها بيقول "صور للثامبنيل" (أو شبيه) — أي رابط بعده مش رابط
         // الفيديو الأساسي، هو رابط صور مخصص بس لسحب الثامبنيل منه. لازم ننحفظ لحاله، مش نلخبط فيه رابط الفيديو
         // ولا نضيفه لأي حقل تاني (هاد بالضبط كان سبب ضياع/خربطة روابط فيديوهات تليجرام).
@@ -187,7 +198,7 @@
                 if (lab) { pendIdx = +lab[1]; return }
                 // «المصدر: X» جوّا خانة اللينك: مصدر آخر رابط انكتب فوقه
                 if ("\u0002" === ln.charAt(0)) {
-                    var sv = ln.slice(1).replace(mdLinkRe, "$1").replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
+                    var sv = srcClean(ln.slice(1).replace(mdLinkRe, "$1")).replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
                     if (sv && !noSourceRe.test(sv) && !platformOnly.test(sv) && cur.urls.length) cur.urlSrc[cur.urls.length - 1] = sv, cur.source || (cur.source = sv);
                     return
                 }
@@ -266,7 +277,7 @@
                     buf.forEach(function (ln) {
                         var lm = /^\u0001(\d+)$/.exec(ln);
                         if (lm) { curN = +lm[1]; return }
-                        var vv = ln.replace(mdLinkRe, "$1").replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
+                        var vv = srcClean(ln.replace(mdLinkRe, "$1")).replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
                         if (!vv || noSourceRe.test(vv) || platformOnly.test(vv) || creditLabelOnlyRe.test(vv)) return;
                         by[curN] = by[curN] ? by[curN] + " " + vv : vv
                     });
@@ -279,7 +290,7 @@
                 var parts = buf.map(function (ln) {
                     // المحرر أحياناً بيكتب «-» (أو «لا يوجد»…) جنب المصدر يعني ما في مصدر — هاد مش مصدر.
                     // ونقطة/شحطة بأول السطر («- رويترز») مجرد تنسيق، بنشيلها ومنخلي الاسم.
-                    return ln.replace(mdLinkRe, "$1").replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim()
+                    return srcClean(ln.replace(mdLinkRe, "$1")).replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim()
                 }).filter(function (ln) { return ln && !noSourceRe.test(ln) && !platformOnly.test(ln) && !creditLabelOnlyRe.test(ln) });
                 v = parts.join(" ").trim();
                 if (v) cur.source = v

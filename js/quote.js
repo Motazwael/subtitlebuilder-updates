@@ -484,6 +484,11 @@
             var PLAT = /^\s*(?:facebook|فيسبوك|فيس\s*بوك|instagram|انستغرام|إنستغرام|انستجرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|youtube|يوتيوب|tiktok|تيك\s*توك|تيكتوك|whatsapp|واتساب)\s*$/i,
                 srcL = out.source.split("\n").filter(function (x) { return x.trim() && !PLAT.test(x); });
             srcL.length && (out.source = srcL.join("\n"));
+            // اسم المنصة لازق بالاسم بنفس السطر («اكس SenatorBaldwin»، «SenatorBaldwin - يوتيوب»، «على اكس: فلان») — المنصة بتبيّن من الأيقونة
+            var PW = "(?:facebook|فيسبوك|فيس\\s*بوك|instagram|انستغرام|إنستغرام|انستجرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|youtube|يوتيوب|tiktok|تيك\\s*توك|تيكتوك|whatsapp|واتساب)",
+                PRE = new RegExp("^\\s*(?:(?:على|عبر|من|حساب|قناة|صفحة|منصة)\\s+)?" + PW + "\\s*[:：\\-–—|/،,]?\\s+(?=\\S)", "i"),
+                SUF = new RegExp("(\\S)(?:\\s+|\\s*[\\-–—|/،,(]\\s*)(?:(?:على|عبر)\\s+)?" + PW.replace("|x|", "|") + "\\s*\\)?\\s*$", "i");
+            out.source = out.source.split("\n").map(function (x) { var y = x.replace(PRE, "").replace(SUF, "$1").trim(); return y || x.trim(); }).join("\n");
         }
         if (!out.guestName && guestFromSub) { out.guestName = guestFromSub.name; out.guestTitle = guestFromSub.title; }
         out.guestName && out.speakers.indexOf(out.guestName) < 0 && out.speakers.unshift(out.guestName);
