@@ -2961,7 +2961,9 @@
         // قالب الثمبنيل أقل شي سطرين (مجموعة 2 LINE)
         var k = Math.min(3, Math.max(w.length > 1 ? 2 : 1, Math.ceil(L / maxC)));
         if (k > w.length) k = w.length;
-        var best = null, len = function(a, b) { return w.slice(a, b).join(" ").length };
+        var STK = {}; ["في","من","إلى","الى","على","عن","مع","ب","ل","و","أو","او","ثم","حتى","منذ","مذ","بعد","قبل","بين","عند","لدى","نحو","ضد","عبر","خلال","حول","دون","تحت","فوق","أمام","وراء","خلف","لأن","لان","أن","ان","إن","كي","لكي","لكن","بل","لا","لم","لن","قد","ما","هل","التي","الذي","الذين","اللتين","اللذين","اللواتي","وفي","ومن","وإلى","وعلى","وعن","ومع","وبعد","وقبل","وبين","فيما","بما","كما","مثل","سوى","غير","يا","تل","عبد","أبو","ابو","بن","ابن","بنت","آل","أم","ام","دار","رأس","راس","بيت","بني","بئر","عين","كفر","جبل","وادي","سيدي","شرم","الشيخ"].forEach(function(x) { STK[x] = 1 });
+        // السطر ما بيخلص بحرف جر أو أول اسم مركّب (في، من، تل، عبد…): عقوبة كبيرة على هالتقسيم
+        var best = null, len0 = function(a, b) { return w.slice(a, b).join(" ").length }, len = function(a, b) { return len0(a, b) + (b < w.length && STK[w[b - 1]] ? 1000 : 0) };
         if (1 === k) return [w.join(" ")];
         for (var a = 1; a < w.length; a++)
             if (2 === k) {
@@ -3017,7 +3019,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=24\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=25\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });

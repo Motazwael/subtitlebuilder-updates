@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=24
+// SB_THUMB_V=25
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -357,6 +357,7 @@
     };
     // لو التقسيم اللي إجا من اللوحة فيه سطر أطول من البوكس: منعيد التقسيم هون على قياس الخط الحقيقي (٢ أو ٣ أسطر)
     // بدل ما نوقف — حجم البوكس والخط ما بيتغيّروا أبداً.
+    var SB_STICKY = {}; (function (L) { for (var i = 0; i < L.length; i++) SB_STICKY[L[i]] = 1; })(['في','من','إلى','الى','على','عن','مع','ب','ل','و','أو','او','ثم','حتى','منذ','مذ','بعد','قبل','بين','عند','لدى','نحو','ضد','عبر','خلال','حول','دون','تحت','فوق','أمام','وراء','خلف','لأن','لان','أن','ان','إن','كي','لكي','لكن','بل','لا','لم','لن','قد','ما','هل','التي','الذي','الذين','اللتين','اللذين','اللواتي','وفي','ومن','وإلى','وعلى','وعن','ومع','وبعد','وقبل','وبين','فيما','بما','كما','مثل','سوى','غير','يا','تل','عبد','أبو','ابو','بن','ابن','بنت','آل','أم','ام','دار','رأس','راس','بيت','بني','بئر','عين','كفر','جبل','وادي','سيدي','شرم','الشيخ']);
     var tlFirst = textOf(n >= 3 ? g3 : g2), firstBad = tlFirst ? tooLongIn(tlFirst, lines) : [];
     // زي الكتابة العادية: كل سطر بيتعبّى لآخره، والكلمة اللي ما بتوسع بتنزل لأول السطر اللي بعده
     // (تقسيم المحرر بيضل زي ما هو، بس الزايد بينزل). لو ما زبط بـ ٣ أسطر منرجع للتقسيم المتوازن تحت.
@@ -367,6 +368,8 @@
         for (q0 = 0; q0 < A.length && q0 < 3; q0++) {
           var ws = A[q0].split(' '), moved = [];
           while (ws.length > 1 && tooLongIn(tl0, [ws.join(' ')]).length) moved.unshift(ws.pop());
+          // ما منخلّي السطر يخلص بكلمة لازقة باللي بعدها (في، من، على، تل، عبد…) — بتنزل معها
+          if (moved.length) while (ws.length > 1 && SB_STICKY[ws[ws.length - 1]]) moved.unshift(ws.pop());
           A[q0] = ws.join(' ');
           if (moved.length) { if (q0 + 1 < A.length) A[q0 + 1] = moved.join(' ') + ' ' + A[q0 + 1]; else A.push(moved.join(' ')); }
         }
@@ -388,8 +391,9 @@
           for (var cut = start + 1; cut <= wds.length - left + 1; cut++) rec(cut, left - 1, acc.concat([wds.slice(start, cut).join(' ')]));
         };
         rec(0, kk, []);
+        var stk = function (c) { var k0 = 0; for (var q = 0; q < c.length - 1; q++) { var lw = c[q].split(' '); if (SB_STICKY[lw[lw.length - 1]]) k0++; } return k0; };
         cands.sort(function (a, b) {
-          var ma = 0, mb = 0, q; for (q = 0; q < a.length; q++) ma = Math.max(ma, a[q].length); for (q = 0; q < b.length; q++) mb = Math.max(mb, b[q].length); return ma - mb;
+          var ma = 0, mb = 0, q; for (q = 0; q < a.length; q++) ma = Math.max(ma, a[q].length); for (q = 0; q < b.length; q++) mb = Math.max(mb, b[q].length); return (stk(a) - stk(b)) * 1000 + ma - mb;
         });
         for (var ci = 0; ci < cands.length && ci < 12 && !got; ci++) if (!tooLongIn(tK, cands[ci]).length) got = cands[ci];
       }
