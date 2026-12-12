@@ -1542,6 +1542,31 @@ def cmd_follow(cfg_path):
     finally:
         shutil.rmtree(td, ignore_errors=True)
 
+# ================================================================ وين الفيديو على الشاشة: مطابقة فريم الفيديو مع فريم السيكونس
+# (بتشتغل مهما كان عليه Scale/Position/Adjustment Layer/Crop) → نفس صيغة ptView: إحداثيات حواف الشاشة بنسبة من الفيديو
+def cmd_register(media_img, seq_img):
+    a = cv2.imread(media_img, cv2.IMREAD_GRAYSCALE); b = cv2.imread(seq_img, cv2.IMREAD_GRAYSCALE)
+    if a is None or b is None: raise RuntimeError("تعذّر قراءة الصور")
+    ha, wa = a.shape; hb, wb = b.shape
+    ka = 960.0 / max(ha, wa); kb = 960.0 / max(hb, wb)
+    a2 = cv2.resize(a, None, fx=ka, fy=ka, interpolation=cv2.INTER_AREA) if ka < 1 else a; ka = min(ka, 1.0)
+    b2 = cv2.resize(b, None, fx=kb, fy=kb, interpolation=cv2.INTER_AREA) if kb < 1 else b; kb = min(kb, 1.0)
+    det = cv2.SIFT_create(4000)
+    pa, da = det.detectAndCompute(a2, None); pb, db = det.detectAndCompute(b2, None)
+    if da is None or db is None or len(pa) < 10 or len(pb) < 10: raise RuntimeError("تفاصيل قليلة")
+    mt = cv2.BFMatcher(cv2.NORM_L2).knnMatch(da, db, k=2)
+    good = [m for m, n in (x for x in mt if len(x) == 2) if m.distance < 0.72 * n.distance]
+    if len(good) < 15: raise RuntimeError("ما تطابقت الصورتين")
+    A = np.float32([pa[m.queryIdx].pt for m in good]) / ka; B = np.float32([pb[m.trainIdx].pt for m in good]) / kb
+    M, inl = cv2.estimateAffinePartial2D(A, B, method=cv2.RANSAC, ransacReprojThreshold=4.0, maxIters=5000, confidence=0.999)
+    if M is None or int(inl.sum()) < 15: raise RuntimeError("ما تطابقت الصورتين")
+    sc = math.hypot(M[0, 0], M[1, 0]); rot = math.degrees(math.atan2(M[1, 0], M[0, 0]))
+    if abs(rot) > 3 or sc <= 0: raise RuntimeError("الفيديو مدوّر")
+    tx, ty = float(M[0, 2]), float(M[1, 2])
+    # حافة الشاشة (0 و wb) بإحداثيات الفيديو، بنسبة من عرضه/طوله
+    v = [(-tx / sc) / wa, (-ty / sc) / ha, ((wb - tx) / sc) / wa, ((hb - ty) / sc) / ha]
+    out({"ok": True, "view": [round(x, 5) for x in v], "inliers": int(inl.sum()), "scale": round(sc, 4)})
+
 if __name__ == "__main__":
     try:
         c = sys.argv[1]
@@ -1551,6 +1576,7 @@ if __name__ == "__main__":
         elif c == "point": cmd_point(sys.argv[2])
         elif c == "plane": cmd_plane(sys.argv[2])
         elif c == "follow": cmd_follow(sys.argv[2])
+        elif c == "register": cmd_register(sys.argv[2], sys.argv[3])
         elif c == "samget": cmd_samget()
         elif c == "blurscan": cmd_blurscan(sys.argv[2])
         elif c == "textget": cmd_textget()

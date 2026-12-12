@@ -511,6 +511,20 @@ function sbn_reset(spec) {
 }
 
 // \u064a\u062d\u0631\u0651\u0643 \u0631\u0623\u0633 \u0627\u0644\u062a\u0634\u063a\u064a\u0644 \u0644\u0648\u0642\u062a \u0645\u0639\u064a\u0651\u0646 (\u062b\u0648\u0627\u0646\u064a \u0645\u0646 \u0628\u062f\u0627\u064a\u0629 \u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633) \u0639\u0634\u0627\u0646 \u064a\u0634\u0648\u0641 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0644\u064a \u0636\u0627\u0639 \u0641\u064a\u0647 \u0627\u0644\u062a\u062a\u0628\u0639
+// فريم السيكونس عند رأس التشغيل (متل ما هو على الشاشة) → PNG
+function sbn_seqFrame(spec) {
+  try {
+    var seq = app.project.activeSequence; if (!seq) return _snJson({ ok: false, error: 'no sequence' });
+    app.enableQE();
+    var q = qe.project.getActiveSequence(), tc = '';
+    try { tc = String(q.CTI.timecode); } catch (e1) {}
+    if (!tc) try { tc = String(seq.getPlayerPosition().getFormatted(seq.getSettings().videoFrameRate, seq.getSettings().videoDisplayFormat)); } catch (e2) {}
+    if (!tc || !q || typeof q.exportFramePNG !== 'function') return _snJson({ ok: false, error: 'exportFramePNG unavailable' });
+    q.exportFramePNG(tc, spec.path);
+    return _snJson({ ok: true, tc: tc });
+  } catch (e) { return _snJson({ ok: false, error: String(e) }); }
+}
+
 function sbn_seek(sec) {
   try { var seq = app.project.activeSequence; seq.setPlayerPosition(String(Math.round((sec + _snZero(seq)) * 254016000000))); return _snJson({ ok: true }); }
   catch (e) { return _snJson({ ok: false, error: String(e) }); }

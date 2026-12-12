@@ -932,11 +932,21 @@
         var cx = cv.getContext("2d"), im = PT.img;
         cx.setTransform(1, 0, 0, 1, 0, 0);
         if (!im) { cx.fillStyle = "#000"; cx.fillRect(0, 0, cv.width, cv.height); cx.fillStyle = "#777"; cx.font = "15px sans-serif"; cx.textAlign = "center"; cx.fillText("حدد كليب الفيديو واضغط «①»", cv.width / 2, cv.height / 2); return; }
-        // نعرض بس الجزء اللي باين بالسيكونس (فيديو عرضي بسيكونس طولي مثلاً) — متل ما هو على الشاشة
-        var W = im.naturalWidth, H = im.naturalHeight, cr = ptCrop();
-        var cx0 = cr[0] * W, cy0 = cr[1] * H, cw = Math.max(1, Math.round((cr[2] - cr[0]) * W)), ch = Math.max(1, Math.round((cr[3] - cr[1]) * H));
-        cv.width = cw; cv.height = ch;
-        cx.setTransform(1, 0, 0, 1, -cx0, -cy0); cx.drawImage(im, 0, 0);
+        // نعرض اللي على الشاشة: فريم السيكونس نفسه (إذا قدرنا نصدّره)، وإلا الجزء الباين من الفيديو.
+        // الرسم فوقه (المربع، المسار…) بإحداثيات الفيديو — منحوّلها لمكانها على الشاشة.
+        var sv = PT.simg ? (PT.sview || ptView()) : null, W, H, cw, ch;
+        if (sv) {
+            cw = PT.simg.naturalWidth; ch = PT.simg.naturalHeight; cv.width = cw; cv.height = ch;
+            cx.setTransform(1, 0, 0, 1, 0, 0); cx.drawImage(PT.simg, 0, 0);
+            W = cw / (sv[2] - sv[0]); H = ch / (sv[3] - sv[1]);
+            cx.setTransform(1, 0, 0, 1, -sv[0] * W, -sv[1] * H);
+        } else {
+            W = im.naturalWidth; H = im.naturalHeight;
+            var cr = ptCrop(), cx0 = cr[0] * W, cy0 = cr[1] * H;
+            cw = Math.max(1, Math.round((cr[2] - cr[0]) * W)); ch = Math.max(1, Math.round((cr[3] - cr[1]) * H));
+            cv.width = cw; cv.height = ch;
+            cx.setTransform(1, 0, 0, 1, -cx0, -cy0); cx.drawImage(im, 0, 0);
+        }
         var lw = Math.max(2, Math.max(cw, ch) / 420);
         PT.vis = [cx0, cy0, cw, ch];
         if (PT.data && PT.foot && PT.data.frames[0] && PT.data.frames[0].x != null) {
@@ -1048,11 +1058,12 @@
         var cv = $("pt-cv"), r = cv.getBoundingClientRect(), iw = cv.width, ih = cv.height;
         var k = Math.min(r.width / iw, r.height / ih), dw = iw * k, dh = ih * k, ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
         var u = Math.min(1, Math.max(0, (e.clientX - ox) / dw)), v = Math.min(1, Math.max(0, (e.clientY - oy) / dh)), cr = ptCrop();
-        return [cr[0] + u * (cr[2] - cr[0]), cr[1] + v * (cr[3] - cr[1])];
+        return [Math.min(1, Math.max(0, cr[0] + u * (cr[2] - cr[0]))), Math.min(1, Math.max(0, cr[1] + v * (cr[3] - cr[1])))];
     }
     // الجزء الباين من الفيديو بالسيكونس (نسبة من الصورة) — كل الصورة إذا الفيديو كله باين
     function ptCrop() {
-        var v = ptView(); if (!v) return [0, 0, 1, 1];
+        var v = ptView(); if (!v && PT.simg && PT.sview) return PT.sview; if (!v) return [0, 0, 1, 1];
+        if (PT.simg) return PT.sview || v; // فريم السيكونس: الكانفاس = الشاشة كلها (حتى لو فيها أجزاء برّا الفيديو)
         var c = [Math.max(0, v[0]), Math.max(0, v[1]), Math.min(1, v[2]), Math.min(1, v[3])];
         return c[2] - c[0] > 0.02 && c[3] - c[1] > 0.02 ? c : [0, 0, 1, 1];
     }
@@ -1071,6 +1082,24 @@
         var f = path.join(tmpDir(), "pt_" + Date.now() + ".jpg");
         try { await py(["frame", c.path, String(t), f, "960"]); PT.img = await loadImg(f); }
         catch (e) { return ptMsg("تعذّر جلب الفريم: " + e.message, "e"); }
+        // نعرض الفريم متل ما هو على الشاشة (السيكونس كامل: الكليب بمكانه وحجمه + الكتابة والعناصر فوقه)
+        PT.simg = null; PT.sview = null;
+        if (c.playhead >= c.start && c.playhead < c.end) {
+            try {
+                // بريمير بيزيد «.png» لحاله على الاسم
+                var sb = path.join(tmpDir(), "pt_seq_" + Date.now()), sp = sb + ".png";
+                var r = await jsx("sbn_seqFrame", { path: sb });
+                if (r && r.ok) {
+                    for (var w = 0; w < 40 && !(fs.existsSync(sp) && fs.statSync(sp).size > 0); w++) await new Promise(function (ok) { setTimeout(ok, 150); });
+                    if (fs.existsSync(sp)) {
+                        await new Promise(function (ok) { setTimeout(ok, 200); });
+                        PT.simg = await loadImg(sp);
+                        // وين الفيديو بالزبط على الشاشة: مطابقة الصورتين (بتمسك أي Scale/Adjustment/Crop)، وإلا من إعدادات الكليب
+                        try { var rg = await py(["register", f, sp]); PT.sview = rg && rg.view; } catch (eR) { PT.sview = null; }
+                    }
+                }
+            } catch (eS) { PT.simg = null; }
+        }
         ptDraw();
         /مش فوق/.test($("pt-msg").textContent) || ptMsg("👆 اكبس على الشي اللي بدك تلزق عليه (المبنى، الراس…) — بيتحدد لحاله. (أو اسحب مربع يدوي)");
     }
