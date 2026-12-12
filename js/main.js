@@ -8499,6 +8499,25 @@
         return out;
     }
 
+    // سطور ترجمة برّا المقاطع المكتوبة تحت اللينك (مثلاً المقطع 0:20-0:41 والترجمة لحد 1:00):
+    // كانت بتنحذف. هلقيت: سطر لاصق بمقطع (فرق ثانية ونص أو أقل) بيمدّه، وغيره بيصير مقطع جديد مكانه بالترتيب.
+    function sbQuoteCoverLines(ranges, lines) {
+        var R = ranges.map(function(x) { return { from: x.from, to: x.to } }), add = [];
+        (lines || []).forEach(function(l) {
+            if (l.start == null || l.end == null) return;
+            var inside = R.some(function(x) { return x.from != null && l.start >= x.from - .05 && (x.to == null || l.end <= x.to + .05) });
+            if (inside) return;
+            var near = R.filter(function(x) { return x.from != null && x.to != null && l.start <= x.to + 1.5 && l.end >= x.from - 1.5 })[0];
+            near ? (near.from = Math.min(near.from, l.start), near.to = Math.max(near.to, l.end)) : R.push({ from: l.start, to: l.end }), add.push(l.start)
+        });
+        if (!add.length) return ranges;
+        R.sort(function(a, b) { return a.from - b.from });
+        var out = [];
+        R.forEach(function(x) { var pv = out[out.length - 1]; pv && pv.to != null && x.from <= pv.to + .05 ? pv.to = Math.max(pv.to, x.to) : out.push(x) });
+        f("🎞 في " + add.length + " سطر ترجمة برّا الوقت المكتوب تحت اللينك، فزدت الفيديو ليغطّيهم: " + out.map(function(x) { return sbQuoteMmss(x.from) + "–" + sbQuoteMmss(x.to) }).join(" ، "), "w");
+        return out
+    }
+    function sbQuoteMmss(t) { t = Math.round(t || 0); return Math.floor(t / 60) + ":" + ("0" + t % 60).slice(-2) }
     async function sbQuoteBuild() {
         var bst = i("q-bstate"),
             q = c.quote;
@@ -8594,6 +8613,7 @@
         var ranges = (q.ranges || []).filter(function(rr) { return rr && rr.from != null }),
             segs = [];
         ranges.length || (ranges = [{ from: tFrom, to: tTo }]);
+        ranges = sbQuoteCoverLines(ranges, q.lines);
         tFrom = ranges[0].from, tTo = ranges[ranges.length - 1].to;
         var vr, dur, hookDur = 0;
         if (q.hook && q.hook.start != null && q.hook.text) {
