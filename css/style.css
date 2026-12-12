@@ -404,3 +404,9 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 #view-quote .q-actions #trk-open-q { order:14; }
 #view-quote .q-actions #q-build, #view-quote .q-actions .q-after { order:0; }
 @media (max-width:520px) { #view-quote .q-actions { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+
+/* ===== الاقتباس — «راجع البيانات»: الاسم فوق الخانة، والخانات بعرض كامل فوق بعض ===== */
+#view-quote .q-review > label.fld { display:flex; flex-direction:column; align-items:stretch; gap:6px; margin:0 0 12px; font-size:12.5px; font-weight:600; color:var(--muted); }
+#view-quote .q-review > label.fld > input { width:100%; max-width:none; box-sizing:border-box; height:42px; margin:0; font-size:14px; color:#eef1f7; }
+#view-quote .q-review > h3 { margin:16px 0 8px; padding-top:12px; border-top:1px dashed var(--line); font-size:14px; }
+#view-quote #q-n:empty::before { content:"0"; }

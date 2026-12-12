@@ -1345,6 +1345,203 @@ def cmd_blurrender(cfg_path):
     progress(1.0)
     out({"ok": True, "out": dst, "frames": i})
 
+class FollowTracker(PlaneTracker):
+    """متل PlaneTracker بس الحركة «تشابه» (إزاحة + تكبير، بدون دوران ولا منظور) — مناسبة لشي بيتحرك وبيتغيّر شكله
+    (شخص، سيارة، حيوان). وتغيّر الحجم بين فريمين محدود (الزوم الحقيقي تدريجي)، فالنقاط الغلط ما بتفجّر الحجم."""
+    MAXDS = 0.04
+    def _sim(self, A, B, thr):
+        M, inl = cv2.estimateAffinePartial2D(A, B, method=cv2.RANSAC, ransacReprojThreshold=thr, maxIters=2000, confidence=0.99)
+        if M is None or inl is None: return None, None
+        sc = math.hypot(M[0, 0], M[1, 0])
+        sc2 = min(1 + self.MAXDS, max(1 - self.MAXDS, sc))
+        # بدون دوران: بس تكبير منتظم وإزاحة (حوالين مركز النقاط)
+        cA = A[inl.reshape(-1) == 1].mean(0) if inl.sum() else A.mean(0)
+        cB = (M[:, :2] @ cA) + M[:, 2]
+        T = np.array([[sc2, 0, cB[0] - sc2 * cA[0]], [0, sc2, cB[1] - sc2 * cA[1]], [0, 0, 1]], dtype=np.float64)
+        return T, inl
+    def step(self, g0, g1, m0=None, m1=None):
+        if m0 is not None:
+            self.cur_pts = self._feats(g0, self.quad(), 400, cv2.erode(m0, np.ones((5, 5), np.uint8)))
+        if self.cur_pts is None or len(self.cur_pts) < 25:
+            mk = None
+            if self.mask0 is not None:
+                mk = cv2.warpPerspective(self.mask0, self.H, (self.w, self.h), flags=cv2.INTER_NEAREST)
+            self.cur_pts = self._feats(g0, self.quad(), 400, mk)
+        st = "lost"
+        if self.cur_pts is not None and len(self.cur_pts) >= 6:
+            p1, s1, _ = cv2.calcOpticalFlowPyrLK(g0, g1, self.cur_pts, None, **self.lk)
+            pb, s2, _ = cv2.calcOpticalFlowPyrLK(g1, g0, p1, None, **self.lk)
+            fb = np.linalg.norm((pb - self.cur_pts).reshape(-1, 2), axis=1)
+            ok = (s1.reshape(-1) == 1) & (s2.reshape(-1) == 1) & (fb < 1.0)
+            if m1 is not None:
+                q = np.round(p1.reshape(-1, 2)).astype(int)
+                q[:, 0] = np.clip(q[:, 0], 0, self.w - 1); q[:, 1] = np.clip(q[:, 1], 0, self.h - 1)
+                ok &= m1[q[:, 1], q[:, 0]] > 0
+            A = self.cur_pts.reshape(-1, 2)[ok]; B = p1.reshape(-1, 2)[ok]
+            if len(A) >= 6:
+                Ts, inl = self._sim(A, B, 2.0)
+                if Ts is not None and int(inl.sum()) >= 6:
+                    self.H = Ts @ self.H
+                    self.cur_pts = B[inl.reshape(-1) == 1].reshape(-1, 1, 2).astype(np.float32)
+                    st = "ok"
+        if st == "lost":
+            self.cur_pts = None
+        # تصحيح الانجراف مقابل فريم البداية (نفس الفكرة، بحركة تشابه)
+        if self.ref_pts is not None and len(self.ref_pts) >= 8:
+            try:
+                warped = cv2.warpPerspective(g1, np.linalg.inv(self.H), (self.w, self.h), flags=cv2.INTER_LINEAR, borderValue=0)
+                q1, r1, _ = cv2.calcOpticalFlowPyrLK(self.gR, warped, self.ref_pts, None, **self.lk)
+                qb, r2, _ = cv2.calcOpticalFlowPyrLK(warped, self.gR, q1, None, **self.lk)
+                fb = np.linalg.norm((qb - self.ref_pts).reshape(-1, 2), axis=1)
+                ok = (r1.reshape(-1) == 1) & (r2.reshape(-1) == 1) & (fb < 1.0)
+                if m1 is not None:
+                    qq = cv2.perspectiveTransform(q1.reshape(-1, 1, 2), self.H).reshape(-1, 2)
+                    qi = np.round(qq).astype(int); inb = (qi[:, 0] >= 0) & (qi[:, 0] < self.w) & (qi[:, 1] >= 0) & (qi[:, 1] < self.h)
+                    qi[:, 0] = np.clip(qi[:, 0], 0, self.w - 1); qi[:, 1] = np.clip(qi[:, 1], 0, self.h - 1)
+                    ok &= inb & (m1[qi[:, 1], qi[:, 0]] > 0)
+                A = self.ref_pts.reshape(-1, 2)[ok]; B = q1.reshape(-1, 2)[ok]
+                if len(A) >= 10:
+                    Tr, inl = self._sim(A, B, 1.5)
+                    if Tr is not None and int(inl.sum()) >= 10:
+                        c = cv2.perspectiveTransform(self.quad0, Tr) - self.quad0
+                        if float(np.abs(c).max()) < 0.05 * max(self.w, self.h):
+                            self.H = self.H @ Tr
+                            if st == "lost": st = "reacq"
+            except Exception:
+                pass
+        self.H = self.H / self.H[2, 2]
+        return st
+
+# ================================================================ تتبّع «إشي بيلحق شي» (الأقوى): مكان + حجم (زوم) + تجاهل اللي بيعدّي من قدّام
+# ١) SAM 2 (إذا موجود) بيعرف شكل الشي بكل فريم بالمربع اللي رسمه المستخدم — وبيتذكّره بعد ما شي يعدّي من قدّامه.
+# ٢) نقاط مميزة جوّا قناع الشي بس (فاللي بيعدّي من قدّام ما بيشدّ التتبع) + تصحيح الانجراف بالمطابقة مع فريم البداية.
+# ٣) من الحركة منطلع مركز الشي وحجمه بكل فريم (تكبير/تصغير الكاميرا). الفريمات اللي ضاع فيها بتنقدّر من اللي حواليها.
+def cmd_follow(cfg_path):
+    import tempfile, shutil
+    cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
+    cap = open_video(cfg["video"])
+    info = video_info(cap)
+    fps = info["fps"]
+    last = info["frames"] - 1 if info["frames"] else 10 ** 9
+    f0 = max(0, int(math.floor(float(cfg["t0"]) * fps)))
+    f1 = min(last, int(math.ceil(float(cfg["t1"]) * fps)))
+    fi = min(max(int(round(float(cfg["tInit"]) * fps)), f0), f1)
+    W, H = info["w"], info["h"]
+    k = min(1.0, float(cfg.get("analysis", 960)) / max(W, H))
+    sw, sh = int(round(W * k)), int(round(H * k))
+    bx, by, bw, bh = cfg["box"]
+    box_px = (bx * sw, by * sh, bw * sw, bh * sh)
+    use_sam = bool(cfg.get("sam2", True)) and sam2_ready()
+    td = tempfile.mkdtemp(prefix="sbfollow_")
+    try:
+        # فك الفيديو مرة وحدة لصور (SAM 2 بيحتاجهم، والتتبع بيقرأ منهم بالاتجاهين بدون ما نرجع نفك)
+        seek(cap, f0); n = 0
+        for idx in range(f0, f1 + 1):
+            ok, fr = cap.read()
+            if not ok: break
+            if k < 1: fr = cv2.resize(fr, (sw, sh), interpolation=cv2.INTER_AREA)
+            cv2.imwrite(os.path.join(td, "%05d.jpg" % n), fr, [cv2.IMWRITE_JPEG_QUALITY, 92]); n += 1
+            if n % 10 == 0: progress(0.15 * n / float(max(1, f1 - f0 + 1)), "decode")
+        if not n: raise RuntimeError("تعذّر قراءة الفيديو")
+        j0 = min(fi - f0, n - 1)
+        def g(j): return cv2.imread(os.path.join(td, "%05d.jpg" % j), cv2.IMREAD_GRAYSCALE)
+        res = {}
+        Ki = np.diag([1.0 / k, 1.0 / k, 1.0]); K = np.diag([k, k, 1.0])
+        def full(Hm):
+            F = Ki @ Hm @ K
+            return F / F[2, 2]
+        res[j0] = (np.eye(3), "init")
+        total = 2.0 * n; done = [0]; base = 0.15
+        def tick(span):
+            done[0] += 1
+            if done[0] % 5 == 0: progress(min(0.99, base + span * done[0] / total))
+        gI = g(j0)
+        sam_used = [0]
+        if use_sam:
+            import torch
+            from sam2.build_sam import build_sam2_video_predictor
+            os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+            dev = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
+            pred = build_sam2_video_predictor("configs/sam2.1/sam2.1_hiera_t.yaml", SAM2_CKPT, device=torch.device(dev),
+                                              hydra_overrides_extra=["++model.image_size=512"])
+            m0 = None
+            with torch.inference_mode():
+                stt = pred.init_state(video_path=td, offload_video_to_cpu=True)
+                bxx = np.float32([box_px[0], box_px[1], box_px[0] + box_px[2], box_px[1] + box_px[3]])
+                cxy = np.float32([[box_px[0] + box_px[2] / 2.0, box_px[1] + box_px[3] / 2.0]])
+                _, _, lg0 = pred.add_new_points_or_box(stt, frame_idx=j0, obj_id=1, box=bxx)
+                m0 = ((lg0[0, 0] > 0).cpu().numpy().astype(np.uint8) * 255)
+                if not m0.any(): raise RuntimeError("SAM 2 ما لقى الشي جوّا المربع — ارسم المربع على الشي نفسه")
+                area0 = float((m0 > 0).sum())
+                def mstat(m):
+                    ys, xs = np.nonzero(m)
+                    return (float(xs.mean()), float(ys.mean()), float(len(xs))) if len(xs) else None
+                ms0 = mstat(m0)
+                cA = np.float64([box_px[0] + box_px[2] / 2.0, box_px[1] + box_px[3] / 2.0])
+                for rev in (False, True):
+                    if rev and j0 == 0: break
+                    tr = FollowTracker(gI, box_px, m0); prev_m, prev_g = m0, gI
+                    # إزاحة مركز التتبع عن مركز القناع (بنسبة الحجم) — منحدّثها لما الاتنين واضحين، ومنرجع نثبّت عليها بعد ما يختفي الشي
+                    off = cA - np.float64(ms0[:2]); hidden = 0
+                    for idx, ids, lg in pred.propagate_in_video(stt, start_frame_idx=j0, reverse=rev):
+                        if idx == j0: continue
+                        m = ((lg[0, 0] > 0).cpu().numpy().astype(np.uint8) * 255)
+                        gb = g(idx); mst = mstat(m) if m.any() else None
+                        sc_now = math.sqrt(abs(np.linalg.det(tr.H[:2, :2] / tr.H[2, 2])))
+                        exp = area0 * sc_now * sc_now
+                        r = mst[2] / max(1.0, exp) if mst else 0.0
+                        if mst is None or r < 0.12:
+                            # الشي مخفي كلياً (شي قدّامه أو طلع من الكادر): ما منلحق اللي قدّامه — بتنقدّر هالفريمات من اللي حواليها
+                            res[idx] = (tr.H.copy(), "lost"); hidden += 1; tick(0.84)
+                            if os.environ.get("SB_DBG"): sys.stderr.write("DBG %d rev=%d r=%.2f sc=%.2f st=HIDDEN\n" % (idx, rev, r, sc_now))
+                            continue
+                        good_m = 0.5 < r < 1.8
+                        mb = m if good_m else None
+                        if good_m: sam_used[0] += 1
+                        if hidden:
+                            # رجع بعد ما اختفى: منكمّل من آخر فريم كان فيه، ومنثبّت المركز على القناع (بالإزاحة المحفوظة)
+                            tr.cur_pts = None
+                            st = tr.step(prev_g, gb, None, mb)
+                            cc = cv2.perspectiveTransform(cA.reshape(1, 1, 2), tr.H).reshape(2)
+                            d = (np.float64(mst[:2]) + off * sc_now) - cc
+                            tr.H = np.array([[1, 0, d[0]], [0, 1, d[1]], [0, 0, 1]], dtype=np.float64) @ tr.H
+                            tr.cur_pts = None
+                            st = "mask"; hidden = 0
+                        else:
+                            st = tr.step(prev_g, gb, prev_m, mb)
+                            if mb is None and st == "ok": st = "occl"  # جزء منه مغطّى — منكمّل بالحركة
+                        if good_m and st in ("ok", "reacq"):
+                            cc = cv2.perspectiveTransform(cA.reshape(1, 1, 2), tr.H).reshape(2)
+                            off = 0.85 * off + 0.15 * ((cc - np.float64(mst[:2])) / max(1e-6, sc_now))
+                        res[idx] = (tr.H.copy(), st)
+                        if os.environ.get("SB_DBG"): sys.stderr.write("DBG %d rev=%d r=%.2f sc=%.2f st=%s\n" % (idx, rev, r, sc_now, st))
+                        prev_m, prev_g = mb, gb
+                        tick(0.84)
+        else:
+            if FollowTracker(gI, box_px).ref_pts is None: raise RuntimeError("المربع ما فيه تفاصيل كفاية للتتبع — كبّره شوي على الشي")
+            for d in (1, -1):
+                tr = FollowTracker(gI, box_px); j = j0; gp = gI
+                while 0 <= j + d < n:
+                    j += d; gb = g(j); st = tr.step(gp, gb); res[j] = (tr.H.copy(), st); gp = gb; tick(0.84)
+        # من كل حركة: مركز الشي وحجمه (تشابه: إزاحة + تكبير؛ بدون منظور ولا ميلان)
+        q0 = np.float32([[box_px[0], box_px[1]], [box_px[0] + box_px[2], box_px[1]], [box_px[0] + box_px[2], box_px[1] + box_px[3]], [box_px[0], box_px[1] + box_px[3]]])
+        c0 = q0.mean(0)
+        frames = []
+        for j in sorted(res):
+            Hm, st = res[j]
+            q = cv2.perspectiveTransform(q0.reshape(-1, 1, 2), Hm).reshape(-1, 2)
+            A, _ = cv2.estimateAffinePartial2D(q0, q)
+            if A is None: A = np.float64([[1, 0, 0], [0, 1, 0]]); st = "lost"
+            sc = math.sqrt(abs(np.linalg.det(A[:, :2])))
+            c = A[:, :2] @ c0 + A[:, 2]
+            if not (0.2 < sc < 5): st = "lost"
+            frames.append({"t": (f0 + j) / fps, "x": round(float(c[0]) / k, 3), "y": round(float(c[1]) / k, 3), "s": round(float(sc), 5), "st": st})
+        progress(1.0)
+        json.dump({"ok": True, "fps": fps, "w": W, "h": H, "follow": True, "sam2": use_sam, "samUsed": round(sam_used[0] / float(max(1, n - 1)), 3), "frames": frames}, open(cfg["out"], "w", encoding="utf-8"))
+        out({"ok": True, "out": cfg["out"], "count": len(frames), "sam2": use_sam, "lost": sum(1 for f in frames if f["st"] == "lost"), "occl": sum(1 for f in frames if f["st"] == "occl")})
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
 if __name__ == "__main__":
     try:
         c = sys.argv[1]
@@ -1353,6 +1550,7 @@ if __name__ == "__main__":
         elif c == "track": cmd_track(sys.argv[2])
         elif c == "point": cmd_point(sys.argv[2])
         elif c == "plane": cmd_plane(sys.argv[2])
+        elif c == "follow": cmd_follow(sys.argv[2])
         elif c == "samget": cmd_samget()
         elif c == "blurscan": cmd_blurscan(sys.argv[2])
         elif c == "textget": cmd_textget()

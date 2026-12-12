@@ -9743,6 +9743,9 @@
             }
             var tpl = document.getElementById("q-tpl"), tl = tpl && tpl.closest("label");
             tl && tl.classList.add("q-tplrow");
+            // «راجع البيانات»: كل اسم فوق خانته، والخانات بعرض كامل فوق بعض
+            var qt = document.getElementById("q-title"), rv = qt && qt.closest(".step-content");
+            rv && rv.classList.add("q-review");
             // أيقونة شرح «نزّل الفيديو بنفسك…» كانت لحالها فوق ← جنب «اسم ملف الفيديو»، وأيقونة «العنوان بيستخدم موقرت…» ← جنب القالب
             var vf = document.getElementById("q-vfile"), vl = vf && vf.closest("label"), loose = sc.querySelector(":scope > .sb-i"), inV = vl && vl.querySelector(".sb-i");
             if (loose && vl && inV && tl && !sc.__sbIcons) {

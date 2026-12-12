@@ -226,6 +226,20 @@ function sbn_apply(spec) {
       try { pp.addKey(tm); pp.setValueAtKey(tm, val(k[1], k[2]), i === keys.length - 1); n++; }
       catch (ek) { if (errs.length < 3) errs.push(String(ek)); }
     }
+    // الحجم مع الزوم: الكيفريم الرابع بكل key = Scale (٪)
+    if (spec.scaleKeys && sp) {
+      try { if (up) up.setValue(true, true); } catch (eu2) {}
+      try { sp.setTimeVarying(false); } catch (es0) {}
+      try {
+        sp.setTimeVarying(true);
+        for (var si = 0; si < keys.length; si++) {
+          if (keys[si][3] == null) continue;
+          var tms = _snTime(keys[si][0]);
+          try { sp.addKey(tms); sp.setValueAtKey(tms, Number(keys[si][3]), si === keys.length - 1); }
+          catch (esk) { if (errs.length < 3) errs.push('scale: ' + String(esk)); }
+        }
+      } catch (es1) { errs.push('scale: ' + String(es1)); }
+    }
     var got = 0; try { got = pp.getKeys().length; } catch (eg) {}
     // cut the clip on the timeline at every shot change (after the keys, so each piece keeps its own keys)
     var cutN = 0, rErr = '';

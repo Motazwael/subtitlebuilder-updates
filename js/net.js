@@ -935,10 +935,22 @@
         var W = cv.width, H = cv.height, lw = Math.max(2, W / 300);
         ptShade(cx, W, H, lw);
         if (PT.data && PT.foot && PT.data.frames[0] && PT.data.frames[0].x != null) {
-            var fr = PT.data.frames, sx = W / PT.data.w, sy = H / PT.data.h;
-            cx.lineWidth = lw; cx.strokeStyle = "rgba(61,214,140,.9)"; cx.beginPath();
-            fr.forEach(function (f, i) { i ? cx.lineTo(f.x * sx, f.y * sy) : cx.moveTo(f.x * sx, f.y * sy); }); cx.stroke();
-            cx.fillStyle = "#ff6b6b"; fr.forEach(function (f) { f.st === "lost" && cx.fillRect(f.x * sx - lw, f.y * sy - lw, 2 * lw, 2 * lw); });
+            // مسار الحركة: خط متدرّج (باهت بالبداية، قوي بالآخر)، والأماكن اللي كان فيها الشي مخفي متقطّعة
+            var fr = PT.data.frames, sx = W / PT.data.w, sy = H / PT.data.h, nF = fr.length;
+            cx.lineCap = "round"; cx.lineJoin = "round";
+            for (var i = 1; i < nF; i++) {
+                var a0 = fr[i - 1], a1 = fr[i], hid = a0.st === "lost" || a1.st === "lost";
+                cx.globalAlpha = 0.35 + 0.65 * i / nF;
+                cx.setLineDash(hid ? [2 * lw, 2 * lw] : []);
+                cx.strokeStyle = hid ? "rgba(255,255,255,.55)" : "#38e1a1"; cx.lineWidth = hid ? lw : 1.6 * lw;
+                cx.beginPath(); cx.moveTo(a0.x * sx, a0.y * sy); cx.lineTo(a1.x * sx, a1.y * sy); cx.stroke();
+            }
+            cx.setLineDash([]); cx.globalAlpha = 1;
+            var fl = fr[nF - 1], ff = fr[0];
+            [[ff, "rgba(255,255,255,.9)"], [fl, "#38e1a1"]].forEach(function (pp) {
+                cx.beginPath(); cx.arc(pp[0].x * sx, pp[0].y * sy, 2.2 * lw, 0, 7); cx.fillStyle = pp[1]; cx.fill();
+                cx.lineWidth = lw * 0.8; cx.strokeStyle = "rgba(0,0,0,.6)"; cx.stroke();
+            });
         }
         if (PT.poly && !ptDrag) {
             cx.beginPath(); PT.poly.forEach(function (q, i) { i ? cx.lineTo(q[0] * W, q[1] * H) : cx.moveTo(q[0] * W, q[1] * H); }); cx.closePath();
@@ -947,15 +959,42 @@
             return;
         }
         var b = ptDrag ? ptDrag.box : PT.box;
-        if (b) {
-            cx.strokeStyle = "#3dd68c"; cx.lineWidth = lw; cx.strokeRect(b[0] * W, b[1] * H, b[2] * W, b[3] * H);
-            var mx = (b[0] + b[2] / 2) * W, my = (b[1] + b[3] / 2) * H;
-            cx.beginPath(); cx.moveTo(mx - 4 * lw, my); cx.lineTo(mx + 4 * lw, my); cx.moveTo(mx, my - 4 * lw); cx.lineTo(mx, my + 4 * lw); cx.stroke();
-            ptPin(cx, W, H, lw);
-        }
+        if (b) ptTarget(cx, W, H, lw, b);
+        if (b) ptPin(cx, W, H, lw);
     }
     var ptDrag = null;
     // نقطة العنصر (نسبة من صورة الفيديو): نص الشي، أو الدبوس اللي اختاره المستخدم
+    // علامة الشي اللي بنتبعه: تعتيم خفيف برّاه + زوايا بدل المربع + دائرة تصويب بالنص + اسم صغير فوقه
+    function ptTarget(cx, W, H, lw, b) {
+        var x = b[0] * W, y = b[1] * H, w = b[2] * W, h = b[3] * H, col = "#38e1a1";
+        cx.save();
+        cx.fillStyle = "rgba(0,0,0,.28)"; cx.beginPath(); cx.rect(0, 0, W, H); cx.rect(x + w, y, -w, h); cx.fill("evenodd");
+        cx.fillStyle = "rgba(56,225,161,.08)"; cx.fillRect(x, y, w, h);
+        cx.lineWidth = lw * 0.7; cx.strokeStyle = "rgba(56,225,161,.45)"; cx.strokeRect(x, y, w, h);
+        var c = Math.max(6 * lw, Math.min(w, h) * 0.22);
+        cx.lineWidth = 2.2 * lw; cx.strokeStyle = col; cx.lineCap = "round"; cx.shadowColor = "rgba(0,0,0,.7)"; cx.shadowBlur = 3 * lw;
+        cx.beginPath();
+        cx.moveTo(x, y + c); cx.lineTo(x, y); cx.lineTo(x + c, y);
+        cx.moveTo(x + w - c, y); cx.lineTo(x + w, y); cx.lineTo(x + w, y + c);
+        cx.moveTo(x + w, y + h - c); cx.lineTo(x + w, y + h); cx.lineTo(x + w - c, y + h);
+        cx.moveTo(x + c, y + h); cx.lineTo(x, y + h); cx.lineTo(x, y + h - c);
+        cx.stroke();
+        var mx = x + w / 2, my = y + h / 2, r = Math.max(4 * lw, Math.min(w, h) * 0.09);
+        cx.lineWidth = 1.4 * lw; cx.beginPath(); cx.arc(mx, my, r, 0, 7); cx.stroke();
+        cx.beginPath(); cx.moveTo(mx - r * 1.7, my); cx.lineTo(mx - r * 0.55, my); cx.moveTo(mx + r * 0.55, my); cx.lineTo(mx + r * 1.7, my);
+        cx.moveTo(mx, my - r * 1.7); cx.lineTo(mx, my - r * 0.55); cx.moveTo(mx, my + r * 0.55); cx.lineTo(mx, my + r * 1.7); cx.stroke();
+        cx.beginPath(); cx.arc(mx, my, lw * 1.1, 0, 7); cx.fillStyle = col; cx.fill();
+        cx.shadowBlur = 0;
+        var fs_ = Math.max(11, Math.round(6.5 * lw)), lab = "🎯 الشي اللي بنتبعه";
+        cx.font = "600 " + fs_ + "px sans-serif"; cx.textAlign = "center"; cx.textBaseline = "middle";
+        var tw = cx.measureText(lab).width + fs_, th = fs_ * 1.6, ty = y - th - 2 * lw < 0 ? y + h + 2 * lw : y - th - 2 * lw;
+        var tx = Math.min(W - tw / 2, Math.max(tw / 2, mx));
+        cx.fillStyle = "rgba(10,20,16,.82)"; cx.beginPath();
+        if (cx.roundRect) cx.roundRect(tx - tw / 2, ty, tw, th, th / 2); else cx.rect(tx - tw / 2, ty, tw, th);
+        cx.fill(); cx.lineWidth = lw * 0.6; cx.strokeStyle = col; cx.stroke();
+        cx.fillStyle = "#eafff6"; cx.fillText(lab, tx, ty + th / 2 + 1);
+        cx.restore();
+    }
     function ptAnchor() {
         if (PT.place === "spot" && PT.spot) return PT.spot;
         if (PT.place !== "keep" && PT.box) return [PT.box[0] + PT.box[2] / 2, PT.box[1] + PT.box[3] / 2];
@@ -1076,12 +1115,24 @@
         t0 = Math.min(t0, PT.t); t1 = Math.max(t1, PT.t);
         var out = path.join(tmpDir(), "pt_" + Date.now() + ".json"), cfgF = path.join(tmpDir(), "pt_cfg.json");
         var plane = !!($("pt-3d") && $("pt-3d").checked);
-        fs.writeFileSync(cfgF, JSON.stringify({ video: f.path, t0: t0, t1: t1, tInit: PT.t, box: PT.box, mask: PT.mask || null, analysis: plane ? 1280 : 1920, out: out }), "utf8");
+        // «يمشي مع شي»: المحرك الأقوى (SAM 2 بيعرف شكل الشي بكل فريم + نقاط جوّاه بس) — بيطلع المكان والحجم (الزوم)،
+        // وبيتجاهل اللي بيعدّي من قدّامه. إذا فشل لأي سبب منرجع للمحرك القديم (مكان بس).
+        fs.writeFileSync(cfgF, JSON.stringify({ video: f.path, t0: t0, t1: t1, tInit: PT.t, box: PT.box, mask: PT.mask || null, analysis: plane ? 1280 : 960, sam2: true, out: out }), "utf8");
         $("pt-bar").hidden = false; $("pt-fill").style.width = "0"; $("pt-go").disabled = true; $("pt-cancel").hidden = false;
-        ptMsg("جارِ التتبع (" + fmt(t1 - t0) + ")…");
+        ptMsg("جارِ التتبع (" + fmt(t1 - t0) + ")…"); PT.cancelled = false;
         var tm = Date.now();
         try {
-            var j = await py([plane ? "plane" : "point", cfgF], function (p) { $("pt-fill") && ($("pt-fill").style.width = Math.round(p * 100) + "%"); });
+            var prog = function (p) { $("pt-fill") && ($("pt-fill").style.width = Math.round(p * 100) + "%"); }, j;
+            if (plane) j = await py(["plane", cfgF], prog);
+            else {
+                try { j = await py(["follow", cfgF], prog); }
+                catch (eF) {
+                    if (PT.cancelled) throw eF;
+                    var cf = JSON.parse(fs.readFileSync(cfgF, "utf8")); cf.analysis = 1920; fs.writeFileSync(cfgF, JSON.stringify(cf), "utf8");
+                    ptMsg("المحرك القوي ما زبط (" + (eF.message || eF) + ") — جارِ التتبع بالطريقة العادية…");
+                    j = await py(["point", cfgF], prog);
+                }
+            }
             PT.data = JSON.parse(fs.readFileSync(out, "utf8"));
             ptDraw();
             await ptApply("تتبّعت " + j.count + " فريم بـ " + Math.round((Date.now() - tm) / 1000) + " ث" + (j.lost ? " (" + j.lost + " فريم ضاع فيهم الشي — قدّرتهم من اللي حواليهم)" : ""));
@@ -1110,19 +1161,22 @@
         if (!d || !rg) return;
         await ptPlaceElem();
         if (d.frames[0] && d.frames[0].H) return ptApplyPlane(head);
-        var fr = d.frames, ts = fr.map(function (x) { return x.t; }), xs = [], ys = [];
+        var fr = d.frames, ts = fr.map(function (x) { return x.t; }), xs = [], ys = [], ls = [];
+        var zoom = !!d.follow && !($("pt-noscale") && $("pt-noscale").checked);
         // الفريمات الضايعة: خط مستقيم بين آخر مكان صح وأول مكان صح بعده
         var good = fr.map(function (x) { return x.st !== "lost"; });
         fr.forEach(function (x, i) {
-            if (good[i]) { xs.push(x.x); ys.push(x.y); return; }
+            var L = function (z) { return Math.log(z && z.s > 0 ? z.s : 1); };
+            if (good[i]) { xs.push(x.x); ys.push(x.y); ls.push(L(x)); return; }
             var a = i - 1, b = i + 1; while (a >= 0 && !good[a]) a--; while (b < fr.length && !good[b]) b++;
-            if (a < 0 && b >= fr.length) { xs.push(x.x); ys.push(x.y); return; }
+            if (a < 0 && b >= fr.length) { xs.push(x.x); ys.push(x.y); ls.push(L(x)); return; }
             if (a < 0) a = b; if (b >= fr.length) b = a;
             var q = b === a ? 0 : (i - a) / (b - a);
-            xs.push(fr[a].x + (fr[b].x - fr[a].x) * q); ys.push(fr[a].y + (fr[b].y - fr[a].y) * q);
+            xs.push(fr[a].x + (fr[b].x - fr[a].x) * q); ys.push(fr[a].y + (fr[b].y - fr[a].y) * q); ls.push(L(fr[a]) + (L(fr[b]) - L(fr[a])) * q);
         });
         var sig = Number($("pt-sm").value); xs = ptSmooth(xs, sig); ys = ptSmooth(ys, sig);
-        var xr = ptLerp(ts, xs, PT.t), yr = ptLerp(ts, ys, PT.t);
+        ls = ptSmooth(ls, Math.max(2, sig * 2)); // الحجم أنعم من المكان (الزوم الحقيقي ناعم، والرجفة بالحجم بتبيّن كتير)
+        var xr = ptLerp(ts, xs, PT.t), yr = ptLerp(ts, ys, PT.t), lr = ptLerp(ts, ls, PT.t);
         var k = (Number(f.scale) || 100) / 100, W = e.seqW || f.seqW, H = e.seqH || f.seqH;
         var posPixels = Math.abs(e.pos[0]) > 2 || Math.abs(e.pos[1]) > 2;
         var ex0 = posPixels ? e.pos[0] : e.pos[0] * W, ey0 = posPixels ? e.pos[1] : e.pos[1] * H;
@@ -1142,17 +1196,34 @@
                 fdy = fp.pos.slice(0, -1).map(function (v) { return fpx(v)[1] - ref0[1]; });
             }
         }
+        // مع الزوم: العنصر بيكبر/بيصغر حوالين الشي نفسه — بُعده عن الشي بيتكبّر بنفس النسبة
+        var ox0 = 0, oy0 = 0, es0 = Number(e.scale) || 100;
+        if (zoom) {
+            var Pf = f.pos || [W / 2, H / 2];
+            try {
+                var fp0 = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, times: [PT.t] });
+                if (fp0 && fp0.ok && fp0.pos && fp0.pos[0]) Pf = fp0.pos[0];
+            } catch (eP) {}
+            if (!(Math.abs(Pf[0]) > 2 || Math.abs(Pf[1]) > 2)) Pf = [Pf[0] * W, Pf[1] * H];
+            var mw = f.mediaW || d.w, mh = f.mediaH || d.h;
+            ox0 = ex0 - (Pf[0] + k * (xr - mw / 2)); oy0 = ey0 - (Pf[1] + k * (yr - mh / 2));
+        }
         sts.forEach(function (st, ii) {
             var tsrc = f.inPoint + (st - f.start), tv = Math.floor(tsrc * vf + 1e-3) / vf;
-            var x = ex0 + (ptLerp(ts, xs, tv) - xr) * k + (fdx ? fdx[ii] : 0), y = ey0 + (ptLerp(ts, ys, tv) - yr) * k + (fdy ? fdy[ii] : 0);
-            keys.push([e.inPoint + (st - e.start), x / W, y / H]);
+            var sr = zoom ? Math.exp(ptLerp(ts, ls, tv) - lr) : 1;
+            var x = ex0 + (ptLerp(ts, xs, tv) - xr) * k + (fdx ? fdx[ii] : 0) + ox0 * (sr - 1), y = ey0 + (ptLerp(ts, ys, tv) - yr) * k + (fdy ? fdy[ii] : 0) + oy0 * (sr - 1);
+            var kk = [e.inPoint + (st - e.start), x / W, y / H];
+            if (zoom) kk.push(Math.round(es0 * sr * 100) / 100);
+            keys.push(kk);
         });
         if (!keys.length) return ptMsg("ما في فريمات مشتركة بين العنصر والفيديو.", "e");
         ptMsg((head ? head + " — " : "") + "جارِ وضع " + keys.length + " كيفريم…");
-        var r = await jsx("sbn_apply", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, keys: keys, posPixels: posPixels, keepScale: true }); // نفس وحدة Position اللي على العنصر (نسبة 0-1 بالعادة) — بالبكسل كان العنصر يطير برّا الكادر
+        var r = await jsx("sbn_apply", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, keys: keys, posPixels: posPixels, keepScale: true, scaleKeys: zoom }); // نفس وحدة Position اللي على العنصر (نسبة 0-1 بالعادة) — بالبكسل كان العنصر يطير برّا الكادر
         if (!r || !r.ok) return ptMsg("فشل وضع الكيفريمات: " + (r && r.error || ""), "e");
         $("pt-redo").disabled = false;
-        ptMsg("✓ " + (head ? head + " — " : "") + "العنصر صار يمشي مع الشي (" + r.keys + " كيفريم). شغّل وشوف؛ إذا في رجفة كبّر «النعومة» واضغط «↻ طبّق النعومة».", "ok");
+        var zs = zoom ? keys.map(function (q) { return q[3] / es0; }) : null;
+        var zTxt = zs ? " — الحجم بيتغيّر مع الزوم بين " + Math.round(Math.min.apply(null, zs) * 100) + "٪ و" + Math.round(Math.max.apply(null, zs) * 100) + "٪" : "";
+        ptMsg("✓ " + (head ? head + " — " : "") + "العنصر صار يمشي مع الشي (" + r.keys + " كيفريم)" + zTxt + ". شغّل وشوف؛ إذا في رجفة كبّر «النعومة» واضغط «↻ طبّق النعومة».", "ok");
     }
     // ===== تثبيت على سطح (منظور 3D): Homography من المحرك ← Corner Pin على العنصر
     // شاشة = A(t)·Hs(t)·A(ref)⁻¹ (A = مكان/حجم كليب الفيديو بالسيكونس). الـ Corner Pin بينطبق قبل Motion العنصر،
@@ -1269,7 +1340,7 @@
         var wrap = function (fn) { return function () { fn().catch(function (e) { ptMsg("خطأ: " + (e && e.message || e), "e"); }); }; };
         $("pt-foot").onclick = wrap(ptFoot); $("pt-elem").onclick = wrap(ptElem); $("pt-go").onclick = wrap(ptTrack);
         $("pt-redo").onclick = wrap(function () { return ptApply(""); }); $("pt-reset").onclick = wrap(ptReset);
-        $("pt-cancel").onclick = function () { try { running && running.kill(); } catch (e) {} };
+        $("pt-cancel").onclick = function () { PT.cancelled = true; try { running && running.kill(); } catch (e) {} };
         $("pt-close").onclick = function () { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); box.remove(); };
         ptDraw();
         engineOk || checkEngine(true);
