@@ -1281,7 +1281,7 @@
             try { found = await blScanGroups(groups, function (p) { $("bl-fill").style.width = Math.round(p * 100) + "%"; }); }
             finally { $("bl-bar").hidden = true; }
             BL.img = null; BL.gi = -1; await blSel(0); blGroupsUi(); $("bl-go").disabled = false;
-            blMsg(found ? "✓ لقيت " + found + (groups.length > 1 ? " بـ " + groups.length + " فيديوهات (بدّل بينهم من القائمة فوق)" : "") + " — راجعهم: شيل الصح عن اللي ما بدك ياه، علّم على اللي ناقص، واسحب مربع لتضيف. بعدين «🫥 طبّق البلور»." : "ما لقيت إشي — اسحب مربع على اللي بدك تبلّره.", found ? "ok" : "w");
+            blMsg(found ? blFoundMsg(found, groups.length) : "ما لقيت إشي — اسحب مربع على اللي بدك تبلّره.", found ? "ok" : "w");
         } finally { BL.busy = false; }
     }
     async function blScan() {
@@ -1293,18 +1293,27 @@
         var g = blGroup(c); g.t = c.playhead >= c.start && c.playhead < c.end ? c.inPoint + (c.playhead - c.start) : null;
         await blRun([g], "الكليب");
     }
-    async function blScanTrack(kind) {
+    // الفيديوهات اللي على تراك الخام/الاقتباس، مجمّعة حسب الملف. برجّع نص لو في مشكلة
+    async function blTrackGroups(kind) {
         var el = document.getElementById(kind === "raw" ? "raw-vtrack" : "q-vtrack"), trk = Math.max(1, Math.round(Number(el && el.value) || 1));
         var T = await jsx("sbn_blurTargets", { track: trk });
-        if (!T || !T.ok) return blMsg(T && T.error || "تعذّر قراءة السيكونس", "e");
-        if (!T.clips.length) return blMsg("ما في فيديوهات على V" + trk + " بالسيكونس المفتوح.", "w");
+        if (!T || !T.ok) return T && T.error || "تعذّر قراءة السيكونس";
+        if (!T.clips.length) return "ما في فيديوهات على V" + trk + " بالسيكونس المفتوح.";
         var by = {}, groups = [];
         T.clips.forEach(function (c) {
             c.seqId = T.seqId;
             var g = by[c.path]; if (!g) { g = by[c.path] = blGroup(c); groups.push(g); return; }
             g.clips.push(c); g.t0 = Math.min(g.t0, c.inPoint); g.t1 = Math.max(g.t1, c.outPoint);
         });
+        return groups;
+    }
+    async function blScanTrack(kind) {
+        var groups = await blTrackGroups(kind);
+        if (typeof groups === "string") return blMsg(groups, "w");
         await blRun(groups, groups.length > 1 ? groups.length + " فيديوهات" : "الفيديو");
+    }
+    function blFoundMsg(found, n) {
+        return "✓ لقيت " + found + (n > 1 ? " بـ " + n + " فيديوهات (بدّل بينهم من القائمة فوق)" : "") + " — راجعهم: شيل الصح عن اللي ما بدك ياه، علّم على اللي ناقص، واسحب مربع لتضيف. بعدين «🫥 طبّق البلور».";
     }
     async function blClick(p) {
         // كبسة جوّا منطقة = شغّل/طفّي؛ برّا = MobileSAM يحدد الشي
@@ -1361,14 +1370,29 @@
         var parts = []; r.layers && parts.push("شلت " + r.layers + " طبقة بلور"); r.restored && parts.push("رجّعت " + r.restored + " فيديو أصلي");
         blMsg(parts.length ? "✓ " + parts.join(" و") + " بالسيكونس المفتوح." : "ما في بلور بالسيكونس المفتوح.", "ok");
     }
-    // بعد «ابنِ الخام» / «ابنِ الاقتباس»: بيفتح النافذة وبيفحص لحاله — إنت بتراجع وبتعلّم وبتضغط «طبّق»
+    // بعد «ابنِ الخام» / «ابنِ الاقتباس»: فحص بالخلفية. لقى لوقو/بانر/كتابة ← بتطلع النافذة للمراجعة؛ ما لقى ← بنكمل عادي
+    var blAutoBusy = false;
     async function blAuto(kind, log) {
         log = log || function () {};
         if (kind !== "raw" && kind !== "quote") return;
-        if (ls("bl.auto", "1") !== "1" || $("bl-modal")) return;
-        blOpen(kind);
-        try { await blScanTrack(kind); log("🫥 فحصت الفيديو عن لوقوهات وكتابة — راجعهم بنافذة البلور واضغط «طبّق».", "ok"); }
-        catch (e) { blMsg("خطأ: " + (e && e.message || e), "e"); }
+        if (ls("bl.auto", "1") !== "1" || $("bl-modal") || blAutoBusy) return;
+        blAutoBusy = true;
+        try {
+            if (!engineOk) await checkEngine(true);
+            if (!engineOk) return;
+            var groups = await blTrackGroups(kind);
+            if (typeof groups === "string") return;
+            await blScanGroups(groups);
+            var sure = 0, all = 0;
+            groups.forEach(function (g) { all += g.regs.length; sure += g.regs.filter(function (r) { return r.on; }).length; });
+            if (!sure) return log(all ? "🫥 فحصت الفيديو: ما في كتابة أو لوقو أكيد (في " + all + " مشكوك فيه — زر «🫥 بلور» إذا بدك تشوفهم)." : "🫥 فحصت الفيديو: ما في كتابة ولا لوقو ولا بانر.", "ok");
+            if ($("bl-modal")) return;
+            blOpen(kind);
+            BL.groups = groups; BL.gi = -1; await blSel(0); blGroupsUi(); $("bl-go").disabled = false;
+            blMsg(blFoundMsg(sure, groups.length), "ok");
+            log("🫥 لقيت " + sure + " (لوقو/بانر/كتابة) بالفيديو — طلعتلك نافذة البلور تراجعهم.", "ok");
+        } catch (e) { log("🫥 فحص البلور: " + (e && e.message || e), "w"); }
+        finally { blAutoBusy = false; }
     }
     window.__sbAutoBlur = blAuto;
     // زر «🫥 بلور» جنب زر البناء بالخام والاقتباس
@@ -1402,7 +1426,7 @@
             '<div id="bl-list" style="max-height:22vh;overflow:auto;margin:4px 0"></div>' +
             '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0">قوة البلور <input id="bl-amt" type="range" min="10" max="100" step="5" style="flex:1;direction:ltr"><span id="bl-amtv" style="min-width:24px"></span></label>' +
             '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0">نعومة الحواف <input id="bl-fe" type="range" min="0" max="40" step="1" style="flex:1;direction:ltr"><span id="bl-fev" style="min-width:24px"></span></label>' +
-            '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0"><input id="bl-auto" type="checkbox"> افحص لحالك بعد «ابنِ الخام» و«ابنِ الاقتباس» وافتحلي هالنافذة</label>' +
+            '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0"><input id="bl-auto" type="checkbox"> افحص لحالك بعد «ابنِ الخام» و«ابنِ الاقتباس» — وافتحلي هالنافذة بس إذا لقيت إشي</label>' +
             '<div id="bl-msg" style="font-size:12px;min-height:16px;margin:6px 0"></div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap"><button id="bl-go" class="pill primary" disabled>🫥 طبّق البلور</button><button id="bl-undo" class="pill" title="شيل كل طبقات «بلور SB» من السيكونس المفتوح">↩️ شيل البلور</button><button id="bl-close" class="link">إغلاق</button></div></div>';
         document.body.appendChild(box);
