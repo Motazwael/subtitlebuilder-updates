@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=25
+// SB_THUMB_V=26
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -436,7 +436,8 @@
     var G = 0;
     for (i = 0; i < greens.length; i++) { var gb = bnd(greens[i]); G = Math.max(G, gb.r - gb.l); }
     if (!G) G = 57;
-    var pad = G + 1, used = 0, how = '';
+    // المقياس الفسفوري لازق بأول حرف بالبكسل (حد النص اليمين = أول حرف بالعربي)، والشريط بيخلص بآخره
+    var pad = G, used = 0, how = '', gPos = [];
     for (i = 0; i < strips.length; i++) {
       var st = strips[i], sb = bnd(st);
       if (i >= n) { st.visible = false; continue; }
@@ -444,7 +445,8 @@
       var pre = ''; for (var k = 0; k < i; k++) pre += '\r';
       dup.textItem.contents = pre + lines[i];
       var tb = bnd(dup); dup.remove();
-      var L2 = Math.round(tb.l - pad), R2 = Math.round(tb.r + pad);
+      var L2 = Math.round(tb.l - pad), R2 = Math.round(tb.r) + G;
+      gPos[i] = { x: Math.round(tb.r), t: sb.t };
       how = '';
       if (isLive(doc, st)) { try { fitLive(doc, st, L2, R2); how = 'live'; } catch (eF) { how = 'live failed (' + eF + ') '; } }
       if (how !== 'live') {
@@ -579,6 +581,21 @@
       return;
     }
     if (P.outJpg) exportJpg(doc, AB, P.outJpg);
+    // المعاينة بس: نسخة تانية فيها المقاييس الفسفورية بمكانها (لاصقة بأول حرف) — الـ JPG الأصلي بيضل نضيف
+    if (P.outJpg && P.draft) {
+      try {
+        var gs = greens.slice(0).sort(function (a, b) { return bnd(a).t - bnd(b).t; }), mk = 0;
+        for (i = 0; i < gs.length; i++) {
+          if (i >= n || !gPos[i]) { gs[i].visible = false; continue; }
+          var gb2 = bnd(gs[i]);
+          gs[i].translate(gPos[i].x - gb2.l, 0);
+          gs[i].visible = true; mk++;
+        }
+        exportJpg(doc, AB, String(P.outJpg).replace(/\.jpe?g$/i, '') + '_marks.jpg');
+        for (i = 0; i < gs.length; i++) gs[i].visible = false;
+        log.push('marks ' + mk);
+      } catch (eMk) { log.push('marks err ' + eMk); }
+    }
     // نسخة PSD من الشغل (بطبقاتها) جنب الـ JPG — «as copy» حتى القالب نفسه ما يتغيّر
     if (P.outPsd) {
       // الستوري بس: نسخة من الملف، منشيل منها كل شي غير Artboard الستوري (لوحة الـ HD ومربعات الألوان)

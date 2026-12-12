@@ -3019,7 +3019,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=25\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=26\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -3406,7 +3406,9 @@
             $("th-z").max = String(Math.round(ED.wmax / ED.wmin * 100));
             var pv = $("th-pv");
             pv.style.width = bw + "px", pv.style.height = bh + "px";
-            $("th-res").src = fileUrl(ED.draft ? L.draft : L.jpg) + "?t=" + Date.now(), $("th-fr").src = fileUrl(src) + "?t=" + Date.now();
+            // المعاينة بتبيّن المقاييس الفسفورية (نسخة _marks جنب المسودة) — المحفوظ بيضل بدونها
+            var pvJ = ED.draft ? L.draft : L.jpg, pvM = ED.draft ? String(L.draft).replace(/\.jpe?g$/i, "") + "_marks.jpg" : "";
+            $("th-res").src = fileUrl(pvM && e.existsSync(pvM) ? pvM : pvJ) + "?t=" + Date.now(), $("th-fr").src = fileUrl(src) + "?t=" + Date.now();
             $("th-edn").textContent = r.basename(L.jpg);
             $("th-ed").style.display = "flex", edDraw()
         };
