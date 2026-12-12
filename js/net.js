@@ -930,10 +930,15 @@
     function ptDraw() {
         var cv = $("pt-cv"); if (!cv) return;
         var cx = cv.getContext("2d"), im = PT.img;
+        cx.setTransform(1, 0, 0, 1, 0, 0);
         if (!im) { cx.fillStyle = "#000"; cx.fillRect(0, 0, cv.width, cv.height); cx.fillStyle = "#777"; cx.font = "15px sans-serif"; cx.textAlign = "center"; cx.fillText("حدد كليب الفيديو واضغط «①»", cv.width / 2, cv.height / 2); return; }
-        cv.width = im.naturalWidth; cv.height = im.naturalHeight; cx.drawImage(im, 0, 0);
-        var W = cv.width, H = cv.height, lw = Math.max(2, W / 300);
-        ptShade(cx, W, H, lw);
+        // نعرض بس الجزء اللي باين بالسيكونس (فيديو عرضي بسيكونس طولي مثلاً) — متل ما هو على الشاشة
+        var W = im.naturalWidth, H = im.naturalHeight, cr = ptCrop();
+        var cx0 = cr[0] * W, cy0 = cr[1] * H, cw = Math.max(1, Math.round((cr[2] - cr[0]) * W)), ch = Math.max(1, Math.round((cr[3] - cr[1]) * H));
+        cv.width = cw; cv.height = ch;
+        cx.setTransform(1, 0, 0, 1, -cx0, -cy0); cx.drawImage(im, 0, 0);
+        var lw = Math.max(2, Math.max(cw, ch) / 420);
+        PT.vis = [cx0, cy0, cw, ch];
         if (PT.data && PT.foot && PT.data.frames[0] && PT.data.frames[0].x != null) {
             // مسار الحركة: خط متدرّج (باهت بالبداية، قوي بالآخر)، والأماكن اللي كان فيها الشي مخفي متقطّعة
             var fr = PT.data.frames, sx = W / PT.data.w, sy = H / PT.data.h, nF = fr.length;
@@ -965,34 +970,23 @@
     var ptDrag = null;
     // نقطة العنصر (نسبة من صورة الفيديو): نص الشي، أو الدبوس اللي اختاره المستخدم
     // علامة الشي اللي بنتبعه: تعتيم خفيف برّاه + زوايا بدل المربع + دائرة تصويب بالنص + اسم صغير فوقه
+    // علامة الشي اللي بنتبعه: زوايا رفيعة + نقطة صغيرة بالنص (بدون مربع كامل ولا كتابة فوق الصورة)
     function ptTarget(cx, W, H, lw, b) {
         var x = b[0] * W, y = b[1] * H, w = b[2] * W, h = b[3] * H, col = "#38e1a1";
         cx.save();
-        cx.fillStyle = "rgba(0,0,0,.28)"; cx.beginPath(); cx.rect(0, 0, W, H); cx.rect(x + w, y, -w, h); cx.fill("evenodd");
-        cx.fillStyle = "rgba(56,225,161,.08)"; cx.fillRect(x, y, w, h);
-        cx.lineWidth = lw * 0.7; cx.strokeStyle = "rgba(56,225,161,.45)"; cx.strokeRect(x, y, w, h);
-        var c = Math.max(6 * lw, Math.min(w, h) * 0.22);
-        cx.lineWidth = 2.2 * lw; cx.strokeStyle = col; cx.lineCap = "round"; cx.shadowColor = "rgba(0,0,0,.7)"; cx.shadowBlur = 3 * lw;
+        cx.fillStyle = "rgba(56,225,161,.07)"; cx.fillRect(x, y, w, h);
+        var c = Math.max(5 * lw, Math.min(w, h) * 0.18);
+        cx.lineWidth = 1.6 * lw; cx.strokeStyle = col; cx.lineCap = "round"; cx.lineJoin = "round";
+        cx.shadowColor = "rgba(0,0,0,.65)"; cx.shadowBlur = 2.5 * lw;
         cx.beginPath();
         cx.moveTo(x, y + c); cx.lineTo(x, y); cx.lineTo(x + c, y);
         cx.moveTo(x + w - c, y); cx.lineTo(x + w, y); cx.lineTo(x + w, y + c);
         cx.moveTo(x + w, y + h - c); cx.lineTo(x + w, y + h); cx.lineTo(x + w - c, y + h);
         cx.moveTo(x + c, y + h); cx.lineTo(x, y + h); cx.lineTo(x, y + h - c);
         cx.stroke();
-        var mx = x + w / 2, my = y + h / 2, r = Math.max(4 * lw, Math.min(w, h) * 0.09);
-        cx.lineWidth = 1.4 * lw; cx.beginPath(); cx.arc(mx, my, r, 0, 7); cx.stroke();
-        cx.beginPath(); cx.moveTo(mx - r * 1.7, my); cx.lineTo(mx - r * 0.55, my); cx.moveTo(mx + r * 0.55, my); cx.lineTo(mx + r * 1.7, my);
-        cx.moveTo(mx, my - r * 1.7); cx.lineTo(mx, my - r * 0.55); cx.moveTo(mx, my + r * 0.55); cx.lineTo(mx, my + r * 1.7); cx.stroke();
-        cx.beginPath(); cx.arc(mx, my, lw * 1.1, 0, 7); cx.fillStyle = col; cx.fill();
-        cx.shadowBlur = 0;
-        var fs_ = Math.max(11, Math.round(6.5 * lw)), lab = "🎯 الشي اللي بنتبعه";
-        cx.font = "600 " + fs_ + "px sans-serif"; cx.textAlign = "center"; cx.textBaseline = "middle";
-        var tw = cx.measureText(lab).width + fs_, th = fs_ * 1.6, ty = y - th - 2 * lw < 0 ? y + h + 2 * lw : y - th - 2 * lw;
-        var tx = Math.min(W - tw / 2, Math.max(tw / 2, mx));
-        cx.fillStyle = "rgba(10,20,16,.82)"; cx.beginPath();
-        if (cx.roundRect) cx.roundRect(tx - tw / 2, ty, tw, th, th / 2); else cx.rect(tx - tw / 2, ty, tw, th);
-        cx.fill(); cx.lineWidth = lw * 0.6; cx.strokeStyle = col; cx.stroke();
-        cx.fillStyle = "#eafff6"; cx.fillText(lab, tx, ty + th / 2 + 1);
+        var mx = x + w / 2, my = y + h / 2, t = 2.6 * lw;
+        cx.lineWidth = 1.1 * lw;
+        cx.beginPath(); cx.moveTo(mx - t, my); cx.lineTo(mx + t, my); cx.moveTo(mx, my - t); cx.lineTo(mx, my + t); cx.stroke();
         cx.restore();
     }
     function ptAnchor() {
@@ -1017,12 +1011,20 @@
         cx.setLineDash([6 * lw, 4 * lw]); cx.strokeStyle = "rgba(255,255,255,.85)"; cx.lineWidth = lw; cx.strokeRect(x0, y0, x1 - x0, y1 - y0); cx.setLineDash([]);
         cx.fillStyle = "#fff"; cx.font = Math.round(13 * lw / 2) + "px sans-serif"; cx.textAlign = "left"; cx.fillText("اللي باين بالسيكونس", x0 + 4 * lw, y0 + 9 * lw);
     }
+    // مكان العنصر: بس إذا اخترت مكان غير نص الشي (بالنص علامة التصويب بتكفي) — حلقة صغيرة مع خط رفيع للشي
     function ptPin(cx, W, H, lw) {
-        var a = ptAnchor(); if (!a) return;
-        var x = a[0] * W, y = a[1] * H, r = 7 * lw;
-        cx.fillStyle = "#ff3b5c"; cx.strokeStyle = "#fff"; cx.lineWidth = lw;
-        cx.beginPath(); cx.arc(x, y - 2.2 * r, r, Math.PI * 0.82, Math.PI * 2.18); cx.lineTo(x, y); cx.closePath(); cx.fill(); cx.stroke();
-        cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(x, y - 2.2 * r, r * 0.38, 0, 7); cx.fill();
+        if (PT.place !== "spot" || !PT.spot) return;
+        var a = PT.spot, x = a[0] * W, y = a[1] * H, r = 3.2 * lw, b = PT.box;
+        cx.save();
+        if (b) {
+            cx.setLineDash([2 * lw, 2 * lw]); cx.lineWidth = lw * 0.7; cx.strokeStyle = "rgba(255,255,255,.7)";
+            cx.beginPath(); cx.moveTo((b[0] + b[2] / 2) * W, (b[1] + b[3] / 2) * H); cx.lineTo(x, y); cx.stroke(); cx.setLineDash([]);
+        }
+        cx.shadowColor = "rgba(0,0,0,.6)"; cx.shadowBlur = 3 * lw;
+        cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fillStyle = "rgba(255,176,32,.25)"; cx.fill();
+        cx.lineWidth = 1.4 * lw; cx.strokeStyle = "#ffb020"; cx.stroke();
+        cx.beginPath(); cx.arc(x, y, r * 0.35, 0, 7); cx.fillStyle = "#fff"; cx.fill();
+        cx.restore();
     }
     // يحط العنصر (Position) فوق نقطة الفيديو المختارة بفريم البداية — قبل حساب التتبع
     async function ptPlaceElem() {
@@ -1042,9 +1044,17 @@
     }
     function ptPt(e) {
         // الكانفاس object-fit:contain — الصورة ممكن يكون حواليها أسود؛ منحسب على الصورة نفسها
+        // والكانفاس بيعرض بس الجزء الباين بالسيكونس، فمنرجّع الإحداثيات لنسبة من الصورة الكاملة
         var cv = $("pt-cv"), r = cv.getBoundingClientRect(), iw = cv.width, ih = cv.height;
         var k = Math.min(r.width / iw, r.height / ih), dw = iw * k, dh = ih * k, ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
-        return [Math.min(1, Math.max(0, (e.clientX - ox) / dw)), Math.min(1, Math.max(0, (e.clientY - oy) / dh))];
+        var u = Math.min(1, Math.max(0, (e.clientX - ox) / dw)), v = Math.min(1, Math.max(0, (e.clientY - oy) / dh)), cr = ptCrop();
+        return [cr[0] + u * (cr[2] - cr[0]), cr[1] + v * (cr[3] - cr[1])];
+    }
+    // الجزء الباين من الفيديو بالسيكونس (نسبة من الصورة) — كل الصورة إذا الفيديو كله باين
+    function ptCrop() {
+        var v = ptView(); if (!v) return [0, 0, 1, 1];
+        var c = [Math.max(0, v[0]), Math.max(0, v[1]), Math.min(1, v[2]), Math.min(1, v[3])];
+        return c[2] - c[0] > 0.02 && c[3] - c[1] > 0.02 ? c : [0, 0, 1, 1];
     }
     async function ptFoot() {
         ptMsg("جارِ قراءة كليب الفيديو…");
