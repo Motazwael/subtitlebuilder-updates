@@ -662,6 +662,11 @@
                     skipped++;
                     continue
                 }
+                // موقرت بنفس الاسم بس مختلف (ممكن المستخدم عدّله): منحفظ نسخة منه قبل ما نكتب فوقه
+                if (e.existsSync(destFile)) {
+                    var bkDir = r.join(home, ".subtitlebuilder", "mogrt-backup");
+                    e.mkdirSync(bkDir, { recursive: !0 }), e.copyFileSync(destFile, r.join(bkDir, r.basename(destFile, ".mogrt") + "_" + Date.now() + ".mogrt"))
+                }
                 e.copyFileSync(srcFile, destFile), copied++
             } catch (t) {
                 failed++
