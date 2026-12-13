@@ -45,7 +45,10 @@
     function esc(v) {
         return JSON.stringify(v).replace(/[\u007f-\uffff]/g, function (c) { return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4); });
     }
+    // كيفريمات كل فريم على كليب طويل بتاخد أكتر من ٢٠ ثانية — المهلة القصيرة كانت تقول «فشل» وبريمير لسا شغّال، فالضغطة التانية بتطبّق مرتين
+    var JSX_LONG = { sbn_apply: 1, sbn_cornerPin: 1, sbn_blur: 1 };
     function jsx(fn, arg, ms) {
+        ms = ms || (JSX_LONG[fn] ? 600000 : 0);
         return new Promise(function (res) {
             var done = false;
             var call = "$.evalFile(new File(" + esc(JSX_FILE) + "));" + fn + "(" + (arg === undefined ? "" : esc(arg)) + ")";
@@ -61,6 +64,10 @@
     }
 
     var running = null; // العملية الشغالة حالياً (عشان زر الإلغاء)
+    // كل العمليات الحيّة: «إلغاء» بيوقفهم كلهم — قبل كانت عملية تانية (لقطة فريم مثلاً) بتاخد مكان التتبع فالإلغاء ما بيوقفه
+    var procs = [];
+    function killAll() { procs.slice().forEach(function (q) { try { q.kill(); } catch (e) {} }); }
+    window.addEventListener("beforeunload", killAll);
     function run(cmd, args, onLine) {
         return new Promise(function (resolve, reject) {
             var env = Object.assign({}, process.env, {
@@ -69,7 +76,8 @@
             });
             var p;
             try { p = cp.spawn(cmd, args, { env: env, windowsHide: true }); } catch (e) { return reject(e); }
-            running = p;
+            running = p; procs.push(p);
+            var drop = function () { var ix = procs.indexOf(p); ix > -1 && procs.splice(ix, 1); if (running === p) running = null; };
             var out = "", tail = "", part = "";
             function feed(chunk, isOut) {
                 var s = chunk.toString();
@@ -81,9 +89,9 @@
             }
             p.stdout.on("data", function (c) { feed(c, true); });
             p.stderr.on("data", function (c) { feed(c, false); });
-            p.on("error", function (e) { running = null; reject(e); });
+            p.on("error", function (e) { drop(); reject(e); });
             p.on("close", function (code) {
-                running = null;
+                drop();
                 if (code === 0) resolve(out);
                 else { var e = new Error(code === null ? "انلغت العملية." : tail.split(/\r?\n/).filter(Boolean).slice(-4).join("\n")); e.out = out; reject(e); }
             });
@@ -478,8 +486,10 @@
         if (!c || !c.ok) return clipMsg(c && c.error || "تعذّر قراءة الكليب", "e");
         if (Math.abs(c.speed - 1) > 0.001 || c.reversed) return clipMsg("الكليب عليه تغيير سرعة (" + Math.round(c.speed * 100) + "%). التتبع حالياً بيشتغل على كليبات بسرعة 100% بس.", "e");
         S.clip = c; S.track = null; S.calc = null; S.box = null; S.thumbImgs = {};
-        S.orig = { pos: c.pos, scale: c.scale };
-        lsSet("orig." + (c.nodeId || c.path), JSON.stringify(S.orig));
+        // الأصل بينحفظ بس إذا الكليب لسا ما عليه تتبع (ما عليه كيفريمات) أو ما في أصل محفوظ — وإلا كنا نكتب قيم التتبع فوق الأصل
+        var oldO = null; try { oldO = JSON.parse(ls("orig." + (c.nodeId || c.path), "null")); } catch (e0) {}
+        S.orig = c.keyed && oldO ? oldO : { pos: c.pos, scale: c.scale };
+        (!c.keyed || !oldO) && lsSet("orig." + (c.nodeId || c.path), JSON.stringify(S.orig));
         if (!c.mediaW || !c.mediaH) {
             try { var inf = await py(["info", c.path]); c.mediaW = inf.w; c.mediaH = inf.h; } catch (e) {}
         }
@@ -914,7 +924,7 @@
         };
         $("sn-track").onclick = function () { doTrack(false); };
         $("sn-fix").onclick = function () { doTrack(true); };
-        $("sn-cancel").onclick = function () { try { running && running.kill(); } catch (e) {} };
+        $("sn-cancel").onclick = function () { killAll(); };
         $("sn-scrub").addEventListener("input", drawPreview);
         $("sn-play").onclick = togglePlay;
         $("sn-apply").onclick = apply;
@@ -1135,7 +1145,7 @@
         if (PT.foot && (e.nodeId && e.nodeId === PT.foot.nodeId || e.track === PT.foot.track && Math.abs(e.startAbs - PT.foot.startAbs) < 0.001)) return ptMsg("هاد كليب الفيديو نفسه — حدد العنصر اللي فوقه (الكلمة/الأيقونة) واضغط «②».", "e");
         if (!e.hasMotion || !e.pos) return ptMsg("العنصر ما عليه Motion (Position) — ما بقدر أحركه.", "e");
         PT.elem = e;
-        try { localStorage.setItem("sb.pt.orig." + (e.nodeId || e.startAbs), JSON.stringify({ pos: e.pos, scale: e.scale })); } catch (x) {}
+        try { var kO = "sb.pt.orig." + (e.nodeId || e.startAbs); (!e.keyed || !localStorage.getItem(kO)) && localStorage.setItem(kO, JSON.stringify({ pos: e.pos, scale: e.scale })); } catch (x) {}
         $("pt-elemn").textContent = e.name + (e.keyed ? " (كيفريمات Position القديمة رح تتبدّل)" : "");
         $("pt-reset").disabled = false;
         ptMsg("✓ العنصر: " + e.name + " — اضغط «🎯 تتبّع وطبّق».", "ok");
@@ -1389,7 +1399,7 @@
         var wrap = function (fn) { return function () { fn().catch(function (e) { ptMsg("خطأ: " + (e && e.message || e), "e"); }); }; };
         $("pt-foot").onclick = wrap(ptFoot); $("pt-elem").onclick = wrap(ptElem); $("pt-go").onclick = wrap(ptTrack);
         $("pt-redo").onclick = wrap(function () { return ptApply(""); }); $("pt-reset").onclick = wrap(ptReset);
-        $("pt-cancel").onclick = function () { PT.cancelled = true; try { running && running.kill(); } catch (e) {} };
+        $("pt-cancel").onclick = function () { PT.cancelled = true; killAll(); };
         $("pt-close").onclick = function () { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); box.remove(); };
         ptDraw();
         engineOk || checkEngine(true);
