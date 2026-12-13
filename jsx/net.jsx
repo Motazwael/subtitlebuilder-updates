@@ -371,6 +371,8 @@ function sbn_blur(spec) {
           var tr = seq.videoTracks[t], busy = false;
           try { if (tr.isLocked && tr.isLocked()) continue; } catch (el) {}
           for (var j = 0; j < tr.clips.numItems; j++) { var c = tr.clips[j]; if (c.end.seconds > sa + 0.001 && c.start.seconds < sb - 0.001) { busy = true; break; } }
+          // overwriteClip بيحط الصوت المرتبط على تراك الصوت بنفس الرقم — لازم يكون فاضي كمان، وإلا بيكتب فوق صوت أصلي
+          if (!busy && t < seq.audioTracks.numTracks) { var atk = seq.audioTracks[t]; for (j = 0; j < atk.clips.numItems; j++) { var c2 = atk.clips[j]; if (c2.end.seconds > sa + 0.001 && c2.start.seconds < sb - 0.001) { busy = true; break; } } }
           if (!busy) { tk = t; break; }
         }
         if (tk < 0) {
@@ -381,7 +383,12 @@ function sbn_blur(spec) {
         // لقطة الصوت قبل (overwriteClip بيحط الصوت كمان — منشيله)
         var aBefore = {};
         for (var at = 0; at < seq.audioTracks.numTracks; at++) for (var aj = 0; aj < seq.audioTracks[at].clips.numItems; aj++) { var ac = seq.audioTracks[at].clips[aj]; aBefore[at + ':' + ac.start.ticks + ':' + ac.end.ticks] = 1; }
-        seq.videoTracks[tk].overwriteClip(pi, sa);
+        // منحط بس المقطع المطلوب (in/out على عنصر المشروع) — وإلا بينحط الملف كله وبيكتب فوق كليبات بعد المقطع
+        var oldIn = null, oldOut = null; try { oldIn = pi.getInPoint(); oldOut = pi.getOutPoint(); } catch (eio) {}
+        var tIn = new Time(), tOut = new Time(); tIn.seconds = ma; tOut.seconds = mb;
+        try { pi.setOutPoint(tOut, 4); pi.setInPoint(tIn, 4); pi.setOutPoint(tOut, 4); } catch (eset) {}
+        try { seq.videoTracks[tk].overwriteClip(pi, sa); }
+        finally { try { if (oldIn && oldOut) { pi.setOutPoint(oldOut, 4); pi.setInPoint(oldIn, 4); pi.setOutPoint(oldOut, 4); } else { pi.clearInPoint(4); pi.clearOutPoint(4); } } catch (erst) {} }
         var nc = null, vt = seq.videoTracks[tk];
         for (j = 0; j < vt.clips.numItems; j++) if (Math.abs(vt.clips[j].start.seconds - sa) < 0.02) { nc = vt.clips[j]; break; }
         for (at = 0; at < seq.audioTracks.numTracks; at++) for (aj = seq.audioTracks[at].clips.numItems - 1; aj >= 0; aj--) { ac = seq.audioTracks[at].clips[aj]; if (!aBefore[at + ':' + ac.start.ticks + ':' + ac.end.ticks]) { try { ac.remove(false, false); } catch (er) {} } }
