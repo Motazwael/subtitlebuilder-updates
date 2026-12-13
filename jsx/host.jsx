@@ -244,7 +244,8 @@ function _sbFill(comp, lines, menus, names, textNames) {
   var log = [], menuPos = 0, textPos = 0, used = {}, any = false, j, q;
   var hasPct = _sbHasPercent(lines);
   // when the mogrt has its own "Percent Sign" glyph turned on, strip any literal % / ٪ typed in the text itself so it doesn't show twice
-  if (hasPct) lines = lines.map(function (ln) { return String(ln).replace(/[%٪]/g, '').replace(/\s{2,}/g, ' ').replace(/^\s+|\s+$/g, ''); });
+  // ExtendScript (ES3) ما فيه Array.map — حلقة عادية
+  if (hasPct) { var stripped = []; for (var sp = 0; sp < lines.length; sp++) stripped.push(String(lines[sp]).replace(/[%٪]/g, '').replace(/\s{2,}/g, ' ').replace(/^\s+|\s+$/g, '')); lines = stripped; }
   if (names && names.length) {   // if no dropdown carries one of those names, fall back to position
     for (j = 0; j < comp.properties.numItems && !any; j++) { try { q = String(comp.properties[j].displayName); } catch (e9) { continue; } for (var z = 0; z < names.length; z++) if (names[z] === q) any = true; }
     if (!any) names = null;
@@ -1306,7 +1307,10 @@ function sb_fillQuote(spec) {
           // a single long string handed to a clip with several line fields (a title mogrt with 3 "سطر" boxes, say)
           // needs to be word-wrapped across them, or it just overflows line 1 and lines 2/3 stay blank.
           if (want.length === 1 && fields.length > 1) {
-            var ws = String(want[0]).split(/\s+/).filter(Boolean), nF = fields.length, per = Math.ceil(ws.length / nF) || 1;
+            // ExtendScript (ES3) ما فيه Array.filter — حلقة عادية
+            var wsAll = String(want[0]).split(/\s+/), ws = [];
+            for (var wi = 0; wi < wsAll.length; wi++) if (wsAll[wi]) ws.push(wsAll[wi]);
+            var nF = fields.length, per = Math.ceil(ws.length / nF) || 1;
             vals = [];
             for (var fi = 0; fi < nF; fi++) vals.push(ws.slice(fi * per, (fi + 1) * per).join(' '));
           }
