@@ -4367,7 +4367,9 @@
         } catch (x) { console.log("[yt-dlp] auto-update failed", x && x.message || x) }
         finally { sbYtUpdBusy = !1 }
     }
-    setTimeout(sbYtAutoUpdate, 2e4), setInterval(sbYtAutoUpdate, 36e5);
+    // تايمرات Node بتضل عايشة بعد إعادة تحميل البانل — واحد بس، وبيتلغى عند الإغلاق
+    setTimeout(sbYtAutoUpdate, 2e4);
+    try { global.__sbYtUpd && clearInterval(global.__sbYtUpd), global.__sbYtUpd = setInterval(sbYtAutoUpdate, 36e5), window.addEventListener("unload", function() { try { clearInterval(global.__sbYtUpd), global.__sbYtUpd = null } catch (x) {} }) } catch (x) {}
 
     function jt(t, e, k) {
         // لو مرّرنا دالة تقدّم (k)، نستخدم spawn بدل execFile عشان نقرأ خرج yt-dlp
