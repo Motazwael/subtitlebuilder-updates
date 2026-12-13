@@ -3303,7 +3303,7 @@
         [].forEach.call(box.querySelectorAll("#th-rows .th-cl"), function(bt) { bt.onclick = function() { var k = +bt.getAttribute("data-i"); TC[k] = "w" === tcOf(k) ? "c" : "w", tcPaint(), autoPrev(), msg("🎨 السطر " + (k + 1) + ": " + ("w" === tcOf(k) ? "أبيض" : "ملوّن") + " — اضغط «👁️ معاينة» لتشوف") } });
         $("th-now").addEventListener("change", function() { tcPaint(), autoPrev() }), tcPaint();
         $("th-center").checked = "0" !== p("sb.thumbcenter", "1");
-        var photo = "", picShow = function() { $("th-picn").innerHTML = photo ? "الصورة: " + r.basename(photo) + ' <button id="th-picx" class="link">✕ (رجوع للقطة البريمير)</button>' : "اللقطة: من تحت رأس التشغيل بالبريمير"; photo && ($("th-picx").onclick = function() { photo = "", picShow(), makeDraft() }) };
+        var photo = "", picShow = function() { $("th-picn").innerHTML = photo ? "الصورة: " + r.basename(photo).replace(/[&<>"']/g, function(ch) { return "&#" + ch.charCodeAt(0) + ";" }) + ' <button id="th-picx" class="link">✕ (رجوع للقطة البريمير)</button>' : "اللقطة: من تحت رأس التشغيل بالبريمير"; photo && ($("th-picx").onclick = function() { photo = "", picShow(), makeDraft() }) };
         // استبدال الصورة: بتنعمل معاينة جديدة فوراً
         $("th-pic").onclick = function() { var pk = b(!1, "اختار صورة للثمبنيل", ["jpg", "jpeg", "png", "tif", "tiff", "webp", "heic", "psd"]); pk && pk[0] && (photo = pk[0], picShow(), makeDraft()) }, picShow();
         var manShow = function() { var M = {}; try { M = JSON.parse(p("sb.thumbman", "{}")) || {} } catch (t) {} $("th-mansave").style.display = M.doc ? "" : "none", M.doc && ($("th-mansave").title = "بيصدّر JPG من «" + M.doc + "» المفتوح بالفوتوشوب ← " + r.basename(M.jpg)) };
