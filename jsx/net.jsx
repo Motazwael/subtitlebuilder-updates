@@ -272,6 +272,7 @@ function sbn_posAt(spec) {
   try {
     var seq = app.project.activeSequence;
     if (!seq) return _snJson({ ok: false, error: 'no sequence' });
+    if (spec.seqId && String(seq.sequenceID) !== String(spec.seqId)) return _snJson({ ok: false, error: '\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633 \u0627\u0644\u0645\u0641\u062a\u0648\u062d \u0645\u0634 \u0646\u0641\u0633 \u0627\u0644\u0644\u064a \u0627\u0634\u062a\u063a\u0644\u062a \u0639\u0644\u064a\u0647.' });
     var ti = _snFind(seq, spec.ref);
     if (!ti) return _snJson({ ok: false, error: 'clip not found' });
     var mo = _snMotion(ti), pp = mo ? _snParam(mo, ['Position', 'الموضع'], 0) : null;
@@ -494,7 +495,9 @@ function sbn_blurRestore(spec) {
 // شيل البلور اللي عملناه فوق كليب (حسب الاسم والوقت)
 function sbn_unblur(spec) {
   try {
-    var seq = app.project.activeSequence, ti = _snFind(seq, spec.ref), n = 0;
+    var seq = app.project.activeSequence; if (!seq) return _snJson({ ok: false, error: 'no sequence' });
+    if (spec.seqId && String(seq.sequenceID) !== String(spec.seqId)) return _snJson({ ok: false, error: '\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633 \u0627\u0644\u0645\u0641\u062a\u0648\u062d \u0645\u0634 \u0646\u0641\u0633 \u0627\u0644\u0644\u064a \u0627\u0634\u062a\u063a\u0644\u062a \u0639\u0644\u064a\u0647.' });
+    var ti = _snFind(seq, spec.ref), n = 0;
     if (!ti) return _snJson({ ok: false, error: 'no clip' });
     for (var t = spec.ref.track + 1; t < seq.videoTracks.numTracks; t++) {
       var tr = seq.videoTracks[t];
@@ -506,6 +509,7 @@ function sbn_unblur(spec) {
 function sbn_reset(spec) {
   try {
     var seq = app.project.activeSequence;
+    if (seq) { if (spec.seqId && String(seq.sequenceID) !== String(spec.seqId)) return _snJson({ ok: false, error: '\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633 \u0627\u0644\u0645\u0641\u062a\u0648\u062d \u0645\u0634 \u0646\u0641\u0633 \u0627\u0644\u0644\u064a \u0627\u0634\u062a\u063a\u0644\u062a \u0639\u0644\u064a\u0647.' }); }
     var ti = seq ? _snFind(seq, spec.ref) : null;
     if (!ti) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a \u0627\u0644\u0643\u0644\u064a\u0628.' });
     var mo = _snMotion(ti);

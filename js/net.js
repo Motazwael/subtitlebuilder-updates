@@ -873,7 +873,7 @@
         var c = S.clip; if (!c) return;
         var o = S.orig;
         try { o = JSON.parse(ls("orig." + (c.nodeId || c.path), "null")) || o; } catch (e) {}
-        var r = await jsx("sbn_reset", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, pos: o && o.pos, scale: o && o.scale });
+        var r = await jsx("sbn_reset", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, seqId: c.seqId, pos: o && o.pos, scale: o && o.scale });
         r && r.ok ? log("✓ رجع الكليب متل ما كان قبل التتبع.", "ok") : log("تعذّر الإرجاع: " + (r && r.error || ""), "e");
     }
 
@@ -1330,7 +1330,7 @@
         var e = PT.elem; if (!e) return;
         var o = null; try { o = JSON.parse(localStorage.getItem("sb.pt.orig." + (e.nodeId || e.startAbs)) || "null"); } catch (x) {}
         await jsx("sbn_cornerPin", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, reset: true });
-        var r = await jsx("sbn_reset", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, pos: o ? o.pos : e.pos, scale: o ? o.scale : e.scale });
+        var r = await jsx("sbn_reset", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, pos: o ? o.pos : e.pos, scale: o ? o.scale : e.scale });
         r && r.ok ? ptMsg("✓ رجع العنصر متل ما كان (بدون تتبع).", "ok") : ptMsg("تعذّر الإرجاع: " + (r && r.error || ""), "e");
     }
     function ptOpen() {
@@ -1551,7 +1551,7 @@
                 for (var k = 0; k < g.clips.length; k++) {
                     var c = g.clips[k], ref = { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs };
                     blMsg("جارِ تطبيق البلور… (" + (i + 1) + "/" + todo.length + ")");
-                    await jsx("sbn_unblur", { ref: ref });
+                    await jsx("sbn_unblur", { ref: ref, seqId: c.seqId });
                     var a = await jsx("sbn_blur", { ref: ref, seqId: c.seqId, regions: regs, amount: Number($("bl-amt").value), feather: Number($("bl-fe").value), round: 10 });
                     if (a && a.ok) { made += a.made; nclips++; added += a.tracksAdded || 0; } else errs.push(c.name + ": " + (a && a.error || "?"));
                 }
