@@ -6435,7 +6435,12 @@
         ++STD.n % 8 || (STD.chrome = sbChromeDirs());
         var files = sbStoryDlList(), busy = files.some(function(x) { return /\.(crdownload|download|part|tmp|partial)$/i.test(x.f) && x.mt >= STD.at - 2e3 });
         var nw = files.filter(function(x) { return ST_MEDIA.test(x.f) && STD.snap[x.p] !== x.size + ":" + x.mt && x.mt >= STD.at - 2e3 });
-        var fresh = sbStoryKeyHit(nw, it) || nw.sort(function(x, y) { return y.mt - x.mt })[0];
+        // «أحدث ملف» كاحتياط بس من مجلدات تنزيل كروم/Downloads — مش من مجلد المشروع (فيه تنزيلات السوشال التلقائية وملفات بريمير)
+        var dlDirs = [sbStoryDlDir(), r.join(n.homedir(), "Downloads")].concat(STD.chrome || []).map(function(d) { return r.resolve(String(d || "")) });
+        var nwDl = nw.filter(function(x) { return dlDirs.indexOf(r.resolve(r.dirname(x.p))) > -1 });
+        var fresh = sbStoryKeyHit(nw, it) || nwDl.sort(function(x, y) { return y.mt - x.mt })[0];
+        // ما حدا نزّل شي لهالبلوك من ٢٠ دقيقة: منكمّل عالتالي بدل ما يضل يدوّر للأبد
+        if (!fresh && Date.now() - STD.at > 12e5) return f("البلوك " + it.label + ": ما لقيت ملف نازل خلال ٢٠ دقيقة — كمّلت عالتالي.", "w"), void sbStoryDlNext();
         if (!fresh || busy) return;
         // ننطر الحجم يثبت
         if (it.last !== fresh.p + ":" + fresh.size) return void(it.last = fresh.p + ":" + fresh.size, it.stable = 0);
@@ -6450,7 +6455,11 @@
         rr && rr.data && rr.data.length && (sbStoryTake(it, sbStoryDir(rr.data[0]), "اخترته بإيدك"), sbStoryDlNext())
     }
     async function sbStoryDlStart() {
-        if (STD.on) return;
+        if (STD.on || STD.starting) return;
+        STD.starting = !0;
+        try { await sbStoryDlStart0() } finally { STD.starting = !1 }
+    }
+    async function sbStoryDlStart0() {
         var dir = sbStoryDir(i("st-dir").value);
         // ما في مجلد مختار: منحط الخامات بمجلد 01_Video جنب المشروع (نفس مكان تنزيلات السوشال)
         try { var inf0 = await m("sb_info"); STD.proj = inf0 && inf0.ok && inf0.projectPath ? r.dirname(inf0.projectPath) : "" } catch (x) { STD.proj = "" }
@@ -6619,7 +6628,7 @@
         i("st-tpl-r").onclick = sbStoryTplPopulate, i("st-build").onclick = sbStoryBuild, refButton(), thumbButton2();
         i("st-dlgo").onclick = sbStoryDlStart, i("st-dlpick").onclick = sbStoryDlPick, i("st-dlstop").onclick = function() { sbStoryDlStop("وقفت التنزيل.") }, i("st-dlskip").onclick = function() { STD.cur && f("تخطّيت البلوك " + STD.cur.label, "w"), STD.timer && clearInterval(STD.timer), sbStoryDlNext() };
         i("st-clear").onclick = function() {
-            sbRawTableHide("st-text"), i("st-text").value = "", h("sb.story.text", ""), h("sb.story.edits", "{}"), h("sb.story.sugok", "{}"), ST.rows = [], ST.title = [], sbStoryRender(), i("log") && (i("log").innerHTML = "")
+            STD.on && sbStoryDlStop(), sbRawTableHide("st-text"), i("st-text").value = "", h("sb.story.text", ""), h("sb.story.edits", "{}"), h("sb.story.sugok", "{}"), ST.rows = [], ST.title = [], sbStoryRender(), i("log") && (i("log").innerHTML = "")
         };
         sbStoryLoad().then(function() { i("st-dir").value = sbStoryDir(i("st-dir").value), ST.files = sbStoryFiles(i("st-dir").value), sbStoryParse() });
         sbStoryTplPopulate()
