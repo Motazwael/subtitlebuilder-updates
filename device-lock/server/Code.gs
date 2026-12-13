@@ -74,12 +74,12 @@ function device_(p) {
       r[3] = clean_(p.os, 40) || r[3];
       r[5] = clean_(p.v, 20) || r[5];
       r[7] = now;
-      usage_(r, p.c, id);
+      usage_(r, p.u || p.c, id);
       sh.getRange(row, 1, 1, DEV_COLS.length).setValues([r]);
     } else if (p.a === 'request') {
       status = 'pending';
       var nr = [id, clean_(p.name, 60), clean_(p.pc, 80), clean_(p.os, 40), 'pending', clean_(p.v, 20), now, now, '', '', ''];
-      usage_(nr, p.c, id);
+      usage_(nr, p.u || p.c, id);
       sh.appendRow(nr);
     }
   } finally {
