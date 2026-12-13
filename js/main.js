@@ -4302,6 +4302,9 @@
                 });
                 var o = n + ".part",
                     s = e.createWriteStream(o);
+                // انقطاع بالنص: pipe ما بينقل الخطأ، فبدون هيك الوعد بيضل معلّق للأبد وبيعلّق دور التنزيل كله
+                var fail = function(x) { try { s.destroy() } catch (y) {} try { e.unlinkSync(o) } catch (y) {} i(x || new Error("انقطع التنزيل")) };
+                t.on("error", fail), t.on("aborted", function() { fail() });
                 t.pipe(s), s.on("finish", function() {
                     onProgress && onProgress(100), s.close(function() {
                         try {
@@ -4310,8 +4313,8 @@
                             i(t)
                         }
                     })
-                }), s.on("error", i)
-            }).on("error", i)
+                }), s.on("error", fail)
+            }).on("error", i).setTimeout(9e4, function() { this.destroy(new Error("انتهت مهلة التنزيل")) })
         })
     }
     async function Lt(t) {
@@ -4690,6 +4693,8 @@
                 });
                 var tmp = dest + ".part",
                     ws = e.createWriteStream(tmp);
+                var fail = function(x) { try { ws.destroy() } catch (y) {} try { e.unlinkSync(tmp) } catch (y) {} reject(x || new Error("جوجل درايف: انقطع التنزيل")) };
+                res.on("error", fail), res.on("aborted", function() { fail() });
                 res.pipe(ws), ws.on("finish", function() {
                     onProg(100), ws.close(function() {
                         try {
@@ -4698,7 +4703,7 @@
                             reject(err)
                         }
                     })
-                }), ws.on("error", reject)
+                }), ws.on("error", fail)
             }
             var urlModule = require("url");
 
@@ -4726,7 +4731,7 @@
                         if (cf) return get("https://drive.usercontent.google.com/download?id=" + gid + "&export=download&confirm=" + cf[1], depth + 1);
                         reject(new Error(notFound ? "جوجل درايف: الملف غير متاح للجميع — تأكد إن صلاحية المشاركة «أي شخص لديه الرابط»." : "جوجل درايف: ما قدرت أتجاوز صفحة التحذير (شكل الصفحة تغيّر عند جوجل)."))
                     })
-                }).on("error", reject)
+                }).on("error", reject).setTimeout(9e4, function() { this.destroy(new Error("جوجل درايف: انتهت المهلة")) })
             }
             get("https://drive.google.com/uc?export=download&id=" + gid, 0)
         })
@@ -5037,19 +5042,20 @@
                     "User-Agent": "Mozilla/5.0",
                     "Accept-Language": "ar,en;q=0.8"
                 }
-            }, function(r) {
-                if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) return r.resume(), n(Ut(new URL(r.headers.location, t).href, (e || 0) + 1));
+            }, function(rs) {
+                if (rs.statusCode >= 300 && rs.statusCode < 400 && rs.headers.location) return rs.resume(), n(Ut(new URL(rs.headers.location, t).href, (e || 0) + 1));
                 var a = [];
-                r.on("data", function(t) {
+                rs.on("error", r), rs.on("aborted", function() { r(new Error("انقطع الاتصال")) });
+                rs.on("data", function(t) {
                     a.push(t)
-                }), r.on("end", function() {
+                }), rs.on("end", function() {
                     n({
-                        status: r.statusCode,
+                        status: rs.statusCode,
                         url: t,
                         body: Buffer.concat(a).toString("utf8")
                     })
                 })
-            }).on("error", r)
+            }).on("error", r).setTimeout(6e4, function() { this.destroy(new Error("انتهت المهلة")) })
         })
     }
 
