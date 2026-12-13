@@ -1011,7 +1011,8 @@
         var ks = (Number(f.scale) || 100) / 100, x0 = P[0] - ks * f.mediaW / 2, y0 = P[1] - ks * f.mediaH / 2;
         return [(-x0) / (ks * f.mediaW), (-y0) / (ks * f.mediaH), (f.seqW - x0) / (ks * f.mediaW), (f.seqH - y0) / (ks * f.mediaH)];
     }
-    function ptVisible(a) { var v = ptView(); return !v || !a || (a[0] >= v[0] && a[0] <= v[2] && a[1] >= v[1] && a[1] <= v[3]); }
+    // باين على الشاشة؟ إذا معروض فريم السيكونس، منعتمد على المطابقة مع الشاشة (أدق من إعدادات الكليب لأنها بتمسك الإفكتات)
+    function ptVisible(a) { if (PT.simg && !PT.sview) return true; var v = PT.simg ? PT.sview : ptView(); return !v || !a || (a[0] >= v[0] && a[0] <= v[2] && a[1] >= v[1] && a[1] <= v[3]); }
     function ptShade(cx, W, H, lw) {
         var v = ptView(); if (!v) return;
         var x0 = Math.max(0, v[0]) * W, y0 = Math.max(0, v[1]) * H, x1 = Math.min(1, v[2]) * W, y1 = Math.min(1, v[3]) * H;
@@ -1149,7 +1150,7 @@
         if (!PT.elem) return ptMsg("حدد العنصر واضغط «②».", "w");
         var rg = ptRange();
         if (!rg) return ptMsg("العنصر مش فوق كليب الفيديو بالتايملاين (ما في وقت مشترك بينهم).", "e");
-        if (PT.place !== "keep" && !ptVisible(ptAnchor())) return ptMsg("⚠️ المكان اللي اخترته برّا الكادر بالسيكونس (المنطقة الغامقة بالصورة) — العنصر ما رح يبيّن. اختار شي جوّا المربع المنقّط.", "e");
+        if (PT.place !== "keep" && !ptVisible(ptAnchor())) return ptMsg("⚠️ المكان اللي اخترته برّا الشاشة بالسيكونس — العنصر ما رح يبيّن. اختار شي باين بالصورة.", "e");
         var f = PT.foot, t0 = f.inPoint + (rg[0] - f.start), t1 = f.inPoint + (rg[1] - f.start);
         t0 = Math.min(t0, PT.t); t1 = Math.max(t1, PT.t);
         var out = path.join(tmpDir(), "pt_" + Date.now() + ".json"), cfgF = path.join(tmpDir(), "pt_cfg.json");
@@ -1204,9 +1205,11 @@
         var zoom = !!d.follow && !($("pt-noscale") && $("pt-noscale").checked);
         // الفريمات الضايعة: خط مستقيم بين آخر مكان صح وأول مكان صح بعده
         var good = fr.map(function (x) { return x.st !== "lost"; });
+        // الحجم منثق فيه بس من الفريمات اللي الشي فيها واضح (مش مغطّى جزئياً ولا مقدّر)
+        var zGood = fr.map(function (x) { return x.st === "ok" || x.st === "init" || x.st === "mask" || x.st === "reacq"; });
         fr.forEach(function (x, i) {
             var L = function (z) { return Math.log(z && z.s > 0 ? z.s : 1); };
-            if (good[i]) { xs.push(x.x); ys.push(x.y); ls.push(L(x)); return; }
+            if (good[i]) { xs.push(x.x); ys.push(x.y); ls.push(zGood[i] ? L(x) : NaN); return; }
             var a = i - 1, b = i + 1; while (a >= 0 && !good[a]) a--; while (b < fr.length && !good[b]) b++;
             if (a < 0 && b >= fr.length) { xs.push(x.x); ys.push(x.y); ls.push(L(x)); return; }
             if (a < 0) a = b; if (b >= fr.length) b = a;
@@ -1214,6 +1217,13 @@
             xs.push(fr[a].x + (fr[b].x - fr[a].x) * q); ys.push(fr[a].y + (fr[b].y - fr[a].y) * q); ls.push(L(fr[a]) + (L(fr[b]) - L(fr[a])) * q);
         });
         var sig = Number($("pt-sm").value); xs = ptSmooth(xs, sig); ys = ptSmooth(ys, sig);
+        (function () { // فراغات الحجم: خط مستقيم بين أقرب فريمين واضحين
+            for (var i = 0; i < ls.length; i++) {
+                if (!isNaN(ls[i])) continue;
+                var a = i - 1, b = i + 1; while (a >= 0 && isNaN(ls[a])) a--; while (b < ls.length && isNaN(ls[b])) b++;
+                ls[i] = a < 0 && b >= ls.length ? 0 : a < 0 ? ls[b] : b >= ls.length ? ls[a] : ls[a] + (ls[b] - ls[a]) * (i - a) / (b - a);
+            }
+        })();
         ls = ptSmooth(ls, Math.max(2, sig * 2)); // الحجم أنعم من المكان (الزوم الحقيقي ناعم، والرجفة بالحجم بتبيّن كتير)
         var xr = ptLerp(ts, xs, PT.t), yr = ptLerp(ts, ys, PT.t), lr = ptLerp(ts, ls, PT.t);
         var k = (Number(f.scale) || 100) / 100, W = e.seqW || f.seqW, H = e.seqH || f.seqH;
@@ -1249,7 +1259,7 @@
         }
         sts.forEach(function (st, ii) {
             var tsrc = f.inPoint + (st - f.start), tv = Math.floor(tsrc * vf + 1e-3) / vf;
-            var sr = zoom ? Math.exp(ptLerp(ts, ls, tv) - lr) : 1;
+            var sr = zoom ? Math.min(2, Math.max(0.5, Math.exp(ptLerp(ts, ls, tv) - lr))) : 1; // حد معقول للزوم
             var x = ex0 + (ptLerp(ts, xs, tv) - xr) * k + (fdx ? fdx[ii] : 0) + ox0 * (sr - 1), y = ey0 + (ptLerp(ts, ys, tv) - yr) * k + (fdy ? fdy[ii] : 0) + oy0 * (sr - 1);
             var kk = [e.inPoint + (st - e.start), x / W, y / H];
             if (zoom) kk.push(Math.round(es0 * sr * 100) / 100);
@@ -1369,7 +1379,7 @@
         var mv = function (e) { if (!ptDrag) return; var p = ptPt(e), a = ptDrag.a; ptDrag.box = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.abs(p[0] - a[0]), Math.abs(p[1] - a[1])]; ptDraw(); };
         var up = function () {
             if (!ptDrag) return;
-            if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && !ptVisible(ptDrag.a)) { ptDrag = null; ptDraw(); return ptMsg("⚠️ هاد المكان برّا الكادر بالسيكونس (الغامق) — اكبس على شي جوّا المربع المنقّط.", "w"); }
+            if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && !ptVisible(ptDrag.a)) { ptDrag = null; ptDraw(); return ptMsg("⚠️ هاد المكان برّا الشاشة بالسيكونس — اكبس على شي باين بالصورة.", "w"); }
             if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && PT.pick && PT.box) { PT.spot = ptDrag.a; PT.pick = false; ptDrag = null; ptDraw(); ptMsg("✓ العنصر رح ينحط عند الدبوس 📍. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "هلق حدد العنصر واضغط «②»."), "ok"); return; }
             if (!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) { var a0 = ptDrag.a; ptDrag = null; ptDraw(); ptSeg(a0).catch(function (e) { ptMsg("خطأ: " + (e && e.message || e), "e"); }); return; }
             if (ptDrag.box && ptDrag.box[2] > 0.008 && ptDrag.box[3] > 0.008) { PT.box = ptDrag.box; PT.mask = null; PT.poly = null; PT.data = null; if (PT.place === "spot") { PT.spot = null; PT.pick = true; ptDrag = null; ptDraw(); return ptMsg("✓ تمام. هلق 📍 اكبس على المكان اللي بدك العنصر يكون فيه.", "ok"); } ptMsg(PT.elem ? "✓ تمام — اضغط «🎯 تتبّع وطبّق»." : "✓ تمام — هلق حدد العنصر بالتايملاين واضغط «②».", "ok"); }
