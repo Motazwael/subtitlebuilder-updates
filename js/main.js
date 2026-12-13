@@ -9514,6 +9514,7 @@
                 })
             })
         } catch (err) {
+            try { e.unlinkSync(wav) } catch (x) {}
             return st.textContent = "تعذّر استخراج الصوت.", void f("تعذّر استخراج الصوت عبر ffmpeg: " + String(err.message || err), "e")
         }
         st.textContent = "أرسل الصوت لـ Gemini… (ممكن تاخذ لحظات)";
@@ -9521,6 +9522,7 @@
         try {
             b64 = e.readFileSync(wav).toString("base64")
         } catch (err) {
+            try { e.unlinkSync(wav) } catch (x) {}
             return st.textContent = "تعذّر قراءة ملف الصوت.", void f("تعذّر قراءة ملف الصوت: " + String(err.message || err), "e")
         }
         var prompt = "فرّغ كلام المتحدث بالفيديو المرفق بلغته الأصلية، ثم ترجمه للعربية الفصحى. أعطني فقط تفريغ باللغة الأصلية، سطر فاضي، ثم الترجمة العربية. بدون أي مقدمات أو تعليقات إضافية.";
