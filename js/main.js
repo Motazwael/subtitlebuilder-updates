@@ -1605,6 +1605,7 @@
                                 if (!c.text.trim()) throw new Error("النص فارغ بعد المقارنة.")
                             }
                             var w = r.join(n.tmpdir(), "SubtitleBuilder_" + Date.now()),
+                                _tmpMark = (c._alignTmp = w),
                                 b = w + ".txt",
                                 x = w + ".json",
                                 k = g(c.text),
@@ -1712,6 +1713,8 @@
                         } catch (t) {
                             f(t.message, "e"), i("align-state").textContent = ""
                         } finally {
+                            // ملفات المطابقة المؤقتة بتنمسح حتى لو فشلت المطابقة
+                            if (c._alignTmp) { [".txt", ".json"].forEach(function(ext) { try { require("fs").unlinkSync(c._alignTmp + ext) } catch (x0) {} }), c._alignTmp = null }
                             c.busy = !1, i("bar").hidden = !0, i("bar").classList.remove("busy"), ut()
                         }
                     } else f("أداة المطابقة غير مجهزة. اتبع التعليمات الظاهرة تحت زر المطابقة.", "e")
