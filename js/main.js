@@ -7424,8 +7424,10 @@
                     f("حُفظ الفيديو اللي رفعته يدوياً، وأُكمل البناء تلقائياً على التايم لاين الآن.", "ok");
                     // نكمل البناء تلقائياً بدل ما نطلب من المستخدم يضغط الزر مرة ثانية — على نفس
                     // السيكونس يلي كان شغّال عليه (لو كان فيه، حتى ما ننسخ قالب جديد مكرر).
+                    // نكمل على نفس السيكونس بس إذا السكربت ما تغيّر من محاولة البناء الماضية — وإلا سكربت جديد = قالب جديد
+                    var sameRaw = c.rawLastSeqId && c.rawLastText === (i("raw-text") && i("raw-text").value || "");
                     yt(function() {
-                        return Ce(c.rawLastSeqId)
+                        return Ce(sameRaw ? c.rawLastSeqId : null)
                     }).then(function() {
                         sbForceRepaint()
                     })
@@ -7681,9 +7683,9 @@
             // بالضبط بدل ما ينسخ قالب جديد مكرر.
             if (!resumeSeqId) try {
                 var curActiveSeq = e ? null : await m("sb_activeSeq");
-                c.rawLastSeqId = e || (curActiveSeq && curActiveSeq.ok ? curActiveSeq.id : null)
+                c.rawLastSeqId = e || (curActiveSeq && curActiveSeq.ok ? curActiveSeq.id : null), c.rawLastText = i("raw-text") && i("raw-text").value || ""
             } catch (eA) {
-                c.rawLastSeqId = e || null
+                c.rawLastSeqId = e || null, c.rawLastText = i("raw-text") && i("raw-text").value || ""
             }
             var p = Math.max(1, Math.round(d("raw-vtrack", 1))),
                 v = Math.max(1, Math.round(d("raw-mtrack", 16))),
