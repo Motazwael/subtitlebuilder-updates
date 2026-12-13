@@ -1675,7 +1675,7 @@
                             }
                             if (!T.times.length || T.matched < .5 * k.length) throw new Error("المطابقة ضعيفة (" + T.matched + " من " + k.length + " كلمة). تأكد أن النص يطابق ما ينطقه المعلّق، وجرّب نموذج medium.");
                             if (T.times.forEach(function(t, e) {
-                                    var n = Math.max(.35, .11 * k[e].length + .2);
+                                    var n = Math.max(.35, .11 * k[e].t.length + .2); // k[e] = {s,e,t}: الطول طول الكلمة نفسها
                                     t.e - t.s > n && (t.s = t.e - n)
                                 }), i("o-onset") && i("o-onset").checked) try {
                                 var O = ffFind() || "ffmpeg",
@@ -1830,7 +1830,7 @@
                                 })
                             })
                         }), a.length) {
-                        var i, o, s = a.join(" ").length,
+                        var i, o, s = a.map(function(x) { return x.t }).join(" ").length, // a = [{t,lb}]: منحسب طول النص نفسه
                             l = Math.min(Math.max(s / 14, 3), 40),
                             u = r.pos > 0 ? t[r.pos - 1].e : 0,
                             m = r.pos < e ? t[r.pos].s : null;
