@@ -55,6 +55,13 @@ def make_tracker():
     if hasattr(cv2, "legacy") and hasattr(cv2.legacy, "TrackerCSRT_create"): return cv2.legacy.TrackerCSRT_create()
     raise RuntimeError("نسخة OpenCV ما فيها CSRT (لازم opencv-contrib-python)")
 
+def imwrite_safe(path, img, params=None):
+    """cv2.imwrite بيفشل بصمت بمسارات فيها حروف عربي على ويندوز — منكتب عبر imencode وبنرمي خطأ لو فشل."""
+    ext = os.path.splitext(path)[1] or ".png"
+    ok, buf = cv2.imencode(ext, img, params or [])
+    if not ok: raise RuntimeError("تعذّر حفظ الصورة: " + os.path.basename(path))
+    buf.tofile(path)
+
 def clamp_box(b, W, H):
     x, y, w, h = b
     w = max(8, min(w, W)); h = max(8, min(h, H))
@@ -156,7 +163,7 @@ def cmd_frame(path, sec, dst, max_side=960):
     ok, fr = cap.read()
     if not ok: raise RuntimeError("تعذّر قراءة الفريم عند %.2f ث" % float(sec))
     fr, _ = resize_max(fr, int(max_side))
-    cv2.imwrite(dst, fr, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    imwrite_safe(dst, fr, [cv2.IMWRITE_JPEG_QUALITY, 88])
     out(dict(ok=True, file=dst, w=info["w"], h=info["h"], fps=info["fps"]))
 
 def norm(b, W, H):
@@ -186,7 +193,9 @@ def color_hist(img, b):
     x0, y0 = int(x + w * 0.25), int(y + h * 0.25)
     x1, y1 = int(x + w * 0.75), int(y + h * 0.75)
     H, W = img.shape[:2]
-    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W, max(x0 + 2, x1)), min(H, max(y0 + 2, y1))
+    # المربع ممكن يطلع برّا الصورة (من نسبة كاشف الأشخاص) — منحصره جوّاها حتى ما يطلع قطع فاضي ويوقع cvtColor
+    x0, y0 = min(max(0, x0), W - 2), min(max(0, y0), H - 2)
+    x1, y1 = min(W, max(x0 + 2, x1)), min(H, max(y0 + 2, y1))
     hsv = cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
     hh = cv2.calcHist([hsv], [0, 1], None, [30, 32], [0, 180, 0, 256])
     cv2.normalize(hh, hh, 1, 0, cv2.NORM_L1)
@@ -347,7 +356,7 @@ def cmd_track(cfg_path):
         if not thumbs_dir or (idx - f0) % thumb_every: return
         p = os.path.join(thumbs_dir, "t%06d.jpg" % idx)
         th, _ = resize_max(fr, 480)
-        cv2.imwrite(p, th, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        imwrite_safe(p, th, [cv2.IMWRITE_JPEG_QUALITY, 80])
         thumbs.append({"t": idx / fps, "file": p})
 
     # ---- اللقطات: إما جاية جاهزة (تصحيح لقطة وحدة) أو منلاقيها هلق
@@ -1055,7 +1064,7 @@ def cmd_segment(path, sec, nx, ny, dst):
     m, sc = sam_mask(fr, float(nx) * W, float(ny) * H)
     ys, xs = np.nonzero(m)
     if len(xs) < 20: raise RuntimeError("ما قدرت أحدد شي هون — جرّب تكبس بنص الشي")
-    cv2.imwrite(dst, m * 255)
+    imwrite_safe(dst, m * 255)
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
     cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     c = max(cs, key=cv2.contourArea)
@@ -1132,7 +1141,7 @@ def cmd_blurscan(cfg_path):
     cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
     cap = open_video(cfg["video"]); info = video_info(cap)
     t0 = float(cfg.get("t0", 0)); t1 = float(cfg.get("t1", info["frames"] / info["fps"]))
-    t1 = min(t1, (info["frames"] - 2) / info["fps"])
+    if info["frames"] > 0: t1 = min(t1, (info["frames"] - 2) / info["fps"])  # عدد الفريمات أحياناً 0 (حاوية ما بتقوله)
     n = int(cfg.get("samples", 48)); step = max(1.0 / info["fps"], (t1 - t0) / max(1, n - 1))
     frs, k = blur_frames(cap, info, t0, t1, step)
     progress(0.4)
@@ -1432,6 +1441,12 @@ def cmd_follow(cfg_path):
     bx, by, bw, bh = cfg["box"]
     box_px = (bx * sw, by * sh, bw * sw, bh * sh)
     use_sam = bool(cfg.get("sam2", True)) and sam2_ready()
+    # مجلدات قديمة ضلّت من مرات انلغت فيها العملية (ويندوز بيقتلها بدون ما يوصل لـ finally)
+    try:
+        import time as _t, glob as _g
+        for old in _g.glob(os.path.join(tempfile.gettempdir(), "sbfollow_*")):
+            if _t.time() - os.path.getmtime(old) > 3600: shutil.rmtree(old, ignore_errors=True)
+    except Exception: pass
     td = tempfile.mkdtemp(prefix="sbfollow_")
     try:
         # فك الفيديو مرة وحدة لصور (SAM 2 بيحتاجهم، والتتبع بيقرأ منهم بالاتجاهين بدون ما نرجع نفك)
@@ -1568,6 +1583,11 @@ def cmd_register(media_img, seq_img):
     out({"ok": True, "view": [round(x, 5) for x in v], "inliers": int(inl.sum()), "scale": round(sc, 4)})
 
 if __name__ == "__main__":
+    # «إلغاء» بيبعت SIGTERM (ماك): منحوّله لخروج عادي حتى تشتغل finally وتنمسح الملفات المؤقتة
+    try:
+        import signal
+        signal.signal(signal.SIGTERM, lambda *_a: sys.exit(143))
+    except Exception: pass
     try:
         c = sys.argv[1]
         if c == "info": cmd_info(sys.argv[2])
