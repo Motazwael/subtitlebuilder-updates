@@ -143,22 +143,37 @@
         }).then(function (buf) { cb(null, buf); }).catch(function (e) { cb(e); });
     }
 
+    // كتابة آمنة: منكتب بملف مؤقت جنب الأصلي وبعدين منبدّل الاسم — ما بيضل ملف نصّه مكتوب لو انقطع شي
     function writeFileAt(rel, data, isBinary) {
-        var full = extRoot + "/" + rel, dir = full.substring(0, full.lastIndexOf("/"));
+        var full = extRoot + "/" + rel, dir = full.substring(0, full.lastIndexOf("/")), tmp = full + ".sbupd";
         try { fs.mkdirSync(dir, { recursive: true }); } catch (e2) {}
-        if (isBinary) fs.writeFileSync(full, Buffer.from(data));
-        else fs.writeFileSync(full, data, "utf8");
+        if (isBinary) fs.writeFileSync(tmp, Buffer.from(data));
+        else fs.writeFileSync(tmp, data, "utf8");
+        fs.renameSync(tmp, full);
     }
 
-    function applyUpdate(remoteVer, fetchBase, done) {
+    // بصمة SHA-256 اختيارية بـ version.json ("sha256": { "js/main.js": "…" }) — لو موجودة لملف ولازم تطابق
+    function hashOk(rel, data, sums) {
+        if (!sums || !sums[rel]) return true;
+        try {
+            var h = require("crypto").createHash("sha256").update(typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data)).digest("hex");
+            return h === String(sums[rel]).toLowerCase();
+        } catch (e) { return false; }
+    }
+
+    // بننزّل كل الملفات أول (بالذاكرة) وبنتأكد منها، وبعدين بس بنكتبها — لو فشل تنزيل أي ملف أساسي
+    // ما بيتغيّر ولا ملف على الجهاز، بدل ما تطلع نسخة نصها جديد ونصها قديم.
+    function applyUpdate(remoteVer, fetchBase, done, sums) {
         var base = fetchBase || BASE;
-        var i = 0, k = 0, j = 0;
+        var got = [], i = 0, k = 0, j = 0;
         (function nextFile() {
             if (i >= FILES.length) return nextOptional();
             var rel = FILES[i++];
             fetchText(base + rel + "?t=" + Date.now(), function (err, text) {
                 if (err) return done(new Error(rel + ": " + (err.message || err)));
-                try { writeFileAt(rel, text, false); } catch (e3) { return done(e3); }
+                if (!text) return done(new Error(rel + ": ملف فاضي"));
+                if (!hashOk(rel, text, sums)) return done(new Error(rel + ": البصمة ما بتطابق"));
+                got.push({ rel: rel, data: text, bin: false, must: true });
                 nextFile();
             });
         })();
@@ -167,21 +182,26 @@
             var rel = OPTIONAL_FILES[k++];
             fetchText(base + rel + "?t=" + Date.now(), function (err, text) {
                 // اختياري: نتجاهل أي فشل (404 أو غيره) بصمت وما نوقف باقي التحديث.
-                if (err) return nextOptional();
-                try { writeFileAt(rel, text, false); } catch (e5) {}
+                if (!err && text && hashOk(rel, text, sums)) got.push({ rel: rel, data: text, bin: false });
                 nextOptional();
             });
         }
         function nextAsset() {
-            if (j >= ASSETS.length) { writeState(remoteVer); return done(null); }
+            if (j >= ASSETS.length) return writeAll();
             var rel = ASSETS[j++];
             fetchBinary(base + rel + "?t=" + Date.now(), function (err, buf) {
                 // ملف الأصول ممكن ما يكون موجود بكل البناءات (مثلاً الشعار بس بنسخة كيمو)
-                // فنتجاهل خطأ 404/الشبكة له بصمت وما نوقف باقي التحديث.
-                if (err) return nextAsset();
-                try { writeFileAt(rel, buf, true); } catch (e4) {}
+                if (!err && buf && hashOk(rel, buf, sums)) got.push({ rel: rel, data: buf, bin: true });
                 nextAsset();
             });
+        }
+        function writeAll() {
+            for (var w = 0; w < got.length; w++) {
+                try { writeFileAt(got[w].rel, got[w].data, got[w].bin); }
+                catch (e3) { if (got[w].must) return done(new Error(got[w].rel + ": " + (e3.message || e3))); }
+            }
+            writeState(remoteVer);
+            done(null);
         }
     }
 
@@ -234,7 +254,7 @@
                                 localVer = data.version;
                                 say("تم التحديث لإصدار " + data.version + " — جارِ إعادة التحميل…", "ok");
                                 setTimeout(function () { location.reload(); }, 700);
-                            });
+                            }, data.sha256);
                         };
                     }
                 } else {
