@@ -53,11 +53,15 @@ STAGE="$(mktemp -d)"
 copy_ext() { # نسخة نظيفة: بدون ملف المطوّر .debug ولا ملفات مؤقتة
   rsync -a --exclude '.debug' --exclude '.DS_Store' --exclude '*.sbupd' --exclude '.git' "$1/" "$2/"
 }
+staff_ext() { # نسخة الموظفين: أداتك + ملف القفل الجديد من هالفرع
+  copy_ext "$1" "$2"
+  [ -f "$REPO/js/license.js" ] && cp "$REPO/js/license.js" "$2/js/license.js"
+}
 
 # 2) ماك
 M="$STAGE/SubtitleBuilder-Mac"
 mkdir -p "$M"
-copy_ext "$SRC" "$M/$NAME"
+staff_ext "$SRC" "$M/$NAME"
 cp "$INST/Install-Mac.command" "$M/" && chmod +x "$M/Install-Mac.command"
 cp "$INST/README.txt" "$M/"
 ditto -c -k --norsrc --keepParent "$M" "$OUT/SubtitleBuilder-Mac.zip"
@@ -65,7 +69,7 @@ ditto -c -k --norsrc --keepParent "$M" "$OUT/SubtitleBuilder-Mac.zip"
 # 3) ويندوز
 W="$STAGE/SubtitleBuilder-Windows"
 mkdir -p "$W"
-copy_ext "$SRC" "$W/$NAME"
+staff_ext "$SRC" "$W/$NAME"
 rm -rf "$W/$NAME/bin/sb_faces_mac"
 cp "$INST/Install-Windows.bat" "$INST/install-windows.ps1" "$INST/README.txt" "$W/"
 ditto -c -k --norsrc --keepParent "$W" "$OUT/SubtitleBuilder-Windows.zip"
