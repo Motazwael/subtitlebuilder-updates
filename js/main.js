@@ -4941,6 +4941,7 @@
                 } catch (t) {}
                 var a = {
                         root: n,
+                        projRoot: r.resolve(r.dirname(t.project)),
                         items: [],
                         moves: {},
                         missing: 0,
@@ -4987,7 +4988,10 @@
                     e.mkdirSync(r.dirname(o), {
                         recursive: !0
                     });
-                    try {
+                    // ملف من برّا مجلد المشروع (مكتبة مشتركة، مشروع تاني، هارد تاني): منسخه بس وما منلمس الأصل
+                    var inside = t.projRoot && 0 === r.resolve(i).indexOf(t.projRoot + r.sep);
+                    if (!inside) e.copyFileSync(i, o);
+                    else try {
                         e.renameSync(i, o)
                     } catch (t) {
                         e.copyFileSync(i, o), e.unlinkSync(i)
