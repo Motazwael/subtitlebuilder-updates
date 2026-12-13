@@ -6,6 +6,7 @@
 cd "$(dirname "$0")" || exit 1
 HERE="$(pwd)"
 DEST_ROOT="$HOME/Library/Application Support/Adobe/CEP/extensions"
+SYS_ROOT="/Library/Application Support/Adobe/CEP/extensions"   # تثبيت لكل المستخدمين (بيحتاج كلمة سر الجهاز)
 
 dialog() { # $1 = النص، $2 = أزرار مفصولة بفاصلة (اختياري)
   osascript - "$1" "${2:-تمام}" <<'APPLESCRIPT' 2>/dev/null
@@ -40,27 +41,51 @@ done
 
 mkdir -p "$DEST_ROOT" || { dialog "ما قدرت أعمل مجلد الإضافات."; exit 1; }
 
+# نسخ لمجلد واحد. مجلد النظام بيحتاج كلمة سر مدير الجهاز (الماك بيطلبها بنافذته)
+copy_to() { # $1 = المصدر، $2 = الوجهة
+  case "$2" in
+    "$SYS_ROOT"/*)
+      osascript - "$1" "$2" <<'APPLESCRIPT' >/dev/null 2>&1
+on run argv
+  set s to quoted form of (item 1 of argv)
+  set d to quoted form of (item 2 of argv)
+  do shell script "/bin/mkdir -p " & d & " && /usr/bin/ditto " & s & " " & d & " || exit 1; /bin/rm -f " & d & "/.debug; /usr/bin/xattr -dr com.apple.quarantine " & d & "; /bin/chmod +x " & d & "/bin/* 2>/dev/null; exit 0" with prompt "Subtitle Builder بدها كلمة سر الجهاز لتحديث النسخة المثبّتة لكل المستخدمين." with administrator privileges
+end run
+APPLESCRIPT
+      ;;
+    *)
+      mkdir -p "$2" && ditto "$1" "$2" || return 1   # ditto بينسخ فوق الموجود وما بيمسح شي
+      rm -f "$2/.debug"                              # ما في أدوات مطوّر على أجهزة الموظفين
+      xattr -dr com.apple.quarantine "$2" 2>/dev/null
+      chmod +x "$2"/bin/* 2>/dev/null
+      ;;
+  esac
+  # تأكيد إنه الملفات انكتبت فعلاً
+  [ ! -f "$1/js/license.js" ] || cmp -s "$1/js/license.js" "$2/js/license.js"
+}
+
 MENUS=""
 for SRC in "${SRCS[@]}"; do
   BID="$(bundle_id "$SRC")"
-  NAME="$(basename "$SRC")"
-  DEST="$DEST_ROOT/$NAME"
-  # لو الأداة مثبّتة من قبل باسم مجلد ثاني، منحدّث نفس المجلد بدل ما نعمل نسخة ثانية
+  # لو الأداة مثبّتة من قبل (عند المستخدم أو لكل الجهاز) منحدّث كل نسخة بنفس الهوية بمكانها،
+  # عشان ما يضل في نسخة قديمة بريمير ممكن يفتحها
+  DESTS=()
   if [ -n "$BID" ]; then
-    for e in "$DEST_ROOT"/*/; do
+    for e in "$DEST_ROOT"/*/ "$SYS_ROOT"/*/; do
       e="${e%/}"
-      [ -f "$e/CSXS/manifest.xml" ] && [ "$(bundle_id "$e")" = "$BID" ] && { DEST="$e"; break; }
+      [ -f "$e/CSXS/manifest.xml" ] && [ "$(bundle_id "$e")" = "$BID" ] && DESTS+=("$e")
     done
   fi
-  mkdir -p "$DEST"
-  # ditto بينسخ فوق الموجود وبيحافظ على أي ملفات إضافية بالمجلد (ما بيمسح شي)
-  if ! ditto "$SRC" "$DEST"; then
-    dialog "صار خطأ وأنا عم انسخ الأداة. جرّب مرة ثانية أو تواصل مع المسؤول."
-    exit 1
-  fi
-  rm -f "$DEST/.debug"                                  # ما في أدوات مطوّر على أجهزة الموظفين
-  xattr -dr com.apple.quarantine "$DEST" 2>/dev/null    # عشان الماك ما يمنع ملفات الأداة
-  chmod +x "$DEST"/bin/* 2>/dev/null
+  [ ${#DESTS[@]} -eq 0 ] && DESTS=("$DEST_ROOT/$(basename "$SRC")")
+  for DEST in "${DESTS[@]}"; do
+    if ! copy_to "$SRC" "$DEST"; then
+      case "$DEST" in
+        "$SYS_ROOT"/*) dialog "في نسخة قديمة من الأداة مثبّتة لكل المستخدمين، وما قدرت أحدّثها (بدها كلمة سر مدير الجهاز). جرّب مرة ثانية، أو اطلب من المسؤول." ;;
+        *) dialog "صار خطأ وأنا عم انسخ الأداة. جرّب مرة ثانية أو تواصل مع المسؤول." ;;
+      esac
+      exit 1
+    fi
+  done
   m="$(menu_name "$SRC")"; [ -n "$m" ] && MENUS="$MENUS$m، "
 done
 

@@ -8,7 +8,7 @@
 cd "$(dirname "$0")" || exit 1
 INST="$(pwd)"
 REPO="$(cd .. && pwd)"
-EXT_ROOT="$HOME/Library/Application Support/Adobe/CEP/extensions"
+EXT_ROOTS=("$HOME/Library/Application Support/Adobe/CEP/extensions" "/Library/Application Support/Adobe/CEP/extensions")
 OUT="$HOME/Desktop/SubtitleBuilder-Installers"
 
 dialog() {
@@ -20,31 +20,45 @@ APPLESCRIPT
 }
 bundle_id() { sed -n 's/.*ExtensionBundleId="\([^"]*\)".*/\1/p' "$1/CSXS/manifest.xml" | head -1; }
 
-# 1) مجلد الأداة: إما مسحوب على هالملف، أو المثبّت عندك ببريمير
-SRC="$1"
+main_html() { # ملف الواجهة حسب MainPath بالـ manifest (عادةً index.html)
+  local m; m="$(sed -n 's/.*<MainPath>\.\{0,1\}\/\{0,1\}\([^<]*\)<\/MainPath>.*/\1/p' "$1/CSXS/manifest.xml" | head -1)"
+  echo "$1/${m:-index.html}"
+}
+is_tool() { [ -f "$1/CSXS/manifest.xml" ] && [ -f "$1/js/updater.js" ] && [ "$(bundle_id "$1")" != "com.subtitlebuilder.admin" ]; }
+is_kimo() { grep -q 'kimo.css' "$(main_html "$1")" 2>/dev/null; }
+
+# 1) مجلد الأداة: إما مسحوب على هالملف، أو نسخة كيمو المثبّتة عندك (عند المستخدم أو لكل الجهاز)
+SRC="${1%/}"
 if [ -z "$SRC" ]; then
-  CANDS=()
-  for d in "$EXT_ROOT"/*/; do
-    d="${d%/}"
-    [ -f "$d/CSXS/manifest.xml" ] && [ -f "$d/js/license.js" ] && [ -f "$d/js/updater.js" ] && CANDS+=("$d")
+  ALL=(); KIMO=()
+  for root in "${EXT_ROOTS[@]}"; do
+    for d in "$root"/*/; do
+      d="${d%/}"
+      is_tool "$d" || continue
+      ALL+=("$d")
+      is_kimo "$d" && KIMO+=("$d")
+    done
   done
-  if [ ${#CANDS[@]} -eq 1 ]; then
-    SRC="${CANDS[0]}"
+  if [ ${#KIMO[@]} -eq 1 ]; then SRC="${KIMO[0]}"
+  elif [ ${#KIMO[@]} -eq 0 ] && [ ${#ALL[@]} -eq 1 ]; then SRC="${ALL[0]}"
   else
-    SRC="$(osascript -e 'POSIX path of (choose folder with prompt "اختار مجلد أداة Subtitle Builder (نسخة كيمو)")' 2>/dev/null)"
+    SRC="$(osascript -e 'POSIX path of (choose folder with prompt "اختار مجلد أداة Subtitle Builder (نسخة كيمو)" default location POSIX file "/Library/Application Support/Adobe/CEP/extensions")' 2>/dev/null)"
     SRC="${SRC%/}"
   fi
 fi
-if [ ! -f "$SRC/CSXS/manifest.xml" ] || [ ! -f "$SRC/js/license.js" ]; then
-  dialog "المجلد اللي اخترته مش مجلد الأداة (لازم يكون فيه CSXS/manifest.xml و js/license.js)."
+[ -z "$SRC" ] && exit 0
+if ! is_tool "$SRC"; then
+  dialog "المجلد اللي اخترته مش مجلد الأداة (لازم يكون فيه CSXS/manifest.xml و js/updater.js)."
   exit 1
 fi
-if [ "$(bundle_id "$SRC")" = "com.subtitlebuilder.admin" ]; then
-  dialog "هاد مجلد لوحة المسؤول، مش الأداة نفسها."
+# القفل بيشتغل بس إذا واجهة الأداة بتحمّل js/license.js
+if ! grep -q 'license.js' "$(main_html "$SRC")" 2>/dev/null; then
+  dialog "نسخة الأداة هاي ما بتحمّل ملف القفل (js/license.js)، فالقفل ما رح يشتغل فيها. اختار نسخة كيمو."
   exit 1
 fi
 NAME="$(basename "$SRC")"
 echo "الأداة: $SRC"
+is_kimo "$SRC" || echo "تنبيه: هاي مش نسخة كيمو."
 
 rm -rf "$OUT"
 mkdir -p "$OUT" || exit 1

@@ -36,23 +36,58 @@ try {
   }
 
   New-Item -ItemType Directory -Force -Path $destRoot | Out-Null
+  # مجلدات التثبيت لكل الجهاز (بتحتاج صلاحيات مدير)
+  $sysRoots = @(@(${env:CommonProgramFiles(x86)}, $env:CommonProgramFiles) | Where-Object { $_ } |
+    ForEach-Object { Join-Path $_ 'Adobe\CEP\extensions' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique)
+  $roots = @($destRoot)
+  foreach ($r in $sysRoots) { if ($r -and $r -ne $destRoot) { $roots += $r } }
+
+  function Same-File([string]$a, [string]$b) {
+    if (-not (Test-Path -LiteralPath $a)) { return $true }
+    if (-not (Test-Path -LiteralPath $b)) { return $false }
+    return (Get-FileHash -LiteralPath $a).Hash -eq (Get-FileHash -LiteralPath $b).Hash
+  }
+  function Copy-To([string]$src, [string]$dest, [bool]$elevated) {
+    if ($elevated) {
+      # نسخة لكل الجهاز: ويندوز بيطلب موافقة المدير (UAC)
+      $cmd = "/c robocopy `"$src`" `"$dest`" /E /XF .debug /R:2 /W:1 >nul & if exist `"$dest\.debug`" del /f /q `"$dest\.debug`""
+      try { Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList $cmd -Verb RunAs -Wait -WindowStyle Hidden | Out-Null } catch { return $false }
+    } else {
+      New-Item -ItemType Directory -Force -Path $dest | Out-Null
+      # النسخ فوق الموجود بدون ما نمسح أي ملف إضافي بالمجلد (robocopy موجود بكل نسخ ويندوز)
+      & robocopy.exe $src $dest /E /XF .debug /R:2 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+      if ($LASTEXITCODE -ge 8) { return $false }
+      $dbg = Join-Path $dest '.debug'
+      if (Test-Path -LiteralPath $dbg) { Remove-Item -LiteralPath $dbg -Force }   # ما في أدوات مطوّر على أجهزة الموظفين
+      Get-ChildItem -LiteralPath $dest -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
+    }
+    # تأكيد إنه الملفات انكتبت فعلاً
+    return (Same-File (Join-Path $src 'js\license.js') (Join-Path $dest 'js\license.js'))
+  }
+
   $menus = @()
   foreach ($src in $srcs) {
     $bid = Get-BundleId $src.FullName
-    $dest = Join-Path $destRoot $src.Name
-    # لو الأداة مثبّتة من قبل باسم مجلد ثاني، منحدّث نفس المجلد بدل ما نعمل نسخة ثانية
+    # لو الأداة مثبّتة من قبل (عند المستخدم أو لكل الجهاز) منحدّث كل نسخة بنفس الهوية بمكانها،
+    # عشان ما يضل في نسخة قديمة بريمير ممكن يفتحها
+    $targets = @()
     if ($bid) {
-      foreach ($e in (Get-ChildItem -LiteralPath $destRoot -Directory -ErrorAction SilentlyContinue)) {
-        if ((Test-Path -LiteralPath (Join-Path $e.FullName 'CSXS\manifest.xml')) -and ((Get-BundleId $e.FullName) -eq $bid)) { $dest = $e.FullName; break }
+      foreach ($root in $roots) {
+        foreach ($e in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
+          if ((Test-Path -LiteralPath (Join-Path $e.FullName 'CSXS\manifest.xml')) -and ((Get-BundleId $e.FullName) -eq $bid)) {
+            $targets += [pscustomobject]@{ Path = $e.FullName; Sys = ($root -ne $destRoot) }
+          }
+        }
       }
     }
-    New-Item -ItemType Directory -Force -Path $dest | Out-Null
-    # النسخ فوق الموجود بدون ما نمسح أي ملف إضافي بالمجلد (robocopy موجود بكل نسخ ويندوز)
-    & robocopy.exe $src.FullName $dest /E /XF .debug /R:2 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-    if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
-    $dbg = Join-Path $dest '.debug'
-    if (Test-Path -LiteralPath $dbg) { Remove-Item -LiteralPath $dbg -Force }   # ما في أدوات مطوّر على أجهزة الموظفين
-    Get-ChildItem -LiteralPath $dest -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
+    if ($targets.Count -eq 0) { $targets = @([pscustomobject]@{ Path = (Join-Path $destRoot $src.Name); Sys = $false }) }
+    foreach ($t in $targets) {
+      if (-not (Copy-To $src.FullName $t.Path $t.Sys)) {
+        if ($t.Sys) { Say 'في نسخة قديمة من الأداة مثبّتة لكل المستخدمين، وما قدرت أحدّثها (بدها موافقة مدير الجهاز). جرّب مرة ثانية واضغط Yes، أو اطلب من المسؤول.' 'OK' 'Warning' | Out-Null }
+        else { Say 'صار خطأ وأنا عم انسخ الأداة. جرّب مرة ثانية أو تواصل مع المسؤول.' 'OK' 'Error' | Out-Null }
+        exit 1
+      }
+    }
     $m = Get-MenuName $src.FullName
     if ($m) { $menus += $m }
   }
