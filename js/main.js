@@ -3976,12 +3976,24 @@
         try {
             "darwin" === process.platform ? a.execFile("open", ["-a", "Google Chrome", t], function(e) {
                 e && Ct(t)
-            }) : "win32" === process.platform ? a.exec('start chrome "' + t + '"', function(e) {
+            }) : "win32" === process.platform ? sbWinChrome(t, function(e) {
                 e && Ct(t)
             }) : Ct(t)
         } catch (e) {
             Ct(t)
         }
+    }
+
+    // ويندوز: منشغّل chrome.exe مباشرة (بدون cmd) — الرابط ما بيمرّ على سطر الأوامر، فما في حقن أوامر من رابط ملغوم
+    function sbWinChrome(url, cb) {
+        try {
+            if (!/^https?:\/\/\S+$/i.test(String(url || ""))) return cb(new Error("bad url"));
+            var bases = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA], exe = "";
+            for (var q = 0; q < bases.length && !exe; q++) { var cand = bases[q] && r.join(bases[q], "Google", "Chrome", "Application", "chrome.exe"); cand && e.existsSync(cand) && (exe = cand) }
+            if (!exe) return cb(new Error("chrome not found"));
+            var cp = a.spawn(exe, [url], { detached: !0, stdio: "ignore" });
+            cp.on("error", function(x) { cb(x) }), cp.unref(), setTimeout(function() { cb(null) }, 0)
+        } catch (x) { cb(x) }
     }
 
     function Ct(t) {
@@ -6405,7 +6417,7 @@
         if (had) return sbStoryTake(it, had.p, "كان نازل"), void sbStoryDlNext();
         files.forEach(function(x) { STD.snap[x.p] = x.size + ":" + x.mt });
         sbStoryDlUi("(" + it.n + "/" + STD.total + ") فتحت رابط البلوك " + it.label + " بكروم — اكبس Download، وأنا بلقط الملف لحالي (لو حفظته بمكان غريب دوس «📂 اختار الملف»)…");
-        if ("win32" === process.platform) a.exec('start "" chrome "' + it.url.replace(/"/g, "") + '"', function(x) { x && Ct(it.url) });
+        if ("win32" === process.platform) sbWinChrome(it.url, function(x) { x && Ct(it.url) });
         else a.execFile("open", ["-a", "Google Chrome", it.url], function(x) { x && Ct(it.url) });
         STD.timer = setInterval(sbStoryDlPoll, 1500)
     }
