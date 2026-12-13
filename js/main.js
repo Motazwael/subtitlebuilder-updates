@@ -10548,3 +10548,20 @@
     } catch (e) {}
     document.addEventListener("scroll", hide, !0);
 }();
+
+// تنظيف: ملفات ومجلدات مؤقتة قديمة (أكتر من يومين) ضلّت بمجلد النظام المؤقت من مرات فشلت أو انلغت فيها العملية.
+// بس أشياء الشغل المؤقت — مش SubtitleBuilder_*.srt ولا sb_safe_*.png لأنهم مستوردين بمشروع بريمير.
+!function() {
+    try {
+        var fs = require("fs"), pa = require("path"), os = require("os"), dir = os.tmpdir(), now = Date.now();
+        setTimeout(function() {
+            try {
+                fs.readdirSync(dir).forEach(function(nm) {
+                    if (!/^(sb_thumb_|sb_net_|sb_warm_|sb_face_|sb_faces_|sb_mms_|sbfollow_)/.test(nm)) return;
+                    var p = pa.join(dir, nm);
+                    try { now - fs.statSync(p).mtimeMs > 1728e5 && fs.rmSync(p, { recursive: !0, force: !0 }) } catch (x) {}
+                })
+            } catch (x) {}
+        }, 15e3)
+    } catch (x) {}
+}();
