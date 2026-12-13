@@ -216,6 +216,8 @@
         tmp: null,
         orig: null
     };
+    // المجلد المؤقت (فريمات ومعاينات) بينمسح لما تتسكّر اللوحة
+    window.addEventListener("beforeunload", function () { try { S.tmp && fs.rmSync(S.tmp, { recursive: true, force: true }); } catch (e) {} });
     function tmpDir() {
         if (!S.tmp) { S.tmp = path.join(os.tmpdir(), "sb_net_" + Date.now()); try { fs.mkdirSync(S.tmp, { recursive: true }); } catch (e) {} }
         return S.tmp;
@@ -514,7 +516,7 @@
         if (!S.box) return log("ارسم مربع حوالين المذيع على الفريم أولاً.", "w");
         var c = S.clip, t1 = c.outPoint - 1 / c.fps, t0 = c.inPoint;
         var out = path.join(tmpDir(), "track_" + Date.now() + ".json");
-        var cfg = { video: c.path, t0: t0, t1: t1, tInit: S.frameT, box: S.box, analysis: Number($("sn-q").value), thumbs: path.join(tmpDir(), "th"), thumbEvery: 0.2, out: out };
+        var cfg = { video: c.path, t0: t0, t1: t1, tInit: S.frameT, box: S.box, analysis: Number($("sn-q").value), thumbs: path.join(tmpDir(), "th_" + Date.now()), thumbEvery: 0.2, out: out };
         if (fromHere && S.track && S.track.shots) {
             // تصحيح: منعيد تتبع اللقطة اللي فيها هالفريم بس، بالمربع الجديد
             var fpsV = S.track.fps;
