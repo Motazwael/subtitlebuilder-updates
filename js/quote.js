@@ -557,12 +557,16 @@
         if (anch.filter(function (a) { return a.s != null; }).length < n / 2) return;
         // سرعة الحكي: طول الترجمة بالحروف مقابل مدة الكلام كلها — جملة طويلة بتاخد كلام أطول
         var chs = L.map(function (l) { return String(l.text || "").replace(/\s+/g, "").length || 1; }), sumC = 0, sumT = 0;
-        chs.forEach(function (c) { sumC += c; }); U.forEach(function (u) { sumT += u.e - u.s; });
+        // المدة = من أول كلمة لآخر كلمة (مع السكتات) — نفس وحدة طول الجملة (من بدايتها لنهايتها). قبل كانت مجموع الكلمات بس،
+        // فجملة وحدة طويلة كانت «أرخص» إذا قصّت أول الكلام وآخره.
+        chs.forEach(function (c) { sumC += c; }); sumT = U[m - 1].e - U[0].s;
         var rate = sumT > 0 ? sumC / sumT : 0;
         // التايم كود عند المحررين بالثواني المدوّرة: فرق لحد 0.6 ث ببلاش تقريباً
         var soft = function (d) { d = Math.abs(d); return Math.max(0, d - 0.6) + 0.1 * d; };
         var skip = function (u) { return 0.25 + (u.e - u.s); };
         var INF = 1e18, dp = [], fr = [];
+        // أطول جملة ممكنة بالكلمات: جملة وحدة طويلة (تايم كود واحد لكل المقطع) لازم تقدر تاخد كل الكلام
+        var WIN = Math.max(80, Math.ceil(3 * m / n));
         for (var i = 0; i <= n; i++) { dp.push(new Float64Array(m + 1).fill(INF)); fr.push(new Int32Array(m + 1).fill(-1)); }
         dp[0][0] = 0;
         for (var j = 1; j <= m; j++) dp[0][j] = dp[0][j - 1] + skip(U[j - 1]), fr[0][j] = -2;
@@ -571,7 +575,7 @@
             for (j = 1; j <= m; j++) {
                 // سكتة/كلام مش إله جملة (أو كلام شخص تالت) — ممكن بس بغرامة
                 var best = dp[i][j - 1] + skip(U[j - 1]), bk = -2;
-                for (var k = j - 1; k >= 0 && j - k <= 80; k--) {
+                for (var k = j - 1; k >= 0 && j - k <= WIN; k--) {
                     if (dp[i - 1][k] >= INF) continue;
                     var us = U[k].s, ue = U[j - 1].e, c0;
                     if (a.s != null) c0 = soft(us - a.s) + soft(ue - a.e) + 0.15 * Math.abs((ue - us) - (a.e - a.s));
@@ -662,6 +666,27 @@
             if (pv && pv.end != null && L[a].start != null && L[a].start < pv.end) L[a].start = pv.end;
             if (nv && (nv.how === "words" || nv.how === "speech") && (L[a].end == null || L[a].end > nv.start)) L[a].end = nv.start;
         }
+        // جملة طويلة فيها كذا سطر عند المحرر (تايم كود واحد لمقطع طويل) وما انطابقت كلمة بكلمة: كل سطر منلاقيله مكانه
+        // على سكتات الضيف (نفس مطابقة المقاطع)، ومنحط بداية كل سطر كوقت لأول كلمة فيه (wt) ← الكابشنات بتنقص عندها
+        L.forEach(function (l) {
+            if (l.wt || !l.parts || l.parts.length < 2 || l.start == null || l.end == null || l.how === "words") return;
+            var Ws = W.filter(function (w) { return w.s >= l.start - 0.05 && w.e <= l.end + 0.05; });
+            if (Ws.length < l.parts.length + 1) return;
+            var chs = l.parts.map(function (pt) { return String(pt).replace(/\s+/g, "").length || 1; }), tot = 0, cum = 0;
+            chs.forEach(function (c) { tot += c; });
+            var s0 = Ws[0].s, e0 = Ws[Ws.length - 1].e;
+            var sub = l.parts.map(function (pt, pi) { var a0 = s0 + (e0 - s0) * cum / tot; cum += chs[pi]; return { text: pt, start: a0, end: s0 + (e0 - s0) * cum / tot, how: "script" }; });
+            rtSpeech(sub, Ws);
+            if (!sub.every(function (x) { return x.how === "speech"; })) return;
+            var wt = [], toks = String(l.text || "").split(/\s+/).filter(Boolean), ti = 0;
+            toks.forEach(function () { wt.push(null); });
+            l.parts.forEach(function (pt, pi) {
+                var n0 = String(pt).split(/\s+/).filter(Boolean).length;
+                ti < wt.length && (wt[ti] = { s: sub[pi].start, e: sub[pi].start });
+                ti += n0;
+            });
+            if (ti === toks.length) l.wt = wt;
+        });
         // نهاية الجملة = آخر كلمة انحكت قبل الجملة اللي بعدها (إذا ما انعرفت من المطابقة)
         for (var b = 0; b < L.length; b++) {
             var nx2 = b + 1 < L.length ? L[b + 1].start : null;

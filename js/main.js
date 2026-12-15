@@ -8930,7 +8930,8 @@
             // كليب جاهز على السيكونس (ما بينزل من المكتبة من جديد)، فبقرا تعريفه مباشرة من مساره لمعرفة خيارات
             // قائمة الأيقونة، وبعدين غيّرها بالكود عبر sb_setMogrtMenu.
             var srcRes = fr.filled && fr.filled.src;
-            if (srcRes && srcRes.ok && srcRes.path && q.link) try {
+            // ما في مصدر بالسكربت ← ما في داعي ندوّر على أيقونة
+            if (srcRes && srcRes.ok && srcRes.path && q.link && String(q.source || "").trim()) try {
                 // الموقرت على السيكونس ممكن يكون نسخة مجمّعة (.aegraphic) فيها مشروع AE بس بلا قائمة الخيارات —
                 // بهالحالة منقرا الخيارات من نفس الموقرت بالمكتبة (بنفس الاسم)
                 var srcInfo = null;
@@ -9029,7 +9030,7 @@
         // كلمات الضيف بوقت السيكونس (من المحرك/MMS/ترانسكربت بريمير) — منها بنحط بداية كل سبتايتل على أول كلمة فيه بالضبط
         var qWords = null;
         var setQWords = function(list, off) {
-            var ws = (list || []).map(function(w) { var s0 = mapT(off + w.s), e0 = mapT(off + w.e); return null != s0 && null != e0 && e0 >= s0 ? { s: s0, e: e0 } : null }).filter(Boolean).sort(function(a, b) { return a.s - b.s });
+            var ws = (list || []).map(function(w) { var s0 = mapT(off + w.s), e0 = mapT(off + w.e); return null != s0 && null != e0 && e0 >= s0 ? { s: s0, e: e0, p: /[.?!؟]["'”»)]*$/.test(String(w.t || "").trim()) } : null }).filter(Boolean).sort(function(a, b) { return a.s - b.s });
             qWords = ws.length >= 2 ? ws : null
         };
         // نشاط الكلام من الصوت نفسه (علو الصوت كل 10 ملي ثانية): المحرك (Whisper) بيبلع السكتة جوّا الكلمة اللي
@@ -9291,6 +9292,8 @@
                 var c = Math.abs(f - exp[ci]) * dur * (strong ? .8 : 1.3);
                 var need = strong ? .45 : .25;
                 g < need && (c += (need - g) / need * (strong ? 2.2 : .9));
+                // آخر جملة عند الضيف (نقطة/علامة استفهام بالتفريغ) = مكان قص طبيعي، وأقوى بين جملتين من السكربت
+                ws[k - 1].p && (c -= strong ? .9 : .35);
                 return c - .4 * Math.min(g, 1)
             };
             // DP: اختيار n-1 مكان قص متزايدين
