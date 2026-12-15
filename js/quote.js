@@ -513,9 +513,17 @@
     // words: كلمات التفريغ ({t,s,e} بثواني المصدر). كل جملة إلها نص أصلي (orig) منطابقها كلمة بكلمة
     // مع التفريغ (محاذاة تسلسلية)، فبتاخد بداية أول كلمة ونهاية آخر كلمة انحكت فعلاً.
     // جملة بلا نص أصلي (أو ما تطابقت) بتنلصق على أقرب بداية كلام لوقتها بالسكربت.
-    function rtNorm(w) { return String(w || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]/gu, ""); }
+    function rtNorm(w) { return String(w || "").normalize("NFKC").toLowerCase().replace(/[’']/g, "").replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/[^\p{L}\p{N}]/gu, ""); }
+    // كلام الضيف عربي؟ (أغلب كلمات التفريغ بالحروف العربية) ← منطابق نص السكربت نفسه مع الكلام كلمة بكلمة
+    function isArabicSpeech(words) {
+        var n = 0, ar = 0;
+        (words || []).forEach(function (w) { var t = String(w.t || w.n || ""); if (!/\p{L}/u.test(t)) return; n++; /[\u0621-\u064A]/.test(t) && !NON_AR_ARABIC_SCRIPT.test(t) && ar++; });
+        return n >= 3 && ar / n >= 0.6;
+    }
     function rtSim(a, b) {
         if (a === b) return 2;
+        // حرف عطف/جر لازق: «والحكومة» = «الحكومة»، «بالقوة» = «القوة»
+        if (a.length > 3 && b.length > 3 && (a.length === b.length + 1 && /^[وفبلك]/.test(a) && a.slice(1) === b || b.length === a.length + 1 && /^[وفبلك]/.test(b) && b.slice(1) === a)) return 1.5;
         if (a.length > 3 && b.length > 3 && (a.indexOf(b) === 0 || b.indexOf(a) === 0)) return 1;
         // مسافة تعديل صغيرة (أخطاء تفريغ/إملاء)
         if (Math.abs(a.length - b.length) > 2 || a.length < 4) return -1;
@@ -589,12 +597,18 @@
         if (ii > 0) return;
         L.forEach(function (l, li) { var o = out[li]; o && (l.start = o.s, l.end = o.e, l.how = "speech"); });
     }
-    function retime(lines, words) {
-        var L = lines.map(function (l) { var o = {}; for (var k in l) o[k] = l[k]; o.how = "script"; return o; });
+    function retime(lines, words, opt) {
+        opt = opt || {};
+        var L = lines.map(function (l) { var o = {}; for (var k in l) o[k] = l[k]; o.how = "script"; delete o.wt; return o; });
         var W = (words || []).map(function (w) { return { n: rtNorm(w.t), s: +w.s, e: +w.e, b: w.b }; }).filter(function (w) { return w.n && isFinite(w.s) && isFinite(w.e); });
         if (!W.length || !L.length) return L;
+        // الضيف بيحكي عربي ← نص السكربت العربي نفسه هو اللي انحكى: منطابقه كلمة بكلمة (وكل كلمة بتاخد وقتها → توقيت كل كابشن)
+        var arSp = opt.arabic != null ? !!opt.arabic : isArabicSpeech(words);
         var T = [];
-        L.forEach(function (l, li) { String(l.orig || "").split(/\s+/).forEach(function (w) { w = rtNorm(w); w && T.push({ n: w, li: li }); }); });
+        L.forEach(function (l, li) {
+            if (l.orig && String(l.orig).trim()) String(l.orig).split(/\s+/).forEach(function (w) { w = rtNorm(w); w && T.push({ n: w, li: li }); });
+            else if (arSp) { l.wt = []; String(l.text || "").split(/\s+/).filter(Boolean).forEach(function (w, ti) { l.wt.push(null); w = rtNorm(w); w && T.push({ n: w, li: li, ti: ti }); }); }
+        });
         if (T.length) {
             // محاذاة Needleman–Wunsch (بالذاكرة المختصرة: اتجاهات بس)
             var n = T.length, m = W.length, GAP = -0.6, sc = new Float64Array(m + 1), nx, dir = new Uint8Array((n + 1) * (m + 1)), i, j;
@@ -617,6 +631,7 @@
                     if (rtSim(T[i - 1].n, W[j - 1].n) > 0) {
                         var h = hit[T[i - 1].li], w = W[j - 1];
                         h.s = h.s == null ? w.s : Math.min(h.s, w.s), h.e = h.e == null ? w.e : Math.max(h.e, w.e), h.k++;
+                        T[i - 1].ti != null && L[T[i - 1].li].wt && (L[T[i - 1].li].wt[T[i - 1].ti] = { s: w.s, e: w.e });
                     }
                     i--, j--;
                 } else if (dd === 1) i--; else j--;
@@ -624,6 +639,7 @@
             L.forEach(function (l, li) {
                 var h = hit[li];
                 if (tok[li] && h.k >= Math.max(1, Math.ceil(tok[li] * 0.3)) && h.e > h.s) l.start = h.s, l.end = h.e, l.how = "words";
+                else if (l.wt) delete l.wt;
             });
         }
         // ما في نص أصلي بالسكربت (ترجمة عربية بس، والضيف بيحكي فارسي/عبري/…): ما منقدر نطابق كلمة بكلمة،
@@ -660,6 +676,63 @@
         return L;
     }
 
-    g.SubQuote = { parse: parse, toSec: toSec, retime: retime };
+    // ===== MMS: كلمات السكربت نفسها بأوقاتها (نفس ترتيب كلمات نص الجمل) =====
+    // mmsW: [{s,e}] بثواني المصدر، وحدة لكل كلمة من نص الجمل (split على المسافات). منقارنها مع مطابقة Whisper:
+    // جملة الطريقتين متفقين على بدايتها (±0.8 ث) ← MMS (حدوده أدق)؛ مختلفين ← Whisper (MMS بيزحط لما الصوت فيه كلام مش بالسكربت).
+    function mergeMMS(lines, mmsW) {
+        var k = 0, L = lines.map(function (l) { var o = {}; for (var x in l) o[x] = l[x]; return o; }), used = 0, tot = 0;
+        var per = L.map(function (l) { var toks = String(l.text || "").split(/\s+/).filter(Boolean), wt = toks.map(function () { var w = mmsW[k++]; return w && isFinite(+w.s) && isFinite(+w.e) && +w.e > +w.s ? { s: +w.s, e: +w.e } : null; }); return wt; });
+        if (k !== mmsW.length) return { lines: lines, used: 0, total: L.length };
+        L.forEach(function (l, li) {
+            var wt = per[li], ok = wt.filter(Boolean);
+            if (!ok.length) return;
+            tot++;
+            var s0 = ok[0].s, e0 = ok[ok.length - 1].e;
+            var agree = l.how === "words" ? Math.abs(s0 - l.start) <= 0.8 && Math.abs(e0 - l.end) <= 1.2 : l.how !== "speech" || Math.abs(s0 - l.start) <= 1.5;
+            if (!agree) return;
+            l.start = s0, l.end = e0, l.wt = wt, l.how = "mms", used++;
+        });
+        return { lines: L, used: used, total: tot };
+    }
+    // ===== Gemini: ربط الترجمة العربية بكلام الضيف بلغته (بالمعنى) =====
+    function geminiPrompt(lines, W) {
+        var src = W.map(function (w, i) { return i + ":" + String(w.t).trim(); }).join(" ");
+        var ar = lines.map(function (l, li) { return "L" + li + ": " + String(l.text || "").split(/\s+/).filter(Boolean).map(function (w, i) { return i + ":" + w; }).join(" "); }).join("\n");
+        return "عندك تفريغ كلام متحدث بلغته الأصلية، كل كلمة إلها رقم:\n" + src +
+            "\n\nوعندك ترجمة عربية لكلامه مقسومة لجمل (L0، L1…)، كل كلمة عربية إلها رقم جوّا جملتها:\n" + ar +
+            "\n\nالمطلوب: لكل جملة عربية حدّد أي كلمات من التفريغ بتقابلها بالمعنى (from = رقم أول كلمة، to = رقم آخر كلمة)، " +
+            "وزيد anchors: أزواج [رقم كلمة عربية، رقم كلمة بالتفريغ] لبدايات المقاطع داخل الجملة (كل 2-4 كلمات عربية زوج تقريباً) — الكلمة بالتفريغ هي اللي بيبلّش عندها نفس المعنى. " +
+            "الجمل بالترتيب وما بتتداخل. إذا جملة ما إلها مقابل بالكلام حط from و to = -1. " +
+            "رجّع JSON بس بدون أي شرح: [{\"l\":0,\"from\":0,\"to\":12,\"anchors\":[[0,0],[3,5]]}, ...]";
+    }
+    function applyAnchors(lines, W, resp, keepLineTimes) {
+        var arr = resp;
+        if (typeof arr === "string") { var m0 = /\[[\s\S]*\]/.exec(arr.replace(/```json|```/g, "")); try { arr = m0 ? JSON.parse(m0[0]) : null; } catch (e) { arr = null; } }
+        if (!Array.isArray(arr)) return { lines: lines, used: 0 };
+        var L = lines.map(function (l) { var o = {}; for (var x in l) o[x] = l[x]; return o; }), used = 0, lastTo = -1;
+        arr.slice().sort(function (a, b) { return (+a.l) - (+b.l); }).forEach(function (r) {
+            var li = +r.l, l = L[li]; if (!l) return;
+            var fr = Math.round(+r.from), to = Math.round(+r.to);
+            if (!(fr >= 0 && to >= fr && to < W.length) || fr <= lastTo - 2) return;
+            var s0 = +W[fr].s, e0 = +W[to].e;
+            if (!(e0 > s0)) return;
+            if (keepLineTimes && l.how === "words") { s0 = l.start, e0 = l.end; }
+            lastTo = to;
+            var toks = String(l.text || "").split(/\s+/).filter(Boolean), wt = toks.map(function () { return null; });
+            wt[0] = { s: s0, e: s0 };
+            var prev = s0;
+            (Array.isArray(r.anchors) ? r.anchors : []).slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (an) {
+                var ai = Math.round(+an[0]), si = Math.round(+an[1]);
+                if (!(ai > 0 && ai < toks.length && si >= 0 && si < W.length)) return;
+                var t = +W[si].s;
+                if (t <= prev + 0.15 || t >= e0 - 0.15) return;
+                wt[ai] = { s: t, e: t }, prev = t;
+            });
+            l.start = s0, l.end = e0, l.wt = wt, l.how = l.how === "words" ? "words" : "ai", used++;
+        });
+        return { lines: L, used: used };
+    }
+
+    g.SubQuote = { parse: parse, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors };
     "undefined" != typeof module && module.exports && (module.exports = g.SubQuote);
 }("undefined" != typeof window ? window : this);

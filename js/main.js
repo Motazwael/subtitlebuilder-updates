@@ -2924,7 +2924,9 @@
         hit || (hit = (ne.clips || []).filter(function(c) { return c.title })[0] || null);
         // السكربت طالب عدد كلمات بكل سطر بالثمبنيل («كلمتان لكل سطر») ← منقسّم هيك إذا طلع ٣ أسطر أو أقل
         var wl = null;
-        if (hit && hit.thumbWPL > 0) {
+        // المحرر كاتب سطور الثمبنيل بإيده (العنوان على سطرين/تلاتة) ← هاي هي السطور
+        if (hit && hit.thumbLines && hit.thumbLines.length >= 2) wl = hit.thumbLines.map(function(x) { return String(x).replace(/\u0640/g, "").trim() });
+        else if (hit && hit.thumbWPL > 0) {
             var ww = String(hit.title).replace(/\u0640/g, "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean), ch = [];
             for (var wi = 0; wi < ww.length; wi += hit.thumbWPL) ch.push(ww.slice(wi, wi + hit.thumbWPL).join(" "));
             ch.length >= 2 && ch.length <= 3 && (wl = ch)
@@ -3309,7 +3311,25 @@
         var $ = function(x) { return box.querySelector("#" + x) || document.createElement("input") },
             msg = function(t, bad) { $("th-msg").textContent = t, $("th-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
             showTpl = function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (مش موجود — اختاره)") };
-        box.onclick = function(ev) { ev.target === box && box.remove() }, $("th-close").onclick = function() { box.remove() };
+        // كبسة برّا النافذة ما بتسكّرها (كانت تضيع الشغل بالغلط) — بس زر ✕
+        $("th-close").onclick = function() { box.remove() };
+        // تابين فوق: ريل (طولي) / يوتيوب (عرضي) — كل واحد شغله محفوظ لحاله
+        try {
+            var card0 = box.firstElementChild, tabs = document.createElement("div");
+            tabs.style.cssText = "display:flex;gap:6px;margin:0 0 10px";
+            [["ريل", !1], ["يوتيوب", !0]].forEach(function(tb) {
+                var on = !!hd === tb[1], b0 = document.createElement("button");
+                b0.type = "button", b0.className = "pill th-tab", b0.textContent = (tb[1] ? "▶️ " : "📱 ") + tb[0];
+                b0.style.cssText = "flex:1;padding:7px 0;font-size:13px;border:1px solid " + (tb[1] ? "#d91615" : "var(--accent-t)") + ";" + (on ? tb[1] ? "background:#d91615;color:#fff" : "background:var(--accent-t);color:#111" : "background:transparent;color:#ddd");
+                b0.onclick = function() {
+                    if (on) return;
+                    if (tb[1] && !THUMB_HD_INFO) try { THUMB_HD_INFO = JSON.parse(localStorage.getItem("sb.thumbhdinfo") || "null") } catch (t) {}
+                    thumbPopup(src, tb[1])
+                };
+                tabs.appendChild(b0)
+            });
+            card0.insertBefore(tabs, card0.firstChild)
+        } catch (t) {}
         $("th-tplc").onclick = function() { thumbTpl(!0), showTpl() }, showTpl();
         if (hd) {
             // يوتيوب: المعاينة العرضية فوق وكل أدوات التعديل تحتها بسطر (مش عمود ضيق جنبها)
@@ -3794,6 +3814,7 @@
                 var res = await m("sb_youtube", "{}");
                 if (!res || !res.ok) throw new Error(res && res.error || "ما زبط");
                 THUMB_HD_INFO = { title: String(res.src || ""), lines: res.lines || [] };
+                try { localStorage.setItem("sb.thumbhdinfo", JSON.stringify(THUMB_HD_INFO)) } catch (t) {}
                 f("▶️ يوتيوب: انعمل «" + res.name + "» (1920×1080)" + (res.log && res.log.length ? " — " + res.log.join("، ") : ""), "ok");
                 // بالعرضي بيبيّن اللي كان مقصوص على الجناب بالطولي (لوقوهات، بانرات، كتابة) ← فحص بلور قبل الثمبنيل
                 if (window.__sbAutoBlur) {
@@ -7323,6 +7344,7 @@
                 location: t.location || "",
                 date: t.date || "",
                 thumbWPL: t.thumbWPL || 0, // «كلمتان لكل سطر» تحت «ثامنيل» بالسكربت
+                thumbLines: t.thumbLines || null,
                 notes: t.notes || "",
                 // "الصوت من المصدر الأصلي" بالملاحظات = نضيف موقرت "AJ - Name Reporter" تلقائياً؛
                 // صندوق البطاقة بيخلي المحرر يفعّلها يدوياً لو نسي يكتبها بالسكربت.
@@ -9098,7 +9120,8 @@
                 // timestamps, since Whisper is built to guess the transcript, not to time one we already trust — use it when installed and enabled.
                 // الضيف بيحكي لغة تانية والسكربت فيه ترجمة عربية: MMS بيحاذي نص بنفس لغة الصوت بس،
                 // فهون المحرك (Whisper) بيفرّغ الكلام بلغته الأصلية، ومنطابق الترجمة عليه
-                var qHasOrig = q.lines.some(function(l) { return l.orig }), engineBin = K();
+                var qHasOrig = q.lines.some(function(l) { return l.orig }), engineBin = K(), mmsW = null;
+                var qScriptText = q.lines.map(function(l) { return l.text }).filter(Boolean).join(" ");
                 if (!engineBin && !qHasOrig && mmsWanted()) {
                     var transcriptText = q.lines.map(function(l) { return l.text }).filter(Boolean).join(" ");
                     if (transcriptText.trim()) {
@@ -9136,12 +9159,41 @@
                     } else if (!usedMMS) f("محرك التعرّف على الكلام مش منزّل — الترجمة رح تنزل على توقيت السكربت. نزّله من زر «⬇️ تنزيل المحرك» بقسم الاقتباس.", "w")
                 }
                 pWords && pWords.length && vadRel && (pWords = sbClampWords(pWords, vadRel));
+                var qArSpeech = !!(pWords && pWords.length && !usedMMS && SubQuote.isArabicSpeech(pWords));
+                // الضيف بيحكي عربي ← MMS بيحاذي نص السكربت نفسه على الصوت (أدق حدود كلمات من Whisper)، ومنقارنه مع Whisper جملة جملة
+                if (qArSpeech && !qHasOrig && mmsWanted() && qScriptText.trim()) {
+                    bst.textContent = "أطابق كلمات السكربت مع صوت الضيف بدقة (MMS)…";
+                    try {
+                        var mmsRaw = await runMMSAlign(pauseWav, qScriptText, function(m) { bst.textContent = "MMS… " + m });
+                        mmsRaw && mmsRaw.length && (mmsW = mmsRaw.map(function(w) { return { t: w.t, s: c.quoteVideo.tFrom + w.s, e: c.quoteVideo.tFrom + w.e } }))
+                    } catch (eMms2) { f("MMS ما زبط (رح أعتمد على Whisper): " + _sbFlat(eMms2.message || eMms2), "w") }
+                }
+                if (usedMMS && pWords && pWords.length) {
+                    // MMS لحاله (ما في Whisper): كلماته هي كلمات السكربت نفسها
+                    var mOnly = SubQuote.mergeMMS(q.lines.map(function(l) { var o = Object.assign({}, l); o.how = "speech"; return o }), pWords.map(function(w) { return { s: c.quoteVideo.tFrom + w.s, e: c.quoteVideo.tFrom + w.e } }));
+                    mOnly.used && (q = Object.assign({}, q, { lines: mOnly.lines }), f("طابقت " + mOnly.used + " جملة كلمة بكلمة على صوت الضيف (MMS).", "ok"))
+                }
                 if (pWords && pWords.length && !usedMMS) {
                     // الترجمة العربية من السكربت ← على توقيت الكلام الفعلي
                     var srcW = pWords.map(function(w) { return { t: w.t, s: c.quoteVideo.tFrom + w.s, e: c.quoteVideo.tFrom + w.e, b: w.b } }),
-                        rtL = SubQuote.retime(q.lines, srcW),
+                        rtL = SubQuote.retime(q.lines, srcW, { arabic: qArSpeech }),
                         rtN = { words: 0, speech: 0, snap: 0, script: 0 };
+                    if (mmsW) {
+                        var mg = SubQuote.mergeMMS(rtL, mmsW);
+                        rtL = mg.lines, mg.used && f("MMS: " + mg.used + " من " + mg.total + " جملة أخدت حدود الكلمات الدقيقة" + (mg.used < mg.total ? " (الباقي على Whisper لأنه MMS اختلف معه)" : "") + ".", "ok")
+                    }
+                    // الضيف بلغة تانية: Gemini بيربط الترجمة بكلامه بالمعنى (جملة جملة وجوّا كل جملة) — إذا في مفتاح
+                    var gKey = (i("q-geminikey") && i("q-geminikey").value || p("sb.geminikey", "") || "").trim();
+                    if (!qArSpeech && gKey && (!i("q-ai-align") || i("q-ai-align").checked)) {
+                        bst.textContent = "أربط الترجمة بكلام الضيف بالمعنى (Gemini)…";
+                        try {
+                            var gRes = await sbGeminiText(gKey, SubQuote.geminiPrompt(rtL, srcW));
+                            var ga = SubQuote.applyAnchors(rtL, srcW, gRes, !0);
+                            ga.used ? (rtL = ga.lines, f("Gemini ربط " + ga.used + " جملة بكلام الضيف بالمعنى (وبدايات الكابشنات جوّاها).", "ok")) : f("Gemini ما رجّع ربط صالح — كمّلت بالطريقة العادية.", "w")
+                        } catch (eG) { f("Gemini (ربط الترجمة): " + _sbFlat(eG.message || eG) + " — كمّلت بالطريقة العادية.", "w") }
+                    } else if (!qArSpeech && !gKey) f("💡 الضيف بيحكي بلغة تانية: إذا حطيت مفتاح Gemini (بقسم التحقق بالذكاء الاصطناعي) بربط كل كابشن بكلام الضيف بالمعنى بدقة أعلى.", "ok")
                     rtL.forEach(function(l) { rtN[l.how] = (rtN[l.how] || 0) + 1 });
+                    rtN.mms && (rtN.words = (rtN.words || 0) + rtN.mms), rtN.ai && (rtN.speech = (rtN.speech || 0) + rtN.ai);
                     q = Object.assign({}, q, { lines: rtL });
                     f("طابقت الترجمة مع كلام الضيف: " + (rtN.words ? rtN.words + " جملة على الكلام بالحرف" : "") + (rtN.speech ? (rtN.words ? "، " : "") + rtN.speech + " جملة على مقاطع الكلام المسموع" : "") + (rtN.snap ? "، " + rtN.snap + " على أقرب بداية كلام" : "") + (rtN.script ? "، " + rtN.script + " على توقيت السكربت" : "") + ".", rtN.words || rtN.speech || rtN.snap ? "ok" : "w")
                 }
@@ -9269,6 +9321,44 @@
             return out.every(function(o) { return o.e > o.s }) ? out : null
         }
 
+        // wt: وقت لكل كلمة من نص الجملة (أو null). الكلمات اللي ما إلها وقت بنقدّرها بين أقرب كلمتين معروفتين حسب الحروف.
+        function sbChunksFromWt(ln, chunks, words) {
+            var raw = String(ln.text || "").split(/\s+/).filter(Boolean);
+            if (raw.length !== ln.wt.length) return null;
+            var kept = [];
+            raw.forEach(function(w0, k0) { cleanPunct(w0) && kept.push(ln.wt[k0]) });
+            var nTok = chunks.reduce(function(n0, ca) { return n0 + ca.reduce(function(n1, a1) { return n1 + a1.length }, 0) }, 0);
+            if (kept.length !== nTok || kept.length !== words.length) return null;
+            var known = kept.filter(Boolean).length;
+            if (known < 2) return null; // حتى لو قليلة (روابط Gemini كل كم كلمة): الباقي بينقدّر بينها
+            var LEAD = .08, out = [], k = 0, st = ln.start, prevE = ln.start;
+            var startOf = function(j) {
+                if (kept[j]) return kept[j].s;
+                // تقدير: بين أقرب كلمة معروفة قبل وبعد، بنسبة الحروف
+                var a = j - 1, b = j + 1;
+                while (a >= 0 && !kept[a]) a--;
+                while (b < kept.length && !kept[b]) b++;
+                var ta = a >= 0 ? kept[a].e : ln.start, tb = b < kept.length ? kept[b].s : ln.end;
+                var len = function(x) { return String(words[x] || "").length + 1 }, tot = 0, part = 0;
+                for (var x = a + 1; x < b; x++) tot += len(x), x < j && (part += len(x));
+                return ta + (tb - ta) * (tot ? part / tot : .5)
+            };
+            for (var ci = 0; ci < chunks.length; ci++) {
+                var nW = chunks[ci].reduce(function(n1, a1) { return n1 + a1.length }, 0);
+                if (ci > 0) {
+                    var cs = startOf(k) - LEAD;
+                    var pk = k - 1; while (pk >= 0 && !kept[pk]) pk--;
+                    pk >= 0 && (cs = Math.max(cs, Math.min(kept[pk].e, startOf(k))));
+                    cs = Math.max(st + .35, Math.min(ln.end - .35, cs));
+                    if (!(cs > st)) return null;
+                    out.push({ s: st, e: cs }), st = cs
+                }
+                k += nW
+            }
+            out.push({ s: st, e: ln.end });
+            return out.every(function(o) { return o.e - o.s >= .3 }) ? out : null
+        }
+
         function pushLineCues(ln) {
             if (ln.end <= 0) return;
             if (ln.start < 0) ln.start = 0;
@@ -9307,6 +9397,16 @@
                 for (var ci0 = 0; ci0 < nC; ci0++) newPart.push(ci0 === 0 && pk > 0);
             });
             newPart.length !== chunks.length && (newPart = chunks.map(function() { return !1 }));
+            // كل كلمة من الجملة معروف وقتها (ضيف عربي: Whisper/MMS، أجنبي: Gemini) ← كل كابشن بيبلّش مع أول كلمة فيه بالظبط
+            if (ln.wt && chunks.length > 1) {
+                var placedW = sbChunksFromWt(ln, chunks, words);
+                if (placedW) {
+                    placedW.forEach(function(pc, idx) {
+                        cues.push({ start: pc.s, end: pc.e, spk: ln.spk || "", sb: 0 === idx || newPart[idx], text: cleanPunct(chunks[idx].map(function(a) { return a.join(" ") }).join(" ")) })
+                    });
+                    return
+                }
+            }
             // كلمات الضيف معروفة: كل سبتايتل بيبلّش مع أول كلمة بيحكيها فيه (مش بنسبة الحروف ولا بنص السكتة)
             if (qWords && chunks.length) {
                 var placed = sbPlaceChunks(ln.start, end, chunks.map(chLen), newPart, qWords);
@@ -9361,7 +9461,8 @@
                     end: sg.at + Math.min(sg.to - sg.from, rawEnd - sg.from),
                     text: ln0.text,
                     parts: ln0.parts,
-                    spk: ln0.spk || ""
+                    spk: ln0.spk || "",
+                    wt: ln0.wt ? ln0.wt.map(function(w0) { if (!w0) return null; var a0 = mapT(w0.s), b0 = mapT(w0.e); return null == a0 || null == b0 ? null : { s: a0, e: b0 } }) : null
                 };
             if (!(ln.end > ln.start)) return;
             pushLineCues(ln)
@@ -9564,6 +9665,22 @@
         return walk(data), out.sort(function(a, c2) {
             return a.s - c2.s
         })
+    }
+
+    // طلب نصّي لـ Gemini (رد JSON)، مع إعادة المحاولة لما يكون مزدحم
+    async function sbGeminiText(key, prompt) {
+        var model = (i("q-geminimodel") && i("q-geminimodel").value || p("sb.geminimodel", "") || "gemini-3.8-flash").trim(),
+            url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(key),
+            body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } },
+            resp = null;
+        for (var at = 0; at < 3; at++) {
+            resp = await sbHttpsPostJson(url, body, 120000);
+            if (resp.status !== 503 && resp.status !== 429) break;
+            at < 2 && await new Promise(function(res) { setTimeout(res, [3000, 8000][at]) })
+        }
+        if (resp.status < 200 || resp.status >= 300) throw new Error("Gemini رد " + resp.status + ": " + String(resp.body || "").slice(0, 160));
+        var data = JSON.parse(resp.body), c0 = data && data.candidates && data.candidates[0];
+        return c0 && c0.content && c0.content.parts ? c0.content.parts.map(function(x) { return x.text || "" }).join("") : ""
     }
 
     function sbHttpsPostJson(url, bodyObj, timeoutMs) {

@@ -265,7 +265,10 @@
                     wpl = a1 ? 1 : a2 ? 2 : /^\d$/.test(a3) ? +a3 : /^(ثلاث|ثلاثة|تلات|تلاتة)$/.test(a3) ? 3 : 4; return " "
                 });
                 v = wpl ? v.replace(/\s+/g, " ").trim() : v0;
-                if (v) { cur.title && (cur.url || cur.subtitle || cur.location) && flushRecord(); cur.title = v; wpl && (cur.thumbWPL = wpl); titleThumb && (cur.thumbOnly = !0) }
+                // المحرر كاتب العنوان على أكتر من سطر (غير سطور التعليمة) = هاي سطور الثمبنيل نفسها
+                var instrFrag = /^(?:(?:كلم[ةه](?:\s*واحد[ةه])?|كلمتان|كلمتين|(?:\d|ثلاث|ثلاثة|تلات|تلاتة|أربع|اربع|أربعة|اربعة)\s*كلمات)\s*)?(?:(?:لكل|بكل|في\s*كل|بال|ب)\s*سطر)?\s*[.:：،]?$/;
+                var tLines = wpl ? buf.map(function (x) { return String(x).replace(/\s+/g, " ").trim(); }).filter(function (x) { return x && !instrFrag.test(x); }) : [];
+                if (v) { cur.title && (cur.url || cur.subtitle || cur.location) && flushRecord(); cur.title = v; wpl && (cur.thumbWPL = wpl); tLines.length >= 2 && tLines.length <= 3 && (cur.thumbLines = tLines); titleThumb && (cur.thumbOnly = !0) }
             } else if ("sub" === key) {
                 v = buf.join(" ").trim();
                 if (v) { cur.subtitle && (cur.url || cur.title || cur.location) && flushRecord(); cur.subtitle = v }
@@ -315,6 +318,9 @@
                 v = buf.join("\n").trim();
                 if (v) cur.caption = (cur.caption ? cur.caption + "\n" : "") + v
             } else if ("note" === key) {
+                // عناوين القالب الفاضية («عامة»، «ملاحظات للمونتير:»، «توقيت البداية»…) مش ملاحظات
+                var tplNote = /^(?:عام[ةه]?|ملاحظات(?:\s*(?:لل?مونتير|للمونتاج|عام[ةه]))?|المحتوى\s*البصري(?:\s*[\/|\-–]\s*الترجم[ةه])?|الترجم[ةه]|نص\s*الترجم[ةه]|توقيت\s*(?:البداي[ةه]|النهاي[ةه]))\s*[:：]?\s*$/;
+                buf = buf.map(function (x) { return String(x).replace(/^\s*ملاحظات\s*(?:لل?مونتير|للمونتاج)\s*[:：]\s*/, ""); }).filter(function (x) { return !tplNote.test(String(x).trim()); });
                 v = buf.join("\n").trim();
                 if (v) cur.notes = (cur.notes ? cur.notes + "\n" : "") + v
             }
