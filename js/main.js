@@ -2535,12 +2535,18 @@
             }
         } catch (x) {}
         try { global.__sbVerWatch && clearInterval(global.__sbVerWatch) } catch (x) {}
+        // انحدّثت الإضافة على الجهاز وهي مفتوحة: ما منعيد التحميل لحالنا (كان يضيّع الشغل المفتوح) —
+        // منطلّع زر صغير فوق، والمستخدم بيكبسه لما يخلص
         loadedV && (global.__sbVerWatch = setInterval(function() {
             var nv = readV();
-            if (!nv || nv === loadedV || c.busy || document.getElementById("thumb-modal") || document.getElementById("ref-modal") || document.getElementById("day-modal")) return;
-            f("انحدّثت الإضافة على الجهاز (" + loadedV + " ← " + nv + ") — بعيد تحميل البانل…", "ok");
-            clearInterval(global.__sbVerWatch), global.__sbVerWatch = null;
-            setTimeout(function() { location.reload() }, 1200)
+            if (!nv || nv === loadedV || document.getElementById("sb-newver")) return;
+            f("انحدّثت الإضافة على الجهاز (" + loadedV + " ← " + nv + ") — لما تخلص اللي بإيدك اكبس «🔄 نسخة جديدة» فوق، أو سكّر اللوحة وافتحها.", "ok");
+            var nb = document.createElement("button");
+            nb.id = "sb-newver", nb.type = "button", nb.className = "pill";
+            nb.style.cssText = "position:fixed;top:6px;left:6px;z-index:9998;background:#2e7d32;color:#fff;border:0;padding:5px 12px;font-size:12px";
+            nb.textContent = "🔄 نسخة جديدة (" + nv + ") — اكبس لما تخلص";
+            nb.onclick = function() { c.busy ? f("استنى يخلص الشغل الحالي وبعدين اكبس.", "w") : location.reload() };
+            document.body.appendChild(nb)
         }, 3e4), window.addEventListener("unload", function() { try { clearInterval(global.__sbVerWatch), global.__sbVerWatch = null } catch (x) {} }))
     })();
 
@@ -4408,6 +4414,25 @@
     };
     var _t = r.join(n.homedir(), ".subtitlebuilder", "bin", "win32" === process.platform ? "yt-dlp.exe" : "yt-dlp");
 
+    // آخر معلومات تنزيل (كم نزل من كم، السرعة، الباقي) — بيعبّيها yt-dlp أو التنزيل المباشر، وبيعرضها sbDlBar تحت الشريط
+    var sbDlInfo = null;
+    function sbFmtSize(b) { return !(b > 0) ? "" : b >= 1073741824 ? (b / 1073741824).toFixed(2) + " غيغا" : b >= 1048576 ? (b / 1048576).toFixed(1) + " ميغا" : Math.max(1, Math.round(b / 1024)) + " كيلو" }
+    function sbParseSize(t) {
+        var m0 = /([\d.]+)\s*([KMGT]?)i?B/i.exec(String(t || ""));
+        return m0 ? parseFloat(m0[1]) * ({ "": 1, K: 1024, M: 1048576, G: 1073741824, T: 1099511627776 }[m0[2].toUpperCase()] || 1) : 0
+    }
+    function sbFmtEta(sec) { if (!(sec >= 0) || !isFinite(sec)) return ""; sec = Math.round(sec); var m1 = Math.floor(sec / 60), s1 = sec % 60; return m1 >= 60 ? Math.floor(m1 / 60) + ":" + ("0" + m1 % 60).slice(-2) + ":" + ("0" + s1).slice(-2) : m1 + ":" + ("0" + s1).slice(-2) }
+    function sbDlInfoText() {
+        var x = sbDlInfo;
+        if (!x) return "";
+        var parts = [];
+        x.got > 0 && parts.push(sbFmtSize(x.got) + (x.total > 0 ? " من " + sbFmtSize(x.total) : ""));
+        x.speed > 0 && parts.push(sbFmtSize(x.speed) + "/ث");
+        x.eta != null && x.eta !== "" && parts.push("باقي " + x.eta);
+        x.frag && parts.push("مقطع " + x.frag);
+        return parts.join(" · ")
+    }
+
     function At(t, n, r, onProgress) {
         return new Promise(function(a, i) {
             if ((r = r || 0) > 6) return i(new Error("تحويلات كثيرة"));
@@ -4429,12 +4454,18 @@
                 // يلي وصلت لهلق (منحنى بيتباطأ قرب ٩٠٪) حتى يبين الشريط شغّال وما تجمّد.
                 var total = parseInt(t.headers["content-length"], 10) || 0,
                     got = 0,
-                    lastPct = -1;
-                onProgress && onProgress(0);
+                    lastPct = -1,
+                    t0 = Date.now(), tS = t0, gS = 0, spd = 0, lastInfo = 0;
+                onProgress && (sbDlInfo = { got: 0, total: total, speed: 0, eta: "" }, onProgress(0));
                 onProgress && t.on("data", function(chunk) {
                     got += chunk.length;
+                    var now = Date.now();
+                    // السرعة: متوسط آخر ~ثانية (أنعم من لحظي)
+                    if (now - tS >= 700) { var inst = (got - gS) / ((now - tS) / 1e3); spd = spd ? .6 * spd + .4 * inst : inst; tS = now, gS = got }
+                    else if (!spd && now > t0) spd = got / ((now - t0) / 1e3);
                     var pct = total > 0 ? Math.min(99, Math.floor(got / total * 100)) : Math.min(90, Math.floor(Math.log(got / 1e6 + 1) / Math.log(100) * 90));
-                    pct !== lastPct && (lastPct = pct, onProgress(pct))
+                    sbDlInfo = { got: got, total: total, speed: spd, eta: total > 0 && spd > 0 ? sbFmtEta((total - got) / spd) : "" };
+                    (pct !== lastPct || now - lastInfo > 500) && (lastPct = pct, lastInfo = now, onProgress(pct))
                 });
                 var o = n + ".part",
                     s = e.createWriteStream(o);
@@ -4547,7 +4578,12 @@
                 ls.forEach(function(ln) {
                     var m = /\[download\]\s+([\d.]+)%/.exec(ln);
                     if (m) try {
-                        k(parseFloat(m[1]))
+                        // «[download]  42.3% of ~ 12.34MiB at  1.23MiB/s ETA 00:10 (frag 3/40)»
+                        var pc0 = parseFloat(m[1]), tot = sbParseSize((/\bof\s+~?\s*([\d.]+\s*[KMGT]?i?B)/i.exec(ln) || [])[1]),
+                            sp = sbParseSize((/\bat\s+([\d.]+\s*[KMGT]?i?B)\/s/i.exec(ln) || [])[1]),
+                            et = (/ETA\s+([\d:]+)/.exec(ln) || [])[1] || "", fr = (/\(frag\s+(\d+\/\d+)\)/.exec(ln) || [])[1] || "";
+                        sbDlInfo = { got: tot ? tot * pc0 / 100 : 0, total: tot, speed: sp, eta: et.replace(/^00:(?=\d\d:\d\d$)/, ""), frag: fr };
+                        k(pc0)
                     } catch (pe) {}
                 })
             }), cp.stderr && cp.stderr.on("data", function(d) {
@@ -4573,11 +4609,16 @@
     function sbDlBar(el, pct, done) {
         if (!el || !el.parentNode) return;
         var bar = el.parentNode.querySelector(".dlbar");
-        if (done) return void(bar && (bar.hidden = !0));
+        var inf = el.parentNode.querySelector(".dlinfo");
+        if (done) return sbDlInfo = null, inf && (inf.hidden = !0), void(bar && (bar.hidden = !0));
         bar || (bar = document.createElement("div"), bar.className = "pbar dlbar", bar.innerHTML = '<div class="pbar-fill"></div>', el.parentNode.insertBefore(bar, el.nextSibling));
         bar.hidden = !1;
         var fill = bar.querySelector(".pbar-fill");
-        fill && (fill.style.width = Math.max(0, Math.min(100, pct || 0)) + "%")
+        fill && (fill.style.width = Math.max(0, Math.min(100, pct || 0)) + "%");
+        // تحت الشريط: النسبة · كم نزل من كم · السرعة · الوقت الباقي
+        inf || (inf = document.createElement("div"), inf.className = "dlinfo", inf.style.cssText = "font-size:11px;opacity:.85;margin-top:3px;direction:rtl", bar.parentNode.insertBefore(inf, bar.nextSibling));
+        var it0 = sbDlInfoText();
+        inf.hidden = !1, inf.textContent = Math.round(pct || 0) + "٪" + (it0 ? " · " + it0 : "")
     }
     // اسم المنصة من الرابط — نعرضه بدل اسم طريقة الدخول (بملف الكوكيز/بدون تسجيل دخول...)
     // اللي مش مفهوم لمستخدم عادي، وبنستثني ذكر الكوكيز إلا لإنستغرام/فيسبوك وين فعلاً بتُستخدم.
