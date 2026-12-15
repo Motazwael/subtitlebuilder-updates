@@ -123,15 +123,20 @@
         return isNaN(r) ? e : r
     }
 
+    // نصوص السكربت (مش الإعدادات) بتنحفظ للجلسة بس: بتضل لو اللوحة عملت إعادة تحميل، وبتروح لما تسكّر الإضافة أو بريمير
+    var SB_SESSION_KEYS = { "sb.story.text": 1, "sb.story.edits": 1 };
+    try { Object.keys(SB_SESSION_KEYS).forEach(function (k) { localStorage.removeItem(k) }) } catch (x) {}
     function h(t, e) {
         try {
-            localStorage.setItem(t, "string" == typeof e ? e : JSON.stringify(e))
+            var v = "string" == typeof e ? e : JSON.stringify(e);
+            if (SB_SESSION_KEYS[t]) { sessionStorage.setItem(t, v); localStorage.removeItem(t); return }
+            localStorage.setItem(t, v)
         } catch (t) {}
     }
 
     function p(t, e) {
         try {
-            var n = localStorage.getItem(t);
+            var n = SB_SESSION_KEYS[t] ? sessionStorage.getItem(t) : localStorage.getItem(t);
             return null == n ? e : n
         } catch (t) {
             return e

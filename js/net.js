@@ -245,7 +245,7 @@
         '<div class="step"><div class="num">٠</div><div class="body"><h2>شبكات جاهزة</h2>' +
         '<div class="sn-hint">بيعمل سيكونس جديد عمودي 1080×1920 بـ 25 فريم، فيه الفيديو واللوقو «Logo AJA» على طول الفيديو، والستراب «AJ - Text Strap» بالعنوان أول 5 ثواني (متل سيكونس الشبكات). بعدين تتبّع المذيع تحت وطبّق، واضغط «اكسبورت».</div>' +
         '<div class="sn-row"><button class="pill" id="sn-nv">📂 اختار الفيديو</button><span id="sn-nvname" class="muted">ما اخترت فيديو</span></div>' +
-        '<textarea id="sn-ntitle" rows="3" dir="rtl" placeholder="العنوان — كل سطر هون سطر بالستراب (لحد 3)" style="width:100%;box-sizing:border-box;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg2,#141414);color:inherit"></textarea>' +
+        '<textarea id="sn-ntitle" rows="3" dir="rtl" placeholder="مثال:&#10;النهاية الحزينة&#10;للقرد بانش" style="width:100%;box-sizing:border-box;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg2,#141414);color:inherit"></textarea>' +
         '<div class="sn-row"><button class="pill primary" id="sn-nbuild">🎬 اعمل السيكونس</button><button class="pill" id="sn-nexp" disabled>⬆️ اكسبورت «شبكات»</button></div>' +
         '<div id="sn-nmsg" class="muted"></div>' +
         '</div></div>' +
@@ -907,8 +907,10 @@
         $("sn-nv").onclick = netPickVideo;
         $("sn-nbuild").onclick = function () { netBuild().catch(function (e) { netMsg("خطأ: " + (e && e.message || e), "e"); }); };
         $("sn-nexp").onclick = function () { netExport().catch(function (e) { netMsg("خطأ: " + (e && e.message || e), "e"); }); };
-        $("sn-ntitle").value = ls("ntitle", "");
-        $("sn-ntitle").oninput = function () { lsSet("ntitle", this.value); };
+        // العنوان للجلسة بس (ما بيرجع بعد ما تسكّر الإضافة/بريمير)
+        try { localStorage.removeItem("sb.net.ntitle"); } catch (x) {}
+        try { $("sn-ntitle").value = sessionStorage.getItem("sb.net.ntitle") || ""; } catch (x) {}
+        $("sn-ntitle").oninput = function () { try { sessionStorage.setItem("sb.net.ntitle", this.value); } catch (x) {} };
         $("sn-read").onclick = function () { readClip().catch(function (e) { clipMsg("خطأ: " + (e && e.message || e), "e"); }); };
         $("sn-install").onclick = install;
         var ftT = null;
