@@ -3409,6 +3409,8 @@
             R.t = R.h >= ED.ah ? Math.min(0, Math.max(ED.ah - R.h, R.t)) : Math.max(0, Math.min(ED.ah - R.h, R.t))
         };
         var edGap = function() { return !!ED && (ED.r.w < ED.aw - .5 || ED.r.h < ED.ah - .5) };
+        // الفراغ بيوقف المعاينة/الحفظ بس إذا المستخدم حرّك/كبّر الصورة — إذا هي نفس مكان النسخة الحالية (مثلاً بس غيّر اللون أو العنوان) منعيد الرسم عادي
+        var edMoved = function() { return !!ED && JSON.stringify(edCmp(ED.r)) !== JSON.stringify(ED.saved) };
         var edZoom = function(w, cx, cy) {
             if (!ED) return;
             var R = ED.r, f;
@@ -3469,7 +3471,7 @@
                 if (lines.length > 3) return msg("القالب بيستوعب ٣ أسطر بس", !0);
                 // لسا ما في معاينة (ما كان في عنوان مثلاً): منعملها أول، وبعدين منحفظ
                 if (!ED && (await makeDraft(), !ED)) return;
-                if (ED && edGap()) return msg("في فراغ حوالين الصورة — اضغط «🪄 وسّع الصورة» ليعبّيه الفوتوشوب، أو كبّرها لتغطي الثمبنيل", !0);
+                if (ED && edGap() && edMoved()) return msg("في فراغ حوالين الصورة — اضغط «🪄 وسّع الصورة» ليعبّيه الفوتوشوب، أو كبّرها لتغطي الثمبنيل", !0);
                 ED.busy = !0, edDraw();
                 var R = edCmp(ED.r), L = edLast();
                 // المعاينة المعروضة هي نفسها اللي بدك تحفظها (ما غيّرت لا الصورة ولا العنوان ولا اللون) ← بتنحفظ فوراً
@@ -3517,7 +3519,7 @@
                 if (!lines.length) return msg("اكتب العنوان أولاً", !0);
                 if (lines.length > 3) return msg("القالب بيستوعب ٣ أسطر بس", !0);
                 if (!ED) return makeDraft();
-                if (ED && edGap()) return msg("في فراغ حوالين الصورة — اضغط «🪄 وسّع الصورة» ليعبّيه الفوتوشوب، أو كبّرها لتغطي الثمبنيل", !0);
+                if (ED && edGap() && edMoved()) return msg("في فراغ حوالين الصورة — اضغط «🪄 وسّع الصورة» ليعبّيه الفوتوشوب، أو كبّرها لتغطي الثمبنيل", !0);
                 ED.busy = "prev", edDraw();
                 var R = edCmp(ED.r);
                 try {
