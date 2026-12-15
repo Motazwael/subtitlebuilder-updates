@@ -10,6 +10,7 @@
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
   var P = null, log = [], resFile = null, doc = null, GUIDES = null;
+  var BOARD = 'Thumbnail story 01'; // اللوحة: الستوري (طولي) أو HD (يوتيوب عرضي) حسب P.board
   var SQ_RESTORE = null;
   function done(o) {
     try { if (SQ_RESTORE) SQ_RESTORE(); } catch (eR) {}
@@ -194,7 +195,7 @@
   function exportJpg(doc, AB, out) {
     // فوتوشوب بيوسّع/بيزيح الكانفس بملفات الأرتبوردات (النسخ والدمج)، فالقص بإحداثيات قديمة كان يطلع جنب الستوري.
     // هلّق: حدود الأرتبورد من نفس الملف وقت التصدير، ونسخ مدموج (Copy Merged) للمنطقة لملف جديد بحجمها بالظبط
-    var ab0 = find(doc, 'Thumbnail story 01'), R = ab0 ? artboardRect(doc, ab0) : AB;
+    var ab0 = find(doc, BOARD), R = ab0 ? artboardRect(doc, ab0) : AB;
     var W = Math.round(R.r - R.l), H = Math.round(R.b - R.t);
     app.activeDocument = doc;
     doc.selection.select([[R.l, R.t], [R.r, R.t], [R.r, R.b], [R.l, R.b]]);
@@ -217,6 +218,7 @@
     var pf = new File((typeof SB_THUMB_PARAMS !== 'undefined' && SB_THUMB_PARAMS) || (File($.fileName).path + '/thumb_params.json'));
     pf.encoding = 'UTF-8'; pf.open('r'); var raw = pf.read(); pf.close();
     P = eval('(' + raw + ')');
+    if (P.board === 'hd') BOARD = 'Thumbnail HD 01';
     resFile = new File(P.result);
     app.displayDialogs = DialogModes.NO;
     var prevUnits = app.preferences.rulerUnits; app.preferences.rulerUnits = Units.PIXELS;
@@ -276,8 +278,8 @@
       for (var ei = 0; ei < app.documents.length; ei++) { en = String(app.documents[ei].name); if (en === P.exportOpen || en.replace(/\.[^.]+$/, '') === P.exportOpen) { ed = app.documents[ei]; break; } }
       if (!ed) throw new Error('ما لقيت ملف التعديل «' + P.exportOpen + '» مفتوح بالفوتوشوب — اعمل «تعديل يدوي» من جديد');
       app.activeDocument = ed;
-      var eab = find(ed, 'Thumbnail story 01');
-      if (!eab) throw new Error('ما لقيت Artboard اسمه «Thumbnail story 01» بملف التعديل');
+      var eab = find(ed, BOARD);
+      if (!eab) throw new Error('ما لقيت Artboard اسمه «' + BOARD + '» بملف التعديل');
       exportJpg(ed, artboardRect(ed, eab), P.outJpg);
       app.preferences.rulerUnits = prevUnits;
       done({ ok: true, jpg: P.outJpg, fromOpen: true });
@@ -293,8 +295,8 @@
     app.activeDocument = orig;
     // خطوط الإرشاد (Guides) بالقالب = حدود الأمان — منرجّعها كنسبة من الأرتبورد عشان تنرسم فوق المعاينة باللوحة
     try {
-      var abO = find(orig, 'Thumbnail story 01');
-      if (abO) {
+      var abO = find(orig, BOARD);
+      if (abO && P.board !== 'hd') { // خطوط الأمان بالقالب للستوري بس
         var RO = artboardRect(orig, abO), gw = RO.r - RO.l, gh = RO.b - RO.t;
         GUIDES = [];
         for (var gi = 0; gi < orig.guides.length; gi++) {
@@ -307,8 +309,8 @@
     doc = orig.duplicate('sb_thumb_work', false);
     if (!wasOpen) { try { orig.close(SaveOptions.DONOTSAVECHANGES); } catch (eC0) {} }
     app.activeDocument = doc;
-    var ab = find(doc, 'Thumbnail story 01');
-    if (!ab) throw new Error('ما لقيت Artboard اسمه «Thumbnail story 01» بالقالب');
+    var ab = find(doc, BOARD);
+    if (!ab) throw new Error('ما لقيت Artboard اسمه «' + BOARD + '» بالقالب');
     var AB = artboardRect(doc, ab);
     // ===== الصورة =====
     var mine = null, place = null;
@@ -621,7 +623,7 @@
       var wd = doc.duplicate(P.docName || 'Thumbnail', false);
       doc.close(SaveOptions.DONOTSAVECHANGES);
       app.activeDocument = wd;
-      try { select(wd, find(wd, 'Thumbnail story 01')); } catch (eW) {}
+      try { select(wd, find(wd, BOARD)); } catch (eW) {}
       app.preferences.rulerUnits = prevUnits;
       try { app.bringToFront(); } catch (eB) {}
       done({ ok: true, manual: true, doc: String(wd.name), jpg: P.outJpg, lines: n });
@@ -652,7 +654,7 @@
         app.activeDocument = sd;
         for (var q = sd.layers.length - 1; q >= 0; q--) {
           var lq = sd.layers[q];
-          if (lq.name === 'Thumbnail story 01') continue;
+          if (lq.name === BOARD) continue;
           (function unl(L) { try { L.allLocked = false; } catch (e1) {} try { L.positionLocked = false; L.transparentPixelsLocked = false; L.pixelsLocked = false; } catch (e2) {} if (L.layers) for (var z = 0; z < L.layers.length; z++) unl(L.layers[z]); })(lq);
           try { lq.remove(); } catch (eRm) {
             // Artboard ما بينشال بـ remove() — منحدّده ومنمسحه بأمر Delete
@@ -664,7 +666,7 @@
             } catch (eRm2) { log.push('psd: could not remove ' + lq.name + ': ' + eRm2); }
           }
         }
-        var sab = find(sd, 'Thumbnail story 01'), SR = sab ? artboardRect(sd, sab) : AB;
+        var sab = find(sd, BOARD), SR = sab ? artboardRect(sd, sab) : AB;
         try { sd.crop([UnitValue(SR.l, 'px'), UnitValue(SR.t, 'px'), UnitValue(SR.r, 'px'), UnitValue(SR.b, 'px')]); } catch (eCr) { log.push('psd crop: ' + eCr); }
         var so = new PhotoshopSaveOptions(); so.layers = true; so.embedColorProfile = true; so.maximizeCompatibility = true;
         sd.saveAs(new File(P.outPsd), so, true);

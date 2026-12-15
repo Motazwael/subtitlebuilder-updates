@@ -15,7 +15,10 @@
             ["link", /^(?:رابط\s*الفيديو|الرابط|رابط|اللينك|اللينكات|لينك|الخامة|Video\s*link|Video|Link|URL)/i],
             ["time", /^(?:تايم\s*كود|التوقيت|الوقت|الزمن|المقطع|المدة|Timecode|Time|TC|Range|In\s*\/?\s*Out)/i],
             ["caption", /^(?:الكابشن|كابشن|Caption)/i],
-            ["note", /^(?:ملاحظ(?:ات|ة|ه)?|السابتيتل|السبتايتل|Notes?|Description)/i]
+            // «التاريخ» كعنوان حقل لحاله (قيمته بالسطر اللي بعده)
+            ["date", /^(?:التاريخ|Date)(?=\s*(?:[:：=\-–—]|$))/i],
+            // «تايتل» لحاله (قالب سكربت تاني): محتواه بيروح للملاحظات بدل ما ينلزق بالحقل اللي قبله
+            ["note", /^(?:ملاحظ(?:ات|ة|ه)?|السابتيتل|السبتايتل|Notes?|Description|تايتل(?=\s*(?:[:：=\-–—]|$)))/i]
         ],
         s = /(?:^|\.)(?:facebook\.com|fb\.watch|fb\.com|instagram\.com|twitter\.com|x\.com|t\.co|tiktok\.com|youtube\.com|youtu\.be|t\.me|telegram\.me|vimeo\.com)$/i,
         // بعض المحررين بيكتبوا اسم المنصة نفسها جنب "المصدر" بدل اسم القناة/الحساب الحقيقي (مثلاً "المصدر: تليجرام").
@@ -255,7 +258,14 @@
             var key = field, v;
             if ("title" === key) {
                 v = buf.join(" ").trim();
-                if (v) { cur.title && (cur.url || cur.subtitle || cur.location) && flushRecord(); cur.title = v }
+                // تعليمة للثمبنيل تحت «ثامنيل»: «كلمتان لكل سطر» = عدد كلمات كل سطر بالثمبنيل (مش جزء من العنوان)
+                var wpl = 0;
+                var v0 = v;
+                v = v.replace(/(?:^|\s)(?:(كلم[ةه](?:\s*واحد[ةه])?)|(كلمتان|كلمتين)|(\d|ثلاث|ثلاثة|تلات|تلاتة|أربع|اربع|أربعة|اربعة)\s*كلمات)\s*(?:لكل|بكل|في\s*كل|بال|ب)\s*سطر\s*[.:：،\-–]*/, function (m0, a1, a2, a3) {
+                    wpl = a1 ? 1 : a2 ? 2 : /^\d$/.test(a3) ? +a3 : /^(ثلاث|ثلاثة|تلات|تلاتة)$/.test(a3) ? 3 : 4; return " "
+                });
+                v = wpl ? v.replace(/\s+/g, " ").trim() : v0;
+                if (v) { cur.title && (cur.url || cur.subtitle || cur.location) && flushRecord(); cur.title = v; wpl && (cur.thumbWPL = wpl); titleThumb && (cur.thumbOnly = !0) }
             } else if ("sub" === key) {
                 v = buf.join(" ").trim();
                 if (v) { cur.subtitle && (cur.url || cur.title || cur.location) && flushRecord(); cur.subtitle = v }
@@ -298,6 +308,9 @@
                 parseLinkBlock(buf)
             } else if ("time" === key) {
                 buf.forEach(function (ln) { !dateLikeRe.test(ln) && b(ln) })
+            } else if ("date" === key) {
+                v = buf.join(" ").trim();
+                v && !cur.date && (cur.date = formatDateLike(v))
             } else if ("caption" === key) {
                 v = buf.join("\n").trim();
                 if (v) cur.caption = (cur.caption ? cur.caption + "\n" : "") + v
@@ -308,9 +321,10 @@
             buf = []
         }
 
-        function setField(key, val) {
+        var titleThumb = !1;
+        function setField(key, val, thumbOnly) {
             commitField();
-            field = key, buf = val ? [val] : []
+            field = key, buf = val ? [val] : [], titleThumb = !!thumbOnly
         }
 
         var blankRun = 0;
@@ -353,7 +367,13 @@
             // «المصدر: X» بنفس السطر تحت رابط بخانة اللينك = مصدر هالرابط، والخانة بتضل مفتوحة لباقي الروابط
             if (hdr && "src" === hdr.key && hdr.val && "link" === field && buf.some(function (x) { return t.lastIndex = 0, t.test(x) })) { t.lastIndex = 0; buf.push("\u0002" + hdr.val); continue }
             t.lastIndex = 0;
-            if (hdr) { setField(hdr.key, hdr.val); continue }
+            if (hdr) {
+                // قالب «ثامنيل» لحاله + «العنوان»: الثامنيل = العنوان الرئيسي (قصير)، و«العنوان» الطويل بعده = الفرعي
+                // (زي «ثمبنيل والعنوان الرئيسي» + «العنوان الفرعي» بالقالب المعتاد)
+                var tOnly = "title" === hdr.key && /^(?:(?:ال)?[ثت][اأ]?مب?ـ?ني?ل|Thumb(?:nail)?)\s*(?:[:：=\-–—]|$)/i.test(raw);
+                if ("title" === hdr.key && !tOnly && /^(?:ال)?عنوان\s*(?:[:：=\-–—]|$)/.test(raw) && cur.thumbOnly && cur.title && !cur.subtitle) hdr.key = "sub";
+                setField(hdr.key, hdr.val, tOnly); continue
+            }
 
             if (field) { buf.push(raw); continue }
 

@@ -2059,3 +2059,143 @@ function sb_relinkPrefix(oldDir, newDir) {
     return _sbJson({ ok: true, n: n, fail: fail });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
+
+// ===== نسخة يوتيوب (عرضي 1920×1080) =====
+// بتاخد نسخة من السيكونس الطولي، بتحوّلها لـ 1920×1080، وبتحط كل عنصر بمكانه حسب سيكونس اليوتيوب المرجعي
+// (ملفات الهوية/العرضي/RAW_1.prproj ← سيكونس «1080»). الفيديو والصور بيعبّوا الشاشة. الطولي الأصلي ما بينلمس.
+var SB_YT_LAYOUT = {
+  'AJ - RAW Title 1':   [0.7109375, 0.4479167, 100],
+  'AJ - Title 2 RAW':   [0.7088541, 0.5138889, 100],
+  'AJ - Source':        [0.2755208, 0.5629629, 100],
+  'Aj - Location Date': [-0.009375, 0.3703704, 100],
+  'AJ - Name Reporter': [0.8161458, 0.0134259, 42],
+  'AJA.png':            [0.2729167, 0.6712963, 100],
+  // الشعار كـ MOGRT (القالب الجديد): مقاس من الطولي ← نفس مكان AJA.png بالمرجع (فوق يسار)
+  'Logo AJA':           [0.27318, 0.74491, 100],
+  'black.png':          [0.5, 0.5, 195],
+  'Color Matte':        [0.5, 0.5, 203]
+};
+function _sbYtMotion(clip) {
+  try { for (var i = 0; i < clip.components.numItems; i++) { var c = clip.components[i]; if (String(c.matchName) === 'AE.ADBE Motion' || String(c.displayName) === 'Motion') return c; } } catch (e) {}
+  return null;
+}
+function _sbYtProp(m, re) { for (var k = 0; k < m.properties.numItems; k++) if (re.test(String(m.properties[k].displayName))) return m.properties[k]; return null; }
+function _sbYtKey(name) {
+  var n = String(name || '').replace(/\.(png|jpe?g)$/i, function (x) { return x.toLowerCase(); });
+  for (var k in SB_YT_LAYOUT) if (SB_YT_LAYOUT.hasOwnProperty(k) && (n === k || n.indexOf(k + ' ') === 0 || n.toLowerCase() === k.toLowerCase())) return k;
+  if (/^Color Matte/i.test(n)) return 'Color Matte';
+  return '';
+}
+function _sbYtSet(prop, v) {
+  if (!prop) return false;
+  try { if (prop.isTimeVarying()) return false; } catch (e) {}
+  try { prop.setValue(v, true); return true; } catch (e2) { return false; }
+}
+function sb_youtube(arg) {
+  try {
+    var a = {}; try { a = eval('(' + arg + ')') || {}; } catch (ea) {}
+    var src = app.project.activeSequence, i;
+    if (a.id) for (i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].sequenceID) === String(a.id)) src = app.project.sequences[i];
+    if (!src) return _sbJson({ ok: false, error: 'افتح السيكونس الطولي أولاً' });
+    var sw = Number(src.frameSizeHorizontal), sh = Number(src.frameSizeVertical);
+    if (!(sh > sw)) return _sbJson({ ok: false, error: 'السيكونس المفتوح مش طولي (' + sw + '×' + sh + ')' });
+    var c0 = eval('(' + sb_cloneSequence(String(src.sequenceID), String(src.name) + ' - يوتيوب', '', String(src.name)) + ')');
+    if (!c0.ok) return _sbJson(c0);
+    var seq = null;
+    for (i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].sequenceID) === c0.id) seq = app.project.sequences[i];
+    if (!seq) return _sbJson({ ok: false, error: 'النسخة ما انعملت' });
+    var st = seq.getSettings(); st.videoFrameWidth = 1920; st.videoFrameHeight = 1080; seq.setSettings(st);
+    var W = Number(seq.frameSizeHorizontal), H = Number(seq.frameSizeVertical);
+    if (W !== 1920 || H !== 1080) return _sbJson({ ok: false, error: 'ما قدرت أغيّر حجم السيكونس (' + W + '×' + H + ')', id: c0.id });
+    var log = [], n = { layout: 0, fill: 0, keep: 0, keyed: 0 };
+    // الإحالة (فيديو + صوت) ما بتنحط بنسخة اليوتيوب
+    var refGroups = [seq.videoTracks, seq.audioTracks];
+    for (var rg = 0; rg < 2; rg++) for (var ri = 0; ri < refGroups[rg].numTracks; ri++) {
+      var rtr = refGroups[rg][ri];
+      for (var rc = rtr.clips.numItems - 1; rc >= 0; rc--) {
+        var rcl = rtr.clips[rc], rnm = '', rmp = '';
+        try { rnm = String(rcl.name); rmp = String(rcl.projectItem.getMediaPath() || ''); } catch (eR1) {}
+        if (_sbIsRef(rnm, rmp)) { try { rcl.remove(false, false); n.ref = (n.ref || 0) + 1; } catch (eR2) {} }
+      }
+    }
+    // المكان: بالطولي بيكون جوّا العنوان («الموقع» بـ Title 2)؛ باليوتيوب (زي 1080) بينحط بـ «Aj - Location Date» تحت يسار بأيقونة المكان
+    var locs = [];
+    for (var lt = 0; lt < seq.videoTracks.numTracks; lt++) for (var lj = 0; lj < seq.videoTracks[lt].clips.numItems; lj++) {
+      var lc = seq.videoTracks[lt].clips[lj]; if (!/Title/i.test(String(lc.name)) || lc.disabled) continue;
+      try {
+        var lm = lc.getMGTComponent(), on = false, ltx = '';
+        for (var lk = 0; lm && lk < lm.properties.numItems; lk++) {
+          var lp = lm.properties[lk], ldn = String(lp.displayName), lv = String(lp.getValue());
+          if (ldn === 'الموقع') on = lv === 'true' || lv === '1';
+          if (!ltx && _sbIsText(lv) && !/^سطر/.test(ldn)) { try { ltx = String(eval('(' + lv + ')').textEditValue || ''); } catch (eLv) {} }
+        }
+        ltx = ltx.replace(/^\s+|\s+$/g, '');
+        if (on && ltx) locs.push({ s: lc.start.seconds, e: lc.end.seconds, t: ltx });
+      } catch (eL) {}
+    }
+    if (locs.length) for (var dt = 0; dt < seq.videoTracks.numTracks; dt++) for (var dj = 0; dj < seq.videoTracks[dt].clips.numItems; dj++) {
+      var dc = seq.videoTracks[dt].clips[dj]; if (!/Location Date/i.test(String(dc.name))) continue;
+      var hit = null; for (var lq = 0; lq < locs.length; lq++) if (locs[lq].s < dc.end.seconds - 0.05 && locs[lq].e > dc.start.seconds + 0.05) { hit = locs[lq]; break; }
+      if (!hit) continue;
+      try {
+        var dm = dc.getMGTComponent();
+        for (var dk = 0; dm && dk < dm.properties.numItems; dk++) {
+          var dp = dm.properties[dk], ddn = String(dp.displayName), dv = String(dp.getValue());
+          if (ddn === 'ايقونة' || ddn === 'الأيقونة') dp.setValue(0, true);
+          else if (_sbIsText(dv)) _sbSetText(dp, hit.t);
+        }
+        dc.disabled = false; n.loc = (n.loc || 0) + 1;
+      } catch (eD) { log.push('location: ' + eD); }
+    }
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+      var T = seq.videoTracks[t];
+      for (var j = 0; j < T.clips.numItems; j++) {
+        var cl = T.clips[j], nm = String(cl.name), m = _sbYtMotion(cl);
+        if (!m) { n.keep++; continue; }
+        var P = _sbYtProp(m, /^Position$/), S = _sbYtProp(m, /^Scale$/), key = _sbYtKey(nm);
+        if (key) {
+          var L = SB_YT_LAYOUT[key];
+          // «الصوت من المصدر الأصلي» (AJ - Name Reporter): القالب القديم كان 42٪، الجديد 100٪ بنص الشاشة ← مكان تاني عشان يطلع فوق يمين زي المرجع
+          if (key === 'AJ - Name Reporter') { var sc0 = 100; try { sc0 = Number(S.getValue()); } catch (eSc) {} if (sc0 > 60) L = [0.7277, 0.6306, 80]; }
+          // العنوان باليوتيوب بدون «الموقع» جوّاه (زي سيكونس 1080 المرجعي)
+          if (/Title/i.test(key)) { try { var mc = cl.getMGTComponent(); for (var mk = 0; mc && mk < mc.properties.numItems; mk++) if (String(mc.properties[mk].displayName) === 'الموقع' && mc.properties[mk].getValue()) { mc.properties[mk].setValue(false, true); n.noLoc = (n.noLoc || 0) + 1; } } catch (eLoc) {} }
+          var okP = _sbYtSet(P, [L[0], L[1]]), okS = _sbYtSet(S, L[2]);
+          okP && okS ? n.layout++ : (n.keyed++, log.push('V' + (t + 1) + ' ' + nm + ': keyframes, left as is'));
+          continue;
+        }
+        var mgt = false; try { mgt = cl.isMGT(); } catch (eM) {}
+        var pi = null; try { pi = cl.projectItem; } catch (eP) {}
+        var isSeq = false; try { isSeq = pi && pi.isSequence(); } catch (eS) {}
+        if (mgt || !pi || isSeq || /^Adjustment Layer/i.test(nm)) { n.keep++; continue; }
+        // فيديو أو صورة: يعبّي 1920×1080 من النص — وإذا كان المستخدم مكبّره زيادة بالطولي منحافظ على نفس الزيادة
+        var wh = _sbMediaWH(pi), par = 1; try { par = Number(pi.getFootageInterpretation().pixelAspectRatio) || 1; } catch (ePar) {}
+        var dw = wh.w * par, dh = wh.h;
+        if (!(dw > 0 && dh > 0)) { n.keep++; log.push('V' + (t + 1) + ' ' + nm + ': size unknown'); continue; }
+        var oldFill = Math.max(sw / dw, sh / dh) * 100, newFill = Math.max(W / dw, H / dh) * 100, cur = 0;
+        try { cur = Number(S.getValue()); } catch (eC) {}
+        var extra = cur > oldFill * 1.02 ? cur / oldFill : 1;
+        if (S && S.isTimeVarying()) {
+          // كيفريمات زوم: منضرب كل كي بنسبة الحجم الجديد للقديم
+          try { var ks = S.getKeys(), f = newFill / oldFill; for (var q = 0; q < ks.length; q++) S.setValueAtKey(ks[q], Number(S.getValueAtKey(ks[q])) * f, q === ks.length - 1); n.fill++; } catch (eK) { n.keyed++; log.push(nm + ': scale keys ' + eK); }
+        } else { _sbYtSet(S, Math.round(newFill * extra * 10) / 10); n.fill++; }
+        _sbYtSet(P, [0.5, 0.5]);
+      }
+    }
+    // عنوان الثمبنيل: أسطر «AJ - RAW Title 1» من السيكونس (مش من قائمة تبويب الخام)
+    var tLines = [];
+    try {
+      for (var tt = 0; tt < seq.videoTracks.numTracks && !tLines.length; tt++) for (var tj = 0; tj < seq.videoTracks[tt].clips.numItems && !tLines.length; tj++) {
+        var tc = seq.videoTracks[tt].clips[tj]; if (!/RAW Title 1/i.test(String(tc.name))) continue;
+        var tm = tc.getMGTComponent(), cnt = 3, got = {};
+        for (var tk = 0; tm && tk < tm.properties.numItems; tk++) {
+          var pn = String(tm.properties[tk].displayName), pv = String(tm.properties[tk].getValue());
+          if (pn === 'عدد الأسطر') cnt = Number(pv) + 1 || 3;
+          var mm = /^سطر (\d)$/.exec(pn); if (mm) { var tx = /"textEditValue":"((?:[^"\\]|\\.)*)"/.exec(pv); got[mm[1]] = tx ? tx[1].replace(/\\n/g, ' ').replace(/\\"/g, '"') : ''; }
+        }
+        for (var li = 1; li <= 3; li++) if (got[li] && li <= Math.max(2, cnt)) tLines.push(got[li].replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, ''));
+      }
+    } catch (eT) {}
+    try { app.project.openSequence(seq.sequenceID); app.project.activeSequence = seq; } catch (eO) {}
+    return _sbJson({ ok: true, id: c0.id, name: c0.name, src: String(src.name), lines: tLines, counts: n, log: log });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : '') }); }
+}

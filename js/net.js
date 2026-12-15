@@ -1472,7 +1472,8 @@
             fs.writeFileSync(cfg, JSON.stringify({ video: blOrig(g.path), t0: g.t0, t1: g.t1 }));
             var r = await py(["blurscan", cfg], function (p) { prog && prog((i + p) / groups.length); });
             // الكتابة كلها معلّمة (أسماء، ترجمة، عناوين). اللوقو المشكوك فيه (ممكن خلفية ثابتة) مش معلّم — علّم عليه إذا هو لوقو
-            g.regs = r.regions.map(function (q) { return { box: q.box, segs: q.segs, kind: q.kind, on: !q.maybe, maybe: !!q.maybe, scene: !!q.scene }; });
+            // منطقة أكبر من ربع الكادر مش لوقو ولا بانر (غالباً دخان/سما انقرت ككتابة) ← بتضل بالقائمة بس مش معلّمة
+            g.regs = r.regions.map(function (q) { var big = q.box[2] * q.box[3] > 0.25; return { box: q.box, segs: q.segs, kind: q.kind, on: !q.maybe && !big, maybe: !!q.maybe || big, scene: !!q.scene }; });
             found += g.regs.length;
         }
         return found;
@@ -1579,10 +1580,10 @@
     }
     // بعد «ابنِ الخام» / «ابنِ الاقتباس»: فحص بالخلفية. لقى لوقو/بانر/كتابة ← بتطلع النافذة للمراجعة؛ ما لقى ← بنكمل عادي
     var blAutoBusy = false;
-    async function blAuto(kind, log) {
+    async function blAuto(kind, log, force) {
         log = log || function () {};
         if (kind !== "raw" && kind !== "quote") return;
-        if (ls("bl.auto", "1") !== "1" || $("bl-modal") || blAutoBusy) return;
+        if (!force && ls("bl.auto", "1") !== "1" || $("bl-modal") || blAutoBusy) return;
         blAutoBusy = true;
         try {
             if (!engineOk) await checkEngine(true);

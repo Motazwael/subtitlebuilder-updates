@@ -2922,7 +2922,14 @@
             !hit && tt && base && (tt === base || 0 === tt.indexOf(base) || 0 === base.indexOf(tt)) && (hit = c)
         });
         hit || (hit = (ne.clips || []).filter(function(c) { return c.title })[0] || null);
-        return { title: hit ? hit.title : "", now: now, seq: nm }
+        // السكربت طالب عدد كلمات بكل سطر بالثمبنيل («كلمتان لكل سطر») ← منقسّم هيك إذا طلع ٣ أسطر أو أقل
+        var wl = null;
+        if (hit && hit.thumbWPL > 0) {
+            var ww = String(hit.title).replace(/\u0640/g, "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean), ch = [];
+            for (var wi = 0; wi < ww.length; wi += hit.thumbWPL) ch.push(ww.slice(wi, wi + hit.thumbWPL).join(" "));
+            ch.length >= 2 && ch.length <= 3 && (wl = ch)
+        }
+        return { title: hit ? hit.title : "", lines: wl, now: now, seq: nm }
     }
     // تقسيم عنوان الثمبنيل لأسطر متوازنة — بدون كشيدة نهائياً (الكشيدة بس إذا المستخدم كتبها بإيده بالمربع)
     function thumbSplit(title) {
@@ -3002,7 +3009,15 @@
         return fp
     }
     // ملف الفوتوشوب بمجلد المادة نفسه (فوق «اكسبورت»)، بنفس اسم الـ JPG
-    function thumbPsdFor(j) { var d = r.dirname(j); return r.join(r.basename(d) === MAT_EXPORT ? r.dirname(d) : d, r.basename(j).replace(/\.jpe?g$/i, "") + ".psd") }
+    // الـ PSD جنب المادة؛ نسخة «الآن»/«يوتيوب» (فولدرات جوّا اكسبورت) بتاخد اسم لحالها عشان ما تكتب فوق العادي
+    function thumbPsdFor(j) { var d = r.dirname(j), suf = ""; while (/^(الآن|يوتيوب)$/.test(r.basename(d))) suf = " - " + r.basename(d) + suf, d = r.dirname(d); return r.join(r.basename(d) === MAT_EXPORT ? r.dirname(d) : d, r.basename(j).replace(/\.jpe?g$/i, "") + suf + ".psd") }
+    // مكان الحفظ حسب النوع: العادي بمكانه، الأحمر «الآن» بفولدر «الآن»، اليوتيوب بفولدر «يوتيوب» (والأحمر تبعه «يوتيوب/الآن») — بنفس الاسم
+    function thumbDest(j, now) {
+        var d = r.dirname(j), b = r.basename(j).replace(/ - يوتيوب(?=( \d+)?\.jpe?g$)/i, "").replace(/ الآن(?=( \d+)?\.jpe?g$)/i, "");
+        while (/^(الآن|يوتيوب)$/.test(r.basename(d))) d = r.dirname(d);
+        THUMB_HD && (d = r.join(d, "يوتيوب")), now && (d = r.join(d, "الآن"));
+        return r.join(d, b)
+    }
     // تشغيل سكربت الثمبنيل بالفوتوشوب (ماك: osascript، ويندوز: VBS) ورجوع النتيجة
     async function thumbPSCall(params, tmp, msg) {
         var psScript = await thumbEnsure();
@@ -3025,7 +3040,12 @@
         var res = JSON.parse(e.readFileSync(resf, "utf8"));
         return res
     }
+    // نافذة الثمبنيل بوضع يوتيوب (لوحة HD 1920×1080 بنفس القالب)
+    var THUMB_HD = !1, THUMB_HD_INFO = null; // INFO: عنوان المادة وأسطر العنوان من السيكونس الطولي (زر يوتيوب)
+    // يوتيوب إله ذاكرة ولقطة لحاله — ما بيلمس آخر ثمبنيل ستوري (كانوا مشتركين فخرب الطولي)
+    function TL() { return THUMB_HD ? "sb.thumblast.hd" : "sb.thumblast" }
     async function thumbPS(params, tmp, msg) {
+        THUMB_HD && !params.expand && (params.board = "hd");
         // مسودة/معاينة: الـ PSD بيروح للمؤقت جنبها، وبينسخ لمجلد المادة مع «طبّق»
         // المعاينة (مسودة) بتطلّع JPG بس — حفظ الـ PSD كان ياخد نص وقت كل تعديل. الـ PSD بينعمل مرة وحدة مع «طبّق»
         !params.manual && params.outJpg && (params.draft ? delete params.outPsd : params.outPsd = thumbPsdFor(params.outJpg));
@@ -3046,13 +3066,13 @@
             if (params.frame && e.existsSync(params.frame)) {
                 var kd = r.join(n.homedir(), ".subtitlebuilder", "thumb");
                 e.mkdirSync(kd, { recursive: !0 });
-                keepFr = r.join(kd, "last_frame" + (r.extname(params.frame) || ".png").toLowerCase());
+                keepFr = r.join(kd, (THUMB_HD ? "last_frame_hd" : "last_frame") + (r.extname(params.frame) || ".png").toLowerCase());
                 r.resolve(keepFr) !== r.resolve(params.frame) && e.copyFileSync(params.frame, keepFr)
             }
         } catch (t) { keepFr = "" }
-        var prevL = {}; try { prevL = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
+        var prevL = {}; try { prevL = JSON.parse(p(TL(), "{}")) || {} } catch (t) {}
         var keepOrig = prevL.frameOrig && prevL.frame && params.frame && (r.resolve(prevL.frame) === r.resolve(params.frame) || keepFr && r.resolve(prevL.frame) === r.resolve(keepFr)) && e.existsSync(prevL.frameOrig) ? prevL.frameOrig : "";
-        h("sb.thumblast", JSON.stringify({ frameOrig: keepOrig, jpg: params.draft || res.jpg, draft: params.draft ? res.jpg : "", draftPsd: "", draftParams: params.draft ? thumbDraftParams(params, keepFr) : null, template: params.template, lines: res.split || params.lines, colors: params.colors || null, now: params.now, center: params.center, frame: keepFr, place: res.place || null }));
+        h(TL(), JSON.stringify({ frameOrig: keepOrig, jpg: params.draft || res.jpg, draft: params.draft ? res.jpg : "", draftPsd: "", draftParams: params.draft ? thumbDraftParams(params, keepFr) : null, template: params.template, lines: res.split || params.lines, colors: params.colors || null, now: params.now, center: params.center, frame: keepFr, place: res.place || null }));
         if (!params.quiet && !params.draft) try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {}
         return res
     }
@@ -3060,8 +3080,9 @@
     async function thumbApplyRect(rect, msg, o) {
         o = o || {};
         var last = {};
-        try { last = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
+        try { last = JSON.parse(p(TL(), "{}")) || {} } catch (t) {}
         if (!last.jpg || !last.frame || !e.existsSync(last.frame)) throw new Error("ما في ثمبنيل سابق أعدّل عليه — اعمل واحد أول");
+        last.jpg = thumbDest(last.jpg, null != o.now ? !!o.now : !!last.now);
         var tpl = last.template && e.existsSync(last.template) ? last.template : thumbTpl(!1);
         if (!tpl) throw new Error("ما لقيت قالب الفوتوشوب — اختاره من «تغيير القالب»");
         var tmp = r.join(n.tmpdir(), "sb_thumb_" + Date.now());
@@ -3077,12 +3098,12 @@
     // والنتيجة بتصير هي صورة الثمبنيل بحجم الأرتبورد. الأصلية بتنحفظ عشان «↩ الأصلية» يرجّعها.
     async function thumbExpand(rect, aw, ah, msg) {
         var last = {};
-        try { last = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
+        try { last = JSON.parse(p(TL(), "{}")) || {} } catch (t) {}
         if (!last.frame || !e.existsSync(last.frame)) throw new Error("ما في صورة أوسّعها — اعمل الثمبنيل أول");
         var kd = r.join(n.homedir(), ".subtitlebuilder", "thumb"), tmp = r.join(n.tmpdir(), "sb_thumb_" + Date.now());
         e.mkdirSync(kd, { recursive: !0 }), e.mkdirSync(tmp, { recursive: !0 });
         var orig = last.frameOrig && e.existsSync(last.frameOrig) ? last.frameOrig : "";
-        orig || (orig = r.join(kd, "orig_frame" + (r.extname(last.frame) || ".jpg").toLowerCase()), e.copyFileSync(last.frame, orig));
+        orig || (orig = r.join(kd, (THUMB_HD ? "orig_frame_hd" : "orig_frame") + (r.extname(last.frame) || ".jpg").toLowerCase()), e.copyFileSync(last.frame, orig));
         // الصورة الحالية ممكن تكون موسّعة من قبل — منوسّع منها هي (هي اللي عم يشوفها المستخدم)
         var out = r.join(kd, "expanded_" + Date.now() + ".jpg");
         msg("🪄 الفوتوشوب عم يوسّع الصورة بالذكاء الاصطناعي… (حوالي ٢٠–٤٠ ثانية)");
@@ -3092,16 +3113,16 @@
         // تنظيف التوسيعات القديمة (منخلي آخر ٣)
         try { e.readdirSync(kd).filter(function(x) { return /^expanded_\d+\.jpg$/.test(x) }).sort().slice(0, -3).forEach(function(x) { try { e.unlinkSync(r.join(kd, x)) } catch (t) {} }) } catch (t) {}
         last.frame = out, last.frameOrig = orig, last.place = { l: 0, t: 0, w: aw, h: ah, aw: aw, ah: ah };
-        h("sb.thumblast", JSON.stringify(last));
+        h(TL(), JSON.stringify(last));
         return out
     }
     // «↩ الأصلية»: نرجع للصورة قبل التوسيع
     function thumbUnexpand() {
         var last = {};
-        try { last = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
+        try { last = JSON.parse(p(TL(), "{}")) || {} } catch (t) {}
         if (!last.frameOrig || !e.existsSync(last.frameOrig)) return !1;
         last.frame = last.frameOrig, last.frameOrig = "", last.place = null;
-        h("sb.thumblast", JSON.stringify(last));
+        h(TL(), JSON.stringify(last));
         return !0
     }
     // نفس إعدادات المعاينة بالزبط (عشان «طبّق» يعمل الـ PSD مطابق لها) — بدون مسارات الإخراج المؤقتة
@@ -3113,7 +3134,9 @@
     }
     // «طبّق» بعد «معاينة» بدون أي تغيير: المعاينة نفسها بتصير الثمبنيل (JPG فوراً)، والـ PSD بينعمل هلقيت بنفس الإعدادات
     async function thumbCommitDraft(msg) {
-        var last = JSON.parse(p("sb.thumblast", "{}")) || {}, first = !e.existsSync(last.jpg);
+        var last = JSON.parse(p(TL(), "{}")) || {};
+        last.jpg = thumbDest(last.jpg, !!last.now);
+        var first = !e.existsSync(last.jpg);
         e.mkdirSync(r.dirname(last.jpg), { recursive: !0 }), e.copyFileSync(last.draft, last.jpg);
         if (last.draftPsd && e.existsSync(last.draftPsd)) {
             try { e.copyFileSync(last.draftPsd, thumbPsdFor(last.jpg)) } catch (t) { console.log("[thumb] psd copy", t) }
@@ -3126,7 +3149,7 @@
             var pr = await thumbPSCall(pp, tmp, msg || function() {});
             if (!pr || !pr.ok) throw new Error("انحفظت الصورة، بس ملف الـ PSD ما انحفظ: " + (pr && pr.error || ""));
         }
-        last.draft = "", last.draftPsd = "", last.draftParams = null, h("sb.thumblast", JSON.stringify(last));
+        last.draft = "", last.draftPsd = "", last.draftParams = null, h(TL(), JSON.stringify(last));
         if (first) try { "win32" === process.platform ? a.execFile("explorer", ["/select," + last.jpg]) : a.execFile("open", ["-R", last.jpg]) } catch (t) {}
         return { jpg: last.jpg, firstSave: first }
     }
@@ -3134,7 +3157,7 @@
     async function thumbPreviewSrc(fp) {
         if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(fp)) return fp;
         if ("darwin" !== process.platform) return "";
-        var out = r.join(n.homedir(), ".subtitlebuilder", "thumb", "last_frame_preview.jpg");
+        var out = r.join(n.homedir(), ".subtitlebuilder", "thumb", (THUMB_HD ? "last_frame_hd" : "last_frame") + "_preview.jpg");
         try { await thumbExec("sips", ["-s", "format", "jpeg", "-Z", "2000", fp, "--out", out], 6e4); return e.existsSync(out) ? out : "" } catch (x) { return "" }
     }
     function fileUrl(fp) { var u = String(fp).replace(/\\/g, "/"); /^[A-Za-z]:/.test(u) && (u = "/" + u); return "file://" + encodeURI(u).replace(/#/g, "%23").replace(/\?/g, "%3F") }
@@ -3256,9 +3279,10 @@
             var tMat = await matDir(mc, MAT_EXPORT).catch(function() { return "" });
             tMat && (outDir = tMat, seqName = clean(mc.title) || seqName)
         }
+        var base = seqName || (lines.join(" ").replace(/[\\\/:*?"<>|]/g, " ").replace(/[ـ]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "thumbnail"),
+            outJpg = thumbDest(r.join(outDir, base + ".jpg"), now);
+        outDir = r.dirname(outJpg);
         opt.manual && e.mkdirSync(outDir, { recursive: !0 }); // غير هيك الفولدر بينعمل وقت «طبّق واحفظ»
-        var base = seqName || (lines.join(" ").replace(/[\\\/:*?"<>|]/g, " ").replace(/[ـ]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "thumbnail") + (now ? " الآن" : ""),
-            outJpg = r.join(outDir, base + ".jpg");
         // بمجلد المادة: ثمبنيل واحد للمادة ← «طبّق» بيكتب فوقه (مش «… 2.jpg»)
         if (!tMat || opt.manual) for (var k = 2; e.existsSync(outJpg); k++) outJpg = r.join(outDir, base + " " + k + ".jpg");
         var subj = null;
@@ -3266,18 +3290,37 @@
         // المعاينة بس: الـ JPG بينكتب بالـ tmp، وبمكانه الحقيقي لما المستخدم يضغط «طبّق واحفظ»
         return thumbPS({ template: tpl, outJpg: opt.manual ? outJpg : r.join(g.tmp, "draft.jpg"), draft: opt.manual ? "" : outJpg, frame: g.frame, lines: lines, colors: opt.colors || null, now: !!now, manual: !!opt.manual, docName: base, center: opt.center !== !1, subject: subj }, g.tmp, msg)
     }
-    function thumbPopup(src) {
+    function thumbPopup(src, hd) {
+        THUMB_HD = !!hd;
+        // نسخة قبل الفصل: ثمبنيل يوتيوب كان ينحفظ مكان الستوري ← بنرجّعه لمكانه وبنفضّي ذاكرة الستوري (اللقطة كمان كانت انكتبت فوقها)
+        try {
+            var L9 = JSON.parse(localStorage.getItem("sb.thumblast") || "{}") || {};
+            if (/ - يوتيوب( \d+)?\.jpg$/.test(String(L9.jpg || ""))) {
+                localStorage.getItem("sb.thumblast.hd") || localStorage.setItem("sb.thumblast.hd", JSON.stringify(L9));
+                localStorage.removeItem("sb.thumblast")
+            }
+        } catch (t) {}
         var old = document.getElementById("thumb-modal");
         old && old.remove();
         var box = document.createElement("div");
         box.id = "thumb-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:var(--accent-t)">📸 ثمبنيل الستوري</h2><div class="muted" style="font-size:12px;opacity:.8;margin-bottom:8px">كل خانة = شريط بالثمبنيل (لحد ٣ أسطر)، والدائرة جنبها بتبدّل لون الشريط (أبيض / أزرق) — ولون النص بيمشي معه. عدّل العنوان أو اللون أو الصورة وحرّكها. «👁️ معاينة» بتوريك النتيجة بدون حفظ، و«💾 طبّق» بيحفظ — والنافذة بتضل مفتوحة.</div><div class="th-ver" role="group" aria-label="النسخة"><button id="th-vb" type="button" title="الهوية الرئيسية (أزرق)"><i class="dot"></i>الرئيسية</button><button id="th-vr" type="button" title="هوية «الآن» (أحمر)"><i class="dot"></i>الآن</button><input type="checkbox" id="th-now" hidden></div><textarea id="th-lines" style="display:none"></textarea><div id="th-rows" style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px"></div><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><div id="th-tpl" style="flex:1;min-width:0;font-size:11px;opacity:.7;word-break:break-all"></div><button id="th-tplc" class="link" style="font-size:12px;white-space:nowrap">تغيير القالب</button></div><div class="th-opts"><label><input type="checkbox" id="th-center" checked> 🧍 سنتر الشخص تلقائياً</label><button id="th-pic" class="pill" title="بدل لقطة البريمير">🖼️ صورة من الجهاز</button><span id="th-picn" style="opacity:.8"></span></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div id="th-ed" style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;padding:8px;border:1px solid #333;border-radius:8px;background:#181818"><div id="th-pv" title="اسحب لتحرّك الصورة · عجلة الماوس للزوم" style="position:relative;overflow:hidden;flex:none;background:#000;border-radius:4px;cursor:grab;touch-action:none"><img id="th-res" draggable="false" style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fr" draggable="false" style="position:absolute;display:none;max-width:none;user-select:none"><div id="th-pvn" style="position:absolute;left:0;right:0;bottom:0;font-size:10px;text-align:center;background:rgba(0,0,0,.55);padding:2px"></div></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;font-size:12px"><b style="color:var(--accent-t)">🖼️ تعديل الصورة</b><label style="display:flex;gap:6px;align-items:center;cursor:pointer" title="خطوط الإرشاد (Guides) من قالب الفوتوشوب — حدود الأمان للصورة والنصوص"><input type="checkbox" id="th-gdon"> 📏 حدود الأمان</label><div id="th-edn" style="opacity:.7;font-size:11px;word-break:break-all"></div><label style="display:flex;gap:6px;align-items:center">🔍<input type="range" id="th-z" dir="ltr" min="100" max="300" step="1" value="100" style="flex:1;direction:ltr"><span id="th-zv" style="min-width:36px">100%</span></label><div style="display:grid;grid-template-columns:repeat(3,34px);gap:3px;justify-content:center" dir="ltr"><span></span><button class="pill" id="th-up" title="لفوق">⬆</button><span></span><button class="pill" id="th-lt" title="لليسار">⬅</button><button class="pill" id="th-ctr" title="رجّع زي ما كانت">↺</button><button class="pill" id="th-rt" title="لليمين">➡</button><span></span><button class="pill" id="th-dn" title="لتحت">⬇</button><span></span></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-zm" title="صغّر">➖</button><button class="pill" id="th-zp" title="كبّر">➕</button></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-gx" disabled title="صغّر الصورة (➖) لحد ما يبيّن فراغ، وبعدين اضغط: الفوتوشوب بيعبّي الفراغ بالذكاء الاصطناعي (Generative Fill) — بيستهلك رصيد من حساب Adobe">🪄 وسّع الصورة</button><button class="pill" id="th-gxu" style="display:none" title="رجّع الصورة زي ما كانت قبل التوسيع">↩ الأصلية</button></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-prev" disabled title="بيعمل الثمبنيل كامل بالفوتوشوب لتشوفه — بدون ما يحفظ">👁️ معاينة</button><button class="pill primary" id="th-apply" disabled>💾 طبّق</button></div></div></div><div class="th-foot"><button id="th-man" class="pill" title="بيعمل الثمبنيل وبيفتحه بالفوتوشوب لتعدّل عليه بإيدك">✏️ تعديل يدوي</button><button id="th-mansave" class="pill" title="بعد ما تخلص تعديلك بالفوتوشوب: بيصدّر JPG منه" style="display:none">💾 حفظ JPG من التعديل</button><button id="th-swap" class="pill" title="لقطة جديدة من تحت رأس التشغيل بالبريمير">📷 لقطة جديدة من البريمير</button></div><div style="text-align:center;margin-top:8px"><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:440px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:var(--accent-t)">📸 ثمبنيل ' + (hd ? "يوتيوب (عرضي)" : "الستوري") + '</h2><div class="muted" style="font-size:12px;opacity:.8;margin-bottom:8px">كل خانة = شريط بالثمبنيل (لحد ٣ أسطر)، والدائرة جنبها بتبدّل لون الشريط (أبيض / أزرق) — ولون النص بيمشي معه. عدّل العنوان أو اللون أو الصورة وحرّكها. «👁️ معاينة» بتوريك النتيجة بدون حفظ، و«💾 طبّق» بيحفظ — والنافذة بتضل مفتوحة.</div><div class="th-ver" role="group" aria-label="النسخة"><button id="th-vb" type="button" title="الهوية الرئيسية (أزرق)"><i class="dot"></i>الرئيسية</button><button id="th-vr" type="button" title="هوية «الآن» (أحمر)"><i class="dot"></i>الآن</button><input type="checkbox" id="th-now" hidden></div><textarea id="th-lines" style="display:none"></textarea><div id="th-rows" style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px"></div><div id="th-ff" style="font-size:12px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div><div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><div id="th-tpl" style="flex:1;min-width:0;font-size:11px;opacity:.7;word-break:break-all"></div><button id="th-tplc" class="link" style="font-size:12px;white-space:nowrap">تغيير القالب</button></div><div class="th-opts"><label><input type="checkbox" id="th-center" checked> 🧍 سنتر الشخص تلقائياً</label><button id="th-pic" class="pill" title="بدل لقطة البريمير">🖼️ صورة من الجهاز</button><span id="th-picn" style="opacity:.8"></span></div><div id="th-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div id="th-ed" style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;padding:8px;border:1px solid #333;border-radius:8px;background:#181818"><div id="th-pv" title="اسحب لتحرّك الصورة · عجلة الماوس للزوم" style="position:relative;overflow:hidden;flex:none;background:#000;border-radius:4px;cursor:grab;touch-action:none"><img id="th-res" draggable="false" style="position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fr" draggable="false" style="position:absolute;display:none;max-width:none;user-select:none"><div id="th-pvn" style="position:absolute;left:0;right:0;bottom:0;font-size:10px;text-align:center;background:rgba(0,0,0,.55);padding:2px"></div></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;font-size:12px"><b style="color:var(--accent-t)">🖼️ تعديل الصورة</b><label style="display:flex;gap:6px;align-items:center;cursor:pointer" title="خطوط الإرشاد (Guides) من قالب الفوتوشوب — حدود الأمان للصورة والنصوص"><input type="checkbox" id="th-gdon"> 📏 حدود الأمان</label><div id="th-edn" style="opacity:.7;font-size:11px;word-break:break-all"></div><label style="display:flex;gap:6px;align-items:center">🔍<input type="range" id="th-z" dir="ltr" min="100" max="300" step="1" value="100" style="flex:1;direction:ltr"><span id="th-zv" style="min-width:36px">100%</span></label><div style="display:grid;grid-template-columns:repeat(3,34px);gap:3px;justify-content:center" dir="ltr"><span></span><button class="pill" id="th-up" title="لفوق">⬆</button><span></span><button class="pill" id="th-lt" title="لليسار">⬅</button><button class="pill" id="th-ctr" title="رجّع زي ما كانت">↺</button><button class="pill" id="th-rt" title="لليمين">➡</button><span></span><button class="pill" id="th-dn" title="لتحت">⬇</button><span></span></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-zm" title="صغّر">➖</button><button class="pill" id="th-zp" title="كبّر">➕</button></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-gx" disabled title="صغّر الصورة (➖) لحد ما يبيّن فراغ، وبعدين اضغط: الفوتوشوب بيعبّي الفراغ بالذكاء الاصطناعي (Generative Fill) — بيستهلك رصيد من حساب Adobe">🪄 وسّع الصورة</button><button class="pill" id="th-gxu" style="display:none" title="رجّع الصورة زي ما كانت قبل التوسيع">↩ الأصلية</button></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="pill" id="th-prev" disabled title="بيعمل الثمبنيل كامل بالفوتوشوب لتشوفه — بدون ما يحفظ">👁️ معاينة</button><button class="pill primary" id="th-apply" disabled>💾 طبّق</button></div></div></div><div class="th-foot"><button id="th-man" class="pill" title="بيعمل الثمبنيل وبيفتحه بالفوتوشوب لتعدّل عليه بإيدك">✏️ تعديل يدوي</button><button id="th-mansave" class="pill" title="بعد ما تخلص تعديلك بالفوتوشوب: بيصدّر JPG منه" style="display:none">💾 حفظ JPG من التعديل</button><button id="th-swap" class="pill" title="لقطة جديدة من تحت رأس التشغيل بالبريمير">📷 لقطة جديدة من البريمير</button></div><div style="text-align:center;margin-top:8px"><button id="th-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
         // عناصر هالنافذة بس: لو انسكّرت (أو انفتحت نافذة جديدة) والمعاينة لسا شغّالة، التحديثات بتروح على عنصر وهمي بدل ما تضرب خطأ
         var $ = function(x) { return box.querySelector("#" + x) || document.createElement("input") },
             msg = function(t, bad) { $("th-msg").textContent = t, $("th-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
             showTpl = function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (مش موجود — اختاره)") };
         box.onclick = function(ev) { ev.target === box && box.remove() }, $("th-close").onclick = function() { box.remove() };
         $("th-tplc").onclick = function() { thumbTpl(!0), showTpl() }, showTpl();
+        if (hd) {
+            // يوتيوب: المعاينة العرضية فوق وكل أدوات التعديل تحتها بسطر (مش عمود ضيق جنبها)
+            var ed0 = $("th-ed"), side = ed0.children[1];
+            ed0.style.flexDirection = "column", ed0.style.alignItems = "center";
+            side.style.cssText = "width:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;font-size:12px";
+            [].forEach.call(side.children, function(x) { x.style.flex = "none" });
+            var zl = $("th-z").parentNode; zl.style.flex = "1 1 160px";
+            $("th-gdon").parentNode.style.display = "none";
+            $("th-edn").style.cssText = "opacity:.7;font-size:11px;width:100%;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+        }
         // خانة لكل سطر + زر لون الشريط جنبها (أبيض ↔ لون المنصة). الخانة نفسها بتوريك النتيجة: أبيض ونص أسود، أو أزرق/أحمر ونص أبيض.
         // الـ textarea المخفية بتضل هي المصدر لباقي الكود (getLines).
         var TC = [null, null, null], tcOf = function(k) { return TC[k] || (k ? "c" : "w") };
@@ -3319,7 +3362,7 @@
         // بعد كل معاينة/حفظ منرجّع تقسيمه للخانات، عشان اللي مكتوب فوق يكون نفس اللي بالثمبنيل بالزبط.
         var syncSplit = function() {
             var L0 = {};
-            try { L0 = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
+            try { L0 = JSON.parse(p(TL(), "{}")) || {} } catch (t) {}
             var got = (L0.lines || []).map(function(x) { return String(x).replace(/\s+/g, " ").trim() }).filter(Boolean), cur = getLines();
             // كتبت شي جديد وإنت بتستنى المعاينة ← ما منكتب فوق كلامك (المعاينة الجاية بتتعمل عليه)
             if (autoT || !got.length || got.length > 3 || JSON.stringify(got) === JSON.stringify(cur)) return;
@@ -3355,9 +3398,9 @@
         // من الاقتباس: العنوان من سكربت الاقتباس (نسخة «الآن» مش للاقتباس)
         var qTitle = "quote" === src ? String(i("q-title") && i("q-title").value || c.quote && c.quote.title || "").trim() : "";
         var guessT = "";
-        var guessP = ("quote" === src ? Promise.resolve({ title: qTitle, now: !1 }) : "story" === src ? Promise.resolve({ title: stTitleText(), now: !1 }) : "vg" === src ? Promise.resolve({ title: "", now: !1 }) : thumbGuess()).then(function(g) {
+        var guessP = (hd && THUMB_HD_INFO ? Promise.resolve({ title: THUMB_HD_INFO.title, lines: THUMB_HD_INFO.lines, now: !1 }) : "quote" === src ? Promise.resolve({ title: qTitle, now: !1 }) : "story" === src ? Promise.resolve({ title: stTitleText(), now: !1 }) : "vg" === src ? Promise.resolve({ title: "", now: !1 }) : thumbGuess()).then(function(g) {
             guessT = g.title || "";
-            $("th-lines").value || ($("th-lines").value = g.title ? thumbSplit(g.title).join("\n") : ""), $("th-now").checked = !1, taToRows(), tcPaint(); // دايماً اللون الأصلي (الأزرق) — «الآن» بس لما المستخدم يأشّرها بإيده
+            $("th-lines").value || ($("th-lines").value = g.lines && g.lines.length ? g.lines.slice(0, 3).join("\n") : g.title ? thumbSplit(g.title).join("\n") : ""), $("th-now").checked = !1, taToRows(), tcPaint(); // دايماً اللون الأصلي (الأزرق) — «الآن» بس لما المستخدم يأشّرها بإيده
             g.title || msg("ما لقيت عنوان بالكروت — اكتبه هون واضغط «💾 طبّق».", !0)
         });
         // ===== شاشة المعاينة: زوم وتحريك الصورة جوّا الثمبنيل =====
@@ -3365,11 +3408,11 @@
         var ED = null, edCmp = function(o) { return o ? { l: +o.l, t: +o.t, w: +o.w, h: +o.h } : null };
         var BUSY = !1, edEmpty = function(t) {
             var pv = $("th-pv");
-            pv.style.width = "170px", pv.style.height = "302px", $("th-res").removeAttribute("src"), $("th-fr").style.display = "none", $("th-res").style.display = "none";
+            pv.style.width = THUMB_HD ? "360px" : "170px", pv.style.height = THUMB_HD ? "203px" : "302px", $("th-res").removeAttribute("src"), $("th-fr").style.display = "none", $("th-res").style.display = "none";
             $("th-pvn").textContent = t || (BUSY ? "جاري تجهيز الثمبنيل…" : "ما في معاينة"), $("th-pvn").style.color = "#ffb347", $("th-edn").textContent = "", $("th-apply").disabled = $("th-prev").disabled = BUSY;
             try { edGuides() } catch (t) {}
         };
-        var edLast = function() { var L = {}; try { L = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {} return L };
+        var edLast = function() { var L = {}; try { L = JSON.parse(p(TL(), "{}")) || {} } catch (t) {} return L };
         // حدود الأمان: خطوط الإرشاد من القالب، مرسومة كنسبة من الأرتبورد فوق المعاينة (ما بتلمس الصورة ولا بتنحفظ فيها)
         var edGuides = function() {
             var pv = $("th-pv"), gd = box.querySelector("#th-gd");
@@ -3379,7 +3422,7 @@
             try { G = JSON.parse(p("sb.thumbguides", "null")) } catch (t) {}
             // قبل أول قراءة من القالب: نفس خطوط قالب الثمبنيل المعتمد (مقاسة منه)
             G && G.g && G.g.length || (G = { g: [{ d: "v", f: .0711 }, { d: "v", f: .9255 }, { d: "h", f: .1466 }, { d: "h", f: .7165 }] });
-            if (!on || !ED) return;
+            if (!on || !ED || THUMB_HD) return; // خطوط الأمان هاي للستوري بس
             G.g.forEach(function(q) {
                 var l = document.createElement("div"), pc = (100 * Math.max(0, Math.min(1, q.f))).toFixed(3) + "%";
                 l.style.cssText = "position:absolute;" + ("h" === q.d ? "left:0;right:0;top:" + pc + ";height:0;border-top:1px solid #ff1f1f" : "top:0;bottom:0;left:" + pc + ";width:0;border-left:1px solid #ff1f1f");
@@ -3425,7 +3468,7 @@
             if (!L.jpg || !P0 || !(P0.w > 0) || !P0.aw || !L.frame || !e.existsSync(L.frame) || !e.existsSync(L.draft && e.existsSync(L.draft) ? L.draft : L.jpg)) { ED = null, edEmpty(); return }
             var src = await thumbPreviewSrc(L.frame);
             if (!src) { ED = null, edEmpty("المعاينة مش متاحة لهالنوع من الصور"); return }
-            var bw = 170, bh = Math.round(bw * P0.ah / P0.aw);
+            var bw = P0.aw > P0.ah ? 360 : 170, bh = Math.round(bw * P0.ah / P0.aw);
             bh > 300 && (bh = 300, bw = Math.round(bh * P0.aw / P0.ah));
             ED = { draft: !(!L.draft || !e.existsSync(L.draft)), aw: +P0.aw, ah: +P0.ah, bw: bw, ar: P0.w / P0.h, r: edCmp(P0), saved: edCmp(P0), busy: !1 };
             // wcov = أصغر حجم بيغطي الثمبنيل كامل (١٠٠٪). أصغر منه مسموح — والفراغ بيتعبّى بـ «🪄 وسّع الصورة»
@@ -3532,7 +3575,7 @@
         })();
         var lastInfo = function() {
             var L = {};
-            try { L = JSON.parse(p("sb.thumblast", "{}")) || {} } catch (t) {}
+            try { L = JSON.parse(p(TL(), "{}")) || {} } catch (t) {}
 
         };
         lastInfo();
@@ -3729,6 +3772,47 @@
         })
     }
     setTimeout(thumbButton, 0), setTimeout(thumbButton2, 0);
+    // ▶️ يوتيوب — بالشريط العلوي، ظاهر دايماً بأي تبويب: افتح أي سيكونس طولي واكبسه ←
+    // نسخة عرضية 1920×1080 (الطولي ما بيتغيّر) بنفس النصوص، والفيديو بيعبّي الشاشة، وبعدها ثمبنيل يوتيوب العرضي
+    function ytButton(tries) {
+        if (document.getElementById("yt-open")) return;
+        var nav = document.getElementById("modes");
+        if (!nav) return void((tries || 0) < 40 && setTimeout(function() { ytButton((tries || 0) + 1) }, 300));
+        // سطر لحاله فوق التبويبات — ظاهر بكل التبويبات وما بيزاحم العنوان
+        var row = document.createElement("div");
+        row.id = "yt-row", row.style.cssText = "display:flex;justify-content:flex-start;margin:0 0 8px";
+        nav.parentNode.insertBefore(row, nav);
+        var yt = document.createElement("button");
+        yt.id = "yt-open", yt.type = "button", yt.className = "pill";
+        yt.style.cssText = "background:#d91615;color:#fff;border:0;padding:7px 18px;font-size:14px;white-space:nowrap";
+        yt.textContent = "▶️ يوتيوب";
+        yt.title = "افتح أي سيكونس طولي واكبس: بيعمل نسخة عرضية 1920×1080 بنفس النصوص (الفيديو بيعبّي الشاشة) وبيفتح ثمبنيل يوتيوب العرضي";
+        yt.onclick = async function() {
+            if (yt.disabled) return;
+            yt.disabled = !0, yt.textContent = "▶️ عم يحوّل…";
+            try {
+                var res = await m("sb_youtube", "{}");
+                if (!res || !res.ok) throw new Error(res && res.error || "ما زبط");
+                THUMB_HD_INFO = { title: String(res.src || ""), lines: res.lines || [] };
+                f("▶️ يوتيوب: انعمل «" + res.name + "» (1920×1080)" + (res.log && res.log.length ? " — " + res.log.join("، ") : ""), "ok");
+                // بالعرضي بيبيّن اللي كان مقصوص على الجناب بالطولي (لوقوهات، بانرات، كتابة) ← فحص بلور قبل الثمبنيل
+                if (window.__sbAutoBlur) {
+                    yt.textContent = "🫥 عم يفحص اللوقوهات…";
+                    try { await window.__sbAutoBlur("raw", f, !0) } catch (eB) {}
+                    var blm = document.getElementById("bl-modal");
+                    if (blm) {
+                        // الثمبنيل بيفتح بعد ما يسكّر نافذة البلور (عشان اللقطة تطلع مبلّرة)
+                        await new Promise(function(ok) { var iv = setInterval(function() { var x = document.getElementById("bl-modal"); (!x || !x.isConnected || "none" === x.style.display) && (clearInterval(iv), ok()) }, 500) })
+                    }
+                }
+                thumbPopup("raw", !0)
+            } catch (err) {
+                f("▶️ يوتيوب: " + (err.message || err), "e"), alert("يوتيوب: " + (err.message || err))
+            } finally { yt.disabled = !1, yt.textContent = "▶️ يوتيوب" }
+        };
+        row.appendChild(yt)
+    }
+    setTimeout(ytButton, 0);
 
     // ===== 🔧 المحركات: فحص كل اللي بتحتاجه الإضافة على الجهاز + تنزيل الناقص =====
     var SB_WHISPER_DIR = r.join(n.homedir(), ".cache", "huggingface", "hub", "models--mlx-community--whisper-large-v3-mlx");
@@ -7238,6 +7322,7 @@
                 source: t.source || le(t.url) || "",
                 location: t.location || "",
                 date: t.date || "",
+                thumbWPL: t.thumbWPL || 0, // «كلمتان لكل سطر» تحت «ثامنيل» بالسكربت
                 notes: t.notes || "",
                 // "الصوت من المصدر الأصلي" بالملاحظات = نضيف موقرت "AJ - Name Reporter" تلقائياً؛
                 // صندوق البطاقة بيخلي المحرر يفعّلها يدوياً لو نسي يكتبها بالسكربت.
