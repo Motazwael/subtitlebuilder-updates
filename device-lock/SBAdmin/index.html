@@ -19,7 +19,7 @@
   button.l { background:none; color:var(--mut); padding:4px 6px; }
   button:disabled { opacity:.5; cursor:default; }
   input { font:inherit; width:100%; padding:8px; border-radius:7px; border:1px solid var(--line); background:#111317; color:#fff; }
-  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
   .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; text-align:center; }
   .stat b { display:block; font-size:20px; }
   .stat span { color:var(--mut); font-size:11px; }
@@ -35,6 +35,10 @@
   .chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
   .chip { background:#262a31; border-radius:6px; padding:1px 7px; font-size:11px; color:#cfd3da; }
   .chip b { color:#fff; }
+  .wk { margin-top:6px; } .wk summary { cursor:pointer; color:var(--mut); font-size:11px; }
+  .wk table { width:100%; border-collapse:collapse; margin-top:4px; font-size:11px; }
+  .wk td, .wk th { padding:2px 4px; text-align:center; border-bottom:1px solid #262a31; color:#cfd3da; }
+  .wk th { color:var(--mut); font-weight:normal; } .wk td.z { color:#555b66; } .wk tr.t td { color:#fff; font-weight:bold; }
   .badge { font-size:10px; padding:1px 7px; border-radius:20px; }
   .badge.approved { background:#123222; color:#6ee7a0; }
   .badge.revoked { background:#3a1f22; color:#ffb4b4; }
@@ -70,8 +74,9 @@
     <button class="l" id="b-out" title="تسجيل خروج">خروج</button></h1>
   <div class="stats">
     <div class="stat"><b id="s-new">0</b><span>أجهزة جديدة</span></div>
-    <div class="stat"><b id="s-on">0</b><span>شغّالين هلق</span></div>
+    <div class="stat"><b id="s-on">0</b><span>متصل الآن</span></div>
     <div class="stat"><b id="s-today">0</b><span>مواد اليوم</span></div>
+    <div class="stat"><b id="s-yest">0</b><span>مواد مبارح</span></div>
   </div>
   <div class="msg" id="msg"></div>
 
@@ -97,7 +102,7 @@
 <script>
 (function () {
   "use strict";
-  var LBL = { raw: "خام", sub: "سب", quote: "اقتباس", thumb: "ثمبنيل" };
+  var LBL = { raw: "خام", sub: "سابتيتل", quote: "اقتباس", thumb: "ثمبنيل" };
   var KEYS = ["raw", "sub", "quote", "thumb"];
   var ONLINE_MS = 20 * 60 * 1000;
   var isWeb = !!(window.google && google.script && google.script.run);
@@ -192,7 +197,7 @@
   function ago(t) {
     if (!t) return "ما اشتغل بعد";
     var m = Math.round((data.now - t) / 60000);
-    if (m < 2) return "هلق";
+    if (m < 2) return "الآن";
     if (m < 60) return "من " + m + " دقيقة";
     var h = Math.round(m / 60);
     if (h < 24) return "من " + h + " ساعة";
@@ -202,6 +207,24 @@
   function chips(o, prefix) {
     return KEYS.map(function (k) { return '<span class="chip">' + LBL[k] + " <b>" + (o[k] || 0) + "</b></span>"; }).join("") +
       (prefix ? '<span class="chip">' + prefix + " <b>" + sum(o) + "</b></span>" : "");
+  }
+
+  var DAYN = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+  function dayName(k, i) {
+    if (i === 0) return "اليوم"; if (i === 1) return "مبارح";
+    var dt = new Date(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8));
+    return DAYN[dt.getDay()] + " " + dt.getDate() + "/" + (dt.getMonth() + 1);
+  }
+  function weekTable(x) {
+    if (!x.days) return '<div class="sub" style="margin-top:4px">آخر ٧ أيام: ' + sum(x.week) + " مادة</div>";
+    var rows = x.days.map(function (o, i) {
+      var s = sum(o.c);
+      return '<tr' + (i === 0 ? ' class="t"' : "") + "><td>" + dayName(o.d, i) + "</td>" +
+        KEYS.map(function (k) { return '<td' + (o.c[k] ? "" : ' class="z"') + ">" + (o.c[k] || 0) + "</td>"; }).join("") +
+        '<td' + (s ? "" : ' class="z"') + "><b>" + s + "</b></td></tr>";
+    }).join("");
+    return '<details class="wk"><summary>آخر ٧ أيام: ' + sum(x.week) + " مادة — اكبس للتفاصيل يوم بيوم</summary>" +
+      "<table><tr><th>اليوم</th>" + KEYS.map(function (k) { return "<th>" + LBL[k] + "</th>"; }).join("") + "<th>المجموع</th></tr>" + rows + "</table></details>";
   }
 
   function render() {
@@ -221,6 +244,7 @@
     }).join("");
     $("s-on").textContent = d.filter(function (x) { return x.status === "approved" && data.now - x.last < ONLINE_MS; }).length;
     $("s-today").textContent = d.reduce(function (a, x) { return a + sum(x.today); }, 0);
+    $("s-yest").textContent = d.reduce(function (a, x) { return a + sum(x.yesterday); }, 0);
 
     $("pend-wrap").hidden = !pend.length;
     $("pend").innerHTML = pend.map(function (x) {
@@ -242,7 +266,7 @@
         (x.isNew ? '<span class="badge new">جديد</span>' : "") +
         '<span class="badge ' + x.status + '">' + (x.status === "approved" ? "مفعّل" : "موقوف") + "</span></div>" +
         '<div class="chips">' + chips(x.today, "اليوم") + "</div>" +
-        '<div class="sub" style="margin-top:4px">آخر ٧ أيام: ' + sum(x.week) + " مادة</div>" +
+        weekTable(x) +
         '<div class="acts">' + (x.status === "approved" ? '<button class="r" data-a="revoked">إيقاف</button>' : '<button class="g" data-a="approved">تفعيل</button>') +
         '<button class="l" data-a="delete">حذف</button><span class="sub id" style="margin-inline-start:auto">' + esc(x.id) + "</span></div></div>";
     }).join("") : '<div class="empty">ما في أجهزة هون</div>';

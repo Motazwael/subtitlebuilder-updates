@@ -361,6 +361,9 @@ function _snKeysOn(prm, keys, col, conv) {
   }
   return n;
 }
+function sbn_projPath() {
+  try { return _snJson({ ok: true, path: app.project && app.project.path ? String(app.project.path) : "" }); } catch (e) { return _snJson({ ok: false, error: String(e) }); }
+}
 function sbn_rigid(spec) {
   try {
     var seq = app.project.activeSequence;

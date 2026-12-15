@@ -1067,6 +1067,40 @@
         e.pos = pix ? [x, y] : [x / W, y / H];
         return true;
     }
+    // ===== 🔍 زوم على صورة التراك: منكبّر الكانفاس نفسه (CSS) — ptPt بيقرأ مكانه الحقيقي عالشاشة، فالكبسات بتضل دقيقة
+    var PZ = { z: 1, x: 0, y: 0, pan: null };
+    function ptZoomApply() {
+        var cv = $("pt-cv"), w = $("pt-cvw"); if (!cv || !w) return;
+        var W = cv.offsetWidth, H = cv.offsetHeight;
+        PZ.z = Math.min(8, Math.max(1, PZ.z));
+        PZ.x = Math.min(0, Math.max(W - W * PZ.z, PZ.x)); PZ.y = Math.min(0, Math.max(H - H * PZ.z, PZ.y));
+        if (PZ.z <= 1.001) { PZ.z = 1; PZ.x = PZ.y = 0; }
+        cv.style.transform = PZ.z === 1 ? "" : "translate(" + PZ.x + "px," + PZ.y + "px) scale(" + PZ.z + ")";
+        $("pt-z0") && ($("pt-z0").hidden = PZ.z === 1);
+    }
+    function ptZoomAt(f, px, py) { // px/py: مكان الماوس جوّا الإطار — النقطة اللي تحته بتضل مكانها
+        var z1 = Math.min(8, Math.max(1, PZ.z * f)), cx = (px - PZ.x) / PZ.z, cy = (py - PZ.y) / PZ.z;
+        PZ.x = px - cx * z1; PZ.y = py - cy * z1; PZ.z = z1; ptZoomApply();
+    }
+    function ptZoomReset() { PZ.z = 1; PZ.x = PZ.y = 0; ptZoomApply(); }
+    function ptZoomInit() {
+        var w = $("pt-cvw"); if (!w) return; PZ.z = 1; PZ.x = PZ.y = 0;
+        var mid = function () { return [w.clientWidth / 2, w.clientHeight / 2]; };
+        w.addEventListener("wheel", function (e) {
+            if (!PT.img) return; e.preventDefault();
+            var r = w.getBoundingClientRect(); ptZoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025)), e.clientX - r.left, e.clientY - r.top);
+        }, { passive: false });
+        // تحريك الصورة وهي مكبّرة: Alt + سحب، أو زر الماوس النص (قبل ما يوصل للكانفاس، فما بيرسم مربع)
+        w.addEventListener("mousedown", function (e) {
+            if (PZ.z === 1 || !(e.altKey || e.button === 1)) return;
+            e.preventDefault(); e.stopPropagation(); PZ.pan = [e.clientX, e.clientY, PZ.x, PZ.y]; w.style.cursor = "grabbing";
+        }, true);
+        window.addEventListener("mousemove", function (e) { if (!PZ.pan) return; PZ.x = PZ.pan[2] + e.clientX - PZ.pan[0]; PZ.y = PZ.pan[3] + e.clientY - PZ.pan[1]; ptZoomApply(); });
+        window.addEventListener("mouseup", function () { if (PZ.pan) { PZ.pan = null; w.style.cursor = ""; } });
+        $("pt-zi").onclick = function () { var m = mid(); ptZoomAt(1.6, m[0], m[1]); };
+        $("pt-zo").onclick = function () { var m = mid(); ptZoomAt(1 / 1.6, m[0], m[1]); };
+        $("pt-z0").onclick = ptZoomReset;
+    }
     function ptPt(e) {
         // الكانفاس object-fit:contain — الصورة ممكن يكون حواليها أسود؛ منحسب على الصورة نفسها
         // والكانفاس بيعرض بس الجزء الباين بالسيكونس، فمنرجّع الإحداثيات لنسبة من الصورة الكاملة
@@ -1095,7 +1129,7 @@
         PT.foot = c; PT.t = t; PT.box = null; PT.data = null; PT.mask = null; PT.poly = null; PT.spot = null; PT.pick = false;
         $("pt-footn").textContent = c.name + " — " + (c.mediaW || "?") + "×" + (c.mediaH || "?");
         var f = path.join(tmpDir(), "pt_" + Date.now() + ".jpg");
-        try { await py(["frame", c.path, String(t), f, "960"]); PT.img = await loadImg(f); }
+        try { await py(["frame", c.path, String(t), f, "960"]); PT.img = await loadImg(f); ptZoomReset(); }
         catch (e) { return ptMsg("تعذّر جلب الفريم: " + e.message, "e"); }
         // نعرض الفريم متل ما هو على الشاشة (السيكونس كامل: الكليب بمكانه وحجمه + الكتابة والعناصر فوقه)
         PT.simg = null; PT.sview = null;
@@ -1195,6 +1229,104 @@
             await ptApply("تتبّعت " + j.count + " فريم بـ " + Math.round((Date.now() - tm) / 1000) + " ث" + (j.lost ? " (" + j.lost + " فريم الشي فيهم ضاع أو تغيّر شكله — قدّرتهم من اللي حواليهم)" : ""));
         } catch (e) { ptMsg("فشل التتبع: " + (e.message || e), "e"); }
         finally { $("pt-bar") && ($("pt-bar").hidden = true, $("pt-go").disabled = false, $("pt-cancel").hidden = true); }
+    }
+    // ===== 📎 تتبع ماسك بريمير (Object Mask): بريمير بيحفظ نتيجة التتبع بملفات ‎.prmf‎ بمجلد «<المشروع> Masks» جنب المشروع.
+    // كل ملف فيه جدول (FlatBuffers) فيه لكل فريم: الوقت + مربع الشي (مكانه وحجمه). منقرأ المربع بس (صورة الماسك نفسها مضغوطة بصيغة خاصة).
+    function pmReadPrmf(file) {
+        var b = fs.readFileSync(file);
+        if (b.length < 48 || b.toString("latin1", 0, 4) !== "prmf") throw new Error("ملف ماسك مش معروف");
+        var to = Number(b.readBigUInt64LE(8)), T = b.subarray(to);
+        var u32 = function (o) { return T.readUInt32LE(o); }, i32 = function (o) { return T.readInt32LE(o); };
+        var fld = function (t, i) { var vt = t - i32(t), vl = T.readUInt16LE(vt); return 4 + 2 * i < vl ? T.readUInt16LE(vt + 4 + 2 * i) : 0; };
+        var root = u32(0), fo = fld(root, 2); if (!fo) throw new Error("ملف ماسك فاضي");
+        var vp = root + fo + u32(root + fo), n = u32(vp), fr = [];
+        for (var k = 0; k < n; k++) {
+            var p = vp + 4 + 4 * k, t = p + u32(p);
+            var o1 = fld(t, 1), o3 = fld(t, 3), o4 = fld(t, 4), o7 = fld(t, 7), o8 = fld(t, 8);
+            if (!o3 || !o4) continue;
+            var tk = o1 ? Number(T.readBigInt64LE(t + o1)) : 0, dm = [i32(t + o4), i32(t + o4 + 4)];
+            // نوعين: الماسك مقصوص حوالين الشي (منطقة القص + شبكة 512) — أو الفريم كامل (المربع بالبكسل مباشرة)
+            var bx = [0, 1, 2, 3].map(function (q) { return i32(t + o3 + 4 * q); });
+            var cr = o7 ? [0, 1, 2, 3].map(function (q) { return i32(t + o7 + 4 * q); }) : [0, 0, dm[0], dm[1]];
+            var gw = o8 ? i32(t + o8) : dm[0], gh = o8 ? i32(t + o8 + 4) : dm[1];
+            if (!(gw > 0 && gh > 0)) continue;
+            var X = cr[0] + bx[0] * cr[2] / gw, Y = cr[1] + bx[1] * cr[3] / gh, W = bx[2] * cr[2] / gw, H = bx[3] * cr[3] / gh;
+            fr.push({ t: tk / 254016000000, x: X + W / 2, y: Y + H / 2, bw: W, bh: H, dim: dm });
+        }
+        fr.sort(function (a, c) { return a.t - c.t; });
+        return fr;
+    }
+    // الكليب بالمشروع: nodeId تبع ExtendScript (hex) = <Node><ID> (عشري) تبع VideoClipTrackItem بملف المشروع.
+    // إذا مش موجود (سيكونس منسوخ أو كليب جديد ما انحفظ): منفتش عن كليب لنفس الملف بنفس نقطة البداية عليه ماسك
+    function pmFindMasks(projPath, foot) {
+        var raw = fs.readFileSync(projPath), x;
+        try { x = require("zlib").gunzipSync(raw).toString("utf8"); } catch (e) { x = raw.toString("utf8"); }
+        var idx = {}, mm, rid = / ObjectID="(\d+)"/g;
+        while ((mm = rid.exec(x))) idx[mm[1]] = mm.index;
+        var obj = function (id) {
+            var i = idx[id]; if (i == null) return null;
+            var s = x.lastIndexOf("<", i), tag = x.slice(s + 1, i), e = x.indexOf("</" + tag + ">", i);
+            return e < 0 ? null : x.slice(s, e);
+        };
+        var refs = function (s, re) { var o = [], m; re.lastIndex = 0; while ((m = re.exec(s))) o.push(m[1]); return o; };
+        var one = function (s, re) { var m = s && s.match(re); return m ? m[1] : null; };
+        var dir = path.join(path.dirname(projPath), path.basename(projPath).replace(/\.prproj$/i, "") + " Masks");
+        var masksOf = function (item, out) {
+            var ch = obj(one(item, /<Components ObjectRef="(\d+)"/)); if (!ch) return;
+            refs(ch, /<Component Index="\d+" ObjectRef="(\d+)"/g).forEach(function (cid) {
+                var c = obj(cid); if (!c) return;
+                refs(c, /<SubComponent Index="\d+" ObjectRef="(\d+)"/g).forEach(function (sid) {
+                    var sc = obj(sid); if (!sc || sc.indexOf("AEMask2") < 0) return;
+                    refs(sc, /<Param Index="\d+" ObjectRef="(\d+)"/g).forEach(function (pid) {
+                        var pr = obj(pid); if (!pr || pr.indexOf("<Name>Tracker</Name>") < 0) return;
+                        var b64 = one(pr, /<StartKeyframeValue[^>]*>([^<]+)</); if (!b64) return;
+                        (Buffer.from(b64.trim(), "base64").toString("latin1").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) || []).forEach(function (u) {
+                            var f = path.join(dir, u + ".prmf");
+                            if (fs.existsSync(f) && !out.some(function (q) { return q.file === f; })) out.push({ file: f, mtime: fs.statSync(f).mtimeMs });
+                        });
+                    });
+                });
+            });
+        };
+        var items = refs(x, /<VideoClipTrackItem ObjectID="(\d+)"/g), out = [], dec = String(parseInt(foot.nodeId, 16));
+        items.some(function (id) { var it = obj(id); if (it && one(it, /<Node Version="\d+">\s*<ID>(\d+)<\/ID>/) === dec) { masksOf(it, out); return true; } return false; });
+        if (out.length) return { masks: out, exact: true };
+        var un = function (s) { return String(s || "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&"); };
+        var inT = (foot.inPoint || 0) * 254016000000, tol = 254016000000 / (foot.fps || 25), nm = String(foot.name || "");
+        items.forEach(function (id) {
+            var it = obj(id); if (!it || it.indexOf("<Components ObjectRef=") < 0) return;
+            var sc = obj(one(it, /<SubClip ObjectRef="(\d+)"/)); if (!sc || un(one(sc, /<Name>([^<]*)<\/Name>/)) !== nm) return;
+            var vc = obj(one(sc, /<Clip ObjectRef="(\d+)"/)), ip = Number(one(vc, /<InPoint>(-?\d+)<\/InPoint>/) || 0);
+            if (Math.abs(ip - inT) <= tol) masksOf(it, out);
+        });
+        return { masks: out, exact: false };
+    }
+    async function ptPremMask() {
+        if (!PT.foot) return ptMsg("حدد كليب الفيديو اللي عليه الماسك واضغط «①» أول.", "w");
+        if (!PT.elem) return ptMsg("حدد العنصر واضغط «②».", "w");
+        var rg = ptRange();
+        if (!rg) return ptMsg("العنصر مش فوق كليب الفيديو بالتايملاين (ما في وقت مشترك بينهم).", "e");
+        var pj = await jsx("sbn_projPath");
+        if (!pj || !pj.ok || !pj.path) return ptMsg("احفظ المشروع أول (Cmd+S) — الماسك بينقرأ من ملف المشروع.", "e");
+        ptMsg("جارِ قراءة ماسك بريمير…");
+        var r = pmFindMasks(pj.path, PT.foot), best = null;
+        r.masks.forEach(function (m) { try { m.frames = pmReadPrmf(m.file); } catch (e) { m.frames = []; } if (m.frames.length && (!best || m.frames.length > best.frames.length || m.frames.length === best.frames.length && m.mtime > best.mtime)) best = m; });
+        if (!best && r.masks.length) return ptMsg("لقيت ماسك بريمير على الكليب بس ما قدرت أقرأ ملفه — ابعتلي اسم الكليب لأشوفه.", "e");
+        if (!best) return ptMsg("ما لقيت ماسك متتبَّع على كليب الفيديو. ببريمير: Opacity ← Object Mask ← اكبس على الشي ← Track (▶)، وبعدين احفظ المشروع (Cmd+S) وارجع اكبس هون.", "e");
+        var fr = best.frames, dts = [];
+        for (var i = 1; i < fr.length; i++) dts.push(fr[i].t - fr[i - 1].t);
+        dts.sort(function (a, b) { return a - b; });
+        var fps = dts.length ? Math.round(1 / dts[dts.length >> 1] * 1000) / 1000 : (PT.foot.fps || 25);
+        var w = fr[0].dim ? fr[0].dim[0] : PT.foot.mediaW, h = fr[0].dim ? fr[0].dim[1] : PT.foot.mediaH;
+        PT.data = { ok: true, fps: fps, w: w, h: h, rigid: true, prem: true, frames: fr.map(function (q) { return { t: q.t, x: q.x, y: q.y, s: q.bh > 0 ? q.bh : 1, r: 0, st: q.bw > 0 && q.bh > 0 ? "ok" : "lost" }; }) };
+        // مربع الشي بفريم رأس التشغيل (لـ «بنص الشي» والرسمة)
+        var near = fr.reduce(function (a, q) { return Math.abs(q.t - PT.t) < Math.abs(a.t - PT.t) ? q : a; }, fr[0]);
+        PT.box = [(near.x - near.bw / 2) / w, (near.y - near.bh / 2) / h, near.bw / w, near.bh / h]; PT.mask = null; PT.poly = null; PT.stab = false;
+        ptDraw();
+        var t0 = fr[0].t, t1 = fr[fr.length - 1].t, ins = PT.foot.inPoint, outp = PT.foot.outPoint;
+        var cov = t0 <= ins + 0.05 && t1 >= outp - 0.1 ? "" : " (بريمير تتبّع من " + fmt(t0) + " لـ " + fmt(t1) + " بس — برّا هيك العنصر بيوقف)";
+        var mins = Math.round((Date.now() - best.mtime) / 60000);
+        await ptApply("خدت تتبع ماسك بريمير (" + fr.length + " فريم" + (mins > 0 ? "، محفوظ قبل " + mins + " د" : "") + (r.exact ? "" : "، من كليب تاني لنفس الفيديو") + ")" + cov);
     }
     function ptSmooth(v, sig) {
         if (!(sig > 0)) return v.slice();
@@ -1313,6 +1445,7 @@
             xs.push(v[0]); ys.push(v[1]); ls.push(v[2]); rs.push(v[3]);
         });
         var sig = Number($("pt-sm") ? $("pt-sm").value : 0);
+        if (d.prem) sig = Math.max(2, sig); // مربع ماسك بريمير بيرجف شوي مع حركة الإيدين والإجرين — تنعيم خفيف بيشيله بدون تأخير
         return { ts: ts, xs: ptSmooth(xs, sig), ys: ptSmooth(ys, sig), ls: ptSmooth(ls, sig), rs: ptSmooth(rs, sig), lost: good.filter(function (g) { return !g; }).length };
     }
     function ptSeqTimes(rg, sf) { var o = []; for (var m = Math.ceil(rg[0] * sf - 1e-6); ; m++) { var t = m / sf; if (t >= rg[1] - 1e-6) break; o.push(t); } return o; }
@@ -1495,14 +1628,16 @@
             '<div style="display:flex;gap:6px;margin-bottom:8px"><button id="pt-m2" type="button" class="pill" style="flex:1;padding:8px 6px;line-height:1.4">🎯 يمشي مع شي<br><span style="font-size:11px;opacity:.75">راس، شخص، سيارة</span></button><button id="pt-m3" type="button" class="pill" style="flex:1;padding:8px 6px;line-height:1.4">📐 يلزق على سطح 3D<br><span style="font-size:11px;opacity:.75">مبنى، أرض، لافتة — بيلف ويميل مع الكاميرا</span></button></div><input type="checkbox" id="pt-3d" hidden>' +
             '<div id="pt-how" style="font-size:12px;opacity:.85;line-height:1.7;margin-bottom:8px"></div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center"><button id="pt-foot" class="pill">① كليب الفيديو</button><span id="pt-footn" class="muted" style="font-size:12px"></span></div>' +
-            '<canvas id="pt-cv" width="640" height="360" style="display:block;width:100%;max-height:42vh;object-fit:contain;background:#000;border:1px solid #333;border-radius:6px;cursor:crosshair"></canvas>' +
+            '<div id="pt-cvw" style="position:relative;overflow:hidden;border:1px solid #333;border-radius:6px;background:#000"><canvas id="pt-cv" width="640" height="360" style="display:block;width:100%;max-height:42vh;object-fit:contain;background:#000;cursor:crosshair;transform-origin:0 0"></canvas>' +
+            '<div style="position:absolute;top:6px;left:6px;display:flex;gap:4px;direction:ltr"><button id="pt-zi" type="button" class="pill" style="padding:2px 9px" title="كبّر">＋</button><button id="pt-zo" type="button" class="pill" style="padding:2px 9px" title="صغّر">－</button><button id="pt-z0" type="button" class="pill" style="padding:2px 8px" title="رجّع الصورة كاملة" hidden>⟲</button></div></div>' +
+            '<div class="muted" style="font-size:11px;margin-top:3px">🔍 زوم: عجلة الماوس (أو ＋/－) — وللتحريك وأنت مكبّر: اسحب مع Alt أو بالزر النص</div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center;font-size:12px">📍 وين ينحط العنصر: <button id="pt-pl-obj" type="button" class="pill" style="padding:3px 10px">بنص الشي</button><button id="pt-pl-spot" type="button" class="pill" style="padding:3px 10px">بمكان بختاره</button><button id="pt-pl-keep" type="button" class="pill" style="padding:3px 10px">مكانه بالبريمير</button></div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center"><button id="pt-elem" class="pill">② العنصر اللي بيمشي</button><span id="pt-elemn" class="muted" style="font-size:12px"></span></div>' +
             '<div id="pt-opts" style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0;align-items:center;font-size:12px">✅ طبّق: <label><input type="checkbox" id="pt-o-pos"> المكان</label><label><input type="checkbox" id="pt-o-scale"> الحجم</label><label><input type="checkbox" id="pt-o-rot"> الدوران</label><label title="بيحط الحركة على إفكت Transform مع Shutter Angle — العنصر بيتغبّش مع الحركة السريعة متل الكاميرا"><input type="checkbox" id="pt-o-blur"> 💨 موشن بلور</label></div>' +
             '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:6px" title="صفر = لازق تماماً مع اهتزاز الكاميرا (الأحسن بالعادة). كبّرها بس إذا العنصر بيرجف لحاله">النعومة <input id="pt-sm" type="range" min="0" max="6" step="0.5" style="flex:1;direction:ltr"><span id="pt-smv" style="min-width:24px"></span></label>' +
             '<div id="pt-bar" class="pbar" hidden><div id="pt-fill" class="pbar-fill"></div></div>' +
             '<div id="pt-msg" style="font-size:12px;min-height:16px;margin:6px 0"></div>' +
-            '<div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pt-go" class="pill primary">🎯 تتبّع وطبّق</button><button id="pt-redo" class="pill" disabled title="نفس التتبع بالخيارات الجديدة (النعومة، المكان/الحجم/الدوران، البلور) بدون ما يعيد التتبع">↻ طبّق من جديد</button><button id="pt-stab" class="pill" title="بيثبّت كليب الفيديو نفسه حوالين الشي اللي حددته (بدون عنصر) — الشي بيضل ثابت بالكادر">🧷 ثبّت الفيديو</button><button id="pt-cancel" class="pill" hidden>إلغاء</button><button id="pt-reset" class="pill" disabled>↩️ رجّع العنصر</button><button id="pt-close" class="link">إغلاق</button></div></div>';
+            '<div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pt-go" class="pill primary">🎯 تتبّع وطبّق</button><button id="pt-pm" class="pill" title="ببريمير: Opacity ← Object Mask ← اكبس على الشي ← Track، واحفظ المشروع. هون بتاخد التتبع الجاهز (المكان والحجم) وبتطبّقه على العنصر — ما في داعي ترسم مربع">📎 من ماسك بريمير</button><button id="pt-redo" class="pill" disabled title="نفس التتبع بالخيارات الجديدة (النعومة، المكان/الحجم/الدوران، البلور) بدون ما يعيد التتبع">↻ طبّق من جديد</button><button id="pt-stab" class="pill" title="بيثبّت كليب الفيديو نفسه حوالين الشي اللي حددته (بدون عنصر) — الشي بيضل ثابت بالكادر">🧷 ثبّت الفيديو</button><button id="pt-cancel" class="pill" hidden>إلغاء</button><button id="pt-reset" class="pill" disabled>↩️ رجّع العنصر</button><button id="pt-close" class="link">إغلاق</button></div></div>';
         document.body.appendChild(box);
         var setMode = function (m3) {
             $("pt-3d").checked = m3; lsSet("pt.3d", m3 ? "1" : "0"); PT.data = null;
@@ -1511,7 +1646,7 @@
                 ? "١. حط العنصر على تراك فوق الفيديو، وخلي رأس التشغيل على الفريم اللي بدك تبلّش منه.<br>٢. حدد كليب الفيديو واضغط «①»، و<b>اكبس على المبنى</b> (أو الواجهة/الأرض) بالصورة — بيتحدد لحاله بالبرتقالي.<br>٣. حدد العنصر واضغط «②»، وبعدين «📐 ثبّت على السطح». بينحط عليه Corner Pin بيلف ويميل مع المبنى."
                 : "١. حط العنصر (كلمة، أيقونة، صورة…) على تراك فوق الفيديو، وخلي رأس التشغيل على الفريم اللي بدك تبلّش منه.<br>٢. حدد كليب الفيديو واضغط «①»، و<b>اكبس على الشي</b> (راس، سيارة…) بالصورة — بيتحدد لحاله بالبرتقالي.<br>٣. حدد العنصر واضغط «②»، وبعدين «🎯 تتبّع وطبّق».";
             $("pt-go").textContent = m3 ? "📐 ثبّت على السطح" : "🎯 تتبّع وطبّق";
-            $("pt-opts").style.display = m3 ? "none" : "flex"; $("pt-stab").hidden = m3;
+            $("pt-opts").style.display = m3 ? "none" : "flex"; $("pt-stab").hidden = m3; $("pt-pm").hidden = m3;
         };
         $("pt-m2").onclick = function () { setMode(false); }; $("pt-m3").onclick = function () { setMode(true); };
         setMode(ls("pt.3d", "0") === "1");
@@ -1532,6 +1667,7 @@
             el.addEventListener("change", function () { lsSet("pt.o." + q[0], this.checked ? "1" : "0"); });
         });
         var cv = $("pt-cv");
+        ptZoomInit();
         cv.addEventListener("mousedown", function (e) { if (PT.img) ptDrag = { a: ptPt(e), box: null }; });
         var mv = function (e) { if (!ptDrag) return; var p = ptPt(e), a = ptDrag.a; ptDrag.box = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.abs(p[0] - a[0]), Math.abs(p[1] - a[1])]; ptDraw(); };
         var up = function () {
@@ -1546,7 +1682,7 @@
         var wrap = function (fn) { return function () { fn().catch(function (e) { ptMsg("خطأ: " + (e && e.message || e), "e"); }); }; };
         $("pt-foot").onclick = wrap(ptFoot); $("pt-elem").onclick = wrap(ptElem); $("pt-go").onclick = wrap(ptTrack);
         $("pt-redo").onclick = wrap(function () { return PT.stab ? ptApplyStab("") : ptApply(""); }); $("pt-reset").onclick = wrap(ptReset);
-        $("pt-stab").onclick = wrap(ptStab);
+        $("pt-stab").onclick = wrap(ptStab); $("pt-pm").onclick = wrap(ptPremMask);
         $("pt-cancel").onclick = function () { PT.cancelled = true; killAll(); };
         $("pt-close").onclick = function () { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); box.remove(); };
         ptDraw();

@@ -158,29 +158,38 @@ function admin_(b) {
 }
 
 function list_() {
-  var today = dayKey_(new Date());
-  var weekStart = Number(dayKey_(new Date(Date.now() - 6 * 864e5)));
-  var week = {};
+  // آخر ٧ أيام يوم بيوم لكل جهاز: الأيام المحفوظة بشيت Daily + آخر يوم اشتغل فيه الجهاز
+  // (حتى لو لسا ما فتح الإضافة اليوم، فشغل مبارح ما بيضيع لحد ما يفتحها)
+  var now = Date.now(), today = dayKey_(new Date(now)), days = [];
+  for (var di = 0; di < 7; di++) days.push(dayKey_(new Date(now - di * 864e5)));
+  var weekStart = Number(days[6]), per = {};
+  function add(id, day, c) {
+    var m = per[id] || (per[id] = {}), o = m[day] || (m[day] = zero_());
+    KEYS.forEach(function (k) { o[k] += Number(c[k]) || 0; });
+  }
   var dv = sheet_('Daily', DAY_COLS).getDataRange().getValues();
   for (var i = 1; i < dv.length; i++) {
     if (Number(dv[i][0]) < weekStart) continue;
-    var w = week[dv[i][1]] || (week[dv[i][1]] = zero_());
-    KEYS.forEach(function (k, j) { w[k] += Number(dv[i][3 + j]) || 0; });
+    var c0 = {}; KEYS.forEach(function (k, j) { c0[k] = Number(dv[i][3 + j]) || 0; });
+    add(String(dv[i][1]), String(dv[i][0]), c0);
   }
   var rows = sheet_('Devices', DEV_COLS).getDataRange().getValues();
   var out = [];
   for (var r = 1; r < rows.length; r++) {
     var x = rows[r];
     if (!x[0]) continue;
-    var t = String(x[8]) === today ? diff_(parse_(x[10]) || zero_(), parse_(x[9]) || zero_()) : zero_();
-    var wk = week[x[0]] || zero_();
-    KEYS.forEach(function (k) { wk[k] += t[k]; });
+    var id = String(x[0]), cur = x[8] ? diff_(parse_(x[10]) || zero_(), parse_(x[9]) || zero_()) : zero_();
+    var t = String(x[8]) === today ? cur : zero_();
+    if (x[8] && String(x[8]) !== today && Number(x[8]) >= weekStart) add(id, String(x[8]), cur); // يوم لسا ما انحفظ
+    add(id, today, t);
+    var m = per[id] || {}, wk = zero_();
+    var dl = days.map(function (d) { var c = m[d] || zero_(); KEYS.forEach(function (k) { wk[k] += c[k]; }); return { d: d, c: c }; });
     out.push({
       id: x[0], name: x[1], computer: x[2], os: x[3], status: norm_(x[4]), version: x[5],
       isNew: String(x[11]) === 'new',
       first: x[6] instanceof Date ? x[6].getTime() : 0,
       last: x[7] instanceof Date ? x[7].getTime() : 0,
-      today: t, week: wk
+      today: t, yesterday: (m[days[1]] || zero_()), week: wk, days: dl
     });
   }
   return { ok: true, now: Date.now(), devices: out };
