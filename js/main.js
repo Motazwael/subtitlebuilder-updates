@@ -1178,6 +1178,40 @@
         }
     }
 
+    // ===== ربط الترجمة بكلام ضيف بلغة تانية — محلي (بدل Gemini) =====
+    // نموذج متعدد اللغات صغير (~480 ميغا) بيشتغل ببايثون MMS نفسه، بثواني، بدون نت ولا مفتاح (js/xalign.py)
+    function xlPaths() { return { py: mmsPaths().python, dir: r.join(n.homedir(), ".subtitlebuilder", "models", "xling-minilm"), script: r.join(extRoot, "js", "xalign.py") } }
+    var _xlOk = null, _xlInst = null;
+    function xlReady() {
+        if (_xlOk) return !0;
+        var P = xlPaths();
+        if (!e.existsSync(P.py) || !e.existsSync(r.join(P.dir, "model.safetensors")) || !e.existsSync(P.script)) return !1;
+        try { return a.execFileSync(P.py, ["-c", "import transformers, torch"], { stdio: "ignore", timeout: 6e4 }), _xlOk = !0 } catch (x) { return !1 }
+    }
+    function xlInstall() {
+        if (_xlInst) return _xlInst;
+        var P = xlPaths();
+        if (!e.existsSync(P.py)) return Promise.reject(new Error("بده نموذج MMS يكون مثبّت (فيه بايثون والـ torch)"));
+        _xlInst = (async function() {
+            f("بنزّل نموذج الربط المحلي بين اللغات بالخلفية (مرة وحدة، ~480 ميغا)…", "w");
+            await Z(P.py, ["-m", "pip", "install", "transformers", "tokenizers", "safetensors", "huggingface_hub"]);
+            e.mkdirSync(P.dir, { recursive: !0 });
+            await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', local_dir=sys.argv[1], allow_patterns=['config.json','model.safetensors','tokenizer*','special_tokens_map.json','sentencepiece*','unigram.json'])", P.dir]);
+            _xlOk = null;
+            if (!xlReady()) throw new Error("خلص التنزيل بس النموذج مش جاهز");
+            f("✓ نموذج الربط المحلي جاهز — من الاقتباس الجاي بيربط الترجمة بكلام الضيف بدون Gemini.", "ok")
+        })().catch(function(x) { _xlInst = null; f("ما زبط تنزيل نموذج الربط المحلي: " + _sbFlat(x.message || x), "w"); throw x });
+        return _xlInst
+    }
+    async function runXAlign(srcWords, lines) {
+        var P = xlPaths(), st = Date.now(), fin = r.join(n.tmpdir(), "sb_xl_in_" + st + ".json"), fout = r.join(n.tmpdir(), "sb_xl_out_" + st + ".json");
+        e.writeFileSync(fin, JSON.stringify({ src: srcWords, lines: lines }), "utf8");
+        try {
+            await Z(P.py, [P.script, P.dir, fin, fout, "10", "0.3"]);
+            return JSON.parse(e.readFileSync(fout, "utf8"))
+        } finally { try { e.unlinkSync(fin) } catch (x) {} try { e.unlinkSync(fout) } catch (x) {} }
+    }
+
     function mmsScriptPath() {
         return r.join(extRoot, "python", "mms_align.py")
     }
@@ -2651,7 +2685,20 @@
         } catch (x) {}
     }
     function telCount(k) {
-        try { var st = telState(); st.counts[k] = (st.counts[k] || 0) + 1, telSave(), telSend("use") } catch (x) {}
+        try { var st = telState(); st.counts[k] = (st.counts[k] || 0) + 1, telSave(), telSend("use"), sbLockPing() } catch (x) {}
+    }
+    // عدّاد لوحة SB Admin (خام/ترجمة/اقتباس/ثمب): كان يوصل بس مع فحص الجهاز كل ربع ساعة، فالشغل اللي
+    // بيخلص ويتسكّر بريمير قبلها ما كان ينحسب. هلقيت منبعته لسيرفر الأجهزة أول ما تخلص المادة.
+    var SB_LOCK_URL = "https://script.google.com/macros/s/AKfycbxm5RqFTRG5bfd2Bl9Lg--NOlheSj1UFZD-fknPVaeLd0iXDotcV1oXUHvRkFtQrVdY/exec";
+    function sbLockPing() {
+        try {
+            var L = window.SBLock;
+            if (!L || !L.id || "off" === L.state) return;
+            var c0 = telState().counts || {}, u = ["raw", "sub", "quote", "thumb"].map(function(k) { return Math.max(0, parseInt(c0[k], 10) || 0) }).join(",");
+            var q = "a=check&id=" + encodeURIComponent(L.id) + "&n=" + require("crypto").randomBytes(12).toString("hex") + "&u=" + encodeURIComponent(u);
+            // السيرفر بيسجّل الرقم أول ما يوصله الطلب، فما منحتاج نلحق التحويلة ولا نقرا الرد
+            require("https").get(SB_LOCK_URL + "?" + q, { timeout: 2e4 }, function(res) { res.resume() }).on("error", function() {}).on("timeout", function() { this.destroy() })
+        } catch (x) {}
     }
     function telErr(msg, stack) {
         try {
@@ -9226,14 +9273,69 @@
                     }
                     // الضيف بلغة تانية: Gemini بيربط الترجمة بكلامه بالمعنى (جملة جملة وجوّا كل جملة) — إذا في مفتاح
                     var gKey = (i("q-geminikey") && i("q-geminikey").value || p("sb.geminikey", "") || "").trim();
-                    if (!qArSpeech && gKey && (!i("q-ai-align") || i("q-ai-align").checked)) {
+                    sbQKeep = [];
+                    // الضيف بلغة تانية: أول إشي الربط المحلي (بثواني، بدون نت). إذا زبط ما منحتاج Gemini
+                    var xlUsed = !1;
+                    if (!qArSpeech && rtL.length) {
+                        if (xlReady()) {
+                            try {
+                                bst.textContent = "أربط الترجمة بكلام الضيف بالمعنى (نموذج محلي)…";
+                                var xT0 = Date.now(), xr = await runXAlign(srcW.map(function(w) { return w.t }), rtL.map(function(l) { return l.text })),
+                                    xa = SubQuote.applyAnchors(rtL, srcW, xr, !0);
+                                if (xa.used) rtL = xa.lines, sbQKeep = xa.keep || [], xlUsed = !0, f("ربطت " + xa.used + " جملة بكلام الضيف بالمعنى (محلي، " + ((Date.now() - xT0) / 1e3).toFixed(1) + " ث)" + (sbQKeep.length ? " · أسامي ما بتنقسم: " + sbQKeep.join("، ") : "") + ".", "ok")
+                            } catch (xE) { f("الربط المحلي: " + _sbFlat(xE.message || xE) + " — بكمّل بغيره.", "w") }
+                        } else if (e.existsSync(mmsPaths().python)) xlInstall().catch(function() {})
+                    }
+                    if (!xlUsed && !qArSpeech && gKey && (!i("q-ai-align") || i("q-ai-align").checked)) {
                         bst.textContent = "أربط الترجمة بكلام الضيف بالمعنى (Gemini)…";
                         try {
-                            var gRes = await sbGeminiText(gKey, SubQuote.geminiPrompt(rtL, srcW));
+                            // عدّاد بيمشي كل ثانية + زر «تخطّى» (بيوقف الطلب وبيكمّل بالطريقة العادية)
+                            var gT0 = Date.now(), gNc = 0;
+                            bst.innerHTML = '<span id="gm-st"></span> <button type="button" class="pill" id="gm-skip" style="padding:1px 8px;font-size:11px">تخطّى Gemini</button>';
+                            var gTick = function() { var e0 = i("gm-st"); e0 && (e0.textContent = "أربط الترجمة بكلام الضيف بالمعنى (Gemini)… " + Math.round((Date.now() - gT0) / 1e3) + " ث" + (gNc ? " · وصل " + gNc + " حرف" : " · لسا ما رد")) };
+                            gTick();
+                            var gIv = setInterval(function() { gTick() }, 1e3);
+                            var gSkip = !1, gPrompt = SubQuote.geminiPrompt(rtL, srcW), gRes;
+                            var gSkipR, gSkipP = new Promise(function(r) { gSkipR = r });
+                            i("gm-skip").onclick = function() { gSkip = !0, gSkipR({ model: "", notes: ["تخطّيته إنت"] }), window.__sbGemAbort && window.__sbGemAbort("تخطّيته إنت") };
+                            var gSay = function(t0) { gTick = function() { var e0 = i("gm-st"); e0 && (e0.textContent = t0() ) } },
+                                gLbl = function(m) { return function() { return "أربط الترجمة بكلام الضيف (Gemini «" + m + "»)… " + Math.round((Date.now() - gT0) / 1e3) + " ث" + (gNc ? " · وصل " + gNc + " حرف" : " · لسا ما رد") } };
+                            try {
+                                // الموديل: اللي اختاره الفحص التلقائي آخر ٦ ساعات، وإلا منفحص هلقيت ومنختار أحسن واحد شغّال
+                                var gAuto = {};
+                                try { gAuto = JSON.parse(p("sb.geminiAuto", "{}")) || {} } catch (x) {}
+                                var gModel = gAuto.m && Date.now() - (gAuto.t || 0) < 216e5 ? gAuto.m : "";
+                                if (!gModel) {
+                                    gT0 = Date.now(), gSay(function() { return "بدوّر على أحسن موديل Gemini شغّال على حسابك… " + Math.round((Date.now() - gT0) / 1e3) + " ث" }), gTick();
+                                    var pk = await Promise.race([sbGeminiPick(gKey), gSkipP]);
+                                    f("Gemini: " + pk.notes.join(" · "), pk.model ? "ok" : "w");
+                                    if (gSkip) throw new Error("تخطّيته إنت");
+                                    if (!pk.model) throw new Error("ولا موديل Gemini رد على حسابك هلقيت");
+                                    gModel = pk.model, f("اخترت «" + gModel + "» (أحسن موديل ردّ).", "ok")
+                                }
+                                gT0 = Date.now(), gNc = 0, gSay(gLbl(gModel)), gTick();
+                                try {
+                                    gRes = await sbGeminiText(gKey, gPrompt, function(nc) { gNc = nc }, gModel)
+                                } catch (eG1) {
+                                    if (gSkip) throw eG1;
+                                    // الموديل علق بالطلب الحقيقي: منشيله ومنختار غيره مرة وحدة
+                                    f("«" + gModel + "» ما كمّل: " + _sbFlat(eG1.message || eG1) + " — بجرّب موديل تاني.", "w");
+                                    gT0 = Date.now(), gSay(function() { return "بدوّر على موديل Gemini تاني… " + Math.round((Date.now() - gT0) / 1e3) + " ث" }), gTick();
+                                    h("sb.geminiAuto", "{}");
+                                    var pk2 = await Promise.race([sbGeminiPick(gKey, [gModel]), gSkipP]);
+                                    f("Gemini: " + pk2.notes.join(" · "), pk2.model ? "ok" : "w");
+                                    if (!pk2.model || gSkip) throw eG1;
+                                    gModel = pk2.model, gT0 = Date.now(), gNc = 0, gSay(gLbl(gModel)), gTick();
+                                    gRes = await sbGeminiText(gKey, gPrompt, function(nc) { gNc = nc }, gModel)
+                                }
+                                h("sb.geminiAuto", JSON.stringify({ m: gModel, t: Date.now() }));
+                            } finally { clearInterval(gIv), window.__sbGemAbort = null, bst.textContent = "" }
                             var ga = SubQuote.applyAnchors(rtL, srcW, gRes, !0);
+                            // الأسامي اللي Gemini قال ما تنقسم (مثلاً «غادي آيزنكوت») بتنضاف للعبارات الممنوع قصها
+                            sbQKeep = ga.keep || [], sbQKeep.length && console.log("[gemini] keep: " + sbQKeep.join(" | "));
                             ga.used ? (rtL = ga.lines, f("Gemini ربط " + ga.used + " جملة بكلام الضيف بالمعنى (وبدايات الكابشنات جوّاها).", "ok")) : f("Gemini ما رجّع ربط صالح — كمّلت بالطريقة العادية.", "w")
                         } catch (eG) { f("Gemini (ربط الترجمة): " + _sbFlat(eG.message || eG) + " — كمّلت بالطريقة العادية.", "w") }
-                    } else if (!qArSpeech && !gKey) f("💡 الضيف بيحكي بلغة تانية: إذا حطيت مفتاح Gemini (بقسم التحقق بالذكاء الاصطناعي) بربط كل كابشن بكلام الضيف بالمعنى بدقة أعلى.", "ok")
+                    } else if (!xlUsed && !qArSpeech && !gKey) f("💡 الضيف بيحكي بلغة تانية: إذا حطيت مفتاح Gemini (بقسم التحقق بالذكاء الاصطناعي) بربط كل كابشن بكلام الضيف بالمعنى بدقة أعلى.", "ok")
                     rtL.forEach(function(l) { rtN[l.how] = (rtN[l.how] || 0) + 1 });
                     rtN.mms && (rtN.words = (rtN.words || 0) + rtN.mms), rtN.ai && (rtN.speech = (rtN.speech || 0) + rtN.ai);
                     q = Object.assign({}, q, { lines: rtL });
@@ -9277,7 +9379,7 @@
             customUnsplitRaw = (p("sb.quoteUnsplit", "") || "").split(/\r?\n|,/).map(function(s) {
                 return s.trim()
             }).filter(Boolean),
-            unsplitPhrases = defaultUnsplit.concat(customUnsplitRaw);
+            unsplitPhrases = defaultUnsplit.concat(customUnsplitRaw, sbQKeep);
         q.guestName && q.guestName.trim().split(/\s+/).length > 1 && unsplitPhrases.push(q.guestName.trim());
         var phraseWordLists = unsplitPhrases.map(function(ph) {
             return ph.trim().split(/\s+/).filter(Boolean).map(normAr)
@@ -9532,6 +9634,15 @@
             });
             movedV && f("ضبطت بداية " + movedV + " سبتايتل على رجوع الكلام الفعلي بالصوت (بعد السكتات).", "ok")
         } catch (eSnap) {}
+        // حارس: كل كلمة بالكابشنات لازم تكون من السكربت نفسه (الأدوات بتحدد الأوقات بس، ما بتكتب نص)
+        try {
+            var scrW = {}, nW0 = function(w) { return normAr(cleanPunct(String(w || ""))).replace(/[^\u0600-\u06FFA-Za-z0-9]/g, "") };
+            [].concat(q.lines || [], c.quote && c.quote.lines || []).forEach(function(l) { String(l && l.text || "").split(/\s+/).forEach(function(w) { var k = nW0(w); k && (scrW[k] = 1) }) });
+            JSON.stringify(c.quote || {}).split(/[\s"\\]+/).forEach(function(w) { var k = nW0(w); k && (scrW[k] = 1) });
+            var extra = [];
+            cues.forEach(function(cq) { String(cq.text || "").split(/\s+/).forEach(function(w) { var k = nW0(w); k && !scrW[k] && extra.indexOf(w) < 0 && extra.push(w) }) });
+            extra.length && f("⚠ في كلمات بالكابشنات مش موجودة بالسكربت: " + extra.slice(0, 10).join("، ") + " — بلّغني فيها.", "w")
+        } catch (xG) {}
         if (!cues.length) return await setIO(), bst.textContent = "تم وضع الفيديو. ما في أسطر ترجمة صالحة للتراك.", void f("ما في أسطر ترجمة بحدود الفيديو المقصوص لأبنيها كتراك كابشن.", "w");
         if (!await ensureSeq("بناء تراك الترجمة")) return;
         // السبتايتل بموقرت السبتايتل تبع الفيديوغراف (AJ_Subtitle): الضيف الأساسي (أكتر جمل بالسكربت) أبيض،
@@ -9649,6 +9760,8 @@
     i("q-geminikey") && (i("q-geminikey").value = p("sb.geminikey", ""), i("q-geminikey").onchange = function() {
         h("sb.geminikey", this.value.trim())
     });
+    // موديل محفوظ مش بالقائمة (مثلاً لقاه الفحص التلقائي بحساب المستخدم): منضيفه عشان ما يرجع للأول
+    i("q-geminimodel") && p("sb.geminimodel", "") && ![].some.call(i("q-geminimodel").options, function(o) { return o.value === p("sb.geminimodel", "") }) && i("q-geminimodel").appendChild(new Option(p("sb.geminimodel", ""), p("sb.geminimodel", "")));
     i("q-geminimodel") && (i("q-geminimodel").value = p("sb.geminimodel", "gemini-3.8-flash"), i("q-geminimodel").querySelectorAll("option").length && !i("q-geminimodel").value && (i("q-geminimodel").selectedIndex = 0), i("q-geminimodel").onchange = function() {
         h("sb.geminimodel", this.value)
     });
@@ -9712,19 +9825,105 @@
     }
 
     // طلب نصّي لـ Gemini (رد JSON)، مع إعادة المحاولة لما يكون مزدحم
-    async function sbGeminiText(key, prompt) {
-        var model = (i("q-geminimodel") && i("q-geminimodel").value || p("sb.geminimodel", "") || "gemini-3.8-flash").trim(),
-            url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(key),
+    var sbQKeep = [];
+    async function sbGeminiText(key, prompt, onProg, forceModel, plain) {
+        var model = (forceModel || i("q-geminimodel") && i("q-geminimodel").value || p("sb.geminimodel", "") || "gemini-3.8-flash").trim(),
+            url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":streamGenerateContent?alt=sse&key=" + encodeURIComponent(key),
             body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } },
-            resp = null;
+            resp = null, t0 = Date.now();
+        // الربط مهمة بسيطة: «التفكير» الطويل بالموديلات الجديدة كان ياخد أكتر من دقيقتين ويخلّص المهلة.
+        // منطلب أقل تفكير ممكن حسب نوع الموديل، وإذا الموديل ما قبل الإعداد منبعت بدونه.
+        var tc = /2\.5-flash/i.test(model) ? { thinkingBudget: 0 } : /2\.5-pro/i.test(model) ? { thinkingBudget: 128 } : /gemini-([3-9]|\d\d)/i.test(model) ? { thinkingLevel: "low" } : null;
+        tc && (body.generationConfig.thinkingConfig = tc);
+        plain && (body.generationConfig = { temperature: 0 }); // محاولة تانية بأبسط إعدادات
         for (var at = 0; at < 3; at++) {
-            resp = await sbHttpsPostJson(url, body, 120000);
+            // بنستقبل الرد وهو بينكتب (stream): المهلة على السكوت (٦٠ ث بلا ولا حرف)، مش على طول الرد كله
+            resp = await sbHttpsPostSSE(url, body, 6e4, 3e5, onProg, model);
+            if (400 === resp.status && body.generationConfig.thinkingConfig && /think/i.test(resp.body || "")) { delete body.generationConfig.thinkingConfig, at--; continue }
             if (resp.status !== 503 && resp.status !== 429) break;
             at < 2 && await new Promise(function(res) { setTimeout(res, [3000, 8000][at]) })
         }
-        if (resp.status < 200 || resp.status >= 300) throw new Error("Gemini رد " + resp.status + ": " + String(resp.body || "").slice(0, 160));
-        var data = JSON.parse(resp.body), c0 = data && data.candidates && data.candidates[0];
-        return c0 && c0.content && c0.content.parts ? c0.content.parts.map(function(x) { return x.text || "" }).join("") : ""
+        if (resp.status < 200 || resp.status >= 300) throw new Error("Gemini (" + model + ") رد " + resp.status + ": " + String(resp.body || "").slice(0, 160));
+        console.log("[gemini] " + model + " " + ((Date.now() - t0) / 1e3).toFixed(1) + "s, " + resp.text.length + " chars");
+        return resp.text
+    }
+    // اختيار تلقائي لأحسن موديل Gemini شغّال على حساب المستخدم: بنجيب قائمة موديلات حسابه، ومنجرّب
+    // الأحسن مع بعض (طلب صغير «ok»)، ومنختار أعلى واحد بالترتيب ردّ. Flash أول (أسرع)، الأحدث قبل الأقدم،
+    // والثابت قبل التجريبي. النتيجة بتنحفظ ٦ ساعات (sb.geminiAuto) عشان ما نعيد الفحص كل اقتباس.
+    async function sbGeminiPick(key, exclude, onStep) {
+        var base = "https://generativelanguage.googleapis.com/v1beta/", notes = [];
+        var L = await new Promise(function(res) {
+            var rq = require("https").get(base + "models?pageSize=200&key=" + encodeURIComponent(key), { timeout: 2e4 }, function(r) { var d = ""; r.setEncoding("utf8"), r.on("data", function(c0) { d += c0 }), r.on("end", function() { res({ status: r.statusCode, body: d }) }) });
+            rq.on("timeout", function() { rq.destroy(), res({ status: 0, body: "" }) }), rq.on("error", function(e) { res({ status: -1, body: String(e.message) }) })
+        });
+        if (L.status !== 200) return { model: "", notes: [L.status === 0 ? "جوجل ما رد على قائمة الموديلات خلال 20 ث" : L.status === 400 || L.status === 403 ? "المفتاح مرفوض (" + L.status + "): " + String(L.body).replace(/\s+/g, " ").slice(0, 140) : "قائمة الموديلات رجّعت " + L.status] };
+        var names = [];
+        try { names = (JSON.parse(L.body).models || []).filter(function(m) { return (m.supportedGenerationMethods || []).indexOf("generateContent") > -1 }).map(function(m) { return String(m.name).replace(/^models\//, "") }) } catch (x) {}
+        var ver = function(n) { return parseFloat((/gemini-(\d+(?:\.\d+)?)/.exec(n) || [])[1]) || 0 },
+            score = function(n) { return (/flash/i.test(n) ? 1e3 : /pro/i.test(n) ? 0 : -1e3) + ver(n) * 10 - (/lite/i.test(n) ? 3 : 0) - (/preview|exp/i.test(n) ? 5 : 0) - (/\d{3,}$|-\d{2}-\d{2}$/.test(n) ? 1 : 0) };
+        var cands = names.filter(function(n) { return /^gemini-/i.test(n) && (exclude || []).indexOf(n) < 0 && !/image|tts|audio|live|embed|vision|thinking|native|computer|robotics|learnlm|nano/i.test(n) })
+            .sort(function(a, b) { return score(b) - score(a) || a.length - b.length }).slice(0, 8);
+        notes.push("بحسابك " + names.length + " موديل، جرّبت: " + cands.join("، "));
+        if (!cands.length) return { model: "", notes: notes };
+        onStep && onStep(cands.length);
+        // كلهم مع بعض. أول ما يرد واحد منستنى ٣ ثواني بالكتير لعل يرد واحد أحسن منه بالترتيب، وبعدين منختار
+        var res = cands.map(function() { return null });
+        await new Promise(function(done) {
+            var grace = null, left = cands.length, fin = function() { clearTimeout(grace), done() };
+            setTimeout(fin, 26e3);
+            cands.forEach(function(m, k) {
+                var t0 = Date.now();
+                sbHttpsPostJson(base + "models/" + encodeURIComponent(m) + ":generateContent?key=" + encodeURIComponent(key), { contents: [{ parts: [{ text: "Reply with: ok" }] }], generationConfig: { maxOutputTokens: 20 } }, 25e3)
+                    .then(function(r) { return r.status === 200 ? { ok: 1, ms: Date.now() - t0 } : { err: "رد " + r.status } }, function() { return { err: "ما رد" } })
+                    .then(function(r) {
+                        res[k] = r, left--;
+                        // كل اللي قبله بالترتيب خلصوا (فشلوا) وهو ردّ = هو الأحسن، خلص
+                        var firstOk = res.findIndex(function(x) { return x && x.ok });
+                        if (!left || firstOk > -1 && res.slice(0, firstOk).every(Boolean)) return fin();
+                        firstOk > -1 && !grace && (grace = setTimeout(fin, 3e3))
+                    })
+            })
+        });
+        res = res.map(function(x) { return x || { err: "ما رد" } });
+        var ok = cands.filter(function(m, k) { return res[k].ok });
+        notes.push("ردّوا: " + (ok.length ? ok.map(function(m) { return m + " (" + (res[cands.indexOf(m)].ms / 1e3).toFixed(1) + " ث)" }).join("، ") : "ولا واحد"));
+        var best = ok[0] || "";
+        best && h("sb.geminiAuto", JSON.stringify({ m: best, t: Date.now() }));
+        return { model: best, notes: notes }
+    }
+    // طلب Gemini بالبث (SSE): بنجمّع النص قطعة قطعة. idleMs = أقصى سكوت، maxMs = أقصى وقت كلي
+    function sbHttpsPostSSE(url, bodyObj, idleMs, maxMs, onProg, model) {
+        return new Promise(function(resolve, reject) {
+            var done = !1, text = "", raw = "", buf = "", it = null, mt = null, t0 = Date.now();
+            function finish(fn, arg) { done || (done = !0, clearTimeout(it), clearTimeout(mt), fn(arg)) }
+            function fail(msg) { try { req.destroy() } catch (x) {} finish(reject, new Error(msg)) }
+            window.__sbGemAbort = fail;
+            function idle() { var ms = raw ? idleMs : Math.max(idleMs, 45e3); clearTimeout(it), it = setTimeout(function() { fail(text ? "Gemini (" + model + ") وقف بالنص (" + Math.round(idleMs / 1e3) + " ث بلا رد) بعد " + text.length + " حرف." : "Gemini (" + model + ") ما بلّش يرد خلال " + Math.round(Math.max(idleMs, 45e3) / 1e3) + " ث — الموديل مشغول أو بطيء هلقيت، جرّب موديل تاني (Flash أسرع).") }, ms) }
+            var body = JSON.stringify(bodyObj), u = new URL(url),
+                req = require("https").request({ hostname: u.hostname, path: u.pathname + u.search, method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } }, function(res) {
+                    res.setEncoding("utf8");
+                    res.on("data", function(c) {
+                        idle(), raw += c;
+                        if (res.statusCode !== 200) return;
+                        buf += c;
+                        var ls = buf.split(/\r?\n/);
+                        buf = ls.pop();
+                        ls.forEach(function(ln) {
+                            if (!/^data:/.test(ln)) return;
+                            try {
+                                var d = JSON.parse(ln.slice(5)), c0 = d && d.candidates && d.candidates[0];
+                                c0 && c0.content && c0.content.parts && c0.content.parts.forEach(function(x) { x.thought || (text += x.text || "") })
+                            } catch (x) {}
+                        });
+                        onProg && onProg(text.length, (Date.now() - t0) / 1e3)
+                    });
+                    res.on("end", function() { finish(resolve, { status: res.statusCode, body: raw, text: text }) });
+                    res.on("error", function(e) { finish(reject, e) })
+                });
+            req.on("error", function(e) { finish(reject, e) });
+            idle(), mt = setTimeout(function() { fail("Gemini (" + model + ") طوّل أكتر من " + Math.round(maxMs / 6e4) + " دقايق.") }, maxMs);
+            req.write(body), req.end()
+        })
     }
 
     function sbHttpsPostJson(url, bodyObj, timeoutMs) {

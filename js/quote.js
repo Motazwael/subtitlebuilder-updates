@@ -725,17 +725,20 @@
         var ar = lines.map(function (l, li) { return "L" + li + ": " + String(l.text || "").split(/\s+/).filter(Boolean).map(function (w, i) { return i + ":" + w; }).join(" "); }).join("\n");
         return "عندك تفريغ كلام متحدث بلغته الأصلية، كل كلمة إلها رقم:\n" + src +
             "\n\nوعندك ترجمة عربية لكلامه مقسومة لجمل (L0، L1…)، كل كلمة عربية إلها رقم جوّا جملتها:\n" + ar +
-            "\n\nالمطلوب: لكل جملة عربية حدّد أي كلمات من التفريغ بتقابلها بالمعنى (from = رقم أول كلمة، to = رقم آخر كلمة)، " +
-            "وزيد anchors: أزواج [رقم كلمة عربية، رقم كلمة بالتفريغ] لبدايات المقاطع داخل الجملة (كل 2-4 كلمات عربية زوج تقريباً) — الكلمة بالتفريغ هي اللي بيبلّش عندها نفس المعنى. " +
-            "الجمل بالترتيب وما بتتداخل. إذا جملة ما إلها مقابل بالكلام حط from و to = -1. " +
-            "رجّع JSON بس بدون أي شرح: [{\"l\":0,\"from\":0,\"to\":12,\"anchors\":[[0,0],[3,5]]}, ...]";
+            "\n\nالمطلوب لكل جملة عربية:\n" +
+            "- from و to: رقم أول وآخر كلمة من التفريغ بتقابلها بالمعنى. الجمل بالترتيب وما بتتداخل. إذا جملة ما إلها مقابل بالكلام حط from و to = -1.\n" +
+            "- anchors: لكل كلمة عربية إلها مقابل مباشر بالتفريغ زوج [رقم الكلمة العربية، رقم الكلمة بالتفريغ اللي بتقابلها]. " +
+            "حاول تغطّي أكبر عدد من الكلمات، خصوصاً أول وآخر كلمة بالجملة والأسماء والأرقام والأفعال. أرقام التفريغ لازم تكون بين from و to وتزيد مع زيادة رقم الكلمة العربية.\n" +
+            "- keep: الأسماء (أشخاص، أماكن، منظمات) والعبارات اللي ما بصير تنقسم على سطرين، مكتوبة بالعربي بالضبط زي ما هي بالجملة (كلمتين أو أكتر). إذا ما في حط [].\n" +
+            "رجّع JSON بس بدون أي شرح: [{\"l\":0,\"from\":0,\"to\":12,\"anchors\":[[0,0],[1,2],[3,5]],\"keep\":[\"غادي آيزنكوت\"]}, ...]";
     }
     function applyAnchors(lines, W, resp, keepLineTimes) {
         var arr = resp;
         if (typeof arr === "string") { var m0 = /\[[\s\S]*\]/.exec(arr.replace(/```json|```/g, "")); try { arr = m0 ? JSON.parse(m0[0]) : null; } catch (e) { arr = null; } }
-        if (!Array.isArray(arr)) return { lines: lines, used: 0 };
-        var L = lines.map(function (l) { var o = {}; for (var x in l) o[x] = l[x]; return o; }), used = 0, lastTo = -1;
+        if (!Array.isArray(arr)) return { lines: lines, used: 0, keep: [] };
+        var L = lines.map(function (l) { var o = {}; for (var x in l) o[x] = l[x]; return o; }), used = 0, lastTo = -1, keep = [];
         arr.slice().sort(function (a, b) { return (+a.l) - (+b.l); }).forEach(function (r) {
+            (Array.isArray(r.keep) ? r.keep : []).forEach(function (k) { k = String(k || "").trim(); k.split(/\s+/).length > 1 && k.length < 60 && keep.push(k); });
             var li = +r.l, l = L[li]; if (!l) return;
             var fr = Math.round(+r.from), to = Math.round(+r.to);
             if (!(fr >= 0 && to >= fr && to < W.length) || fr <= lastTo - 2) return;
@@ -743,19 +746,30 @@
             if (!(e0 > s0)) return;
             if (keepLineTimes && l.how === "words") { s0 = l.start, e0 = l.end; }
             lastTo = to;
-            var toks = String(l.text || "").split(/\s+/).filter(Boolean), wt = toks.map(function () { return null; });
-            wt[0] = { s: s0, e: s0 };
+            var toks = String(l.text || "").split(/\s+/).filter(Boolean), n = toks.length, wt = toks.map(function () { return null; });
+            // نقاط الربط: [كلمة عربية، كلمة بالتفريغ] — مرتّبة ومتزايدة بالاتجاهين (اللي بيرجع لورا بينشال)
+            var P = [[0, fr]];
+            (Array.isArray(r.anchors) ? r.anchors : []).map(function (an) { return [Math.round(+an[0]), Math.round(+an[1])]; })
+                .filter(function (an) { return an[0] > 0 && an[0] < n && an[1] >= fr && an[1] <= to; })
+                .sort(function (a, b) { return a[0] - b[0]; })
+                .forEach(function (an) { var lp = P[P.length - 1]; an[0] > lp[0] && an[1] >= lp[1] && P.push(an); });
+            P[P.length - 1][0] < n - 1 && P.push([n - 1, Math.max(P[P.length - 1][1], to)]);
+            // كل كلمة عربية بتاخد وقت كلمة من كلام الضيف: المربوطة مباشرة، والباقي بالنسبة بين أقرب ربطين
+            // (على ترتيب كلمات الضيف مش على الوقت — هيك السكتات بالنص ما بتلخبط التقدير)
+            for (var q = 0; q + 1 < P.length; q++) {
+                var a = P[q], b = P[q + 1];
+                for (var t = a[0]; t <= b[0]; t++) {
+                    var si = Math.round(a[1] + (b[1] - a[1]) * (t - a[0]) / Math.max(1, b[0] - a[0]));
+                    wt[t] = { s: +W[si].s, e: +W[si].e, a: t === a[0] || t === b[0] };
+                }
+            }
+            wt[0] = { s: s0, e: wt[0] ? wt[0].e : s0, a: true };
+            // الأوقات لازم تزيد، وجوّا حدود الجملة
             var prev = s0;
-            (Array.isArray(r.anchors) ? r.anchors : []).slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (an) {
-                var ai = Math.round(+an[0]), si = Math.round(+an[1]);
-                if (!(ai > 0 && ai < toks.length && si >= 0 && si < W.length)) return;
-                var t = +W[si].s;
-                if (t <= prev + 0.15 || t >= e0 - 0.15) return;
-                wt[ai] = { s: t, e: t }, prev = t;
-            });
+            for (var u = 1; u < n; u++) { var w = wt[u]; if (!w) continue; w.s = Math.max(prev, Math.min(e0, w.s)); w.e = Math.max(w.s, Math.min(e0, w.e)); prev = w.s; }
             l.start = s0, l.end = e0, l.wt = wt, l.how = l.how === "words" ? "words" : "ai", used++;
         });
-        return { lines: L, used: used };
+        return { lines: L, used: used, keep: keep };
     }
 
     g.SubQuote = { parse: parse, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors };

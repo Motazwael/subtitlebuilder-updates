@@ -5,12 +5,14 @@
  *   ADMIN_PASSWORD  كلمة سر لوحة المسؤول (إنت بس بتعرفها)
  *   SIGNING_KEY     المفتاح الخاص (السطر الطويل من ملف make-key)
  *   OFFLINE_DAYS    اختياري: كم يوم الجهاز المفعّل بيشتغل بدون نت (افتراضي 7)
+ *   AUTO_APPROVE    اختياري: no = يرجع نظام الطلب والموافقة القديم. غير هيك: أي جهاز جديد بيشتغل فوراً
+ *                   وبيطلع بلوحة المسؤول تحت «أجهزة جديدة» لحد ما تكبس «تمام» أو «إيقاف»
  *
  * النشر: Deploy → New deployment → Web app → Execute as: Me → Who has access: Anyone
  */
 
 var TZ = 'Europe/Istanbul';
-var DEV_COLS = ['device_id', 'name', 'computer', 'os', 'status', 'version', 'first_seen', 'last_seen', 'day', 'base', 'last'];
+var DEV_COLS = ['device_id', 'name', 'computer', 'os', 'status', 'version', 'first_seen', 'last_seen', 'day', 'base', 'last', 'seen'];
 var DAY_COLS = ['day', 'device_id', 'name', 'raw', 'sub', 'quote', 'thumb'];
 var KEYS = ['raw', 'sub', 'quote', 'thumb'];
 var STATUSES = ['approved', 'pending', 'revoked'];
@@ -69,6 +71,8 @@ function device_(p) {
     if (row) {
       var r = sh.getRange(row, 1, 1, DEV_COLS.length).getValues()[0];
       status = norm_(r[4]);
+      // أجهزة كانت مستنية موافقة من النظام القديم: بتشتغل لحالها
+      if (status === 'pending' && auto_()) { status = 'approved'; r[4] = 'approved'; }
       if (p.a === 'request' && status === 'pending' && clean_(p.name, 60)) r[1] = clean_(p.name, 60);
       r[2] = clean_(p.pc, 80) || r[2];
       r[3] = clean_(p.os, 40) || r[3];
@@ -76,9 +80,10 @@ function device_(p) {
       r[7] = now;
       usage_(r, p.u || p.c, id);
       sh.getRange(row, 1, 1, DEV_COLS.length).setValues([r]);
-    } else if (p.a === 'request') {
-      status = 'pending';
-      var nr = [id, clean_(p.name, 60), clean_(p.pc, 80), clean_(p.os, 40), 'pending', clean_(p.v, 20), now, now, '', '', ''];
+    } else if (p.a === 'request' || auto_()) {
+      // جهاز جديد: بالوضع التلقائي بيشتغل فوراً بدون ما يكتب اسمه أو يستنى، وبيطلع بلوحة المسؤول «جديد»
+      status = auto_() ? 'approved' : 'pending';
+      var nr = [id, clean_(p.name, 60) || clean_(p.pc, 60), clean_(p.pc, 80), clean_(p.os, 40), status, clean_(p.v, 20), now, now, '', '', '', 'new'];
       usage_(nr, p.u || p.c, id);
       sh.appendRow(nr);
     }
@@ -123,6 +128,11 @@ function admin_(b) {
   lock.waitLock(20000);
   try {
     var sh = sheet_('Devices', DEV_COLS);
+    if (op === 'ackAll') {
+      var av = sh.getDataRange().getValues();
+      for (var a = 1; a < av.length; a++) if (String(av[a][11]) === 'new') sh.getRange(a + 1, 12).setValue('');
+      return { ok: true };
+    }
     if (op === 'approveAll') {
       var vals = sh.getDataRange().getValues();
       for (var i = 1; i < vals.length; i++) if (norm_(vals[i][4]) === 'pending') sh.getRange(i + 1, 5).setValue('approved');
@@ -133,6 +143,9 @@ function admin_(b) {
     if (op === 'set') {
       if (STATUSES.indexOf(b.status) < 0) return { error: 'حالة غلط' };
       sh.getRange(row, 5).setValue(b.status);
+      sh.getRange(row, 12).setValue(''); // قرّرت فيه، فما عاد «جديد»
+    } else if (op === 'ack') {
+      sh.getRange(row, 12).setValue('');
     } else if (op === 'rename') {
       sh.getRange(row, 2).setValue(clean_(b.name, 60));
     } else if (op === 'delete') {
@@ -164,6 +177,7 @@ function list_() {
     KEYS.forEach(function (k) { wk[k] += t[k]; });
     out.push({
       id: x[0], name: x[1], computer: x[2], os: x[3], status: norm_(x[4]), version: x[5],
+      isNew: String(x[11]) === 'new',
       first: x[6] instanceof Date ? x[6].getTime() : 0,
       last: x[7] instanceof Date ? x[7].getTime() : 0,
       today: t, week: wk
@@ -184,6 +198,8 @@ function auth_(pw) {
   }
 }
 
+function auto_() { return String(prop_('AUTO_APPROVE')).trim().toLowerCase() !== 'no'; }
+
 // ===== أدوات =====
 function out_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
@@ -202,6 +218,9 @@ function sheet_(name, cols) {
     sh = ss.insertSheet(name);
     sh.appendRow(cols);
     sh.setFrozenRows(1);
+  } else if (sh.getLastColumn() < cols.length) {
+    // شيت قديم ناقصه عمود (مثلاً «seen»): منحدّث سطر العناوين بس
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]);
   }
   return sh;
 }

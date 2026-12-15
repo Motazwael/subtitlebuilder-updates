@@ -1,0 +1,167 @@
+# ربط ترجمة عربية بكلام ضيف بلغة تانية — محلي (بدون نت): نموذج متعدد اللغات بيعطي كل كلمة «معنى» كأرقام،
+# ومنلاقي أحسن ربط بالترتيب بين كلمات الترجمة وكلمات الكلام (DP). الخرج بنفس شكل رد Gemini:
+# [{"l":0,"from":0,"to":12,"anchors":[[ar,src],...],"keep":[]}]
+# الاستعمال: python xalign.py <model_dir> <in.json> <out.json>   (in = {"src":[...], "lines":[...]})
+import sys, json, re
+import torch
+from transformers import AutoTokenizer, AutoModel
+
+LAYER = int(sys.argv[4]) if len(sys.argv) > 4 else 10
+THR = float(sys.argv[5]) if len(sys.argv) > 5 else 0.3
+
+
+def word_vecs(tok, model, words):
+    if not words:
+        return torch.zeros(0, model.config.hidden_size)
+    enc = tok(words, is_split_into_words=True, return_tensors="pt", truncation=True, max_length=512)
+    with torch.no_grad():
+        out = model(**enc, output_hidden_states=True)
+    h = out.hidden_states[LAYER][0]
+    ids = enc.word_ids(0)
+    V = torch.zeros(len(words), h.shape[1]); n = torch.zeros(len(words))
+    for k, w in enumerate(ids):
+        if w is not None:
+            V[w] += h[k]; n[w] += 1
+    n[n == 0] = 1
+    V = V / n[:, None]
+    return torch.nn.functional.normalize(V, dim=1)
+
+
+def clean(w):
+    return re.sub(r"^[\W_]+|[\W_]+$", "", w) or w
+
+
+def main():
+    mdir, fin, fout = sys.argv[1], sys.argv[2], sys.argv[3]
+    D = json.load(open(fin, encoding="utf8"))
+    src = [clean(w) for w in D["src"]]
+    lines = [[clean(w) for w in str(t).split()] for t in D["lines"]]
+    tok = AutoTokenizer.from_pretrained(mdir)
+    model = AutoModel.from_pretrained(mdir).eval()
+    # الكلام كله بمرة (بقطع ~200 كلمة عشان حد الطول)
+    S = []
+    for a in range(0, len(src), 200):
+        S.append(word_vecs(tok, model, src[max(0, a - 20):a + 200])[(a - max(0, a - 20)):])
+    S = torch.cat(S) if S else torch.zeros(0, 1)
+    A, owner = [], []
+    for li, ws in enumerate(lines):
+        v = word_vecs(tok, model, ws)
+        for k in range(len(ws)):
+            A.append(v[k]); owner.append((li, k))
+    if not A or not len(src):
+        json.dump([], open(fout, "w")); return
+    A = torch.stack(A)
+    raw = (A @ S.T).numpy()  # [N عربي × M كلام]
+    N, M = raw.shape
+    import numpy as np
+    # CSLS: كلمات زي "is/a/that" بتشبه كل شي — منطرح متوسط أقرب جيرانها من الطرفين
+    kk = min(5, M, N)
+    rA = np.sort(raw, 1)[:, -kk:].mean(1)[:, None]
+    rS = np.sort(raw, 0)[-kk:, :].mean(0)[None, :]
+    sim = 2 * raw - rA - rS
+    # أسامي: مقارنة نطق تقريبي (هيكل الحروف الساكنة) — «غادي» ↔ "Gatti"، «نتنياهو» ↔ "Netanyahu"
+    def sk_ar(w):
+        mp = {"ب":"b","ت":"t","ث":"t","ج":"g","ح":"h","خ":"k","د":"d","ذ":"d","ر":"r","ز":"z","س":"s","ش":"s","ص":"s","ض":"d","ط":"t","ظ":"z","غ":"g","ف":"f","ق":"k","ك":"k","ل":"l","م":"m","ن":"n","ه":"h","ة":"","ي":"","و":"","ا":"","أ":"","إ":"","آ":"","ى":"","ء":"","ئ":"","ؤ":"","ع":"","پ":"p","چ":"g","ڤ":"v","گ":"g"}
+        w = re.sub(r"^(و|ف|ب|ل|ك)(?=\S{3,})", "", w)
+        return "".join(mp.get(c, "") for c in w)
+    def sk_la(w):
+        w = w.lower()
+        w = re.sub(r"ph", "f", w); w = re.sub(r"(ch|sh)", "s", w); w = re.sub(r"th", "t", w)
+        w = re.sub(r"[aeiouy'’\W\d_]", "", w)
+        w = w.replace("c", "k").replace("q", "k").replace("x", "ks").replace("j", "g").replace("w", "").replace("p", "b").replace("v", "f")
+        return re.sub(r"(.)\1+", r"\1", w)
+    from difflib import SequenceMatcher
+    _cls = str.maketrans({"d": "t", "z": "s", "g": "k", "p": "b", "f": "b", "v": "b"})
+    _sa, _sl = sk_ar, sk_la
+    sk_ar = lambda w: re.sub(r"(.)\1+", r"\1", _sa(w).translate(_cls))
+    sk_la = lambda w: re.sub(r"(.)\1+", r"\1", _sl(w).translate(_cls))
+    a_sk = [sk_ar(lines[li][k]) for li, k in owner]
+    s_cap = [bool(re.match(r"^[A-Z]", w)) for w in src]
+    s_sk = [sk_la(w) for w in src]
+    for i_ in range(N):
+        if len(a_sk[i_]) < 2: continue
+        for j_ in range(M):
+            if not s_cap[j_] or len(s_sk[j_]) < 2: continue
+            r_ = SequenceMatcher(None, re.sub(r"(.)\1+", r"\1", a_sk[i_].replace("p", "b")), s_sk[j_]).ratio()
+            if r_ >= 0.6: sim[i_, j_] = max(sim[i_, j_], 0.5 + r_ * 0.5)
+    # DP مونوتوني: match بياخد (sim - bias)، وتخطّي أي كلمة من الطرفين بكلفة صغيرة
+    simIn, sim = sim, raw  # الحدود على التشابه الخام (أثبت للجمل)، وجوّا الجملة على المصحّح
+    bias = float(np.median(sim)) + 0.05
+    GAP_A, GAP_S = -0.02, -0.01
+    sc = np.full((N + 1, M + 1), -1e9); bt = np.zeros((N + 1, M + 1), dtype=np.int8)
+    sc[0, :] = np.arange(M + 1) * GAP_S; sc[:, 0] = np.arange(N + 1) * GAP_A
+    for i in range(1, N + 1):
+        for j in range(1, M + 1):
+            m = sc[i - 1, j - 1] + (sim[i - 1, j - 1] - bias)
+            a = sc[i - 1, j] + GAP_A
+            s = sc[i, j - 1] + GAP_S
+            if m >= a and m >= s: sc[i, j], bt[i, j] = m, 0
+            elif a >= s: sc[i, j], bt[i, j] = a, 1
+            else: sc[i, j], bt[i, j] = s, 2
+    i, j, pairs = N, M, []
+    while i > 0 and j > 0:
+        b = bt[i, j]
+        if b == 0: pairs.append((i - 1, j - 1)); i -= 1; j -= 1
+        elif b == 1: i -= 1
+        else: j -= 1
+    pairs.reverse()
+    per = {}
+    for ai, sj in pairs:
+        li, k = owner[ai]
+        per.setdefault(li, []).append([k, sj, float(sim[ai, sj])])
+    # كلمات من الكلام ما انربطت بين جملتين = غالباً آخر الجملة اللي قبل (الكلام متواصل)، فمنمدّ «to» لحد قبل الجملة الجاية
+    spans = {li: [min(p[1] for p in P), max(p[1] for p in P)] for li, P in per.items() if P}
+    order = sorted(spans)
+    for a_, b_ in zip(order, order[1:]):
+        if spans[b_][0] - spans[a_][1] > 1:
+            spans[a_][1] = spans[b_][0] - 1
+    # جوّا كل جملة: الترتيب بين اللغتين بيختلف («محارب عظيم» = "great warrior")، فكل كلمة عربية بتلاقي
+    # أقرب كلمة بالمعنى جوّا حدود الجملة (اتجاهين: الأفضل لبعض)، وبعدين وقت بداية الكلمة = أبكر كلمة
+    # من كلام الضيف بينها وبين الكلمتين اللي بعدها (عشان الكابشن يبلّش لما يبلّش المقطع المقلوب).
+    lo_of = {}
+    for li, ws in enumerate(lines):
+        for k in range(len(ws)): lo_of[(li, k)] = None
+    idx_of = {own: n for n, own in enumerate(owner)}
+    res = []
+    for li in range(len(lines)):
+        if li not in spans: res.append({"l": li, "from": -1, "to": -1, "anchors": [], "keep": []}); continue
+        f0, t0 = spans[li]
+        rows = [idx_of[(li, k)] for k in range(len(lines[li]))]
+        sub = simIn[rows][:, f0:t0 + 1]
+        best_s = sub.argmax(1); best_a = sub.argmax(0)
+        m = {}
+        for k in range(len(rows)):
+            j0 = int(best_s[k])
+            if best_a[j0] == k or sub[k, j0] >= THR:
+                m[k] = f0 + j0
+        # مقاطع مقلوبة: البداية = أبكر كلمة بنافذة ٣ كلمات
+        val = {}
+        for k in m:
+            cand = [m[x] for x in (k, k + 1, k + 2) if x in m]
+            val[k] = min(cand)
+        A_ = []
+        last = f0 - 1
+        for k in sorted(val):
+            if val[k] >= last:
+                A_.append([k, val[k]]); last = val[k]
+        # أسامي ما بتنقسم: كلمة نطقها بيطابق اسم بالكلام (حرف كبير) + جارتها إذا كمان اسم أو ما إلها مقابل
+        # واضح وما هي كلمة عربية عادية (و…/ال…/قصيرة) — «غادي آيزنكوت»، «دونالد ترمب»
+        ws = lines[li]
+        isname = [bool(re.match(r"^[A-Z]", src[m[k]])) and SequenceMatcher(None, a_sk[rows[k]], s_sk[m[k]]).ratio() >= 0.6 if k in m else False for k in range(len(ws))]
+        foreign = lambda k: 0 <= k < len(ws) and len(ws[k]) >= 3 and not re.match(r"^(و|ال|لل|بال|وال|فال)", ws[k]) and (k not in m or isname[k])
+        keep, k = [], 0
+        while k < len(ws):
+            if isname[k] or (foreign(k) and (isname[k + 1] if k + 1 < len(ws) else False)):
+                e = k
+                while e + 1 < len(ws) and (isname[e + 1] or (foreign(e + 1) and (isname[e] or isname[min(e + 2, len(ws) - 1)]))) and e - k < 3:
+                    e += 1
+                if e > k: keep.append(" ".join(ws[k:e + 1]))
+                k = e + 1
+            else:
+                k += 1
+        res.append({"l": li, "from": f0, "to": t0, "anchors": A_, "keep": keep})
+    json.dump(res, open(fout, "w", encoding="utf8"), ensure_ascii=False)
+
+
+if __name__ == "__main__":
+    main()

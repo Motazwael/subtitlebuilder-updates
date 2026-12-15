@@ -39,6 +39,8 @@
   .badge.approved { background:#123222; color:#6ee7a0; }
   .badge.revoked { background:#3a1f22; color:#ffb4b4; }
   .badge.pending { background:#3a2d10; color:#fcd581; }
+  .badge.new { background:#1d2f4a; color:#8cc4ff; }
+  .card.new { border-color:#3b6fb0; }
   .acts { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
   .tabs { display:flex; gap:4px; margin:6px 0 8px; }
   .tabs button { padding:4px 10px; font-size:12px; }
@@ -67,11 +69,16 @@
     <button class="l" id="b-refresh" title="تحديث">↻</button>
     <button class="l" id="b-out" title="تسجيل خروج">خروج</button></h1>
   <div class="stats">
-    <div class="stat"><b id="s-pend">0</b><span>بانتظار الموافقة</span></div>
+    <div class="stat"><b id="s-new">0</b><span>أجهزة جديدة</span></div>
     <div class="stat"><b id="s-on">0</b><span>شغّالين هلق</span></div>
     <div class="stat"><b id="s-today">0</b><span>مواد اليوم</span></div>
   </div>
   <div class="msg" id="msg"></div>
+
+  <div id="new-wrap" hidden>
+    <h2 class="row"><span class="grow">أجهزة جديدة فتحت الإضافة</span><button class="l" id="b-ackall">تمام للكل</button></h2>
+    <div id="newl"></div>
+  </div>
 
   <div id="pend-wrap" hidden>
     <h2 class="row"><span class="grow">طلبات تفعيل جديدة</span><button class="g" id="b-all">موافقة على الكل</button></h2>
@@ -200,7 +207,18 @@
   function render() {
     var d = data.devices || [];
     var pend = d.filter(function (x) { return x.status === "pending"; });
-    $("s-pend").textContent = pend.length;
+    var nw = d.filter(function (x) { return x.isNew && x.status !== "pending"; });
+    $("s-new").textContent = nw.length;
+    $("new-wrap").hidden = !nw.length;
+    $("newl").innerHTML = nw.sort(function (a, b) { return b.first - a.first; }).map(function (x) {
+      return '<div class="card new" data-id="' + esc(x.id) + '">' +
+        '<div class="row"><div class="grow"><div class="nm" data-a="rename" title="اضغط لتغيير الاسم">' + esc(x.name || x.computer || "بدون اسم") + "</div>" +
+        '<div class="sub">' + esc(x.computer) + " · " + esc(x.os) + (x.version ? " · " + esc(x.version) : "") + "</div>" +
+        '<div class="sub">أول مرة فتح ' + ago(x.first) + " · آخر ظهور " + ago(x.last) + ' · <span class="id">' + esc(x.id) + "</span></div></div>" +
+        '<span class="badge ' + x.status + '">' + (x.status === "approved" ? "شغّال" : "موقوف") + "</span></div>" +
+        '<div class="acts"><button class="g" data-a="ack">تمام، معروف</button>' +
+        (x.status === "approved" ? '<button class="r" data-a="revoked">إيقاف</button>' : '<button class="g" data-a="approved">تفعيل</button>') + "</div></div>";
+    }).join("");
     $("s-on").textContent = d.filter(function (x) { return x.status === "approved" && data.now - x.last < ONLINE_MS; }).length;
     $("s-today").textContent = d.reduce(function (a, x) { return a + sum(x.today); }, 0);
 
@@ -221,6 +239,7 @@
         '<div class="row"><span class="dot' + (on ? " on" : "") + '"></span>' +
         '<div class="grow"><div class="nm" data-a="rename" title="اضغط لتغيير الاسم">' + esc(x.name || "بدون اسم") + "</div>" +
         '<div class="sub">' + esc(x.computer) + " · " + esc(x.os) + " · آخر ظهور " + ago(x.last) + (x.version ? " · " + esc(x.version) : "") + "</div></div>" +
+        (x.isNew ? '<span class="badge new">جديد</span>' : "") +
         '<span class="badge ' + x.status + '">' + (x.status === "approved" ? "مفعّل" : "موقوف") + "</span></div>" +
         '<div class="chips">' + chips(x.today, "اليوم") + "</div>" +
         '<div class="sub" style="margin-top:4px">آخر ٧ أيام: ' + sum(x.week) + " مادة</div>" +
@@ -252,6 +271,7 @@
     if (!el || !card) return;
     var id = card.getAttribute("data-id"), a = el.getAttribute("data-a");
     if (a === "approved" || a === "revoked") return act({ op: "set", id: id, status: a }, el);
+    if (a === "ack") return act({ op: "ack", id: id }, el);
     if (a === "delete") {
       if (el.getAttribute("data-sure")) return act({ op: "delete", id: id }, el);
       el.setAttribute("data-sure", "1"); el.textContent = "متأكد؟ اضغط كمان";
@@ -270,6 +290,7 @@
     }
   });
   $("b-all").onclick = function () { act({ op: "approveAll" }, this); };
+  $("b-ackall").onclick = function () { act({ op: "ackAll" }, this); };
 
   if (store.getItem("sbadm.pw") && (isWeb || store.getItem("sbadm.url"))) load(false);
   else showLogin("");
