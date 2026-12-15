@@ -410,3 +410,16 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 #view-quote .q-review > label.fld > input { width:100%; max-width:none; box-sizing:border-box; height:42px; margin:0; font-size:14px; color:#eef1f7; }
 #view-quote .q-review > h3 { margin:16px 0 8px; padding-top:12px; border-top:1px dashed var(--line); font-size:14px; }
 #view-quote #q-n:empty::before { content:"0"; }
+
+/* ثمبنيل: اختيار الهوية (الرئيسية / الآن) + ترتيب النافذة */
+.th-ver{display:flex;gap:4px;border:1px solid #333;border-radius:999px;padding:4px;background:#141414;margin:2px 0 10px}
+.th-ver button{flex:1;border:0;border-radius:999px;padding:9px 10px;font-family:inherit;font-size:14px;font-weight:700;color:#aaa;background:transparent;cursor:pointer;display:flex;gap:7px;align-items:center;justify-content:center;transition:background .15s,color .15s}
+.th-ver button .dot{width:10px;height:10px;border-radius:50%;flex:none}
+.th-ver #th-vb .dot{background:#1046e5}.th-ver #th-vr .dot{background:#d91615}
+.th-ver button:hover{background:#222;color:#fff}
+.th-ver #th-vb.on{background:#1046e5;color:#fff}.th-ver #th-vr.on{background:#d91615;color:#fff}
+.th-ver button.on .dot{background:#fff}
+.th-opts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px}
+.th-opts label{display:inline-flex;gap:4px;align-items:center;cursor:pointer;margin-inline-end:auto}
+.th-foot{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.th-foot .pill{width:100%;justify-content:center;text-align:center}
