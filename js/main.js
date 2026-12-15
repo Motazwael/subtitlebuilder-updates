@@ -95,7 +95,7 @@
             var finish = function(out) {
                 try {
                     var res0 = JSON.parse(out),
-                        kind0 = { sb_build: "sub", sb_placeAll: "sub", sb_placeRaw: "raw", sb_fillRaw: "raw", sb_fillQuote: "quote", sb_placeQuoteVideo: "quote" }[fn];
+                        kind0 = { sb_build: "sub", sb_placeAll: "sub", sb_placeRaw: "raw", sb_placeQuoteVideo: "quote", sb_placeQuoteVideoHook: "quote" }[fn]; // «حدّث النصوص» (sb_fillRaw/sb_fillQuote) مش بناء: ما بيرجّع الإحالة ولا البلور
                     kind0 && res0 && res0.ok && !window.__sbHit && (window.__sbHit = kind0);
                     resolve(res0)
                 } catch (er) {
