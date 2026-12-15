@@ -84,6 +84,19 @@ def main():
             if not s_cap[j_] or len(s_sk[j_]) < 2: continue
             r_ = SequenceMatcher(None, re.sub(r"(.)\1+", r"\1", a_sk[i_].replace("p", "b")), s_sk[j_]).ratio()
             if r_ >= 0.6: sim[i_, j_] = max(sim[i_, j_], 0.5 + r_ * 0.5)
+    # 🧠 كلمات تعلّمناها من تصليحات المونتير: «أراه» ↔ "see" … (lex = [[عربي منظّف, كلمة الكلام, عدد المرات]])
+    lex = {}
+    for it in D.get("lex") or []:
+        try: lex[(str(it[0]), str(it[1]).lower())] = int(it[2])
+        except Exception: pass
+    if lex:
+        def nar(w): return re.sub(r"[^\u0600-\u06FFA-Za-z0-9]", "", re.sub(r"[أإآ]", "ا", re.sub(r"[\u064B-\u0652\u0670\u0640]", "", w)))
+        a_n = [nar(lines[li][k]) for li, k in owner]
+        s_n = [re.sub(r"[\W_]", "", w.lower()) for w in src]
+        for i_ in range(N):
+            for j_ in range(M):
+                c_ = lex.get((a_n[i_], s_n[j_]))
+                if c_: sim[i_, j_] = max(sim[i_, j_], min(0.95, 0.7 + 0.1 * c_))
     # DP مونوتوني: match بياخد (sim - bias)، وتخطّي أي كلمة من الطرفين بكلفة صغيرة
     simIn, sim = sim, raw  # الحدود على التشابه الخام (أثبت للجمل)، وجوّا الجملة على المصحّح
     bias = float(np.median(sim)) + 0.05

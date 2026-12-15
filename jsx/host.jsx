@@ -841,6 +841,29 @@ function _sbClearForRaw(seq, vt) {
   try { for (i = 0; i < seq.audioTracks.numTracks; i++) { t = seq.audioTracks[i]; for (c = t.clips.numItems - 1; c >= 0; c--) { try { t.clips[c].remove(false, false); n++; } catch (e2) {} } } } catch (e3) {}
   return n;
 }
+// «تعلّم من تعديلي»: بيقرأ نص وتوقيت كليبات السبتايتل (موقرت) من السيكونس المفتوح — قراءة بس، ما بيغيّر إشي
+function sb_readSubs(names) {
+  try {
+    var seq = app.project.activeSequence; if (!seq) return _sbJson({ ok: false, error: 'ما في سيكونس مفتوح' });
+    var zero = _sbZero(seq), out = [], want = {}, k;
+    for (k = 0; names && k < names.length; k++) want[String(names[k])] = 1;
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+      var tr = seq.videoTracks[t];
+      for (var j = 0; j < tr.clips.numItems; j++) {
+        var c = tr.clips[j], nm = String(c.name);
+        if (!want[nm] && !/Subtitle|^Sub(-Int)?$/i.test(nm)) continue;
+        var tx = '';
+        try {
+          var m = c.getMGTComponent();
+          for (k = 0; m && k < m.properties.numItems; k++) { var v = String(m.properties[k].getValue()); if (_sbIsText(v)) { tx = String(eval('(' + v + ')').textEditValue || ''); break; } }
+        } catch (e1) {}
+        if (tx) out.push({ s: c.start.seconds - zero, e: c.end.seconds - zero, t: tx, trk: t + 1 });
+      }
+    }
+    out.sort(function (x, y) { return x.s - y.s; });
+    return _sbJson({ ok: true, id: String(seq.sequenceID), name: String(seq.name), items: out });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
 function sb_activeSeq() {
   try { var s = app.project.activeSequence; return _sbJson({ ok: true, id: s ? String(s.sequenceID) : '', name: s ? String(s.name) : '' }); } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }

@@ -1205,7 +1205,9 @@
     }
     async function runXAlign(srcWords, lines) {
         var P = xlPaths(), st = Date.now(), fin = r.join(n.tmpdir(), "sb_xl_in_" + st + ".json"), fout = r.join(n.tmpdir(), "sb_xl_out_" + st + ".json");
-        e.writeFileSync(fin, JSON.stringify({ src: srcWords, lines: lines }), "utf8");
+        // 🧠 الكلمات اللي تعلّمناها من تصليحات التوقيت
+        var lex = Object.keys(sbLearn.pairs || {}).map(function(k) { var q = k.split("\t"); return [q[0], q[1], sbLearn.pairs[k]] });
+        e.writeFileSync(fin, JSON.stringify({ src: srcWords, lines: lines, lex: lex }), "utf8");
         try {
             await Z(P.py, [P.script, P.dir, fin, fout, "10", "0.3"]);
             return JSON.parse(e.readFileSync(fout, "utf8"))
@@ -4468,6 +4470,7 @@
         var m0 = /([\d.]+)\s*([KMGT]?)i?B/i.exec(String(t || ""));
         return m0 ? parseFloat(m0[1]) * ({ "": 1, K: 1024, M: 1048576, G: 1073741824, T: 1099511627776 }[m0[2].toUpperCase()] || 1) : 0
     }
+    var sbDlSecDur = 0; // طول المقطع المقصوص (ث) — لحساب نسبة تنزيل ffmpeg
     function sbFmtEta(sec) { if (!(sec >= 0) || !isFinite(sec)) return ""; sec = Math.round(sec); var m1 = Math.floor(sec / 60), s1 = sec % 60; return m1 >= 60 ? Math.floor(m1 / 60) + ":" + ("0" + m1 % 60).slice(-2) + ":" + ("0" + s1).slice(-2) : m1 + ":" + ("0" + s1).slice(-2) }
     function sbDlInfoText() {
         var x = sbDlInfo;
@@ -4601,6 +4604,23 @@
                 t ? r(new Error(String(a || t.message).split("\n").filter(Boolean).slice(-3).join(" "))) : n(String(e))
             });
             var cp;
+            // «--print» بيخلّي yt-dlp ساكت (ما بيطبع نسبة التنزيل) — «--progress» بيرجّعها، و«--newline» سطر لكل تحديث
+            e.indexOf("-U") < 0 && (e = ["--progress", "--newline"].concat(e));
+            var ffDur = 0, ffT0 = Date.now(), ffPrev = null;
+            var ffLine = function(ln) {
+                // تنزيل مقطع (--download-sections) بيصير عن طريق ffmpeg: «size= 2048KiB time=00:00:07.50 … speed=1.5x»
+                var dm = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(ln);
+                dm && !ffDur && (ffDur = +dm[1] * 3600 + +dm[2] * 60 + +dm[3]);
+                var tm = /time=\s*(\d+):(\d+):([\d.]+)/.exec(ln);
+                if (!tm) return;
+                var sec = +tm[1] * 3600 + +tm[2] * 60 + +tm[3], D = sbDlSecDur || ffDur, got = sbParseSize((/size=\s*([\d.]+\s*[KMGT]?i?B)/i.exec(ln) || [])[1]), now = Date.now();
+                var sp = got / Math.max(.5, (now - ffT0) / 1e3); // متوسط من البداية — أثبت من فرق لحظي (الحجم بيتحدّث بقفزات)
+                ffPrev = { t: now, g: got };
+                var pc0 = D ? Math.min(99.9, sec / D * 100) : 0, xs = (/speed=\s*([\d.]+)x/.exec(ln) || [])[1];
+                var eta = D && xs && +xs > 0 ? Math.max(0, (D - sec) / +xs) : 0;
+                sbDlInfo = { got: got, total: pc0 > 3 ? got / (pc0 / 100) : 0, speed: sp > 0 ? sp : 0, eta: eta ? sbFmtEta(eta) : "", frag: "" };
+                try { k(Math.round(pc0 * 10) / 10) } catch (pe) {}
+            };
             try {
                 cp = a.spawn(t, e, {
                     env: i
@@ -4634,11 +4654,13 @@
                     } catch (pe) {}
                 })
             }), cp.stderr && cp.stderr.on("data", function(d) {
-                err += d.toString()
+                var s2 = d.toString();
+                err = (err + s2).slice(-2e4);
+                s2.split(/\r|\n/).forEach(ffLine)
             }), cp.on("error", function(e2) {
                 done = !0, clearTimeout(kt), r(e2)
             }), cp.on("close", function(code) {
-                done = !0, clearTimeout(kt), code ? r(new Error(String(err || out).split("\n").filter(Boolean).slice(-3).join(" "))) : n(out)
+                done = !0, clearTimeout(kt), code ? r(new Error(String(err || out).split("\n").filter(Boolean).slice(-3).join(" "))) : n(out.split(/\r|\n/).filter(function(l0) { return !/^\s*\[download\]/.test(l0) }).join("\n"))
             })
         })
     }
@@ -4763,13 +4785,116 @@
     }
     // يظهر جنب حالة التنزيل عند الفشل: خيار جرّب موقع تنزيل سريع (لو موجود للمنصة)، وخيار
     // ارفع فيديو جاهز من الجهاز بدل التنزيل الآلي — onPick(path) بيكمّل الاستيراد.
-    function sbDlFallback(el, url, onPick) {
+    // ===== تيلجرام بحسابك (أداة tdl): الفيديوهات الكبيرة اللي صفحة المعاينة ما بتعرضها («Media is too big») =====
+    // تسجيل الدخول بيصير بنافذة تيرمنال: المستخدم بيكتب رقمه والكود بنفسه — الإضافة ما بتشوفهم
+    var TG_VER = "v0.20.4", TG_SHA = {
+        "tdl_MacOS_arm64.tar.gz": "7ea79e68c3f46a5dccdbd0356220a3a689cc00d715fbce9dcabde7f18bb99365",
+        "tdl_MacOS_64bit.tar.gz": "e9c41d70a706e301666e8973cf08c9cb711ba9c11ed0711c8a113835e2fc4e41",
+        "tdl_Windows_64bit.zip": "3f219779c07a4be628c34491b9910c18a3b0a0ca0b0aa4f283bb83ab33b007c8",
+        "tdl_Windows_arm64.zip": "70d933fb511ffc96f22ee0f896e64e2d1921ba108c527fdf5f4a82c66c4b8ec7"
+    };
+    function sbIsTg(u) { return /(^|\/\/)(www\.)?(t|telegram)\.me\//i.test(String(u || "")) }
+    function tgBin() { return r.join(n.homedir(), ".subtitlebuilder", "bin", "win32" === process.platform ? "tdl.exe" : "tdl") }
+    function tgMark() { return r.join(n.homedir(), ".subtitlebuilder", "tg_login_ok") }
+    function tgReady() { return e.existsSync(tgBin()) && e.existsSync(tgMark()) }
+    var _tgInst = null;
+    function tgInstall() {
+        if (e.existsSync(tgBin())) return Promise.resolve(tgBin());
+        if (_tgInst) return _tgInst;
+        _tgInst = (async function() {
+            var win = "win32" === process.platform, asset = win ? ("arm64" === process.arch ? "tdl_Windows_arm64.zip" : "tdl_Windows_64bit.zip") : "arm64" === process.arch ? "tdl_MacOS_arm64.tar.gz" : "tdl_MacOS_64bit.tar.gz";
+            if ("darwin" !== process.platform && !win) throw new Error("نظام مش مدعوم");
+            var dir = r.dirname(tgBin()), tmp = r.join(n.tmpdir(), "sb_" + asset), xd = r.join(n.tmpdir(), "sb_tdl_" + Date.now());
+            e.mkdirSync(dir, { recursive: !0 });
+            f("بنزّل أداة تيلجرام (tdl، حوالي 14 ميغا، مرة وحدة)…", "w");
+            await At("https://github.com/iyear/tdl/releases/download/" + TG_VER + "/" + asset, tmp);
+            var sh = require("crypto").createHash("sha256").update(e.readFileSync(tmp)).digest("hex");
+            if (sh !== TG_SHA[asset]) throw new Error("ملف أداة تيلجرام مش مطابق (checksum) — ما رح أشغّله");
+            e.mkdirSync(xd, { recursive: !0 });
+            win ? a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + tmp + "' -DestinationPath '" + xd + "'"], { windowsHide: !0 }) : a.execFileSync("/usr/bin/tar", ["-xzf", tmp, "-C", xd]);
+            e.copyFileSync(r.join(xd, win ? "tdl.exe" : "tdl"), tgBin()), win || e.chmodSync(tgBin(), 493);
+            try { e.unlinkSync(tmp), e.rmSync(xd, { recursive: !0, force: !0 }) } catch (x) {}
+            return tgBin()
+        })().catch(function(x) { _tgInst = null; throw x });
+        return _tgInst
+    }
+    // بيفتح نافذة تيرمنال فيها تسجيل الدخول — بعد ما ينجح بيعمل علامة، واللوحة بتلقطها لحالها
+    async function tgLogin() {
+        try {
+            var bin = await tgInstall(), mk = tgMark();
+            try { e.unlinkSync(mk) } catch (x) {}
+            if ("win32" === process.platform) {
+                var bat = r.join(n.tmpdir(), "sb_tg_login.bat");
+                e.writeFileSync(bat, "@echo off\r\nchcp 65001 >nul\r\necho Telegram login - enter your phone number with country code (e.g. +962...), then the code Telegram sends you.\r\n\"" + bin + "\" login -T code && (type nul > \"" + mk + "\" & echo. & echo DONE - close this window and go back to the panel.)\r\npause\r\n");
+                a.spawn("cmd", ["/c", "start", "", bat], { detached: !0, windowsHide: !1 }).unref()
+            } else {
+                var shf = r.join(n.tmpdir(), "sb_tg_login.command");
+                e.writeFileSync(shf, "#!/bin/sh\nclear\necho '— تسجيل دخول تيلجرام للإضافة —'\necho 'اكتب رقمك مع مقدّمة الدولة (مثلاً +962…)، وبعدين الكود اللي بيوصلك على تيلجرام.'\necho\n'" + bin.replace(/'/g, "'\\''") + "' login -T code && touch '" + mk.replace(/'/g, "'\\''") + "' && echo && echo '✓ تم — سكّر هالنافذة وارجع للإضافة.'\n"), e.chmodSync(shf, 493);
+                a.execFile("/usr/bin/open", ["-a", "Terminal", shf])
+            }
+            f("فتحتلك نافذة تيرمنال: اكتب فيها رقمك والكود اللي بيوصلك على تيلجرام (انت بتكتبهم، الإضافة ما بتشوفهم). أول ما يخلص، تيلجرام بيصير ينزّل الفيديوهات الكبيرة.", "w");
+            var t0 = Date.now(), iv = setInterval(function() {
+                tgReady() ? (clearInterval(iv), f("✓ تيلجرام مربوط بحسابك — جرّب التنزيل من جديد.", "ok"), document.querySelectorAll(".tg-login-btn").forEach(function(b) { b.remove() })) : Date.now() - t0 > 6e5 && clearInterval(iv)
+            }, 2e3)
+        } catch (x) { f("تسجيل تيلجرام: " + (x.message || x), "e") }
+    }
+    // تنزيل رسالة تيلجرام بحسابك — بيرجّع مسار الملف
+    function tgDownload(url, dir, onPct) {
+        return new Promise(function(ok, bad) {
+            var u = String(url).replace(/[?#].*$/, "").replace(/\/s\//, "/"), t0 = Date.now(), out = "", buf = "";
+            try { e.mkdirSync(dir, { recursive: !0 }) } catch (x) {}
+            var cp = a.spawn(tgBin(), ["dl", "-u", u, "-d", dir, "--skip-same", "--template", "tg-{{ .DialogID }}-{{ .MessageID }}-{{ filenamify .FileName }}"], { windowsHide: !0 });
+            var on = function(d) {
+                var s2 = d.toString();
+                out = (out + s2).slice(-4e3), buf += s2;
+                var ls = buf.split(/\r|\n/); buf = ls.pop();
+                ls.forEach(function(ln) {
+                    var m1 = /(\d{1,3}(?:\.\d+)?)%/.exec(ln);
+                    if (!m1) return;
+                    var pc0 = parseFloat(m1[1]), szs = ln.match(/[\d.]+\s*[KMGT]i?B/gi) || [], sp = sbParseSize(((/([\d.]+\s*[KMGT]i?B)\/s/i.exec(ln) || [])[1]));
+                    var got = sbParseSize(szs[0]), tot = pc0 > 1 && got ? got / (pc0 / 100) : 0;
+                    sbDlInfo = { got: got, total: tot, speed: sp, eta: ((/ETA:?\s*([\dhms]+)/i.exec(ln) || [])[1] || ""), frag: "" };
+                    try { onPct && onPct(Math.round(pc0 * 10) / 10) } catch (x) {}
+                })
+            };
+            cp.stdout.on("data", on), cp.stderr.on("data", on);
+            var kt = setTimeout(function() { try { cp.kill() } catch (x) {} }, 18e5);
+            cp.on("error", function(x) { clearTimeout(kt), bad(x) });
+            cp.on("close", function(code) {
+                clearTimeout(kt);
+                var best = "", bt = 0;
+                try { e.readdirSync(dir).forEach(function(fn) { if (!/^tg-/.test(fn) || /\.tmp$/i.test(fn)) return; var fp = r.join(dir, fn), st = e.statSync(fp); st.mtimeMs >= t0 - 2e3 && st.mtimeMs > bt && (bt = st.mtimeMs, best = fp) }) } catch (x) {}
+                if (!best) { var m2 = /-(\d+)$/.exec(u); m2 && e.readdirSync(dir).some(function(fn) { return new RegExp("^tg-[-\\d]+-" + m2[1] + "-").test(fn) && (best = r.join(dir, fn)) }) }
+                if (best) return ok(best);
+                /auth|login|unauthor|session/i.test(out) && (function() { try { e.unlinkSync(tgMark()) } catch (x) {} })();
+                bad(new Error("tdl: " + out.replace(/\s+/g, " ").slice(-240)))
+            })
+        })
+    }
+
+    function sbDlFallback(el, url, onPick, onRetry) {
         if (!el || !el.parentNode) return;
         var wrap = el.parentNode.querySelector(".dlfallback");
         wrap || (wrap = document.createElement("div"), wrap.className = "dlfallback", el.parentNode.appendChild(wrap));
         wrap.innerHTML = "";
+        // 🔄 حاول مرة تانية — بيشيل رسالة الفشل وبيعيد نفس التنزيل
+        if (onRetry) {
+            var br = document.createElement("button");
+            br.type = "button", br.className = "pill", br.textContent = "🔄 حاول مرة تانية", br.onclick = function() {
+                var p0 = el.parentNode;
+                if (p0) { var d1 = p0.querySelector(".dlerr"); d1 && d1.remove(); }
+                wrap.remove();
+                try { onRetry() } catch (x) { f("إعادة المحاولة: " + (x.message || x), "e") }
+            };
+            wrap.appendChild(br)
+        }
         var plat = sbPlatformName(url),
             fast = sbFastSites[plat];
+        if (sbIsTg(url) && !tgReady() && "linux" !== process.platform) {
+            var bt0 = document.createElement("button");
+            bt0.type = "button", bt0.className = "pill tg-login-btn", bt0.style.cssText = "background:#229ed9;color:#fff;border:0", bt0.textContent = "✈ سجّل دخول تيلجرام (للفيديوهات الكبيرة)", bt0.onclick = tgLogin;
+            wrap.appendChild(bt0)
+        }
         if (fast) {
             var b1 = document.createElement("button");
             b1.type = "button", b1.className = "link", b1.textContent = "↗ جرّب تنزيل " + plat + " من موقع آخر", b1.onclick = function() {
@@ -5078,6 +5203,10 @@
                     b = [],
                     x = !1;
                 g = /instagram\.com|facebook\.com|fb\.watch/i.test(t.url) ? Dt(g) : g;
+                if (sbIsTg(t.url) && tgReady()) try {
+                    o("جاري التنزيل… تيلجرام (حسابك)");
+                    w = await tgDownload(t.url, dlDir, function(pc) { o("جاري التنزيل… تيلجرام (حسابك) — " + pc + "٪"), sbDlBar(a, pc) })
+                } catch (tgE) { b.push("تيلجرام (حسابك): " + String(tgE.message || tgE).slice(0, 200)), w = null }
                 for (var k = 0; k < g.length && null == w; k++) {
                     o("جاري التنزيل… " + plat + ("بملف الكوكيز" === g[k][0] ? " (بملف الكوكيز)" : ""));
                     try {
@@ -5140,7 +5269,7 @@
                     var M = a.parentNode.querySelector(".dlerr") || document.createElement("div");
                     M.className = "dlerr", M.style.cssText = "flex-basis:100%;font-size:11px;color:#ff8a80;direction:ltr;text-align:left;word-break:break-all", M.textContent = C, M.parentNode || a.parentNode.appendChild(M)
                 }
-                sbDlFallback(a, t.url, finishWithFile);
+                sbDlFallback(a, t.url, finishWithFile, function() { Ht(t, a) });
                 f("تعذّر تنزيل " + t.url.slice(0, 70) + ": " + C, "e")
             }
         }), c.dlChain
@@ -7608,7 +7737,17 @@
             // ثابت جنب الكليب يستخدمه وقته. النافذة المنبثقة الحقيقية تضل للمحاولة الفعلية
             // وقت الضغط على «ابنِ الخام».
             function showFail(onUpload, customMsg) {
-                silent ? sbDlFallback(t._st, t.url, onUpload) : sbDlFailModal(t.url, onUpload, function() { sbDlFallback(t._st, t.url, onUpload) }, customMsg)
+                silent ? sbDlFallback(t._st, t.url, onUpload, onRetry) : sbDlFailModal(t.url, onUpload, function() { sbDlFallback(t._st, t.url, onUpload, onRetry) }, customMsg)
+            }
+            // 🔄 نفس التنزيل من جديد؛ إذا زبط بنكمّل متل ما كان رح يكمّل (نفس مسار «ارفع من جهازك»)
+            function onRetry() {
+                Se(t, silent).then(function(res) {
+                    if (!res || !res.file) return;
+                    if (t.onPicked) return void t.onPicked(res.file);
+                    if (silent) return;
+                    var sameRaw = c.rawLastSeqId && c.rawLastText === (i("raw-text") && i("raw-text").value || "");
+                    yt(function() { return Ce(sameRaw ? c.rawLastSeqId : null) })
+                }).catch(function() {})
             }
             try {
                 o = JSON.parse(p("sb.dlmap", "{}")) || {}
@@ -7766,11 +7905,17 @@
             var wantCut = l, Efull = E.map(function(z) { return z.replace(k + ".%(ext)s", ".%(ext)s") });
             l && (E = ["--download-sections", "*" + s + "-" + toSec, "--force-keyframes-at-cuts"].concat(E));
             var plat2 = sbPlatformName(t.url);
+            sbDlSecDur = l ? Math.max(0, toSec - s) : 0;
             var S = It(t.url),
                 C = null,
                 M = [],
                 N = !1;
             S = /instagram\.com|facebook\.com|fb\.watch/i.test(t.url) ? Dt(S) : S;
+            // تيلجرام مربوط بحسابك: أول إشي عن طريق الحساب (أي حجم)
+            if (sbIsTg(t.url) && tgReady()) try {
+                a("جاري التنزيل… تيلجرام (حسابك)");
+                C = await tgDownload(t.url, b, function(pc) { a("جاري التنزيل… تيلجرام (حسابك) — " + pc + "٪"), sbDlBar(t._st, pc) }), l = !1
+            } catch (tgE) { M.push("تيلجرام (حسابك): " + String(tgE.message || tgE).slice(0, 200)), C = null }
             for (var _ = 0; _ < S.length && null == C; _++) {
                 a("جاري التنزيل… " + plat2 + ("بملف الكوكيز" === S[_][0] ? " (بملف الكوكيز)" : ""));
                 try {
@@ -7794,6 +7939,7 @@
             if (null == C && l && /ffmpeg|download-sections|section/i.test(M.join(" "))) {
                 a("أنزّل الفيديو كامل (القص المسبق ما زبط)…");
                 try {
+                    sbDlSecDur = 0;
                     C = await jt(v, S[0][1].concat(Efull, [Ot(t.url)]), function(pc) {
                         a("جاري التنزيل… " + plat2 + " — " + pc + "٪"), sbDlBar(t._st, pc)
                     }), l = !1
@@ -7860,7 +8006,16 @@
                     sbDlBar(t._st, 0, !0);
                     showFail(onManualPick);
                 }
-                throw new Error(String(outerErr && (outerErr.message || outerErr)).slice(0, 220))
+                // السبب الحقيقي (رسالة yt-dlp) — كان بيضيع وبيطلع بس «ما قدرت أنزّل»
+                var why = String(outerErr && (outerErr.message || outerErr)).replace(/\s+/g, " ").slice(0, 400);
+                try {
+                    if (t._st && t._st.parentNode) {
+                        var de = t._st.parentNode.querySelector(".dlerr") || document.createElement("div");
+                        de.className = "dlerr", de.style.cssText = "flex-basis:100%;font-size:11px;color:#ff8a80;direction:ltr;text-align:left;word-break:break-all;user-select:text", de.textContent = why, de.parentNode || t._st.parentNode.appendChild(de)
+                    }
+                    f("تعذّر تنزيل " + String(t.url).slice(0, 70) + ": " + why, "w")
+                } catch (x) {}
+                throw new Error(why.slice(0, 220))
             }
         })
     }
@@ -8767,6 +8922,127 @@
         } finally { try { e.rmSync(dir, { recursive: !0, force: !0 }) } catch (x) {} }
     }
     // تقسيم جملة السبتايتل لقطع مقروءة: ما منقص بعد حرف جر/نفي/عطف، ولا قبل «بهم/لهم/عليه…»، ولا بين موصوف وصفة
+    // ===== «تعلّم من تعديلي»: دروس من تعديلات المونتير على كابشنات الاقتباس — بتنحفظ عالجهاز وبتنطبّق دايماً =====
+    var SB_LEARN_F = r.join(n.homedir(), ".subtitlebuilder", "learn.json");
+    function sbLearnNrm(w) { return String(w || "").replace(/[ً-ْٰـ]/g, "").replace(/[أإآ]/g, "ا").replace(/[^؀-ۿA-Za-z0-9]/g, "") }
+    function sbLearnLoad() {
+        var L = {};
+        try { L = JSON.parse(e.readFileSync(SB_LEARN_F, "utf8")) || {} } catch (x) {}
+        ["join", "cut", "noEnd", "endOk", "snaps", "pairs"].forEach(function(k) { L[k] && "object" == typeof L[k] || (L[k] = {}) });
+        Array.isArray(L.lead) || (L.lead = []);
+        return L
+    }
+    var sbLearn = sbLearnLoad();
+    function sbLearnSave() { try { e.mkdirSync(r.dirname(SB_LEARN_F), { recursive: !0 }), e.writeFileSync(SB_LEARN_F, JSON.stringify(sbLearn), "utf8") } catch (x) {} }
+    function sbLearnCount() { return Object.keys(sbLearn.join).length + Object.keys(sbLearn.cut).length + Object.keys(sbLearn.pairs || {}).length + (sbLearn.lead.length >= 4 ? 1 : 0) }
+    // تقديم/تأخير ثابت بيعمله المونتير لكل كابشن (الوسيط، بس إذا تكرّر كفاية)
+    function sbLearnLead() {
+        var a = sbLearn.lead.slice().sort(function(x, y) { return x - y });
+        if (a.length < 4) return 0;
+        var md = a[a.length >> 1];
+        return Math.abs(md) >= .03 && Math.abs(md) <= .6 ? md : 0
+    }
+    // بيقارن الكابشنات زي ما الإضافة عملتها (snap) مع الموجودة هلقيت بالسيكونس (cur)
+    function sbLearnDiff(snap, cur, srcWords) {
+        var toks = function(items) {
+            var o = [];
+            items.forEach(function(it, ii) {
+                var ws = String(it.t || "").split(/\s+/).map(sbLearnNrm).filter(Boolean);
+                ws.forEach(function(w, k) { o.push({ w: w, end: k === ws.length - 1, first: 0 === k, it: ii }) })
+            });
+            return o
+        };
+        var O = toks(snap), C = toks(cur), N = O.length, M = C.length;
+        // LCS عالكلمات (لو عدّل نص، الكلمات اللي ما تطابقت ما بنتعلّم منها)
+        var dp = [];
+        for (var i = 0; i <= N; i++) { dp.push(new Int32Array(M + 1)) }
+        for (i = N - 1; i >= 0; i--) for (var j = M - 1; j >= 0; j--) dp[i][j] = O[i].w === C[j].w ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        var mo = new Int32Array(N).fill(-1);
+        for (i = 0, j = 0; i < N && j < M;) O[i].w === C[j].w ? (mo[i] = j, i++, j++) : dp[i + 1][j] >= dp[i][j + 1] ? i++ : j++;
+        var res = { join: [], cut: [], lead: [], moved: [], pairs: [], textEdits: M - dp[0][0] + (N - dp[0][0]) };
+        for (i = 0; i + 1 < N; i++) {
+            if (mo[i] < 0 || mo[i + 1] !== mo[i] + 1) continue;
+            var bo = O[i].end, bc = C[mo[i]].end, pr = O[i].w + " " + O[i + 1].w;
+            bo && !bc && res.join.push(pr), !bo && bc && res.cut.push(pr)
+        }
+        // التوقيت: كابشن بيبلّش بنفس الكلمة بالحالتين
+        for (i = 0; i < N; i++) {
+            if (!O[i].first || mo[i] < 0 || !C[mo[i]].first) continue;
+            var d = cur[C[mo[i]].it].s - snap[O[i].it].s;
+            Math.abs(d) < 1.5 && res.lead.push(Math.round(d * 1e3) / 1e3);
+            // صلّحت بداية كابشن: الكلمة العربية الأولى بتقابل كلمة الكلام اللي بتبلّش هون (منتعلّمها للربط المحلي)
+            if (Math.abs(d) >= .12) {
+                // أول كلمة «مليانة» بالكلام بعد البداية الجديدة (مش I/the/and…)
+                var ns = cur[C[mo[i]].it].s, sw = null, STOPW = /^(i|you|he|she|it|we|they|me|him|her|us|them|my|your|his|its|our|their|a|an|the|and|or|but|so|to|of|in|on|at|for|with|by|from|is|are|was|were|be|been|am|do|does|did|have|has|had|that|this|these|those|there|here|not|no|yes|well|oh|uh|um|very|just|will|would|can|could|el|la|los|las|de|del|y|que|en|un|una|le|les|des|et|der|die|das|und)$/;
+                (srcWords || []).some(function(x) { var w0 = String(x[0]).toLowerCase().replace(/[^a-z0-9\u00c0-\u024f\u0400-\u04ff]/g, ""); return x[1] >= ns - .15 && x[1] <= ns + .7 && w0.length > 1 && !STOPW.test(w0) && (sw = x, !0) });
+                res.moved.push(O[i].w);
+                sw && (sw = String(sw[0]).toLowerCase().replace(/[^a-z0-9\u00c0-\u024f\u0400-\u04ff]/g, "")) && res.pairs.push(O[i].w + "\t" + sw)
+            }
+        }
+        return res
+    }
+    function sbLearnApply(res) {
+        res.join.forEach(function(pr) { sbLearn.join[pr] = (sbLearn.join[pr] || 0) + 1, delete sbLearn.cut[pr]; var w = pr.split(" ")[0]; sbLearn.noEnd[w] = (sbLearn.noEnd[w] || 0) + 1 });
+        res.cut.forEach(function(pr) { sbLearn.cut[pr] = (sbLearn.cut[pr] || 0) + 1, delete sbLearn.join[pr]; var w = pr.split(" ")[0]; sbLearn.endOk[w] = (sbLearn.endOk[w] || 0) + 1 });
+        // التوقيت بنتعلّمه بس لو المونتير حرّك كابشنات فعلاً (مش كلها صفر)
+        var moved = res.lead.filter(function(d) { return Math.abs(d) >= .02 });
+        res.pairs.forEach(function(k) { sbLearn.pairs[k] = (sbLearn.pairs[k] || 0) + 1 });
+        moved.length >= Math.max(2, res.lead.length / 3) && (sbLearn.lead = sbLearn.lead.concat(res.lead).slice(-60))
+    }
+    function sbLearnSnap(seqId, items, names, srcWords) {
+        if (!seqId) return;
+        sbLearn.snaps[seqId] = { t: Date.now(), names: names || [], items: items, src: srcWords || (sbLearn.snaps[seqId] || {}).src || null };
+        var ks = Object.keys(sbLearn.snaps).sort(function(a, b) { return sbLearn.snaps[b].t - sbLearn.snaps[a].t });
+        ks.slice(30).forEach(function(k) { delete sbLearn.snaps[k] });
+        sbLearnSave()
+    }
+    async function sbLearnFromEdits() {
+        var bt = i("q-learn"), st = i("q-learn-st");
+        try {
+            bt && (bt.disabled = !0);
+            var sq = await m("sb_activeSeq");
+            if (!sq || !sq.ok || !sq.id) throw new Error("افتح السيكونس اللي عدّلت فيه أول");
+            var snap = sbLearn.snaps[sq.id];
+            if (!snap) throw new Error("هالسيكونس ما انبنى فيه اقتباس من الإضافة بعد هالتحديث، فما عندي نسخة أصلية أقارن فيها. ابنِ اقتباس، عدّل، وبعدين اكبس.");
+            var rd = await m("sb_readSubs", snap.names || []);
+            if (!rd || !rd.ok) throw new Error(rd && rd.error || "ما قدرت أقرأ الكابشنات");
+            if (!rd.items.length) throw new Error("ما لقيت كابشنات بالسيكونس");
+            var res = sbLearnDiff(snap.items, rd.items, snap.src);
+            sbLearnApply(res);
+            sbLearnSnap(sq.id, rd.items, snap.names); // النسخة الجديدة صارت الأصل — الكبسة التانية ما بتعدّ نفس التعديل مرتين
+            var ld = sbLearnLead(), parts = [];
+            res.join.length && parts.push(res.join.length + " مكان ما لازم ينقص (" + res.join.slice(0, 3).map(function(x) { return "«" + x + "»" }).join("، ") + ")");
+            res.cut.length && parts.push(res.cut.length + " مكان قص جديد (" + res.cut.slice(0, 3).map(function(x) { return "«" + x.replace(" ", " | ") + "»" }).join("، ") + ")");
+            res.moved.length && parts.push("صلّحت توقيت " + res.moved.length + " كابشن" + (res.pairs.length ? " — حفظت " + res.pairs.length + " ربط كلمة بكلام الضيف (" + res.pairs.slice(0, 3).map(function(x) { return "«" + x.replace("\t", "» = ") }).join("، ") + ")" : snap.src ? "" : " (هالسيكونس انبنى قبل ما أحفظ كلام الضيف، فمن الاقتباس الجاي بتعلّم منها كمان)"));
+            ld && parts.push("الكابشن " + (ld < 0 ? "بيتقدّم " : "بيتأخّر ") + Math.abs(ld).toFixed(2) + " ث");
+            parts.length ? f("🧠 تعلّمت من تعديلك: " + parts.join(" · ") + ". من الاقتباس الجاي بطبّقهم لحالي.", "ok") : f("🧠 ما لقيت تعديلات جديدة على القص أو التوقيت بهالسيكونس.", "w");
+            res.textEdits && f("ملاحظة: في " + res.textEdits + " كلمة متغيّرة بالنص — هاي ما بتعلّمها، لأنه النص لازم يضل من السكربت.", "w")
+        } catch (x) {
+            f("🧠 " + (x.message || x), "w")
+        } finally {
+            bt && (bt.disabled = !1), st && (st.textContent = sbLearnCount() ? "محفوظ: " + sbLearnCount() + " درس" : "")
+        }
+    }
+    function sbLearnUI() {
+        var qb = i("q-build");
+        if (!qb || i("q-learn")) return;
+        var bt = document.createElement("button");
+        bt.id = "q-learn", bt.type = "button", bt.className = "pill";
+        bt.textContent = "🧠 تعلّم من تعديلي";
+        bt.title = "عدّل الكابشنات ببريمير متل ما بدك (دمج، قص، تقديم)، وبعدين اكبس هون وهو السيكونس مفتوح: الإضافة بتقارن مع اللي عملته وبتحفظ ذوقك للمرات الجاية";
+        bt.onclick = sbLearnFromEdits;
+        var st = document.createElement("span");
+        st.id = "q-learn-st", st.className = "muted", st.style.cssText = "font-size:11px;cursor:pointer";
+        st.title = "كبسة = امسح كل اللي تعلّمته";
+        st.textContent = sbLearnCount() ? "محفوظ: " + sbLearnCount() + " درس" : "";
+        st.onclick = function() {
+            if (!sbLearnCount() || !confirm("أمسح كل اللي تعلّمته الإضافة من تعديلاتك؟")) return;
+            sbLearn.join = {}, sbLearn.cut = {}, sbLearn.noEnd = {}, sbLearn.endOk = {}, sbLearn.lead = [], sbLearn.pairs = {}, sbLearnSave(), st.textContent = "", f("انمسح التعلّم.", "ok")
+        };
+        qb.parentNode.insertBefore(st, qb.nextSibling), qb.parentNode.insertBefore(bt, qb.nextSibling)
+    }
+    setTimeout(sbLearnUI, 0);
+
     function sbChunkAtoms(atoms, opt) {
         opt = opt || {};
         var MAXC = opt.maxChars || 34, MAXW = opt.maxWords || 7, TGT = opt.target || 24;
@@ -8783,6 +9059,18 @@
         var cut = function (k) { // قص بين atoms[k-1] و atoms[k]
             var a = info[k - 1], b = info[k], s = 0;
             a.p && (s -= 8);
+            // «وسيكون»، «وأعتقد»، «فسنرى»، «ولكن»: كلمة بتفتح جملة جديدة — ما بتسكّر كابشن، مكانها أول الكابشن الجاي
+            var CL_OPEN = /^[وف](س?[يتنا]\S{2,}|لكن|لان|لانه|اذا|عندما|حين|بينما|كان|كانت|قد|لقد|هو|هي|هم)$/;
+            !a.p && CL_OPEN.test(a.l) && (s += 45);
+            !a.p && CL_OPEN.test(b.f) && (s -= 10);
+            // «المثير | للاهتمام»، «الخاضعة | للعقوبات»: «لل…» بعد كلمة معرّفة بتكمّل معناها
+            !a.p && /^ال/.test(a.l) && /^لل/.test(b.f) && (s += 24);
+            // اللي تعلّمته من تعديلاتك (🧠)
+            var lpr = a.l + " " + b.f, lj = sbLearn.join[lpr] || 0, lc = sbLearn.cut[lpr] || 0, lne = sbLearn.noEnd[a.l] || 0, leo = sbLearn.endOk[a.l] || 0;
+            lj > lc && (s += 40 + 10 * Math.min(3, lj - lc));
+            lc > lj && (s -= 20 + 6 * Math.min(3, lc - lj));
+            lne > leo && (s += Math.min(30, 10 * (lne - leo)));
+            leo > lne && (s -= Math.min(12, 4 * (leo - lne)));
             NO_END.test(a.l) && (s += 30);
             NO_START.test(b.f) && (s += 25);
             !a.p && START_OK.test(b.f) && (s -= 6);
@@ -8807,8 +9095,9 @@
             for (var j = i - 1; j >= 0; j--) {
                 var w = 0, c = -1;
                 for (var k = j; k < i; k++) w += info[k].w, c += info[k].c + 1;
-                if ((c > MAXC || w > MAXW) && i - j > 1) break;
-                var cost = Math.abs(c - TGT) * 0.25 + (w === 1 ? 14 : w === 2 ? 4 : 0) + (c < 10 ? 6 : 0) + (j > 0 ? cut(j) : 0) + 2;
+                // حرف أو حرفين زيادة عن الحد مسموح بكلفة (أحسن من قصّة بتكسر المعنى زي «المثير | للاهتمام»)
+                if ((c > MAXC + 2 || w > MAXW) && i - j > 1) break;
+                var cost = Math.abs(c - TGT) * 0.25 + (w === 1 ? 14 : w === 2 ? 4 : 0) + (c < 10 ? 6 : 0) + (c > MAXC ? (c - MAXC) * 9 : 0) + (j > 0 ? cut(j) : 0) + 2;
                 dp[j] + cost < dp[i] && (dp[i] = dp[j] + cost, from[i] = j);
             }
         }
@@ -9666,6 +9955,9 @@
                     }
                 },
                 capItems = cues.slice().sort(function(a2, b2) { return a2.start - b2.start }).map(capItem);
+            // 🧠 تقديم/تأخير تعلّمته من تعديلاتك
+            var lLead = sbLearnLead();
+            lLead && capItems.forEach(function(ci2, k2) { var ns = Math.max(k2 ? capItems[k2 - 1].start + .1 : 0, ci2.start + lLead); ns < ci2.end - .2 && (ci2.start = ns) });
             // ملاصقة: كل سبتايتل بيخلص بالظبط وين بيبلّش اللي بعده — بدون أي فراغ
             for (var gq = 0; gq + 1 < capItems.length; gq++) {
                 var gp = capItems[gq + 1].start - capItems[gq].end;
@@ -9679,6 +9971,8 @@
                 cOk = cr && cr.ok && cr.results ? cr.results.filter(function(t) { return t.ok }).length : 0,
                 nY = capItems.filter(function(t) { return "Sub-Int" === t.name }).length;
             if (cr && cr.ok) try { await m("sb_labelClips", cr.track, capItems.map(function(t) { return { start: t.start, label: t.label } })) } catch (t) {}
+            // 🧠 نسخة من الكابشنات زي ما عملناها — عشان «تعلّم من تعديلي» يقارن معها
+            if (cr && cr.ok) try { var lsq = await m("sb_activeSeq"); lsq && lsq.ok && sbLearnSnap(lsq.id, capItems.map(function(t) { return { s: t.start, e: t.end, t: t.lines[0] } }), [capW.name, capY.name], "undefined" != typeof srcW && srcW && srcW.map ? srcW.map(function(x) { return [x.t, Math.round(x.s * 1e3) / 1e3] }) : null) } catch (t) {}
             f("نزّلت " + cOk + " من " + capItems.length + " سبتايتل بموقرت «" + capW.name + "» على V" + (cr && cr.track || capTrk) + (nY ? " — " + (capItems.length - nY) + " أبيض (" + (mainSpk || q.guestName || "الضيف") + ") و" + nY + " أصفر (" + Object.keys(spkCount).filter(function(k) { return k !== mainSpk }).map(function(k) { return k || "بدون اسم" }).join("، ") + ")" : " (أبيض)") + "." + (cr && cr.error ? " خطأ: " + cr.error : ""), cOk === capItems.length ? "ok" : cOk ? "w" : "e");
             return bst.textContent = "تم ✓ (فيديو + " + cOk + " سبتايتل)", void await setIO()
         }
