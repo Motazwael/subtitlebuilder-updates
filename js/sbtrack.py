@@ -742,6 +742,28 @@ class PlaneTracker(object):
     def quad(self):
         return cv2.perspectiveTransform(self.quad0, self.H)
 
+    sim = False
+    def fit(self, A, B, thr):
+        # sim: حركة «جامدة» (إزاحة + دوران + تكبير موحّد) — أثبت بكتير من المنظور على شي صغير أو بيتحرك
+        if not self.sim:
+            return cv2.findHomography(A, B, cv2.RANSAC, thr)
+        M, inl = cv2.estimateAffinePartial2D(A, B, method=cv2.RANSAC, ransacReprojThreshold=thr, maxIters=2000, confidence=0.999)
+        if M is None: return None, None
+        # تحسين أخير على النقاط الصحيحة بس (Least squares بدون RANSAC)
+        try:
+            k = inl.reshape(-1) == 1
+            if k.sum() >= 6:
+                # أقل مربعات للتشابه على النقاط الصحيحة (Umeyama)
+                P, Q = A[k].astype(np.float64), B[k].astype(np.float64)
+                mp, mq = P.mean(0), Q.mean(0); Pc, Qc = P - mp, Q - mq
+                a_ = (Pc * Qc).sum(); b_ = (Pc[:, 0] * Qc[:, 1] - Pc[:, 1] * Qc[:, 0]).sum(); n_ = (Pc ** 2).sum()
+                if n_ > 1e-9:
+                    ca, sa = a_ / n_, b_ / n_
+                    M = np.array([[ca, -sa, 0], [sa, ca, 0]], np.float64)
+                    M[:, 2] = mq - M[:, :2] @ mp
+        except Exception: pass
+        return np.vstack([M, [0, 0, 1]]).astype(np.float64), inl
+
     def step(self, g0, g1, m0=None, m1=None):
         # m0/m1: قناع الشي بالفريمين (من SAM 2) — النقاط بتنأخد من جوّا الشي بس
         if m0 is not None:
@@ -754,7 +776,9 @@ class PlaneTracker(object):
             self.cur_pts = self._feats(g0, self.quad(), 500, mk)
         st = "lost"
         if self.cur_pts is not None and len(self.cur_pts) >= 8:
-            p1, s1, _ = cv2.calcOpticalFlowPyrLK(g0, g1, self.cur_pts, None, **self.lk)
+            V = getattr(self, "V", np.eye(3)); guess = cv2.perspectiveTransform(self.cur_pts, V).astype(np.float32)
+            lkp = dict(self.lk); lkp["flags"] = cv2.OPTFLOW_USE_INITIAL_FLOW
+            p1, s1, _ = cv2.calcOpticalFlowPyrLK(g0, g1, self.cur_pts, guess.copy(), **lkp)
             pb, s2, _ = cv2.calcOpticalFlowPyrLK(g1, g0, p1, None, **self.lk)
             fb = np.linalg.norm((pb - self.cur_pts).reshape(-1, 2), axis=1)
             ok = (s1.reshape(-1) == 1) & (s2.reshape(-1) == 1) & (fb < 1.0)
@@ -764,8 +788,9 @@ class PlaneTracker(object):
                 ok &= m1[q[:, 1], q[:, 0]] > 0
             A = self.cur_pts.reshape(-1, 2)[ok]; B = p1.reshape(-1, 2)[ok]
             if len(A) >= 8:
-                Hs, inl = cv2.findHomography(A, B, cv2.RANSAC, 2.0)
+                Hs, inl = self.fit(A, B, 2.0)
                 if Hs is not None and inl is not None and int(inl.sum()) >= 8:
+                    self.V = Hs
                     self.H = Hs @ self.H
                     self.cur_pts = B[inl.reshape(-1) == 1].reshape(-1, 1, 2).astype(np.float32)
                     st = "ok"
@@ -786,17 +811,92 @@ class PlaneTracker(object):
                     ok &= inb & (m1[qi[:, 1], qi[:, 0]] > 0)
                 A = self.ref_pts.reshape(-1, 2)[ok]; B = q1.reshape(-1, 2)[ok]
                 if len(A) >= 12:
-                    Hr, inl = cv2.findHomography(A, B, cv2.RANSAC, 1.5)
+                    Hr, inl = self.fit(A, B, 1.5)
                     if Hr is not None and inl is not None and int(inl.sum()) >= 12:
                         # التصحيح لازم يكون صغير (غير هيك المطابقة غلط)
                         c = cv2.perspectiveTransform(self.quad0, Hr) - self.quad0
-                        if float(np.abs(c).max()) < 0.05 * max(self.w, self.h):
+                        if float(np.abs(c).max()) < 0.12 * max(self.w, self.h):
                             self.H = self.H @ Hr
                             if st == "lost": st = "reacq"
             except Exception:
                 pass
         self.H = self.H / self.H[2, 2]
         return st
+
+# ================================================================ تتبع «جامد» (متل Motion Tracker): مكان + حجم + دوران لكل فريم، بدون تنعيم
+def cmd_rigid(cfg_path):
+    cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
+    cap = open_video(cfg["video"]); info = video_info(cap); fps = info["fps"]
+    last = info["frames"] - 1 if info["frames"] else 10 ** 9
+    f0 = max(0, int(math.floor(float(cfg["t0"]) * fps))); f1 = min(last, int(math.ceil(float(cfg["t1"]) * fps)))
+    fi = min(max(int(round(float(cfg["tInit"]) * fps)), f0), f1)
+    W, H = info["w"], info["h"]
+    k = min(1.0, float(cfg.get("analysis", 1280)) / max(W, H))
+    def gray(fr):
+        g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
+        return cv2.resize(g, (int(round(W * k)), int(round(H * k))), interpolation=cv2.INTER_AREA) if k < 1 else g
+    bx, by, bw, bh = cfg["box"]
+    box_px = (bx * W * k, by * H * k, bw * W * k, bh * H * k)
+    seek(cap, fi); ok, fr = cap.read()
+    if not ok: raise RuntimeError("تعذّر قراءة فريم البداية")
+    gI = gray(fr)
+    def mk():
+        t = PlaneTracker(gI, box_px, load_mask(cfg, W, H, k)); t.sim = True; return t
+    tr = mk()
+    if tr.ref_pts is None or len(tr.ref_pts) < 10: raise RuntimeError("المربع ما فيه تفاصيل كفاية للتتبع — كبّره شوي أو ارسمه على جزء فيه حواف وتفاصيل")
+    res = {fi: (np.eye(3), "init")}
+    total = max(1, f1 - f0); done = [0]
+    def tick():
+        done[0] += 1
+        if done[0] % 5 == 0: progress(min(0.99, done[0] / float(total)))
+    # حارس الشكل: منرجّع الفريم لمكان الشي بالبداية ومنقارنه بالصورة الأصلية — إذا الشي اختفى/انفجر/تغطّى
+    # والمحرك صار يلحق شي تاني (دخان، خلفية) بيطلع التشابه واطي ← «lost» (بنثبّت آخر حركة صح بدل ما نلحق الغلط)
+    x0, y0, w0, h0 = [float(v) for v in box_px]
+    pad = 0.15
+    rx0, ry0 = max(0, int(x0 - pad * w0)), max(0, int(y0 - pad * h0))
+    rx1, ry1 = min(gI.shape[1], int(x0 + w0 * (1 + pad))), min(gI.shape[0], int(y0 + h0 * (1 + pad)))
+    def patch(g, M):
+        T = np.array([[1, 0, -rx0], [0, 1, -ry0], [0, 0, 1]], np.float64) @ np.linalg.inv(M)
+        return cv2.GaussianBlur(cv2.warpAffine(g, T[:2], (rx1 - rx0, ry1 - ry0), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), (5, 5), 0).astype(np.float32)
+    ref = cv2.GaussianBlur(gI[ry0:ry1, rx0:rx1], (5, 5), 0).astype(np.float32)
+    def ncc(g, M):
+        try:
+            a = patch(g, M) - 0; b = ref
+            a = a - a.mean(); b2 = b - b.mean(); d = math.sqrt(float((a * a).sum()) * float((b2 * b2).sum()))
+            return float((a * b2).sum()) / d if d > 1e-6 else 0.0
+        except Exception: return 1.0
+    sims = {}
+    def judge(i, g, M, st):
+        c = ncc(g, M); sims[i] = c
+        return "lost" if (st != "lost" and c < float(cfg.get("minSim", 0.45))) else st
+    gp = gI
+    for idx in range(fi + 1, f1 + 1):
+        ok, fr = cap.read()
+        if not ok: break
+        g = gray(fr); st = tr.step(gp, g); res[idx] = (tr.H.copy(), judge(idx, g, tr.H, st)); gp = g; tick()
+    tr = mk(); gp = gI; b = fi - 1
+    while b >= f0:
+        a = max(f0, b - 59); seek(cap, a); chunk = []
+        for idx in range(a, b + 1):
+            ok, fr = cap.read()
+            if not ok: break
+            chunk.append(gray(fr))
+        for j in range(len(chunk) - 1, -1, -1):
+            st = tr.step(gp, chunk[j]); res[a + j] = (tr.H.copy(), judge(a + j, chunk[j], tr.H, st)); gp = chunk[j]; tick()
+        b = a - 1
+    cx, cy = box_px[0] + box_px[2] / 2.0, box_px[1] + box_px[3] / 2.0
+    frames = []
+    for i in sorted(res):
+        M, st = res[i]
+        p = M @ [cx, cy, 1.0]
+        sc = math.hypot(M[0, 0], M[1, 0]); rot = math.degrees(math.atan2(M[1, 0], M[0, 0]))
+        if not (0.2 < sc < 5): st = "lost"
+        F = np.diag([1.0 / k, 1.0 / k, 1.0]) @ M @ np.diag([k, k, 1.0])
+        frames.append({"t": i / fps, "x": round(float(p[0] / p[2]) / k, 3), "y": round(float(p[1] / p[2]) / k, 3), "s": round(sc, 6), "r": round(rot, 5), "st": st, "sim": round(sims.get(i, 1.0), 3),
+                       "M": [round(float(v), 8) for v in F[:2].reshape(-1)]})
+    progress(1.0)
+    json.dump({"ok": True, "fps": fps, "w": W, "h": H, "rigid": True, "frames": frames}, open(cfg["out"], "w", encoding="utf-8"))
+    out({"ok": True, "out": cfg["out"], "count": len(frames), "lost": sum(1 for f in frames if f["st"] == "lost")})
 
 # ================================================================ SAM 2 (Meta, Apache-2.0): قناع الشي بكل فريم
 SAM2_URL = "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt"
@@ -1413,7 +1513,7 @@ class FollowTracker(PlaneTracker):
                     Tr, inl = self._sim(A, B, 1.5)
                     if Tr is not None and int(inl.sum()) >= 10:
                         c = cv2.perspectiveTransform(self.quad0, Tr) - self.quad0
-                        if float(np.abs(c).max()) < 0.05 * max(self.w, self.h):
+                        if float(np.abs(c).max()) < 0.12 * max(self.w, self.h):
                             self.H = self.H @ Tr
                             if st == "lost": st = "reacq"
             except Exception:
@@ -1595,6 +1695,7 @@ if __name__ == "__main__":
         elif c == "track": cmd_track(sys.argv[2])
         elif c == "point": cmd_point(sys.argv[2])
         elif c == "plane": cmd_plane(sys.argv[2])
+        elif c == "rigid": cmd_rigid(sys.argv[2])
         elif c == "follow": cmd_follow(sys.argv[2])
         elif c == "register": cmd_register(sys.argv[2], sys.argv[3])
         elif c == "samget": cmd_samget()

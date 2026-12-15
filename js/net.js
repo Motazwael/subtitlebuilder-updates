@@ -46,7 +46,7 @@
         return JSON.stringify(v).replace(/[\u007f-\uffff]/g, function (c) { return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4); });
     }
     // كيفريمات كل فريم على كليب طويل بتاخد أكتر من ٢٠ ثانية — المهلة القصيرة كانت تقول «فشل» وبريمير لسا شغّال، فالضغطة التانية بتطبّق مرتين
-    var JSX_LONG = { sbn_apply: 1, sbn_cornerPin: 1, sbn_blur: 1 };
+    var JSX_LONG = { sbn_apply: 1, sbn_cornerPin: 1, sbn_blur: 1, sbn_rigid: 1 };
     function jsx(fn, arg, ms) {
         ms = ms || (JSX_LONG[fn] ? 600000 : 0);
         return new Promise(function (res) {
@@ -1147,7 +1147,7 @@
         if (PT.foot && (e.nodeId && e.nodeId === PT.foot.nodeId || e.track === PT.foot.track && Math.abs(e.startAbs - PT.foot.startAbs) < 0.001)) return ptMsg("هاد كليب الفيديو نفسه — حدد العنصر اللي فوقه (الكلمة/الأيقونة) واضغط «②».", "e");
         if (!e.hasMotion || !e.pos) return ptMsg("العنصر ما عليه Motion (Position) — ما بقدر أحركه.", "e");
         PT.elem = e;
-        try { var kO = "sb.pt.orig." + (e.nodeId || e.startAbs); (!e.keyed || !localStorage.getItem(kO)) && localStorage.setItem(kO, JSON.stringify({ pos: e.pos, scale: e.scale })); } catch (x) {}
+        try { var kO = "sb.pt.orig." + (e.nodeId || e.startAbs); (!e.keyed || !localStorage.getItem(kO)) && localStorage.setItem(kO, JSON.stringify({ pos: e.pos, scale: e.scale, rot: e.rot || 0 })); } catch (x) {}
         $("pt-elemn").textContent = e.name + (e.keyed ? " (كيفريمات Position القديمة رح تتبدّل)" : "");
         $("pt-reset").disabled = false;
         ptMsg("✓ العنصر: " + e.name + " — اضغط «🎯 تتبّع وطبّق».", "ok");
@@ -1166,7 +1166,7 @@
         var f = PT.foot, t0 = f.inPoint + (rg[0] - f.start), t1 = f.inPoint + (rg[1] - f.start);
         t0 = Math.min(t0, PT.t); t1 = Math.max(t1, PT.t);
         var out = path.join(tmpDir(), "pt_" + Date.now() + ".json"), cfgF = path.join(tmpDir(), "pt_cfg.json");
-        var plane = !!($("pt-3d") && $("pt-3d").checked);
+        var plane = !!($("pt-3d") && $("pt-3d").checked); PT.stab = false;
         // «يمشي مع شي»: المحرك الأقوى (SAM 2 بيعرف شكل الشي بكل فريم + نقاط جوّاه بس) — بيطلع المكان والحجم (الزوم)،
         // وبيتجاهل اللي بيعدّي من قدّامه. إذا فشل لأي سبب منرجع للمحرك القديم (مكان بس).
         fs.writeFileSync(cfgF, JSON.stringify({ video: f.path, t0: t0, t1: t1, tInit: PT.t, box: PT.box, mask: PT.mask || null, analysis: plane ? 1280 : 960, sam2: true, out: out }), "utf8");
@@ -1177,7 +1177,10 @@
             var prog = function (p) { $("pt-fill") && ($("pt-fill").style.width = Math.round(p * 100) + "%"); }, j;
             if (plane) j = await py(["plane", cfgF], prog);
             else {
-                try { j = await py(["follow", cfgF], prog); }
+                // المحرك الأساسي: تتبع «جامد» (مكان + حجم + دوران لكل فريم، بدون تنعيم). إذا ما زبط ← SAM 2 ← العادي
+                try { var cr = JSON.parse(fs.readFileSync(cfgF, "utf8")); cr.analysis = 1280; fs.writeFileSync(cfgF, JSON.stringify(cr), "utf8"); j = await py(["rigid", cfgF], prog); }
+                catch (eR) { if (PT.cancelled) throw eR; j = null; ptMsg("جارِ التتبع بمحرك تاني…"); }
+                if (!j) try { j = await py(["follow", cfgF], prog); }
                 catch (eF) {
                     if (PT.cancelled) throw eF;
                     var cf = JSON.parse(fs.readFileSync(cfgF, "utf8")); cf.analysis = 1920; fs.writeFileSync(cfgF, JSON.stringify(cf), "utf8");
@@ -1187,7 +1190,7 @@
             }
             PT.data = JSON.parse(fs.readFileSync(out, "utf8"));
             ptDraw();
-            await ptApply("تتبّعت " + j.count + " فريم بـ " + Math.round((Date.now() - tm) / 1000) + " ث" + (j.lost ? " (" + j.lost + " فريم ضاع فيهم الشي — قدّرتهم من اللي حواليهم)" : ""));
+            await ptApply("تتبّعت " + j.count + " فريم بـ " + Math.round((Date.now() - tm) / 1000) + " ث" + (j.lost ? " (" + j.lost + " فريم الشي فيهم ضاع أو تغيّر شكله — قدّرتهم من اللي حواليهم)" : ""));
         } catch (e) { ptMsg("فشل التتبع: " + (e.message || e), "e"); }
         finally { $("pt-bar") && ($("pt-bar").hidden = true, $("pt-go").disabled = false, $("pt-cancel").hidden = true); }
     }
@@ -1213,6 +1216,7 @@
         if (!d || !rg) return;
         await ptPlaceElem();
         if (d.frames[0] && d.frames[0].H) return ptApplyPlane(head);
+        if (d.rigid) return ptApplyRigid(head);
         var fr = d.frames, ts = fr.map(function (x) { return x.t; }), xs = [], ys = [], ls = [];
         var zoom = !!d.follow && !($("pt-noscale") && $("pt-noscale").checked);
         // الفريمات الضايعة: خط مستقيم بين آخر مكان صح وأول مكان صح بعده
@@ -1284,7 +1288,130 @@
         $("pt-redo").disabled = false;
         var zs = zoom ? keys.map(function (q) { return q[3] / es0; }) : null;
         var zTxt = zs ? " — الحجم بيتغيّر مع الزوم بين " + Math.round(Math.min.apply(null, zs) * 100) + "٪ و" + Math.round(Math.max.apply(null, zs) * 100) + "٪" : "";
-        ptMsg("✓ " + (head ? head + " — " : "") + "العنصر صار يمشي مع الشي (" + r.keys + " كيفريم)" + zTxt + ". شغّل وشوف؛ إذا في رجفة كبّر «النعومة» واضغط «↻ طبّق النعومة».", "ok");
+        ptMsg("✓ " + (head ? head + " — " : "") + "العنصر صار يمشي مع الشي (" + r.keys + " كيفريم)" + zTxt + ". شغّل وشوف؛ إذا في رجفة كبّر «النعومة» واضغط «↻ طبّق من جديد».", "ok");
+    }
+    // ===== تتبع جامد: مكان + حجم + دوران (متل فكرة Motion Tracker) — وتثبيت الفيديو (Stabilize)
+    function ptOpts() {
+        var c = function (id, d) { var el = $(id); return el ? el.checked : d; };
+        return { pos: c("pt-o-pos", true), scale: c("pt-o-scale", true), rot: c("pt-o-rot", true), blur: c("pt-o-blur", false) };
+    }
+    // السلسلة: مكان الشي (بكسل الفيديو)، لوغ الحجم، الدوران — الفريمات الضايعة خط مستقيم، والنعومة اختيارية (الافتراضي بدون)
+    function ptRigidSeries(d) {
+        var fr = d.frames, ts = fr.map(function (x) { return x.t; }), good = fr.map(function (x) { return x.st !== "lost"; });
+        var xs = [], ys = [], ls = [], rs = [], prev = 0;
+        fr.forEach(function (x) { var r = x.r; while (r - prev > 180) r -= 360; while (r - prev < -180) r += 360; prev = r; x._r = r; });
+        fr.forEach(function (x, i) {
+            var g = function (z) { return [z.x, z.y, Math.log(z.s > 0 ? z.s : 1), z._r]; }, v;
+            if (good[i]) v = g(x);
+            else {
+                var a = i - 1, b = i + 1; while (a >= 0 && !good[a]) a--; while (b < fr.length && !good[b]) b++;
+                if (a < 0 && b >= fr.length) v = g(x);
+                else { if (a < 0) a = b; if (b >= fr.length) b = a; var q = b === a ? 0 : (i - a) / (b - a), A = g(fr[a]), B = g(fr[b]); v = A.map(function (u, n) { return u + (B[n] - u) * q; }); }
+            }
+            xs.push(v[0]); ys.push(v[1]); ls.push(v[2]); rs.push(v[3]);
+        });
+        var sig = Number($("pt-sm") ? $("pt-sm").value : 0);
+        return { ts: ts, xs: ptSmooth(xs, sig), ys: ptSmooth(ys, sig), ls: ptSmooth(ls, sig), rs: ptSmooth(rs, sig), lost: good.filter(function (g) { return !g; }).length };
+    }
+    function ptSeqTimes(rg, sf) { var o = []; for (var m = Math.ceil(rg[0] * sf - 1e-6); ; m++) { var t = m / sf; if (t >= rg[1] - 1e-6) break; o.push(t); } return o; }
+    function rot2(v, deg) { var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [c * v[0] - s * v[1], s * v[0] + c * v[1]]; }
+    async function ptFootPos(times) {
+        var f = PT.foot, W = f.seqW, H = f.seqH;
+        var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, times: times });
+        if (!fp || !fp.ok || !fp.pos || fp.pos.length !== times.length) return null;
+        return fp.pos.map(function (v) { return Math.abs(v[0]) > 2 || Math.abs(v[1]) > 2 ? v : [v[0] * W, v[1] * H]; });
+    }
+    async function ptApplyRigid(head) {
+        var d = PT.data, f = PT.foot, e = PT.elem, rg = ptRange(), o = ptOpts();
+        if (!o.pos && !o.scale && !o.rot) return ptMsg("اختار شي واحد عالأقل: المكان، الحجم أو الدوران.", "w");
+        var S = ptRigidSeries(d), L = function (arr, t) { return ptLerp(S.ts, arr, t); };
+        var W = e.seqW || f.seqW, H = e.seqH || f.seqH, k = (Number(f.scale) || 100) / 100, vf = d.fps, sf = f.fps || vf;
+        var mw = f.mediaW || d.w, mh = f.mediaH || d.h;
+        var posPixels = Math.abs(e.pos[0]) > 2 || Math.abs(e.pos[1]) > 2;
+        var E0 = posPixels ? [e.pos[0], e.pos[1]] : [e.pos[0] * W, e.pos[1] * H], es0 = Number(e.scale) || 100, er0 = Number(e.rot) || 0;
+        var tv0 = PT.t, c0 = [L(S.xs, tv0), L(S.ys, tv0)], l0 = L(S.ls, tv0), r0 = L(S.rs, tv0);
+        var sts = ptSeqTimes(rg, sf), tsF = sts.map(function (st) { return f.inPoint + (st - f.start); });
+        var fps = await ptFootPos(tsF.concat([PT.t]));
+        var Pf0 = fps ? fps[fps.length - 1] : (f.pos ? (Math.abs(f.pos[0]) > 2 ? f.pos : [f.pos[0] * W, f.pos[1] * H]) : [W / 2, H / 2]);
+        // نقطة العنصر جوّا صورة الفيديو (بكسل)، وبعدها عن مركز الشي
+        var v0 = [(E0[0] - Pf0[0]) / k + mw / 2 - c0[0], (E0[1] - Pf0[1]) / k + mh / 2 - c0[1]];
+        var keys = [], sMin = 9, sMax = 0, rMax = 0;
+        sts.forEach(function (st, i) {
+            var tv = Math.floor(tsF[i] * vf + 1e-3) / vf;
+            var sr = o.scale ? Math.min(4, Math.max(0.25, Math.exp(L(S.ls, tv) - l0))) : 1, rr = o.rot ? L(S.rs, tv) - r0 : 0;
+            var w = rot2(v0, rr), fd = fps ? [fps[i][0] - Pf0[0], fps[i][1] - Pf0[1]] : [0, 0];
+            var x = E0[0], y = E0[1];
+            if (o.pos) { x = E0[0] + k * (L(S.xs, tv) - c0[0] + sr * w[0] - v0[0]) + fd[0]; y = E0[1] + k * (L(S.ys, tv) - c0[1] + sr * w[1] - v0[1]) + fd[1]; }
+            sMin = Math.min(sMin, sr); sMax = Math.max(sMax, sr); rMax = Math.max(rMax, Math.abs(rr));
+            keys.push([e.inPoint + (st - e.start), x, y, o.scale ? sr : null, o.rot ? rr : null]);
+        });
+        if (!keys.length) return ptMsg("ما في فريمات مشتركة بين العنصر والفيديو.", "e");
+        var spec = { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, posPixels: posPixels };
+        try { await jsx("sbn_cornerPin", { ref: spec.ref, seqId: e.seqId, reset: true }); } catch (xc) {} // لو كان عليه تثبيت 3D قديم
+        var tfKey = "sb.pt.tf." + (e.nodeId || e.startAbs), hadTf = localStorage.getItem(tfKey) === "1";
+        if (o.blur && Math.abs(er0) < 0.01) {
+            // الموشن بلور: الحركة على إفكت Transform (فيه Shutter Angle)، وMotion بيضل ثابت على مكان البداية
+            var Ls = e.mediaW > 0 && e.mediaH > 0 ? [e.mediaW, e.mediaH] : [W, H], A = e.anchor || [0.5, 0.5];
+            if (Math.abs(A[0]) > 2 || Math.abs(A[1]) > 2) A = [A[0] / Ls[0], A[1] / Ls[1]];
+            spec.target = "transform"; spec.shutter = 180; spec.base = { pos: e.pos, scale: es0, rot: er0 };
+            spec.keys = keys.map(function (q) {
+                var s1 = q[3] == null ? 1 : q[3], r1 = q[4] == null ? 0 : q[4], g = rot2([(0.5 - A[0]) * Ls[0], (0.5 - A[1]) * Ls[1]], r1);
+                return [q[0], A[0] + ((q[1] - E0[0]) * 100 / es0 + s1 * g[0]) / Ls[0], A[1] + ((q[2] - E0[1]) * 100 / es0 + s1 * g[1]) / Ls[1], q[3] == null ? null : 100 * s1, q[4]];
+            });
+            spec.keys.forEach(function (q) { if (!o.pos && q[3] == null && q[4] == null) q[1] = q[2] = null; });
+        } else {
+            spec.target = "motion"; spec.clearTf = hadTf;
+            spec.keys = keys.map(function (q) { return [q[0], o.pos ? q[1] / W : null, o.pos ? q[2] / H : null, q[3] == null ? null : Math.round(es0 * q[3] * 100) / 100, q[4] == null ? null : er0 + q[4]]; });
+            if (!o.pos) { try { await jsx("sbn_rigid", { ref: spec.ref, seqId: e.seqId, reset: { pos: e.pos } }); } catch (x0) {} }
+        }
+        ptMsg((head ? head + " — " : "") + "جارِ وضع " + keys.length + " كيفريم…");
+        var r = await jsx("sbn_rigid", spec);
+        if (!r || !r.ok) return ptMsg("فشل وضع الكيفريمات: " + (r && r.error || ""), "e");
+        try { spec.target === "transform" ? localStorage.setItem(tfKey, "1") : localStorage.removeItem(tfKey); } catch (x1) {}
+        $("pt-redo").disabled = false;
+        var parts = [];
+        if (o.scale && sMax - sMin > 0.02) parts.push("الحجم بين " + Math.round(sMin * 100) + "٪ و" + Math.round(sMax * 100) + "٪");
+        if (o.rot && rMax > 0.5) parts.push("الدوران لحد " + Math.round(rMax) + "°");
+        if (o.blur && Math.abs(er0) >= 0.01) parts.push("الموشن بلور ما انحط لأنه العنصر عليه دوران بالـ Motion");
+        else if (spec.target === "transform") parts.push("مع موشن بلور 💨");
+        ptMsg("✓ " + (head ? head + " — " : "") + "العنصر صار يمشي مع الشي (" + r.keys + " كيفريم)" + (parts.length ? " — " + parts.join("، ") : "") + ".", "ok");
+    }
+    // ===== 🧷 تثبيت الفيديو: الحركة بالعكس على كليب الفيديو نفسه، فالشي بيضل ثابت بالكادر
+    async function ptStab() {
+        if (!PT.foot) return ptMsg("حدد كليب الفيديو واضغط «①» أول.", "w");
+        if (!PT.box) return ptMsg("ارسم مربع (أو اكبس) على الشي اللي بدك يضل ثابت.", "w");
+        var f = PT.foot, out = path.join(tmpDir(), "pt_" + Date.now() + ".json"), cfgF = path.join(tmpDir(), "pt_cfg.json");
+        fs.writeFileSync(cfgF, JSON.stringify({ video: f.path, t0: f.inPoint, t1: f.outPoint, tInit: PT.t, box: PT.box, mask: PT.mask || null, analysis: 1280, out: out }), "utf8");
+        $("pt-bar").hidden = false; $("pt-fill").style.width = "0"; $("pt-go").disabled = $("pt-stab").disabled = true; $("pt-cancel").hidden = false;
+        ptMsg("🧷 جارِ التتبع للتثبيت (" + fmt(f.outPoint - f.inPoint) + ")…"); PT.cancelled = false;
+        try {
+            var j = await py(["rigid", cfgF], function (p) { $("pt-fill") && ($("pt-fill").style.width = Math.round(p * 100) + "%"); });
+            PT.data = JSON.parse(fs.readFileSync(out, "utf8")); PT.stab = true; ptDraw();
+            await ptApplyStab("تتبّعت " + j.count + " فريم" + (j.lost ? " (" + j.lost + " فريم الشي فيهم اختفى أو تغيّر شكله — ثبّتت آخر حركة صح)" : ""));
+        } catch (e) { ptMsg("فشل التتبع: " + (e.message || e), "e"); }
+        finally { $("pt-bar") && ($("pt-bar").hidden = true, $("pt-go").disabled = $("pt-stab").disabled = false, $("pt-cancel").hidden = true); }
+    }
+    async function ptApplyStab(head) {
+        var d = PT.data, f = PT.foot, o = ptOpts(), S = ptRigidSeries(d), L = function (arr, t) { return ptLerp(S.ts, arr, t); };
+        var W = f.seqW, H = f.seqH, k0 = (Number(f.scale) || 100) / 100, vf = d.fps, sf = f.fps || vf, mw = f.mediaW || d.w, mh = f.mediaH || d.h;
+        var oKey = "sb.pt.stab." + (f.nodeId || f.startAbs), orig = null;
+        try { orig = JSON.parse(localStorage.getItem(oKey) || "null"); } catch (x) {}
+        if (!orig) { orig = { pos: f.pos, scale: f.scale, rot: f.rot || 0 }; try { localStorage.setItem(oKey, JSON.stringify(orig)); } catch (x2) {} }
+        var posPixels = Math.abs(orig.pos[0]) > 2 || Math.abs(orig.pos[1]) > 2, P0 = posPixels ? orig.pos : [orig.pos[0] * W, orig.pos[1] * H];
+        k0 = (Number(orig.scale) || 100) / 100;
+        var c0 = [L(S.xs, PT.t), L(S.ys, PT.t)], l0 = L(S.ls, PT.t), r0 = L(S.rs, PT.t), fr0 = Number(orig.rot) || 0;
+        var C0 = [P0[0] + k0 * (c0[0] - mw / 2), P0[1] + k0 * (c0[1] - mh / 2)];
+        var keys = ptSeqTimes([f.start, f.end], sf).map(function (st) {
+            var tsrc = f.inPoint + (st - f.start), tv = Math.floor(tsrc * vf + 1e-3) / vf;
+            var sr = o.scale ? Math.exp(L(S.ls, tv) - l0) : 1, rr = o.rot ? L(S.rs, tv) - r0 : 0, k = k0 / sr;
+            var w = rot2([L(S.xs, tv) - mw / 2, L(S.ys, tv) - mh / 2], -rr);
+            return [tsrc, (C0[0] - k * w[0]) / W, (C0[1] - k * w[1]) / H, o.scale ? Math.round(k * 10000) / 100 : null, o.rot ? fr0 - rr : null];
+        });
+        ptMsg((head ? head + " — " : "") + "جارِ تثبيت الفيديو…");
+        var r = await jsx("sbn_rigid", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, posPixels: posPixels, target: "motion", keys: keys });
+        if (!r || !r.ok) return ptMsg("فشل التثبيت: " + (r && r.error || ""), "e");
+        $("pt-redo").disabled = false; $("pt-reset").disabled = false;
+        ptMsg("✓ " + (head ? head + " — " : "") + "ثبّتت الفيديو (" + r.keys + " كيفريم): الشي بيضل بمكانه. رح تبيّن حواف سودا لما الفيديو يتحرك — اعمله Nest وكبّر النِست شوي لتخفيها.", "ok");
     }
     // ===== تثبيت على سطح (منظور 3D): Homography من المحرك ← Corner Pin على العنصر
     // شاشة = A(t)·Hs(t)·A(ref)⁻¹ (A = مكان/حجم كليب الفيديو بالسيكونس). الـ Corner Pin بينطبق قبل Motion العنصر،
@@ -1339,10 +1466,20 @@
             : "العنصر صار لازق عالسطح ويلف ويميل معه") + " (" + r.keys + " كيفريم). شغّل وشوف.", "ok");
     }
     async function ptReset() {
+        var f = PT.foot;
+        if (PT.stab && f) { // رجّع كليب الفيديو متل ما كان قبل التثبيت
+            var oK = "sb.pt.stab." + (f.nodeId || f.startAbs), so = null; try { so = JSON.parse(localStorage.getItem(oK) || "null"); } catch (x0) {}
+            var rs = await jsx("sbn_rigid", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, reset: { pos: so ? so.pos : f.pos, scale: so ? so.scale : f.scale, rot: so ? so.rot : (f.rot || 0) } });
+            try { localStorage.removeItem(oK); } catch (x1) {}
+            PT.stab = false;
+            if (!PT.elem) return rs && rs.ok ? ptMsg("✓ رجع الفيديو متل ما كان (بدون تثبيت).", "ok") : ptMsg("تعذّر الإرجاع: " + (rs && rs.error || ""), "e");
+        }
         var e = PT.elem; if (!e) return;
         var o = null; try { o = JSON.parse(localStorage.getItem("sb.pt.orig." + (e.nodeId || e.startAbs)) || "null"); } catch (x) {}
         await jsx("sbn_cornerPin", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, reset: true });
-        var r = await jsx("sbn_reset", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, pos: o ? o.pos : e.pos, scale: o ? o.scale : e.scale });
+        var tfK = "sb.pt.tf." + (e.nodeId || e.startAbs);
+        var r = await jsx("sbn_rigid", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, reset: { pos: o ? o.pos : e.pos, scale: o ? o.scale : e.scale, rot: o && o.rot != null ? o.rot : (e.rot || 0) }, clearTf: localStorage.getItem(tfK) === "1" });
+        try { localStorage.removeItem(tfK); } catch (x2) {}
         r && r.ok ? ptMsg("✓ رجع العنصر متل ما كان (بدون تتبع).", "ok") : ptMsg("تعذّر الإرجاع: " + (r && r.error || ""), "e");
     }
     function ptOpen() {
@@ -1359,10 +1496,11 @@
             '<canvas id="pt-cv" width="640" height="360" style="display:block;width:100%;max-height:42vh;object-fit:contain;background:#000;border:1px solid #333;border-radius:6px;cursor:crosshair"></canvas>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center;font-size:12px">📍 وين ينحط العنصر: <button id="pt-pl-obj" type="button" class="pill" style="padding:3px 10px">بنص الشي</button><button id="pt-pl-spot" type="button" class="pill" style="padding:3px 10px">بمكان بختاره</button><button id="pt-pl-keep" type="button" class="pill" style="padding:3px 10px">مكانه بالبريمير</button></div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center"><button id="pt-elem" class="pill">② العنصر اللي بيمشي</button><span id="pt-elemn" class="muted" style="font-size:12px"></span></div>' +
-            '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:6px" title="أعلى = أنعم (بيشيل الرجفة) بس بيتأخر شوي عن الحركات السريعة">النعومة <input id="pt-sm" type="range" min="0" max="6" step="0.5" style="flex:1;direction:ltr"><span id="pt-smv" style="min-width:24px"></span></label>' +
+            '<div id="pt-opts" style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0;align-items:center;font-size:12px">✅ طبّق: <label><input type="checkbox" id="pt-o-pos"> المكان</label><label><input type="checkbox" id="pt-o-scale"> الحجم</label><label><input type="checkbox" id="pt-o-rot"> الدوران</label><label title="بيحط الحركة على إفكت Transform مع Shutter Angle — العنصر بيتغبّش مع الحركة السريعة متل الكاميرا"><input type="checkbox" id="pt-o-blur"> 💨 موشن بلور</label></div>' +
+            '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:6px" title="صفر = لازق تماماً مع اهتزاز الكاميرا (الأحسن بالعادة). كبّرها بس إذا العنصر بيرجف لحاله">النعومة <input id="pt-sm" type="range" min="0" max="6" step="0.5" style="flex:1;direction:ltr"><span id="pt-smv" style="min-width:24px"></span></label>' +
             '<div id="pt-bar" class="pbar" hidden><div id="pt-fill" class="pbar-fill"></div></div>' +
             '<div id="pt-msg" style="font-size:12px;min-height:16px;margin:6px 0"></div>' +
-            '<div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pt-go" class="pill primary">🎯 تتبّع وطبّق</button><button id="pt-redo" class="pill" disabled title="نفس التتبع بنعومة جديدة (بدون ما يعيد التتبع)">↻ طبّق النعومة</button><button id="pt-cancel" class="pill" hidden>إلغاء</button><button id="pt-reset" class="pill" disabled>↩️ رجّع العنصر</button><button id="pt-close" class="link">إغلاق</button></div></div>';
+            '<div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pt-go" class="pill primary">🎯 تتبّع وطبّق</button><button id="pt-redo" class="pill" disabled title="نفس التتبع بالخيارات الجديدة (النعومة، المكان/الحجم/الدوران، البلور) بدون ما يعيد التتبع">↻ طبّق من جديد</button><button id="pt-stab" class="pill" title="بيثبّت كليب الفيديو نفسه حوالين الشي اللي حددته (بدون عنصر) — الشي بيضل ثابت بالكادر">🧷 ثبّت الفيديو</button><button id="pt-cancel" class="pill" hidden>إلغاء</button><button id="pt-reset" class="pill" disabled>↩️ رجّع العنصر</button><button id="pt-close" class="link">إغلاق</button></div></div>';
         document.body.appendChild(box);
         var setMode = function (m3) {
             $("pt-3d").checked = m3; lsSet("pt.3d", m3 ? "1" : "0"); PT.data = null;
@@ -1371,6 +1509,7 @@
                 ? "١. حط العنصر على تراك فوق الفيديو، وخلي رأس التشغيل على الفريم اللي بدك تبلّش منه.<br>٢. حدد كليب الفيديو واضغط «①»، و<b>اكبس على المبنى</b> (أو الواجهة/الأرض) بالصورة — بيتحدد لحاله بالبرتقالي.<br>٣. حدد العنصر واضغط «②»، وبعدين «📐 ثبّت على السطح». بينحط عليه Corner Pin بيلف ويميل مع المبنى."
                 : "١. حط العنصر (كلمة، أيقونة، صورة…) على تراك فوق الفيديو، وخلي رأس التشغيل على الفريم اللي بدك تبلّش منه.<br>٢. حدد كليب الفيديو واضغط «①»، و<b>اكبس على الشي</b> (راس، سيارة…) بالصورة — بيتحدد لحاله بالبرتقالي.<br>٣. حدد العنصر واضغط «②»، وبعدين «🎯 تتبّع وطبّق».";
             $("pt-go").textContent = m3 ? "📐 ثبّت على السطح" : "🎯 تتبّع وطبّق";
+            $("pt-opts").style.display = m3 ? "none" : "flex"; $("pt-stab").hidden = m3;
         };
         $("pt-m2").onclick = function () { setMode(false); }; $("pt-m3").onclick = function () { setMode(true); };
         setMode(ls("pt.3d", "0") === "1");
@@ -1384,8 +1523,12 @@
         $("pt-pl-spot").onclick = function () { PT.spot = null; setPlace("spot"); };
         $("pt-pl-keep").onclick = function () { setPlace("keep"); };
         setPlace(ls("pt.place", "obj"));
-        var sm = $("pt-sm"); sm.value = ls("pt.sm", "2"); $("pt-smv").textContent = sm.value;
-        sm.addEventListener("input", function () { $("pt-smv").textContent = this.value; lsSet("pt.sm", this.value); });
+        var sm = $("pt-sm"); sm.value = ls("pt.sm0", "0"); $("pt-smv").textContent = sm.value;
+        sm.addEventListener("input", function () { $("pt-smv").textContent = this.value; lsSet("pt.sm0", this.value); });
+        [["pos", "1"], ["scale", "1"], ["rot", "1"], ["blur", "0"]].forEach(function (q) {
+            var el = $("pt-o-" + q[0]); el.checked = ls("pt.o." + q[0], q[1]) === "1";
+            el.addEventListener("change", function () { lsSet("pt.o." + q[0], this.checked ? "1" : "0"); });
+        });
         var cv = $("pt-cv");
         cv.addEventListener("mousedown", function (e) { if (PT.img) ptDrag = { a: ptPt(e), box: null }; });
         var mv = function (e) { if (!ptDrag) return; var p = ptPt(e), a = ptDrag.a; ptDrag.box = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.abs(p[0] - a[0]), Math.abs(p[1] - a[1])]; ptDraw(); };
@@ -1400,7 +1543,8 @@
         window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
         var wrap = function (fn) { return function () { fn().catch(function (e) { ptMsg("خطأ: " + (e && e.message || e), "e"); }); }; };
         $("pt-foot").onclick = wrap(ptFoot); $("pt-elem").onclick = wrap(ptElem); $("pt-go").onclick = wrap(ptTrack);
-        $("pt-redo").onclick = wrap(function () { return ptApply(""); }); $("pt-reset").onclick = wrap(ptReset);
+        $("pt-redo").onclick = wrap(function () { return PT.stab ? ptApplyStab("") : ptApply(""); }); $("pt-reset").onclick = wrap(ptReset);
+        $("pt-stab").onclick = wrap(ptStab);
         $("pt-cancel").onclick = function () { PT.cancelled = true; killAll(); };
         $("pt-close").onclick = function () { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); box.remove(); };
         ptDraw();

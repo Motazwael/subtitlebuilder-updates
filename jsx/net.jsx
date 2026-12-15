@@ -332,6 +332,91 @@ function sbn_cornerPin(spec) {
     return _snJson({ ok: n2 > 0, keys: n2, errors: errs, error: n2 ? '' : errs.join(' | ') });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
+// ================================================================ تتبع جامد (مكان + حجم + دوران) — متل فكرة Motion Tracker
+// spec: { ref, seqId, keys:[[mediaSec, x|null, y|null, scale|null, rot|null]], posPixels, target:'motion'|'transform', shutter,
+//         base:{pos,scale,rot} (قيم Motion الثابتة لما الحركة على Transform), reset:{pos,scale,rot}, clearTf }
+function _snQeItem(seq, track, ti) {
+  app.enableQE();
+  var tr = seq.videoTracks[track], ord = -1;
+  for (var c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - ti.start.seconds) < 0.001) { ord = c; break; }
+  var qt = qe.project.getActiveSequence().getVideoTrackAt(track), n = -1;
+  for (var q = 0; q < qt.numItems; q++) { var it = qt.getItemAt(q); if (it && String(it.type) !== 'Empty') { n++; if (n === ord) return it; } }
+  return null;
+}
+function _snTf(ti) {
+  for (var i = ti.components.numItems - 1; i >= 0; i--) { var c = ti.components[i]; if (String(c.matchName) === 'AE.ADBE Geometry2' || /^(Transform|تحويل)$/i.test(String(c.displayName))) return c; }
+  return null;
+}
+function _snKeysOn(prm, keys, col, conv) {
+  if (!prm) return 0;
+  try { prm.setTimeVarying(false); } catch (e0) {}
+  var n = 0, last = -1;
+  for (var j = 0; j < keys.length; j++) if (keys[j][col] != null) last = j;
+  if (last < 0) return 0;
+  prm.setTimeVarying(true);
+  for (var i = 0; i < keys.length; i++) {
+    if (keys[i][col] == null) continue;
+    var tm = _snTime(keys[i][0]);
+    try { prm.addKey(tm); prm.setValueAtKey(tm, conv(keys[i]), i === last); n++; } catch (e1) {}
+  }
+  return n;
+}
+function sbn_rigid(spec) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _snJson({ ok: false, error: 'ما في سيكونس مفتوح.' });
+    if (spec.seqId && String(seq.sequenceID) !== spec.seqId) return _snJson({ ok: false, error: 'السيكونس المفتوح مش نفس اللي حددت منه الكليب.' });
+    var ti = _snFind(seq, spec.ref);
+    if (!ti) return _snJson({ ok: false, error: 'ما لقيت الكليب — حدده من جديد.' });
+    var mo = _snMotion(ti);
+    if (!mo) return _snJson({ ok: false, error: 'ما لقيت Motion على الكليب.' });
+    var pp = _snParam(mo, ['Position', 'الموضع'], 0), sp = _snParam(mo, ['Scale', 'الحجم'], 1);
+    var up = _snParam(mo, ['Uniform Scale', 'تحجيم منتظم'], 3), rp = _snParam(mo, ['Rotation', 'الدوران'], 4);
+    var W = Number(seq.frameSizeHorizontal), H = Number(seq.frameSizeVertical);
+    function setFixed(prm, v) { if (!prm || v == null) return; try { prm.setTimeVarying(false); } catch (e0) {} try { prm.setValue(v, true); } catch (e1) {} }
+    var tf = _snTf(ti);
+    function tfReset() {
+      if (!tf) return;
+      setFixed(_sbProp(tf, /^Position$|الموضع/) || tf.properties[1], [0.5, 0.5]);
+      setFixed(tf.properties[3], 100); setFixed(_sbProp(tf, /^Rotation$|الدوران/) || tf.properties[7], 0);
+    }
+    if (spec.reset) {
+      setFixed(pp, spec.reset.pos); setFixed(sp, spec.reset.scale != null ? Number(spec.reset.scale) : null); setFixed(rp, spec.reset.rot != null ? Number(spec.reset.rot) : null);
+      if (spec.clearTf) tfReset();
+      return _snJson({ ok: true });
+    }
+    var keys = spec.keys || [];
+    if (!keys.length) return _snJson({ ok: false, error: 'no keys' });
+    function pv(k) { return spec.posPixels ? [k[1] * W, k[2] * H] : [k[1], k[2]]; }
+    var n = 0, target = spec.target || 'motion';
+    if (target === 'transform') {
+      if (!tf) {
+        var qi = _snQeItem(seq, spec.ref.track, ti), eff = null;
+        try { eff = qe.project.getVideoEffectByName('Transform'); } catch (eE) {}
+        if (!qi || !eff) return _snJson({ ok: false, error: 'تعذّر إضافة Transform للعنصر' });
+        qi.addVideoEffect(eff); tf = _snTf(ti);
+        if (!tf) return _snJson({ ok: false, error: 'Transform انضاف بس ما لقيته' });
+      }
+      // Motion ثابت، والحركة كلها على Transform (عشان الموشن بلور)
+      var b = spec.base || {};
+      setFixed(pp, b.pos); setFixed(sp, b.scale != null ? Number(b.scale) : null); setFixed(rp, b.rot != null ? Number(b.rot) : null);
+      try { tf.properties[2].setValue(true, true); } catch (eU) {}
+      var tPos = _sbProp(tf, /^Position$|الموضع/) || tf.properties[1], tRot = _sbProp(tf, /^Rotation$|الدوران/) || tf.properties[7];
+      n = _snKeysOn(tPos, keys, 1, function (k) { return [k[1], k[2]]; });
+      _snKeysOn(tf.properties[3], keys, 3, function (k) { return Number(k[3]); });
+      _snKeysOn(tRot, keys, 4, function (k) { return Number(k[4]); });
+      try { var uc = _sbProp(tf, /Shutter Angle/i, 0); if (uc && /Use/i.test(String(uc.displayName))) { uc.setValue(false, true); var sa = _sbProp(tf, /Shutter Angle/i, 1); sa && sa.setValue(Number(spec.shutter) || 180, true); } else { tf.properties[9].setValue(false, true); tf.properties[10].setValue(Number(spec.shutter) || 180, true); } } catch (eS) {}
+    } else {
+      if (spec.clearTf) tfReset();
+      try { if (up && keys[0][3] != null) up.setValue(true, true); } catch (eu) {}
+      n = _snKeysOn(pp, keys, 1, pv);
+      _snKeysOn(sp, keys, 3, function (k) { return Number(k[3]); });
+      _snKeysOn(rp, keys, 4, function (k) { return Number(k[4]); });
+      if (!n && keys[0][1] == null) n = keys.length;
+    }
+    return _snJson({ ok: n > 0, keys: n, error: n ? '' : 'ما انحط ولا كيفريم' });
+  } catch (e) { return _snJson({ ok: false, error: String(e) }); }
+}
 // ================================================================ بلور تلقائي
 // spec: { ref, seqId, regions:[{box:[x,y,w,h] (0-1 من صورة الفيديو), segs:[[mediaA, mediaB],...]}], amount, feather, round }
 // لكل منطقة: نسخة من الكليب على تراك فاضي فوقه ← Gaussian Blur ثم Rounded Crop (حواف ناعمة). بدون صوت.
