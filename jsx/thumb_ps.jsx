@@ -477,7 +477,8 @@
     if (tooLong.length) {
       doc.close(SaveOptions.DONOTSAVECHANGES);
       app.preferences.rulerUnits = prevUnits;
-      done({ ok: false, tooLong: tooLong, error: 'السطر ' + tooLong.join(' و ') + ' أطول من بوكس النص بالقالب — قصّره أو انقل كلمة للسطر اللي بعده (ما غيّرت شي بالقالب).' });
+      done({ ok: false, tooLong: tooLong, error: P.keepLines ? 'السطر ' + tooLong.join(' و ') + ' أطول من بوكس النص بالقالب — قصّره أو انقل كلمة للسطر اللي بعده (ما غيّرت شي بالقالب).'
+        : 'العنوان أطول من اللي بيوسعه بوكس القالب حتى على ٣ أسطر (جرّبت كل التقسيمات) — قصّره كلمة أو كلمتين (مثلاً شيل علامات التنصيص أو النقط). ما غيّرت شي بالقالب.' });
       return;
     }
     tl.textItem.contents = lines.join('\r');

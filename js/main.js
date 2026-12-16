@@ -3698,12 +3698,17 @@
             if (!lines.length) return msg("اكتب العنوان واضغط «💾 طبّق».", !0);
             if (lines.length > 3) return msg("القالب بيستوعب ٣ أسطر بس", !0);
             BUSY = !0, ED = null, edEmpty(), $("th-swap").disabled = !0, $("th-pic").disabled = !0;
+            var failed = !1;
             try {
                 await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, kind: src, title: guessT, colors: getColors() });
                 msg("✔ المعاينة جاهزة — حرّك/كبّر الصورة أو عدّل العنوان، اضغط «👁️ معاينة» لتشوف، و«💾 طبّق» ليحفظ"), syncSplit()
             } catch (err) {
-                msg(String(err.message || err), !0), f("📸 الثمبنيل: " + (err.message || err), "e")
-            } finally { BUSY = !1, $("th-swap").disabled = !1, $("th-pic").disabled = !1, await edOpen(), ED || edEmpty() }
+                failed = !0, msg(String(err.message || err), !0), f("📸 الثمبنيل: " + (err.message || err), "e")
+            } finally {
+                BUSY = !1, $("th-swap").disabled = !1, $("th-pic").disabled = !1;
+                // فشلت المعاينة ← ما منرجّع نعرض آخر ثمبنيل محفوظ (ممكن يكون لمادة تانية وبيبيّن كأنه الثمبنيل خرب)
+                failed ? edEmpty("⚠️ ما انعملت معاينة — صلّح العنوان فوق وبتنعمل لحالها") : (await edOpen(), ED || edEmpty())
+            }
         }
         edEmpty(), guessP.then(function() { makeDraft() })
     }

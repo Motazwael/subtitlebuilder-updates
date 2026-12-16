@@ -431,3 +431,9 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 .th-opts label{display:inline-flex;gap:4px;align-items:center;cursor:pointer;margin-inline-end:auto}
 .th-foot{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .th-foot .pill{width:100%;justify-content:center;text-align:center}
+
+/* نافذة الثمبنيل: لما اللوحة ضيقة، أدوات تعديل الصورة بتنزل تحت المعاينة بدل ما تدخل ببعض */
+#th-ed { flex-wrap: wrap; }
+#th-ed > div:nth-child(2) { min-width: 205px !important; }
+#th-z { min-width: 0; width: 100%; }
+#th-edn { word-break: normal !important; overflow-wrap: anywhere; }
