@@ -11879,3 +11879,144 @@
         }, 15e3)
     } catch (x) {}
 }();
+
+// ===== الأسهم والكيبورد جوّا خانات النص =====
+// بريمير بياخد الأسهم وHome/End والمسح لحاله (بيحرّك المؤشر على التايم لاين) إلا إذا اللوحة طلبتهم.
+// منطلبهم بس وانت كاتب بخانة نص، ومنرجّعهم لبريمير أول ما تطلع منها — فاختصارات بريمير بتضل شغّالة برّا الخانات.
+(function () {
+    var cep = window.__adobe_cep__;
+    if (!cep || !cep.registerKeyEventsInterest) return;
+    var mac = "darwin" === process.platform,
+        // ماك: أكواد المفاتيح الافتراضية؛ ويندوز: VK
+        nav = mac ? [123, 124, 125, 126, 115, 119, 116, 121, 51, 117, 48, 36, 76] : [37, 38, 39, 40, 36, 35, 33, 34, 8, 46, 9, 13],
+        // نسخ/لصق/قص/تحديد الكل/تراجع
+        edit = mac ? [0, 8, 9, 7, 6, 16] : [65, 67, 86, 88, 90, 89],
+        list = [];
+    nav.forEach(function (k) {
+        [0, 1].forEach(function (sh) { [0, 1].forEach(function (al) { [0, 1].forEach(function (cm) {
+            var o = { keyCode: k };
+            sh && (o.shiftKey = !0), al && (o.altKey = !0), cm && (mac ? o.metaKey = !0 : o.ctrlKey = !0);
+            list.push(o)
+        }) }) })
+    });
+    edit.forEach(function (k) { [0, 1].forEach(function (sh) { var o = { keyCode: k }; mac ? o.metaKey = !0 : o.ctrlKey = !0; sh && (o.shiftKey = !0); list.push(o) }) });
+    var on = !1, isText = function (el) {
+        if (!el) return !1;
+        if (el.isContentEditable) return !0;
+        if ("TEXTAREA" === el.tagName) return !0;
+        return "INPUT" === el.tagName && !/^(button|checkbox|radio|range|color|file|submit|reset|image)$/i.test(el.type || "text")
+    };
+    var set = function (want) {
+        if (want === on) return;
+        try { cep.registerKeyEventsInterest(JSON.stringify(want ? list : [])), on = want } catch (x) {}
+    };
+    // بريمير بيعطي اللوحة هالمفاتيح بس وهي اللي عليها التركيز (كبست فيها)؛ لما تكبس عالتايم لاين بترجعله.
+    // فمنطلبهم دايماً (مش بس لما نكشف خانة نص) — وبنعيد الطلب كل ما ترجع للوحة عشان بريمير أحياناً بينساه
+    var reg = function () { try { cep.registerKeyEventsInterest(JSON.stringify(list)), on = !0 } catch (x) {} };
+    reg();
+    document.addEventListener("focusin", reg, !0);
+    document.addEventListener("mousedown", reg, !0);
+    window.addEventListener("focus", reg);
+    void set;
+    // ثغرة ببريمير 25.4+ على الماك: والسيكونس مفتوح، السهم يمين/يسار بيروح للتايم لاين (بيمشّي فريم) ومش بيوصل
+    // للخانة أبداً مهما طلبناه — بس «رفعة» المفتاح (keyup) بتوصل. فمنحرّك المؤشر إحنا لما ترفع إصبعك عن السهم.
+    // إذا الكبسة وصلت طبيعي (ويندوز، أو بدون سيكونس) منتركها للمتصفح وما منحرّك مرتين.
+    if (!mac) return;
+    // ===== sbkeys: برنامج صغير بيمسك ←/→ و⌘Z قبل بريمير ويحوّلهم لـ ⌃J/⌃L/⌃Z (بيوصلوا كاملين وبيتكرروا وانت كابس) =====
+    // بيشتغل بس وانت بخانة نص، وبيسكّر أول ما تطلع منها. بدّه إذن Accessibility لبريمير مرة وحدة.
+    var KEYS_SHA = "306e2b779667dc7c67bdd234e62e616319ee114debe96943a971bc8ab9726ade", keysBin = require("path").join(require("os").homedir(), ".subtitlebuilder", "bin", "sbkeys"),
+        keysProc = null, keysReady = !1, keysNoPerm = !1, keysBusy = null;
+    var fsx = require("fs"), sha256 = function (p) { try { return require("crypto").createHash("sha256").update(fsx.readFileSync(p)).digest("hex") } catch (x) { return "" } };
+    var keysEnsure = function () {
+        if (fsx.existsSync(keysBin) && sha256(keysBin) === KEYS_SHA) return Promise.resolve(keysBin);
+        if (keysBusy) return keysBusy;
+        return keysBusy = new Promise(function (ok, bad) {
+            var tmp = keysBin + ".dl" + Date.now();
+            fsx.mkdirSync(require("path").dirname(keysBin), { recursive: !0 });
+            require("https").get("https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/sbkeys-darwin", function (res) {
+                if (200 !== res.statusCode) return res.resume(), bad(new Error("HTTP " + res.statusCode));
+                var w = fsx.createWriteStream(tmp);
+                res.pipe(w), w.on("finish", function () {
+                    w.close();
+                    if (sha256(tmp) !== KEYS_SHA) { try { fsx.unlinkSync(tmp) } catch (x) {} return bad(new Error("checksum")) }
+                    fsx.renameSync(tmp, keysBin), fsx.chmodSync(keysBin, 493), ok(keysBin)
+                })
+            }).on("error", bad)
+        }).catch(function (x) { keysBusy = null; throw x })
+    };
+    var keysNote = function () {
+        if (document.getElementById("sb-keys-note")) return;
+        var d = document.createElement("div");
+        d.id = "sb-keys-note", d.setAttribute("dir", "rtl");
+        d.style.cssText = "position:fixed;top:6px;left:6px;right:6px;z-index:99999;background:#2b2140;border:1px solid #7c5cff;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.6;color:#fff";
+        d.innerHTML = "⌨️ عشان الأسهم تمشي جوّا خانات الإضافة (بريمير بيبلعها): افتح <b>System Settings ← Privacy &amp; Security ← Accessibility</b> وفعّل <b>Adobe Premiere Pro</b> (إذا مش موجود: زر + واختاره من Applications). بعدها ارجع كبّس بالخانة. <a href='#' style='color:#c9b8ff'>تمام</a>";
+        d.querySelector("a").onclick = function (ev) { ev.preventDefault(), d.remove() };
+        document.body.appendChild(d)
+    };
+    var keysStart = function () {
+        if (keysProc || keysNoPerm) return;
+        keysEnsure().then(function (bin) {
+            if (keysProc || !isText(document.activeElement)) return;
+            var cp = require("child_process").spawn(bin, [], { stdio: ["pipe", "pipe", "ignore"] });
+            keysProc = cp, keysReady = !1;
+            cp.stdout.on("data", function (dd) {
+                var t = String(dd);
+                /READY/.test(t) && (keysReady = !0);
+                /NOPERM/.test(t) && (keysNoPerm = !0, keysNote(), setTimeout(function () { keysNoPerm = !1 }, 2e4))
+            });
+            cp.on("exit", function () { keysProc === cp && (keysProc = null, keysReady = !1) });
+            cp.on("error", function () { keysProc === cp && (keysProc = null) })
+        }).catch(function () {})
+    };
+    var keysStop = function () { var cp = keysProc; keysProc = null, keysReady = !1; if (cp) try { cp.stdin.end(), cp.kill() } catch (x) {} };
+    document.addEventListener("focusin", function (ev) { isText(ev.target) && keysStart() }, !0);
+    document.addEventListener("focusout", function () { setTimeout(function () { isText(document.activeElement) || keysStop() }, 0) }, !0);
+    window.addEventListener("beforeunload", keysStop);
+    var natural = {}, ph = null, es = function (code, cb) { try { cep.evalScript(code, cb || function () {}) } catch (x) {} };
+    // مكان مؤشر التايم لاين لما تدخل الخانة — بريمير بيمشّيه فريم مع كل سهم، فمنرجّعه لمكانه
+    var phSave = function () { es("(function(){var q=app.project.activeSequence;return q?String(q.getPlayerPosition().ticks):''})()", function (r) { ph = /^\d+$/.test(r) ? r : null }) };
+    var phBack = function () { null != ph && es("(function(){var q=app.project.activeSequence;q&&q.setPlayerPosition('" + ph + "')})()") };
+    document.addEventListener("focusin", function (ev) { isText(ev.target) && phSave() }, !0);
+    document.addEventListener("keydown", function (ev) { /^Arrow(Left|Right)$/.test(ev.key) && (natural[ev.key] = !0) }, !0);
+    // تحريك المؤشر بالخانة: fwd = لقدّام بالكلام (بالعربي يعني لليسار)، mod = {shift, alt(كلمة), meta(أول/آخر السطر)}
+    var moveCaret = function (el, fwd, mod) {
+        var v = String(el.value || ""), s0 = el.selectionStart, e0 = el.selectionEnd, n = v.length,
+            back = el.selectionDirection === "backward", head = back ? s0 : e0, anchor = back ? e0 : s0;
+        if (!mod.shift && s0 !== e0) { var p0 = fwd ? e0 : s0; return void el.setSelectionRange(p0, p0) }
+        var pos = head;
+        if (mod.meta) pos = fwd ? (v.indexOf("\n", pos) < 0 ? n : v.indexOf("\n", pos)) : v.lastIndexOf("\n", pos - 1) + 1;
+        else if (mod.alt) {
+            if (fwd) { while (pos < n && /\s/.test(v[pos])) pos++; while (pos < n && !/\s/.test(v[pos])) pos++; }
+            else { while (pos > 0 && /\s/.test(v[pos - 1])) pos--; while (pos > 0 && !/\s/.test(v[pos - 1])) pos--; }
+        } else pos = Math.max(0, Math.min(n, pos + (fwd ? 1 : -1)));
+        mod.shift ? (pos < anchor ? el.setSelectionRange(pos, anchor, "backward") : el.setSelectionRange(anchor, pos, "forward")) : el.setSelectionRange(pos, pos)
+    };
+    var okField = function (el) { return isText(el) && !el.isContentEditable && null != el.selectionStart };
+    // الأسهم: بريمير بيبلع الكبسة وبيوصلنا بس رفعها ← منحرّك حرف (أو كلمة مع ⌥) لما ترفع إصبعك، ومنرجّع مؤشر التايم لاين
+    document.addEventListener("keyup", function (ev) {
+        if (!/^Arrow(Left|Right)$/.test(ev.key)) return;
+        if (natural[ev.key]) return void(natural[ev.key] = !1);
+        var el = ev.target;
+        if (!okField(el)) return;
+        phBack();
+        var rtl = "rtl" === getComputedStyle(el).direction;
+        moveCaret(el, "ArrowRight" === ev.key ? !rtl : rtl, { shift: ev.shiftKey, alt: ev.altKey, meta: ev.metaKey })
+    }, !0);
+    // ⌃F لقدّام و⌃B لورا (اختصارات الماك للكتابة): بريمير ما بيبلعهم، فبيمشوا وانت كابس وما بيحرّكوا التايم لاين.
+    // مع ⇧ بيحدّدوا، مع ⌥ كلمة كلمة. ⌃A/⌃E أول وآخر السطر. (منقرا المفتاح الفعلي مش الحرف — الكيبورد العربي بيطلّع «ب» بدل F)
+    document.addEventListener("keydown", function (ev) {
+        if (!ev.ctrlKey || ev.metaKey) return;
+        var c = ev.code, el = ev.target;
+        if (!/^Key[FBAEZYJLHK]$/.test(c) || !okField(el)) return;
+        ev.preventDefault(), ev.stopPropagation();
+        // من sbkeys: ⌃J = ← ، ⌃L = → ، ⌃H = ⌘← ، ⌃K = ⌘→ (اتجاه على الشاشة — بالعربي الشمال لقدّام)
+        if (/^Key[JLHK]$/.test(c)) {
+            var rtl0 = "rtl" === getComputedStyle(el).direction, right = "KeyL" === c || "KeyK" === c;
+            return void moveCaret(el, right ? !rtl0 : rtl0, { shift: ev.shiftKey, alt: ev.altKey, meta: "KeyH" === c || "KeyK" === c })
+        }
+        // ⌃Z تراجع و⌃⇧Z (أو ⌃Y) إعادة — ⌘Z بيبلعه بريمير ونفّذه على المشروع مش عالنص
+        if ("KeyZ" === c || "KeyY" === c) { try { document.execCommand("KeyY" === c || ev.shiftKey ? "redo" : "undo") } catch (x) {} return }
+        if ("KeyA" === c || "KeyE" === c) return void moveCaret(el, "KeyE" === c, { shift: ev.shiftKey, meta: !0 });
+        moveCaret(el, "KeyF" === c, { shift: ev.shiftKey, alt: ev.altKey })
+    }, !0)
+})();
