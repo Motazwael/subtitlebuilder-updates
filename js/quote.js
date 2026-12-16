@@ -148,7 +148,12 @@
         var rawLines = String(raw || "").replace(/\r\n?/g, "\n").split("\n");
         var lines = rawLines.map(function (l) { return l.trim(); });
         var n = lines.length;
-        var out = { title: "", source: "", location: "", link: "", timeRange: null, ranges: [], guestName: "", guestTitle: "", speakers: [], caption: "", hook: null, lines: [], warn: [] };
+        var out = { title: "", source: "", location: "", link: "", links: [], timeRange: null, ranges: [], guestName: "", guestTitle: "", speakers: [], guests: [], caption: "", hook: null, lines: [], warn: [] };
+        // «الفيديو الأول / الفيديو الثاني / فيديو 2» جوّا السابتيتل = الكلام اللي بعده من هالفيديو (اقتباس من كذا رابط)
+        var VID_RE = /^[\s*#\-–—•]*(?:ال)?(?:فيديو|مقطع|رابط|لينك)\s*(?:رقم\s*)?(?:ال)?(الأول|الاول|أول|اول|الثاني|التاني|ثاني|تاني|الثالث|التالت|ثالث|الرابع|رابع|الخامس|خامس|\d{1,2})\s*[:：.\-–—]*\s*$/i;
+        var VID_N = { "الأول": 1, "الاول": 1, "أول": 1, "اول": 1, "الثاني": 2, "التاني": 2, "ثاني": 2, "تاني": 2, "الثالث": 3, "التالت": 3, "ثالث": 3, "الرابع": 4, "رابع": 4, "الخامس": 5, "خامس": 5 };
+        function vidOf(s) { var vm = VID_RE.exec(String(s || "")); return vm ? VID_N[vm[1]] || +vm[1] || 0 : 0; }
+        var curVid = 0;
         var subBlock = null, guestFromSub = null;
         var i = 0;
 
@@ -261,7 +266,7 @@
         function parseCues(bl) {
             var cur = null, spk = "", spkRange = false, multi = null, preMap = {}, preOrder = [];
             var close = function () { if (cur) { var pts = cur.text.map(function (x) { return String(x).replace(/\s+/g, " ").trim(); }).filter(Boolean); pts.length > 1 && (cur.parts = pts); cur.text = cur.text.join(" ").replace(/\s+/g, " ").trim(); cur.orig ? cur.orig = cur.orig.join(" ").replace(/\s+/g, " ").trim() : delete cur.orig; if (cur.text) out.lines.push(cur); } cur = null; };
-            var open = function (st, en, sub) { var root = sub && cur ? cur.rg || cur : null; close(); cur = { start: st, text: [] }; if (en != null) cur.end = en; if (spk) cur.spk = spk; if (root) { cur.rg = root; (root.kids = root.kids || []).push(cur); } };
+            var open = function (st, en, sub) { var root = sub && cur ? cur.rg || cur : null; close(); cur = { start: st, text: [] }; curVid && (cur.vid = curVid); if (en != null) cur.end = en; if (spk) cur.spk = spk; if (root) { cur.rg = root; (root.kids = root.kids || []).push(cur); } };
             // مين من أسماء المقطع صاحب البادئة «ינון מגל:» — أقرب اسم بالحروف، وإذا ما بان: بترتيب ظهورهم
             var whoPre = function (pre) {
                 var key = pre.replace(/\s+/g, " ").trim();
@@ -274,6 +279,8 @@
             for (var bi = 0; bi < bl.length; bi++) {
                 var ln = normDigits(bl[bi] || "").trim();
                 if (!ln || SKIP.test(ln)) continue;
+                var vh = vidOf(ln);
+                if (vh) { close(); cur = null; curVid = vh; spk = "", spkRange = false, multi = null; continue; }
                 ln = normTcLine(ln);
                 if (isLangLine(ln)) continue;
                 // نقسم السطر على التايم كودات اللي فيه (مدى أو مفرد) — كل واحد بيفتح جملة جديدة
@@ -404,7 +411,7 @@
                     while (kL < n && !(lines[kL] && matchLabel(lines[kL]))) {
                         var lk = unwrapMdLink(lines[kL], !0), rmL = RANGE_RE.exec(normDigits(lk));
                         if (rmL) { var lF = toSec(normDigits(rmL[1])); lF != null && out.ranges.push({ from: lF, to: toSec(normDigits(rmL[2])) }); }
-                        else if (/https?:\/\//i.test(lk) && !out.link) out.link = (lk.match(/https?:\/\/\S+/i) || [lk])[0];
+                        else if (/https?:\/\//i.test(lk)) { var lku = (lk.match(/https?:\/\/\S+/i) || [lk])[0]; out.links.indexOf(lku) < 0 && out.links.push(lku); out.link || (out.link = lku); }
                         kL++;
                     }
                     i = kL;
@@ -449,6 +456,15 @@
                             i = skipLn + 1;
                         }
                     } else {
+                        // ضيوف مفصولين بخط «—------» (ضيف لكل فيديو): منحفظهم كلهم بالترتيب
+                        var gq = v1, gGrp = [[]];
+                        while (gq < n && !(lines[gq] && (matchLabel(lines[gq]) || RANGE_RE.test(lines[gq]) || CUE_RE.test(normDigits(lines[gq]))))) {
+                            var gl = lines[gq];
+                            if (gl && /^[\s\-–—_=ـ*•]{3,}$/.test(gl)) gGrp.push([]); else if (gl) gGrp[gGrp.length - 1].push(gl);
+                            gq++;
+                        }
+                        gGrp = gGrp.filter(function (g0) { return g0.length && g0.length <= 2 && g0[0].split(/\s+/).length <= 5; });
+                        gGrp.length > 1 && (out.guests = gGrp.map(function (g0) { var t0 = g0.length > 1 ? { name: g0[0], title: g0[1] } : splitNameTitle(g0[0]); return { name: t0.name, title: t0.title || "" }; }));
                         var dnt = splitNameTitle(val);
                         out.guestName = out.guestName || dnt.name;
                         dnt.name && out.speakers.indexOf(dnt.name) < 0 && out.speakers.push(dnt.name);
@@ -488,6 +504,15 @@
         out.ranges = out.ranges.filter(function (r) { return r.from != null; });
         if (out.ranges.length) out.timeRange = { from: out.ranges[0].from, to: out.ranges[out.ranges.length - 1].to };
         if (subBlock) parseCues(subBlock);
+        // اقتباس من كذا فيديو: كل رابط إله مصدره (بالترتيب تحت «المصدر») وضيفه (بالترتيب تحت «التوصيف»)
+        if (out.links.length > 1 && out.lines.some(function (l) { return l.vid; })) {
+            var srcLs = String(out.source || "").split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
+            out.videos = out.links.map(function (u, k) {
+                return { vid: k + 1, url: u, source: srcLs.length === out.links.length ? srcLs[k] : srcLs.join(" "), guest: out.guests[k] || null };
+            });
+            out.lines.forEach(function (l) { l.vid || (l.vid = 1); });
+            out.videos.length === srcLs.length && (out.source = srcLs[0]);
+        }
         // «الضيف:»/«الضيفة:» بالنص = نفس الضيف الأساسي (مش متحدث تاني)
         out.lines.forEach(function (l) { l.spk && /^(?:ال)?ضيفة?$/.test(l.spk) && (out.guestName ? l.spk = out.guestName : delete l.spk); });
         // end time for each line = next line's start, last line gets +3s default

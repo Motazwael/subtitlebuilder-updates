@@ -99,7 +99,9 @@
                 });
                 c = best < 0 ? 0 : best
             }
-            var i = [];
+            var i = [], autoN = 0;
+            // القصة القصيرة وعمود الترقيم فاضي: كل صف فيه نص = بلوك (منرقّمه إحنا)، وصف بلا رابط بيكمّل لقطة اللي قبله
+            opt.story && nc < 0 && i.push("#صفوف");
             return r.forEach(function(row, ri) {
                 if (ri === headerIdx) return;
                 if (nc >= 0 && row[nc]) {
@@ -107,6 +109,26 @@
                     isNum(num) && i.push(num.replace(/[.)-]$/, ""))
                 }
                 var textCells = row[c] ? n(row[c], !1) : [];
+                if (opt.story && nc < 0) {
+                    // اسم حساب مربوط برابط جوّا خلية النص («tpmpython») = صاحب الكلام، مش نص
+                    var labs = {};
+                    String(row[c] || "").replace(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, function(m0, hr, lb) { var L0 = lb.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim(); L0 && !/^https?:/i.test(L0) && (labs[L0] = 1) });
+                    var srcT = "";
+                    textCells = textCells.filter(function(s) {
+                        var d = s.replace(/\s+/g, " ").trim();
+                        if (/^(?:اقتباس|تصريح|quote)\s*[:：]?$/i.test(d) || /^تعليق\s*(?:انستا|انستغرام|إنستغرام|انستجرام|فيسبوك|فيس|اكس|إكس|تويتر|تيك\s*توك|يوتيوب)?\s*$/i.test(d) || /^\*\*/.test(d)) return !1;
+                        if (labs[d] && d.split(" ").length <= 3) return srcT = srcT || d, !1;
+                        return !0
+                    });
+                    // سطر قصير بآخر خلية فيها كلام طويل بسطر واحد («… حيال ذلك» ثم «بلدية غرونوبل») = المصدر
+                    if (!srcT && textCells.length >= 2) {
+                        var lastC = textCells[textCells.length - 1].trim();
+                        textCells.slice(0, -1).some(function(s) { return s.split(/\s+/).length >= 8 }) && lastC.split(/\s+/).length <= 4 && !/[.،,؟?!:"«»]/.test(lastC) && (srcT = lastC, textCells = textCells.slice(0, -1))
+                    }
+                    if (!textCells.length) return;
+                    i.push(String(++autoN)), textCells.forEach(function(s) { i.push(s) }), srcT && i.push("المصدر: " + srcT);
+                    textCells = []
+                }
                 textCells.forEach(function(s) { i.push(s) });
                 var textJoined = dia(textCells.join(" ")), srcs = [], rest = [];
                 // الخامة: الروابط والتايم كود و«نفسه» واسم المصدر بس — أي وصف تاني ما بينقرا كتعليق

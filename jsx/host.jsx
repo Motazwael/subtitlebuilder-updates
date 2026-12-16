@@ -1423,6 +1423,47 @@ function sb_fillQuote(spec) {
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
+// اقتباس من كذا فيديو: موقرت المصدر/الاسم الموجود عالقالب منقصّه عند بداية الفيديو الجاي، والقطعة التانية
+// بتاخد نص هالفيديو (مصدره/ضيفه) — وأيقونة منصّته لو انبعتت. spec: {track, name, at, texts:[...], menuRe, menuVal}
+function sb_quoteSplitAt(spec) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    var trk = seq.videoTracks[Number(spec.track) - 1];
+    if (!trk) return _sbJson({ ok: false, error: 'invalid track' });
+    var zero = _sbZero(seq), at = Number(spec.at), nm = String(spec.name), ti = null, c, endsBefore = false;
+    for (c = 0; c < trk.clips.numItems; c++) {
+      var k = trk.clips[c];
+      if (String(k.name) !== nm) continue;
+      var s0 = k.start.seconds - zero, e0 = k.end.seconds - zero;
+      if (s0 < at - 0.05 && e0 > at + 0.2) { ti = k; break; }
+      if (Math.abs(s0 - at) < 0.05) { ti = k; break; }
+      if (e0 <= at + 0.2) endsBefore = true;
+    }
+    if (!ti) return _sbJson({ ok: false, error: endsBefore ? 'الموقرت بيخلص قبل بداية هالفيديو' : 'clip not found: ' + nm });
+    var st = seq.getSettings(), tbS = Number(seq.timebase) / 254016000000, cut = zero + at;
+    if (tbS > 0) cut = Math.round(cut / tbS) * tbS;
+    if (ti.start.seconds < cut - 0.02) {
+      app.enableQE();
+      var qs = qe.project.getActiveSequence(), qt = qs ? qs.getVideoTrackAt(Number(spec.track) - 1) : null;
+      if (!qt) return _sbJson({ ok: false, error: 'QE track not found' });
+      var tc = new Time(); tc.seconds = cut; qt.razor(tc.getFormatted(st.videoFrameRate, st.videoDisplayFormat));
+    }
+    var piece = null;
+    for (c = 0; c < trk.clips.numItems; c++) { var k2 = trk.clips[c]; if (String(k2.name) === nm && Math.abs(k2.start.seconds - cut) < 0.06) { piece = k2; break; } }
+    if (!piece) return _sbJson({ ok: false, error: 'razor did not split the clip' });
+    var comp = piece.getMGTComponent(), fields = [], log = [];
+    for (var pi = 0; pi < comp.properties.numItems; pi++) { var p = comp.properties[pi], raw = ''; try { raw = String(p.getValue()); } catch (e0) { continue; } if (_sbIsText(raw)) fields.push(p); }
+    var want = spec.texts || [];
+    for (var fj = 0; fj < fields.length; fj++) { var v = fj < want.length && want[fj] != null ? want[fj] : (fj < want.length ? '' : null); if (v === null) continue; try { log.push(_sbSetAny(fields[fj], v)); } catch (e2) { log.push('ERR ' + e2); } }
+    if (spec.menuRe && spec.menuVal != null) {
+      var re = new RegExp(spec.menuRe, 'i');
+      for (var mi = 0; mi < comp.properties.numItems; mi++) { var pm = comp.properties[mi], dn = '', rv = ''; try { dn = String(pm.displayName); rv = String(pm.getValue()); } catch (e3) { continue; } if (re.test(dn) && /^-?\d+$/.test(rv)) { try { pm.setValue(Number(spec.menuVal), true); log.push('icon=' + spec.menuVal); } catch (e4) {} break; } }
+    }
+    return _sbJson({ ok: true, log: log });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
 // sets a numeric dropdown (icon/colour selector, etc.) on an already-placed mogrt clip, matched by track +
 // exact clip name + the dropdown's displayName regex. Used for quote mode's source-icon switch (youtube/
 // facebook/...) since that clip is an existing template clip, not one freshly imported from the library.

@@ -14,7 +14,7 @@
         INT_RE = /^[(\[]?\s*(مقابلة|ساوند|سوند|sot|صوت\s*الضيف|كلام\s*الضيف)\s*[)\]]?\s*:?$/i,
         NUM_RE = /^[\d٠-٩]{1,3}[.)-]?$/,
         HEAD_RE = /^(النص|الخامة البصرية|الخامات البصرية|ملاحظات|الملاحظات|ملاحظة|الملاحظة|معادل بصري|المعادل البصري|الخامة|الخامات)$/,
-        SKIP_RE = /^فاصل$/,
+        SKIP_RE = /^(?:فاصل|ترانزيشن|ترنزيشن|ترانزشن|transition)\s*[:：]?$/i,
         SOURCES = [
             [/^(رويترز|رويتر|reuters)$/i, "رويترز"],
             [/^(فرانس\s*برس|أ\s*ف\s*ب|ا\s*ف\s*ب|afp)$/i, "أ ف ب"],
@@ -101,14 +101,116 @@
         return h;
     }
 
+    // ===== سكربت بدون أرقام ولا جدول: بلوكات نص مفصولة بأسطر فاضية، والرابط بسطره بالفراغ بين النصوص =====
+    // (جدول من مستند انلصق كنص: الرابط بيطلع بنص الخلية جنب النصوص اللي بيغطيها). منحوّله لنفس شكل البلوكات المرقّمة:
+    // - الرابط بيروح للنص الأقرب إله (أقل أسطر فاضية بيناتهم؛ تساوي = اللي قبله)
+    // - نص بلا رابط بيكمّل على لقطة النص الأقرب إله (نفس الرابط، الوقت بيكمّل من وين وقف)
+    // - «الثامب» = عنوان الثمبنيل، «الملخص» و«** ملاحظة» و«تعليق انستا» ما بينكتبوا، «ترنزيشن» = فاصل
+    // - «[اسم](رابط)» تحت النص = صاحب الكلام (مصدر)، وسطر قصير قبل الرابط بعد فقرة الكلام = المصدر («بلدية غرونوبل»)
+    var FREE_TITLE = /^(?:ال)?(?:[ثت]ا?مب(?:ن[يى]+ل)?|thumb(?:nail)?|عنوان\s*(?:ال)?[ثت]ا?مب(?:ن[يى]+ل)?)\s*[:：]?$/i,
+        FREE_SKIPHEAD = /^(?:قصة\s*قصيرة|القصة\s*القصيرة|short\s*story)\s*[:：]?$/i,
+        FREE_SUMMARY = /^(?:ال)?(?:ملخص|خلاصة|الفكرة|summary)\s*[:：]?$/i,
+        FREE_TRANS = /^(?:ترانزيشن|ترنزيشن|ترانزشن|transition|فاصل|انتقال)\s*[:：]?$/i,
+        FREE_LABEL = /^(?:اقتباس|تصريح|quote)\s*[:：]?$/i,
+        FREE_DROP = /^(?:تعليق\s*(?:انستا|انستغرام|إنستغرام|انستجرام|فيسبوك|فيس|اكس|إكس|تويتر|تيك\s*توك|يوتيوب)?|\*\*.*)$/i,
+        MD_LINK = /^\[([^\]]{1,60})\]\((https?:\/\/[^)\s]+)\)$/;
+    function freeForm(raw) {
+        var L = raw.map(clean), n = L.length, k, title = [];
+        // الراس: «قصة قصيرة»، «الملخص» + فقرته، «الثامب» + سطوره، «** ملاحظة»
+        var body = 0, sawHead = false;
+        for (k = 0; k < n; k++) {
+            var s0 = L[k];
+            if (!s0) continue;
+            if (FREE_SKIPHEAD.test(s0)) { sawHead = true; body = k + 1; continue; }
+            if (FREE_SUMMARY.test(s0)) { sawHead = true; k++; while (k < n && !L[k]) k++; while (k < n && L[k]) k++; body = k; continue; }
+            if (FREE_TITLE.test(s0)) { sawHead = true; k++; while (k < n && !L[k]) k++; while (k < n && L[k] && !URL_RE.test(L[k])) title.push(L[k++]); body = k; continue; }
+            if (/^\*\*/.test(s0)) { body = k + 1; continue; }
+            break;
+        }
+        if (!sawHead && !title.length) {
+            // لازم يكون شكل البلوكات واضح: روابط بأسطر لحالها وأكتر من بلوك نص
+            var urlN = L.filter(function (x) { return URL_RE.test(x); }).length;
+            if (urlN < 2) return null;
+        }
+        // مجموعات: أسطر مفصولة بسطرين فاضيين أو أكتر (سطر فاضي واحد = نفس الفقرة)
+        var groups = [], cur = null, blanks = 0;
+        for (k = body; k < n; k++) {
+            if (!L[k]) { blanks++; continue; }
+            if (!cur || blanks >= 2) { cur = { lines: [], paras: [[]], gapBefore: cur ? blanks : 99 }; groups.push(cur); }
+            else if (blanks === 1) cur.paras.push([]);
+            cur.lines.push(L[k]), cur.paras[cur.paras.length - 1].push(L[k]);
+            blanks = 0;
+        }
+        groups.forEach(function (g, gi) { g.gapAfter = gi + 1 < groups.length ? groups[gi + 1].gapBefore : 99; });
+        var items = [];
+        groups.forEach(function (g) {
+            var urls = g.lines.filter(function (x) { return URL_RE.test(x); }), txt = [], src = "";
+            if (g.lines.length === 1 && FREE_TRANS.test(g.lines[0])) return items.push({ trans: true, gb: g.gapBefore, ga: g.gapAfter });
+            var paras = g.paras.map(function (pa) {
+                return pa.filter(function (x) {
+                    if (URL_RE.test(x) || FREE_LABEL.test(x) || FREE_DROP.test(x)) return false;
+                    var md = MD_LINK.exec(x);
+                    if (md) { src = src || md[1].trim(); return false; }
+                    return true;
+                });
+            }).filter(function (pa) { return pa.length; });
+            // سطر/سطرين قصار بفقرة لحالهم بعد فقرة الكلام وقبل الرابط = المصدر
+            if (!src && urls.length && paras.length >= 2) {
+                var lp = paras[paras.length - 1], lj = lp.join(" ");
+                lp.length <= 2 && lj.split(/\s+/).length <= 4 && !/[.،,؟?!:"«»]/.test(lj) && (src = lj, paras.pop());
+            }
+            paras.forEach(function (pa) { txt = txt.concat(pa); });
+            items.push({ txt: txt, url: urls[0] || "", alts: urls.slice(1), src: src, gb: g.gapBefore, ga: g.gapAfter });
+        });
+        // رابط لحاله ← للنص الأقرب
+        var T = items.filter(function (x) { return x.txt && x.txt.length; });
+        items.forEach(function (it, ix) {
+            if (it.trans || (it.txt && it.txt.length) || !it.url) return;
+            var pv = null, nx = null, a, gp = it.gb, gn = it.ga;
+            for (a = ix - 1; a >= 0; a--) if (items[a].txt && items[a].txt.length) { pv = items[a]; break; } else gp += 99;
+            for (a = ix + 1; a < items.length; a++) if (items[a].txt && items[a].txt.length) { nx = items[a]; break; } else gn += 99;
+            var cand = gn < gp ? [nx, pv] : [pv, nx];
+            for (a = 0; a < 2; a++) if (cand[a] && !cand[a].url) { cand[a].url = it.url; cand[a].alts = it.alts; return; }
+            cand[0] && (cand[0].alts = (cand[0].alts || []).concat([it.url]));
+        });
+        // نص بلا رابط ← لقطة النص الأقرب (المسافة = الأسطر الفاضية + أي رابط بالنص)
+        var dist = function (i0, i1) { var d = 0, lo = Math.min(i0, i1), hi = Math.max(i0, i1); for (var q = lo + 1; q <= hi; q++) d += items[q].gb + (q < hi ? 1 : 0); return d; };
+        items.forEach(function (it, ix) {
+            if (!it.txt || !it.txt.length || it.url) return;
+            var best = null, bd = 1e9;
+            for (var a = 0; a < items.length; a++) if (a !== ix && items[a].txt && items[a].txt.length && items[a].url) { var d0 = dist(a, ix) + (a > ix ? 0.5 : 0); d0 < bd && (bd = d0, best = items[a]); }
+            best && (it.url = best.url, it.share = true);
+        });
+        var out = [], no = 0;
+        title.length && out.push("عنوان ثمبنيل", title.join("\n"), "");
+        items.forEach(function (it) {
+            if (it.trans) { out.push(String(++no), "فاصل"); return; }
+            if (!it.txt || !it.txt.length) return;
+            out.push(String(++no));
+            out = out.concat(it.txt);
+            it.src && out.push("المصدر: " + it.src);
+            it.url && out.push(it.url + (it.share ? " #متابعة" : ""));
+            (it.alts || []).forEach(function (u) { out.push(u); });
+        });
+        return no ? out.join("\n") : null;
+    }
+
     function parse(text) {
-        var raw = String(text || "").split(/\r?\n/), lines = [], i;
+        var raw0 = String(text || "").split(/\r?\n/);
+        // ما في ولا رقم بلوك ولا عناوين جدول ← يمكن يكون الشكل الحر
+        if (!raw0.some(function (x) { return NUM_RE.test(toEn(clean(x))); }) && !raw0.some(function (x) { return HEAD_RE.test(clean(x)); })) {
+            var ff = freeForm(raw0);
+            if (ff) { var P0 = parse(ff); P0.free = true; return P0; }
+        }
+        var rowsMode = raw0.some(function (x) { return clean(x) === "#صفوف"; });
+        if (rowsMode) raw0 = raw0.filter(function (x) { return clean(x) !== "#صفوف"; });
+        var raw = raw0, lines = [], i;
         for (i = 0; i < raw.length; i++) lines.push(clean(raw[i]));
         var out = { title: [], blocks: [], segs: [] }, body = 0;
         // عنوان الثمبنيل: الأسطر تحت «عنوان ثمبنيل» لحد أول عنوان جدول
         for (i = 0; i < lines.length; i++) {
-            if (!out.title.length && /^(ال)?عنوان\s*((ال)?(ثمبنيل|ثمبنييل|ثمبنال|الصورة|thumbnail))?\s*(ال)?(مقترح|المقترح)?\s*:?$/i.test(lines[i])) {
-                for (var j = i + 1; j < lines.length && !HEAD_RE.test(lines[j]) && !NUM_RE.test(toEn(lines[j])) && !/^(ال)?(كابشن|caption)\s*:?$/i.test(lines[j]); j++) if (lines[j]) out.title.push(lines[j]);
+            if (!out.title.length && (/^(ال)?عنوان\s*((ال)?(ثمبنيل|ثمبنييل|ثمبنال|الصورة|thumbnail))?\s*(ال)?(مقترح|المقترح)?\s*:?$/i.test(lines[i]) || FREE_TITLE.test(lines[i]))) {
+                for (var j = i + 1; j < lines.length && !HEAD_RE.test(lines[j]) && !NUM_RE.test(toEn(lines[j])) && !/^(ال)?(كابشن|caption)\s*:?$/i.test(lines[j]) && !FREE_SUMMARY.test(lines[j]); j++) if (lines[j] && !/^\*\*/.test(lines[j])) out.title.push(lines[j]);
             }
             if (!out.caption && /^(ال)?(كابشن|caption)\s*:?$/i.test(lines[i])) {
                 for (var j2 = i + 1; j2 < lines.length && !lines[j2]; j2++);
@@ -143,7 +245,12 @@
                 continue;
             }
             if (NOTE_RE.test(s) && blk.segs.length) { (seg || blk.segs[blk.segs.length - 1]).notes.push(s); blk.noteLast = true; continue; }
+            var srcLn = /^(?:ال)?مصدر\s*[:：]\s*(.+)$/.exec(s);
+            if (srcLn && seg && seg.lines.length && !seg.url) { seg.src = srcLn[1].trim(); continue; }
             if (URL_RE.test(s)) {
+                var shareU = /\s#متابعة$/.test(s);
+                if (shareU && (!seg || seg.url)) { newSeg(); }
+                if (shareU) { seg.url = s.split(/\s+/)[0]; seg.share = true; tgt = seg; continue; }
                 // رابط بعد ملاحظة («يمكن الاستفادة من الصورة بهالرابط») = لقطة بديلة لنفس النص
                 if (blk.noteLast && seg && seg.url && seg.lines.length) { blk.noteLast = false; (seg.alts = seg.alts || []).push(tgt = { url: s.split(/\s+/)[0], tc: null, tcEnd: null, tcText: "" }); continue; }
                 // رابط تاني لنفس النص (بدون نص جديد بيناتهم) = لقطة تانية لنفس الجملة، مش مقطع فاضي
@@ -168,6 +275,12 @@
             if (!seg || seg.url || seg.tc != null || seg.alts) newSeg();
             seg.lines.push(s);
         }
+        // صفوف جدول بلا ترقيم: نص بلا رابط بيكمّل لقطة النص اللي قبله (نفس الفيديو، من وين وقف)
+        if (rowsMode) {
+            out.free = true;
+            var lastU = "";
+            out.blocks.forEach(function (b) { b.segs.forEach(function (x) { if (x.url) lastU = x.url; else if (lastU && x.lines.length) { x.url = lastU; x.share = true; } }); });
+        }
         var alt = 0, brk = false, prevMain = "";
         out.blocks.forEach(function (b) {
             // مقابلة: البلوك اللي قبله بيخلص بـ«:» («والرئيس أحمد الشرع يعلق بتأثر:») أو مكتوب «مقابلة»
@@ -190,6 +303,7 @@
         });
         return out;
     }
+    // ملاحظة: «#صفوف» بيحطها قارئ الجدول (gdoc.js) لما عمود الترقيم فاضي
 
     // مدة القراءة لمشاهد عادي: ثانية وشوي للدخول والخروج + كلمتين ونص بالثانية، أقل شي 3 ثواني
     function readSec(text) {
