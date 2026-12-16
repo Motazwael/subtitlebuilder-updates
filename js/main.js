@@ -2275,6 +2275,7 @@
                     kashida: o.kashida
                 }),
                 c = s.lines.join(" ").replace(/ـ/g, "").split(/\s+/).filter(Boolean).length;
+            try { s.lines = sbMgRebreak(s.lines, e) } catch (x) {}
             c < n.length && f('تنبيه: الموقرت "' + e.name + '" فقد ' + (n.length - c) + " كلمة من: " + n.join(" "), "e"), s.over && f('"' + n.slice(0, 3).join(" ") + '…" أطول مما يتسع له الموقرت؛ زد عدد الحروف للقالب أو قصّر الجملة.', "w");
             var l = A(e, s.lines.length, a),
                 u = {
@@ -2296,6 +2297,10 @@
                         return t.label
                     })
                 };
+            try {
+                var lt = sbMgTiming(e.name), lm = sbMgMotion(e.name);
+                lt && (u.start = Math.max(0, u.start + lt.ds), null != u.end && (u.end = Math.max(u.start + .3, u.end + lt.de))), lm && (u.mot = lm)
+            } catch (x) {}
             a && i("o-hlscale") && d("o-hlscale", 50) > 0 && (u.scaleAbs = d("o-hlscale", 50)), r.push(u)
         });
         var s = {
@@ -2305,6 +2310,7 @@
         if (r.length || pt) {
             if (pt || f("جاري تنزيل " + r.length + " موقرت…"), !(s = await vt(r, parseInt(i("o-track").value, 10) || (c.capTrack ? c.capTrack > 1 ? c.capTrack - 1 : 2 : 0), "mg")).ok) return f(s.error, "e"), !1;
             c.mgPlaced = r.map(function(x) { return { start: x.start, end: x.end, hl: !!x.hl, lv: x.lv || 0 } });
+            pt || sbMgSnapNow(); // صورة الموقرتات زي ما نزّلناهم — «🧠 تعلّم من تعديلي عالموقرتات» بيقارن معها
             f(c.layout ? "نزلت الموقرتات: هايلايت V" + c.layout.H0 + "–V" + c.layout.H1 + " · ستراب V" + c.layout.STRAP + "." : "نزلت الموقرتات على V" + s.track + (c.capTrack ? " · السبتايتل V" + c.capTrack + " · التعريف والمصدر فوقهما" : "") + ".", "ok"), s.results.forEach(function(t, e) {
                 var n = t.log.filter(function(t) {
                     return !t.ok
@@ -4845,6 +4851,77 @@
         } catch (x) { f("تسجيل تيلجرام: " + (x.message || x), "e") }
     }
     // تنزيل رسالة تيلجرام بحسابك — بيرجّع مسار الملف
+    var sbTgNoMedia = {};
+    // ===== sbtg: أداتنا لتيليغرام (tools/sbtg، مبنية على gotd الجديد) — بتشوف المنشورات الجديدة (rich_message) اللي فيها كذا
+    // فيديو وصورة برسالة وحدة، والألبومات. بتستعمل تسجيل دخول tdl نفسه (قراءة بس). بتنزل من bin/ بالريبو مع فحص البصمة.
+    var SBTG_SHA = {
+        "sbtg-darwin-arm64": "0c1973b40ae1f4dfa3a9f80ed749925d409b803b6a12561edca6b7eed3429233",
+        "sbtg-darwin-amd64": "8128bd0fcb4b404ba888f902c53cb377793dffd5e4cc7082b12b77c2625985fb",
+        "sbtg-windows-amd64.exe": "b1fc23d3c389c478dc6cdf088f6137df1c933a86cc412d28fd76b8a5b1716940",
+        "sbtg-windows-arm64.exe": "1b9bc096ce1015cccabda914498aaaea28e938809cd6d71b1073b95a81fef13e"
+    };
+    function sbtgAsset() { return "win32" === process.platform ? "arm64" === process.arch ? "sbtg-windows-arm64.exe" : "sbtg-windows-amd64.exe" : "darwin" === process.platform ? "arm64" === process.arch ? "sbtg-darwin-arm64" : "sbtg-darwin-amd64" : "" }
+    function sbtgBin() { return r.join(n.homedir(), ".subtitlebuilder", "bin", "win32" === process.platform ? "sbtg.exe" : "sbtg") }
+    var _sbtgInst = null;
+    function sbtgSha(fp) { try { return require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex") } catch (x) { return "" } }
+    function sbtgEnsure() {
+        var as = sbtgAsset();
+        if (!as) return Promise.reject(new Error("نظام مش مدعوم"));
+        if (e.existsSync(sbtgBin()) && sbtgSha(sbtgBin()) === SBTG_SHA[as]) return Promise.resolve(sbtgBin());
+        if (_sbtgInst) return _sbtgInst;
+        _sbtgInst = (async function() {
+            var tmp = r.join(n.tmpdir(), "sb_" + as + "_" + Date.now());
+            e.mkdirSync(r.dirname(sbtgBin()), { recursive: !0 });
+            f("بنزّل أداة تيليغرام الجديدة (حوالي 16 ميغا، مرة وحدة)…", "w");
+            await At("https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/" + as, tmp);
+            if (sbtgSha(tmp) !== SBTG_SHA[as]) { try { e.unlinkSync(tmp) } catch (x) {} throw new Error("ملف أداة تيليغرام مش مطابق (checksum) — ما رح أشغّله") }
+            e.copyFileSync(tmp, sbtgBin()), "win32" !== process.platform && e.chmodSync(sbtgBin(), 493);
+            try { e.unlinkSync(tmp) } catch (x) {}
+            return sbtgBin()
+        })().catch(function(x) { _sbtgInst = null; throw x });
+        return _sbtgInst
+    }
+    function sbtgRun(args, onLine, ms) {
+        return sbtgEnsure().then(function(bin) {
+            return new Promise(function(ok, bad) {
+                var cp = a.spawn(bin, args, { windowsHide: !0 }), out = "", err = "", buf = "";
+                cp.stdout.on("data", function(d) {
+                    var s2 = d.toString(); out += s2, buf += s2;
+                    var ls = buf.split(/\r?\n/); buf = ls.pop();
+                    ls.forEach(function(ln) { try { onLine && onLine(ln) } catch (x) {} })
+                });
+                cp.stderr.on("data", function(d) { err = (err + d.toString()).slice(-4e3) });
+                var kt = setTimeout(function() { try { cp.kill() } catch (x) {} }, ms || 18e5);
+                cp.on("error", function(x) { clearTimeout(kt), bad(x) });
+                cp.on("close", function(code) {
+                    clearTimeout(kt), buf && onLine && onLine(buf);
+                    if (0 === code) return ok(out);
+                    var m0 = /ERR (.+)/.exec(err);
+                    bad(new Error(m0 ? m0[1] : "sbtg: " + err.replace(/\s+/g, " ").slice(-240)))
+                })
+            })
+        })
+    }
+    async function sbtgScan(url) {
+        var out = await sbtgRun(["scan", url], null, 12e4), d = JSON.parse(out.trim().split(/\n/).pop());
+        return (d.items || []).map(function(x) { return { kind: x.kind, dur: x.dur || 0, size: x.size || 0, title: x.name || "", url: url, tgi: x.i } })
+    }
+    // بيرجّع مسار الملف. idx: رقم العنصر بالمنشور، أو "v" = أول فيديو
+    async function sbtgDownload(url, idx, dir, onPct) {
+        var last = "";
+        await sbtgRun(["dl", url, String(null == idx ? "v" : idx), dir], function(ln) {
+            var m1 = /^PCT ([\d.]+)/.exec(ln);
+            m1 && onPct && onPct(Math.round(10 * parseFloat(m1[1])) / 10);
+            var m2 = /^FILE (.+)$/.exec(ln);
+            m2 && (last = m2[1].trim())
+        });
+        if (!last || !e.existsSync(last)) throw new Error("sbtg: ما طلع ملف");
+        return last
+    }
+    // رسالة الفشل لتيليغرام: حسب السبب الحقيقي
+    function sbTgHint(url) {
+        return sbTgNoMedia[url] ? " — هالمنشور حتى بحسابك ما فيه فيديو أو صورة بتقدر أي أداة تنزّلها: تيليغرام بيعرضه بس جوّا تطبيقه («Please open Telegram to view this post»)، غالباً بث مباشر أو نوع وسائط جديد. افتحه بتطبيق تيليغرام، احفظ الفيديو، وارفعه بزر «ارفع الفيديو من جهازك»." : " — تيليغرام غالباً بيحتاج حجم الفيديو يكون أصغر من حد المعاينة (حوالي ٢٠ ميغا) حتى تقدر الأداة تشوفه بدون تسجيل دخول. لو الفيديو أكبر من هيك ما في طريقة آلية تجيبه — نزّله يدوياً من تطبيق تيليغرام نفسه وارفعه بزر «ارفع الفيديو من جهازك» تحت."
+    }
     function tgDownload(url, dir, onPct) {
         return new Promise(function(ok, bad) {
             var u = String(url).replace(/[?#].*$/, "").replace(/\/s\//, "/"), t0 = Date.now(), out = "", buf = "";
@@ -4872,6 +4949,11 @@
                 try { e.readdirSync(dir).forEach(function(fn) { if (!/^tg-/.test(fn) || /\.tmp$/i.test(fn)) return; var fp = r.join(dir, fn), st = e.statSync(fp); st.mtimeMs >= t0 - 2e3 && st.mtimeMs > bt && (bt = st.mtimeMs, best = fp) }) } catch (x) {}
                 if (!best) { var m2 = /-(\d+)$/.exec(u); m2 && e.readdirSync(dir).some(function(fn) { return new RegExp("^tg-[-\\d]+-" + m2[1] + "-").test(fn) && (best = r.join(dir, fn)) }) }
                 if (best) return ok(best);
+                // tdl ما بيطبع السبب — بيكتبه بسجلّه: «Message has no media» = المنشور نوعه ما بينزل بأي أداة
+                try {
+                    var mid = (/-?(\d+)$/.exec(u) || [])[1], lg = e.readFileSync(r.join(n.homedir(), ".tdl", "log", "latest.log"), "utf8").slice(-6e3);
+                    if (mid && new RegExp('Message has no media[^\\n]*"message_id": ?' + mid + "\\b").test(lg)) { sbTgNoMedia[url] = 1; return bad(new Error("tdl: المنشور ما فيه فيديو أو صورة بتنزل (Message has no media)")) }
+                } catch (x) {}
                 /auth|login|unauthor|session/i.test(out) && (function() { try { e.unlinkSync(tgMark()) } catch (x) {} })();
                 bad(new Error("tdl: " + out.replace(/\s+/g, " ").slice(-240)))
             })
@@ -5270,7 +5352,7 @@
                 var C = String(e.message || e).slice(0, 400),
                     hasCookieFile = !!(i("raw-cookies") && i("raw-cookies").value || p("sb.cookies", "")).trim();
                 if (/instagram\.com|facebook\.com|fb\.watch/i.test(t.url) && !hasCookieFile && /sign in|login|rate-?limit|429|403|private|restricted|consent|cookies|not available|unable to extract|HTTP Error 4\d\d/i.test(C)) C += " — إنستغرام/فيسبوك غالباً بيحتاج تسجيل دخول لتنزيل هذا الفيديو. جرّب: حمّل إضافة متصفح مثل «Get cookies.txt LOCALLY» وسجّل دخولك لإنستغرام فيها، صدّر ملف cookies.txt، وحدّده من حقل «ملف كوكيز» بإعدادات الخام — بيصير التنزيل مباشر بدون الاعتماد على فتح متصفحك.";
-                /(?:^|\/\/)(?:www\.)?(?:t|telegram)\.me/i.test(t.url) && (C += " — تيليغرام غالباً بيحتاج حجم الفيديو يكون أصغر من حد المعاينة (حوالي ٢٠ ميغا) حتى تقدر الأداة تشوفه بدون تسجيل دخول. لو أكبر من هيك ما في طريقة آلية تجيبه — نزّله يدوياً من تطبيق تيليغرام وارفعه بزر «ارفع الفيديو من جهازك» تحت.");
+                /(?:^|\/\/)(?:www\.)?(?:t|telegram)\.me/i.test(t.url) && (C += sbTgHint(t.url));
                 if (a && a.parentNode) {
                     var M = a.parentNode.querySelector(".dlerr") || document.createElement("div");
                     M.className = "dlerr", M.style.cssText = "flex-basis:100%;font-size:11px;color:#ff8a80;direction:ltr;text-align:left;word-break:break-all", M.textContent = C, M.parentNode || a.parentNode.appendChild(M)
@@ -5990,6 +6072,7 @@
                 } else stack(tl.slice(-2))
             }
         }
+        try { marks = sbMgFixMarks(marks) } catch (x) {}
         marks.forEach(function(x) { c.marks.push(x) }), c.marks.sort(function(a, b) { return a.start - b.start }), h("sb.marks", c.marks);
         try { R(), G(), it() } catch (x) {}
         return marks.length
@@ -6881,6 +6964,11 @@
             var cl = await m("sb_cloneSequence", tplId, name, null);
             if (!cl.ok) return void f("ما قدرت أنسخ السيكونس: " + cl.error, "e");
             f("السيكونس الجديد: " + cl.name, "ok");
+            // القالب كان فيه شغل مبني (صوت/نصوص فيديوغراف): منفضّي النسخة قبل البناء
+            try {
+                var cb = await m("sb_cleanBuilt", cl.id);
+                cb && cb.ok && cb.removed && f("نضّفت النسخة من شغل كان بالقالب (" + cb.removed + " كليب: " + (cb.names || []).join("، ") + ") — القالب الأصلي ما تغيّر.", "w")
+            } catch (x) {}
             var inf = await m("sb_info"), fps = inf && inf.ok && inf.fps || 25, fr = function(x) { return Math.round(x * fps) / fps }, t = 0;
             var segs = ST.rows.map(function(rw) {
                 var t0 = fr(t), t1 = fr(t + rw.dur);
@@ -7728,7 +7816,7 @@
     }
 
     function Se(t, silent) {
-        var seMat = t.mat || matCur(null, t.url);
+        var seMat = t.outDir ? null : t.mat || matCur(null, t.url);
         // نفس ملاحظة Ht() فوق: لازم نمتص أي رفض سابق بالسلسلة المشتركة قبل ما نضيف
         // تنزيل جديد، وإلا أي فشل قديم (حتى لفيديو/رابط تاني كلياً) بيفشّل كل تنزيل
         // جاي بعده تلقائياً بنفس الخطأ القديم، من غير ما ينفّذ أي محاولة فعلية جديدة.
@@ -7771,7 +7859,7 @@
                 untrimmedManual = JSON.parse(p("sb.dlmap.manual", "{}")) || {}
             } catch (t) {}
             // فولدر درايف بدون اسم فيديو: أي ملف محفوظ لهالرابط من قبل غلط (كان ينزل أول فيديو بالفولدر)
-            if (o[u] && e.existsSync(o[u]) && !(sbGDriveFolder(t.url) && !t.pick)) return a("✓ موجود مسبقاً", "ok"), {
+            if (o[u] && e.existsSync(o[u]) && !t.outDir && !(sbGDriveFolder(t.url) && !t.pick)) return a("✓ موجود مسبقاً", "ok"), {
                 file: o[u],
                 trimmed: l && !untrimmedManual[u]
             };
@@ -7855,8 +7943,8 @@
                     var gw = gInfo && gInfo.ok && gInfo.projectPath ? r.dirname(gInfo.projectPath) : "",
                         gb = gw ? r.join(gw, "01_Video") : r.join(n.homedir(), "Downloads", "SubtitleBuilder_Materials");
                     t.sub && (gb = r.join(gb, t.sub));
-                    var gMat = await matDir(seMat, MAT_VIDEO).catch(function() { return "" });
-                    gMat && (gb = gMat);
+                    var gMat = t.outDir ? "" : await matDir(seMat, MAT_VIDEO).catch(function() { return "" });
+                    gMat && (gb = gMat), t.outDir && (gb = t.outDir);
                     try {
                         e.mkdirSync(gb, {
                             recursive: !0
@@ -7897,8 +7985,8 @@
             var w = g && g.ok && g.projectPath ? r.dirname(g.projectPath) : "",
                 b = w ? r.join(w, "01_Video") : r.join(n.homedir(), "Downloads", "SubtitleBuilder_Materials");
             t.sub && (b = r.join(b, t.sub));
-            var bMat = await matDir(seMat, MAT_VIDEO).catch(function() { return "" });
-            bMat && (b = bMat);
+            var bMat = t.outDir ? "" : await matDir(seMat, MAT_VIDEO).catch(function() { return "" });
+            bMat && (b = bMat), t.outDir && (b = t.outDir); // تاب «تحميل»: المكان اللي اختاره المستخدم
             try {
                 e.mkdirSync(b, {
                     recursive: !0
@@ -7919,6 +8007,10 @@
             S = /instagram\.com|facebook\.com|fb\.watch/i.test(t.url) ? Dt(S) : S;
             // تيلجرام مربوط بحسابك: أول إشي عن طريق الحساب (أي حجم)
             if (sbIsTg(t.url) && tgReady()) try {
+                a("جاري التنزيل… تيلجرام (حسابك)");
+                C = await sbtgDownload(t.url, t.tgi, b, function(pc) { a("جاري التنزيل… تيلجرام (حسابك) — " + pc + "٪"), sbDlBar(t._st, pc) }), l = !1
+            } catch (sbE) { M.push("تيلجرام (sbtg): " + String(sbE.message || sbE).slice(0, 200)), C = null, /ما فيه فيديو أو صورة/.test(sbE.message) && (sbTgNoMedia[t.url] = 1) }
+            if (null == C && sbIsTg(t.url) && tgReady() && null == t.tgi) try {
                 a("جاري التنزيل… تيلجرام (حسابك)");
                 C = await tgDownload(t.url, b, function(pc) { a("جاري التنزيل… تيلجرام (حسابك) — " + pc + "٪"), sbDlBar(t._st, pc) }), l = !1
             } catch (tgE) { M.push("تيلجرام (حسابك): " + String(tgE.message || tgE).slice(0, 200)), C = null }
@@ -7986,7 +8078,7 @@
             }
             if (!L || !e.existsSync(L)) {
                 var finalMsg = "لم يظهر الملف بعد التنزيل. " + String(C).replace(/\s+/g, " ").slice(-160);
-                /(?:^|\/\/)(?:www\.)?(?:t|telegram)\.me/i.test(t.url) && (finalMsg += " — تيليغرام غالباً بيحتاج حجم الفيديو يكون أصغر من حد المعاينة (حوالي ٢٠ ميغا) حتى تقدر الأداة تشوفه بدون تسجيل دخول. لو الفيديو أكبر من هيك ما في طريقة آلية تجيبه — نزّله يدوياً من تطبيق تيليغرام نفسه وارفعه بزر «ارفع الفيديو من جهازك» تحت.");
+                /(?:^|\/\/)(?:www\.)?(?:t|telegram)\.me/i.test(t.url) && (finalMsg += sbTgHint(t.url));
                 modalShown = !0, sbDlBar(t._st, 0, !0), showFail(onManualPick);
                 throw new Error(finalMsg)
             }
@@ -9048,6 +9140,375 @@
         qb.parentNode.insertBefore(st, qb.nextSibling), qb.parentNode.insertBefore(bt, qb.nextSibling)
     }
     setTimeout(sbLearnUI, 0);
+
+    // ===== «🧠 تعلّم من تعديلي عالموقرتات» (الفيديوغراف): بعد ما الإضافة تنزّل الموقرتات منصوّر وضعهم، والمونتير بيعدّل
+    // (توقيت، نوع، مكان/حجم، كسر الأسطر)، ولما يكبس منقارن ومنحفظ — ومن البناء الجاي منطبّق لحالنا =====
+    function sbMgL() {
+        var M = sbLearn.mg && "object" == typeof sbLearn.mg ? sbLearn.mg : sbLearn.mg = {};
+        ["t", "swap", "drop", "keep", "mot", "join", "cut", "snaps"].forEach(function(k) { M[k] && "object" == typeof M[k] || (M[k] = {}) });
+        return M
+    }
+    function sbMgKey(n) { return String(n || "").replace(/\s+/g, " ").trim().toLowerCase() }
+    function sbMgWords(L) { return (L || []).join(" ").split(/\s+/).map(sbLearnNrm).filter(Boolean) }
+    function sbMgSim(a, b) {
+        if (!a.length || !b.length) return 0;
+        var A = {}, n = 0; a.forEach(function(w) { A[w] = 1 });
+        var B = {}; b.forEach(function(w) { B[w] || (B[w] = 1, A[w] && n++) });
+        return n / (Object.keys(A).length + Object.keys(B).length - n)
+    }
+    function sbMgMed(a) { if (!a || !a.length) return 0; var b = a.slice().sort(function(x, y) { return x - y }); return b[b.length >> 1] }
+    function sbMgTpl(name) { var k = sbMgKey(name); return l.filter(function(t) { return sbMgKey(t.name) === k })[0] || null }
+    async function sbMgSnapNow() {
+        try {
+            var rd = await m("sb_readMogrts");
+            if (!rd || !rd.ok || !rd.id) return;
+            var M = sbMgL();
+            M.snaps[rd.id] = { t: Date.now(), items: rd.items };
+            Object.keys(M.snaps).sort(function(a, b) { return M.snaps[b].t - M.snaps[a].t }).slice(20).forEach(function(k) { delete M.snaps[k] });
+            sbLearnSave()
+        } catch (x) {}
+    }
+    // مطابقة: نفس الكلام تقريباً وقريب بالوقت؛ موقرت بلا نص (متل Info Date فاضي) = نفس الاسم وقريب كتير
+    function sbMgDiff(snap, cur) {
+        var used = {}, res = { t: [], swap: [], drop: [], keep: [], mot: [], join: [], cut: [], added: 0 };
+        snap.forEach(function(a) {
+            var wa = sbMgWords(a.lines), best = -1, bs = 0;
+            cur.forEach(function(b, j) {
+                if (used[j] || Math.abs(b.s - a.s) > 6) return;
+                var wb = sbMgWords(b.lines), sc = wa.length || wb.length ? sbMgSim(wa, wb) : sbMgKey(a.n) === sbMgKey(b.n) && Math.abs(b.s - a.s) < 1 ? 1 : 0;
+                sc -= Math.abs(b.s - a.s) / 100;
+                sc >= .5 && sc > bs && (bs = sc, best = j)
+            });
+            if (best < 0) return void res.drop.push(a.n);
+            used[best] = 1;
+            var b = cur[best];
+            sbMgKey(a.n) !== sbMgKey(b.n) ? res.swap.push([a.n, b.n]) : res.keep.push(a.n);
+            sbMgKey(a.n) === sbMgKey(b.n) && res.t.push({ n: b.n, ds: b.s - a.s, de: b.e - a.e });
+            sbMgKey(a.n) === sbMgKey(b.n) && null != a.x && null != b.x && a.sc > 0 && b.sc > 0 && res.mot.push({ n: b.n, dx: b.x - a.x, dy: b.y - a.y, rs: b.sc / a.sc });
+            // كسر الأسطر: نفس الكلمات بالحالتين، بس مكان نهاية السطر تغيّر
+            var tok = function(L) { var o = []; (L || []).forEach(function(x) { var ws = x.split(/\s+/).map(sbLearnNrm).filter(Boolean); ws.forEach(function(w, k) { o.push({ w: w, end: k === ws.length - 1 }) }) }); return o };
+            var O = tok(a.lines), C2 = tok(b.lines);
+            if (O.length > 1 && O.length === C2.length && O.every(function(x, k) { return x.w === C2[k].w }))
+                for (var k = 0; k + 1 < O.length; k++) {
+                    var pr = O[k].w + " " + O[k + 1].w;
+                    O[k].end && !C2[k].end && res.join.push(pr), !O[k].end && C2[k].end && res.cut.push(pr)
+                }
+        });
+        var s0 = snap.length ? snap[0].s - 5 : 0, s1 = snap.length ? snap[snap.length - 1].e + 5 : 0;
+        cur.forEach(function(b, j) { used[j] || b.s < s0 || b.s > s1 || res.added++ });
+        return res
+    }
+    function sbMgApply(res) {
+        var M = sbMgL(), push = function(o, k, v, mx) { (o[k] = o[k] || []).push(v), o[k].length > mx && o[k].splice(0, o[k].length - mx) };
+        res.t.forEach(function(x) { Math.abs(x.ds) < 3 && Math.abs(x.de) < 3 && push(M.t, sbMgKey(x.n), [Math.round(1e3 * x.ds) / 1e3, Math.round(1e3 * x.de) / 1e3], 60) });
+        res.swap.forEach(function(x) { var f0 = sbMgKey(x[0]); M.swap[f0] = M.swap[f0] || {}, M.swap[f0][x[1]] = (M.swap[f0][x[1]] || 0) + 1 });
+        res.drop.forEach(function(n) { M.drop[sbMgKey(n)] = (M.drop[sbMgKey(n)] || 0) + 1 });
+        res.keep.forEach(function(n) { M.keep[sbMgKey(n)] = (M.keep[sbMgKey(n)] || 0) + 1 });
+        res.mot.forEach(function(x) { push(M.mot, sbMgKey(x.n), [x.dx, x.dy, x.rs], 40) });
+        res.join.forEach(function(pr) { M.join[pr] = (M.join[pr] || 0) + 1, delete M.cut[pr] });
+        res.cut.forEach(function(pr) { M.cut[pr] = (M.cut[pr] || 0) + 1, delete M.join[pr] });
+        sbLearnSave()
+    }
+    // القرارات اللي تعلّمناها (لكل نوع موقرت)
+    function sbMgTiming(name) {
+        var a = sbMgL().t[sbMgKey(name)];
+        if (!a || a.length < 3) return null;
+        var ds = sbMgMed(a.map(function(x) { return x[0] })), de = sbMgMed(a.map(function(x) { return x[1] }));
+        return Math.abs(ds) >= .04 || Math.abs(de) >= .04 ? { ds: Math.abs(ds) >= .04 ? ds : 0, de: Math.abs(de) >= .04 ? de : 0 } : null
+    }
+    function sbMgMotion(name) {
+        var a = sbMgL().mot[sbMgKey(name)];
+        if (!a || a.length < 2) return null;
+        var dx = sbMgMed(a.map(function(x) { return x[0] })), dy = sbMgMed(a.map(function(x) { return x[1] })), rs = sbMgMed(a.map(function(x) { return x[2] }));
+        var big = Math.abs(dx) > .002 || Math.abs(dy) > .002 || Math.abs(rs - 1) > .01;
+        return big ? { dx: Math.abs(dx) > .002 ? dx : 0, dy: Math.abs(dy) > .002 ? dy : 0, rs: Math.abs(rs - 1) > .01 ? rs : 1 } : null
+    }
+    function sbMgSwapTo(name) {
+        var M = sbMgL(), k = sbMgKey(name), sw = M.swap[k];
+        if (!sw) return null;
+        var to = Object.keys(sw).sort(function(a, b) { return sw[b] - sw[a] })[0];
+        return to && sw[to] >= 2 && sw[to] >= (M.keep[k] || 0) ? sbMgTpl(to) : null
+    }
+    function sbMgDropped(name) {
+        var M = sbMgL(), k = sbMgKey(name), d0 = M.drop[k] || 0, sw = M.swap[k] || {}, tot = d0 + (M.keep[k] || 0);
+        Object.keys(sw).forEach(function(x) { tot += sw[x] });
+        return d0 >= 3 && d0 / tot >= .6
+    }
+    // توزيعة الموقرتات: نبدّل النوع اللي المونتير دايماً بيغيّره، ونشيل النوع اللي دايماً بيمسحه (كلامه بيرجع سبتايتل)
+    function sbMgFixMarks(marks) {
+        var sw = 0, dr = 0;
+        var out = marks.filter(function(x) {
+            var t = w(x.mg);
+            if (!t) return !0;
+            if (sbMgDropped(t.name)) return dr++, !1;
+            var to = sbMgSwapTo(t.name);
+            to && to.id !== t.id && (x.mg = to.id, sw++);
+            return !0
+        });
+        (sw || dr) && f("🧠 من تعديلاتك السابقة: " + (sw ? "بدّلت نوع " + sw + " موقرت" : "") + (sw && dr ? " · " : "") + (dr ? "شلت " + dr + " موقرت من نوع بتمسحه عادة" : "") + ".", "ok");
+        return out
+    }
+    // كسر أسطر الموقرت متل ما المونتير بيكسرها
+    function sbMgRebreak(lines, tpl) {
+        var M = sbMgL();
+        if (!Object.keys(M.join).length && !Object.keys(M.cut).length || !lines || !lines.length) return lines;
+        var mx = tpl && tpl.maxChars || 25, maxL = tpl && tpl.texts && tpl.texts.length > 1 ? tpl.texts.length : 3, L = lines.slice();
+        for (var q = 0; q + 1 < L.length; q++) {
+            var a = L[q].split(/\s+/), b = L[q + 1].split(/\s+/), pr = sbLearnNrm(a[a.length - 1]) + " " + sbLearnNrm(b[0]);
+            (M.join[pr] || 0) >= 2 && (L[q] + " " + L[q + 1]).replace(/ـ/g, "").length <= mx + 4 && (L.splice(q, 2, L[q] + " " + L[q + 1]), q--)
+        }
+        for (q = 0; q < L.length && L.length < maxL; q++) {
+            var ws = L[q].split(/\s+/);
+            for (var k = 0; k + 1 < ws.length; k++)
+                if ((M.cut[sbLearnNrm(ws[k]) + " " + sbLearnNrm(ws[k + 1])] || 0) >= 2) { L.splice(q, 1, ws.slice(0, k + 1).join(" "), ws.slice(k + 1).join(" ")); break }
+        }
+        return L
+    }
+    function sbMgCount() {
+        var M = sbMgL(), n = 0;
+        Object.keys(M.t).forEach(function(k) { sbMgTiming(k) && n++ }), Object.keys(M.mot).forEach(function(k) { sbMgMotion(k) && n++ });
+        Object.keys(M.swap).forEach(function(k) { sbMgSwapTo(k) && n++ }), Object.keys(M.drop).forEach(function(k) { sbMgDropped(k) && n++ });
+        Object.keys(M.join).forEach(function(k) { M.join[k] >= 2 && n++ }), Object.keys(M.cut).forEach(function(k) { M.cut[k] >= 2 && n++ });
+        return n
+    }
+    async function sbMgLearnFromEdits() {
+        var bt = i("mg-learn"), st = i("mg-learn-st");
+        try {
+            bt && (bt.disabled = !0);
+            var rd = await m("sb_readMogrts");
+            if (!rd || !rd.ok || !rd.id) throw new Error(rd && rd.error || "افتح السيكونس اللي عدّلت فيه أول");
+            var M = sbMgL(), snap = M.snaps[rd.id];
+            if (!snap) throw new Error("هالسيكونس ما نزلت فيه موقرتات من الإضافة بعد هالتحديث، فما عندي نسخة أصلية أقارن فيها. نزّل الموقرتات، عدّل، وبعدين اكبس.");
+            var res = sbMgDiff(snap.items, rd.items);
+            sbMgApply(res), M.snaps[rd.id] = { t: Date.now(), items: rd.items }, sbLearnSave(); // النسخة الجديدة صارت الأصل
+            var moved = res.t.filter(function(x) { return Math.abs(x.ds) >= .04 || Math.abs(x.de) >= .04 }).length,
+                movd = res.mot.filter(function(x) { return Math.abs(x.dx) > .002 || Math.abs(x.dy) > .002 || Math.abs(x.rs - 1) > .01 }).length, parts = [];
+            moved && parts.push("توقيت " + moved + " موقرت");
+            res.swap.length && parts.push("غيّرت نوع " + res.swap.length + " (" + res.swap.slice(0, 2).map(function(x) { return x[0] + " ← " + x[1] }).join("، ") + ")");
+            res.drop.length && parts.push("مسحت " + res.drop.length);
+            movd && parts.push("مكان/حجم " + movd);
+            res.join.length + res.cut.length && parts.push("كسر الأسطر بـ" + (res.join.length + res.cut.length) + " مكان");
+            parts.length ? f("🧠 تعلّمت من تعديلك عالموقرتات: " + parts.join(" · ") + ". كل درس بيتطبّق لحاله لما يتكرّر (مرتين–تلاتة).", "ok") : f("🧠 ما لقيت تعديلات جديدة عالموقرتات بهالسيكونس من آخر مرة.", "ok");
+            res.added && f("ملاحظة: في " + res.added + " موقرت انضاف بإيدك — هاد ما بتعلّمه لسا.", "w")
+        } catch (x) {
+            f("🧠 " + (x.message || x), "w")
+        } finally {
+            bt && (bt.disabled = !1), st && (st.textContent = sbMgCount() ? "محفوظ: " + sbMgCount() + " درس" : "")
+        }
+    }
+    function sbMgLearnUI() {
+        var pb = i("place");
+        if (!pb || i("mg-learn")) return;
+        var bt = document.createElement("button");
+        bt.id = "mg-learn", bt.type = "button", bt.className = "pill";
+        bt.textContent = "🧠 تعلّم من تعديلي عالموقرتات";
+        bt.title = "بعد ما تنزّل الموقرتات وتعدّلهم ببريمير (توقيت، نوع، مكان وحجم، كسر الأسطر) اكبس هون وهو السيكونس مفتوح: الإضافة بتقارن مع اللي نزّلته وبتطبّق ذوقك بالبناء الجاي";
+        bt.onclick = sbMgLearnFromEdits;
+        var st = document.createElement("span");
+        st.id = "mg-learn-st", st.className = "muted", st.style.cssText = "font-size:11px;cursor:pointer";
+        st.title = "كبسة = امسح كل اللي تعلّمته عن الموقرتات";
+        st.textContent = sbMgCount() ? "محفوظ: " + sbMgCount() + " درس" : "";
+        st.onclick = function() {
+            if (!sbMgCount() || !confirm("أمسح كل اللي تعلّمته الإضافة من تعديلاتك عالموقرتات؟")) return;
+            var sn = sbMgL().snaps; sbLearn.mg = { snaps: sn }, sbMgL(), sbLearnSave(), st.textContent = "", f("انمسح تعلّم الموقرتات.", "ok")
+        };
+        pb.parentNode.insertBefore(st, pb.nextSibling), pb.parentNode.insertBefore(bt, pb.nextSibling)
+    }
+    setTimeout(sbMgLearnUI, 0);
+
+    // ===== تاب «⬇️ تحميل»: نزّل أي رابط (يوتيوب، رويترز، شترستوك، درايف، فيسبوك/إكس/تيك توك، صور…) لمجلد بتختاره =====
+    // «🔍 شو بالمنشور؟»: قائمة باللي جوّا الرابط (كم فيديو/صورة، مدة كل واحد) — كل عنصر بزر تنزيل لحاله
+    function sbFmtDur(d) { d = Math.round(+d || 0); return d ? Math.floor(d / 60) + ":" + ("0" + d % 60).slice(-2) : "" }
+    async function sbTgScan(url) {
+        var mm = /(?:t|telegram)\.me\/(?:s\/)?(c\/)?([\w]+)\/(\d+)/i.exec(url);
+        if (!mm) throw new Error("رابط تيليغرام مش مفهوم");
+        var chan = mm[2], id = +mm[3], base = "https://t.me/" + (mm[1] ? "c/" : "") + chan + "/", out = r.join(n.tmpdir(), "sb_tgscan_" + Date.now() + ".json");
+        await new Promise(function(ok, bad) {
+            a.execFile(tgBin(), ["chat", "export", "-c", chan, "-T", "id", "-i", Math.max(1, id - 12) + "," + (id + 12), "--all", "--raw", "-o", out], { timeout: 9e4, maxBuffer: 8 * 1024 * 1024 }, function(err, so, se) { err && !e.existsSync(out) ? bad(new Error("tdl: " + String(se || err.message).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").slice(-200))) : ok() })
+        });
+        var D = JSON.parse(e.readFileSync(out, "utf8"));
+        try { e.unlinkSync(out) } catch (x) {}
+        var ms = D.messages || [], me = ms.filter(function(x) { return +x.id === id })[0];
+        if (!me) throw new Error("ما لقيت المنشور — يمكن انحذف أو القناة خاصة ومش مشترك فيها");
+        var gid = me.raw && me.raw.GroupedID, grp = gid && "0" !== String(gid) ? ms.filter(function(x) { return x.raw && String(x.raw.GroupedID) === String(gid) }) : [me];
+        grp.sort(function(x, y) { return x.id - y.id });
+        var items = [];
+        grp.forEach(function(x) {
+            var md = x.raw && x.raw.Media || {}, doc = md.Document && "object" == typeof md.Document ? md.Document : null, mime = doc && doc.MimeType || "", dur = 0;
+            doc && (doc.Attributes || []).forEach(function(at) { at && at.Duration && (dur = at.Duration) });
+            var kind = md.Photo ? "photo" : doc ? /^video\//.test(mime) || dur ? "video" : /^audio\//.test(mime) ? "audio" : "file" : "";
+            kind && items.push({ kind: kind, dur: dur, title: x.file || "", url: base + x.id, size: doc && doc.Size || 0 })
+        });
+        return { items: items, note: items.length ? "" : "هالمنشور ما فيه فيديو أو صورة بتنزل — تيليغرام بيعرضه بس جوّا تطبيقه (غالباً بث مباشر أو نوع جديد). افتحه بالتطبيق واحفظ الفيديو بإيدك." }
+    }
+    async function sbYtScan(url) {
+        var v = await Lt(!1), S = It(url), last = null;
+        for (var k = 0; k < S.length; k++) {
+            try {
+                var raw = await jt(v, S[k][1].concat(["-J", "--flat-playlist", "--no-warnings", Ot(url)])), d = JSON.parse(String(raw).trim().split(/\n/).pop());
+                if (!d) throw new Error("ما رجع إشي");
+                var en = d.entries && d.entries.length ? d.entries : null;
+                if (!en) return { items: [{ kind: d.vcodec === "none" && /^(jpe?g|png|webp)$/i.test(d.ext || "") ? "photo" : "video", dur: d.duration || 0, title: d.title || "", url: url, pi: 1 }], note: "" };
+                return { items: en.map(function(x, q) { return { kind: x.ie_key === "Image" || /^(jpe?g|png|webp)$/i.test(x.ext || "") ? "photo" : "video", dur: x.duration || 0, title: x.title || "", url: url, pi: q + 1 } }), note: "" }
+            } catch (x) { last = x }
+        }
+        throw last || new Error("ما قدرت أقرا الرابط")
+    }
+    async function sbDlScan(url) {
+        if (sbIsTg(url) && tgReady()) {
+            try {
+                var its = await sbtgScan(url);
+                its.length || (sbTgNoMedia[url] = 1);
+                return { items: its, note: its.length ? "" : "هالمنشور ما فيه فيديو أو صورة بتنزل (يمكن بث مباشر أو نص بس)." }
+            } catch (x) { if (/ما لقيت المنشور|مش لقناة/.test(x.message)) throw x }
+            try { return await sbTgScan(url) } catch (x) { if (/ما لقيت المنشور/.test(x.message)) throw x }
+        }
+        if (/\.(jpe?g|png|webp|gif|mp4|mov|m4v|webm)(\?|$)/i.test(url)) return { items: [{ kind: /\.(mp4|mov|m4v|webm)/i.test(url) ? "video" : "photo", dur: 0, title: r.basename(url.split("?")[0]), url: url, pi: 1 }], note: "" };
+        return await sbYtScan(url)
+    }
+    function sbDlTab() {
+        var modes = i("modes");
+        if (!modes || i("view-dl")) return;
+        var btn = document.createElement("button");
+        btn.type = "button", btn.setAttribute("data-mode", "dl"), btn.textContent = "⬇️ تحميل";
+        modes.appendChild(btn);
+        var view = document.createElement("div");
+        view.id = "view-dl", view.hidden = !0;
+        view.innerHTML = '<section class="step"><div class="body"><h2>⬇️ تحميل فيديوهات وصور</h2>' +
+            '<p class="muted" style="font-size:12px;margin:4px 0 8px">الصق رابط أو أكتر (كل رابط بسطر، أو الصق السكربت كله وأنا بطلّع الروابط منه): يوتيوب، رويترز، شترستوك، جوجل درايف، فيسبوك، إكس، تيك توك، إنستغرام، وروابط الصور والفيديو المباشرة.</p>' +
+            '<textarea id="dl-urls" dir="ltr" rows="6" style="width:100%" placeholder="https://…"></textarea>' +
+            '<div class="actions" style="flex-wrap:wrap;align-items:center;margin-top:8px"><button id="dl-pick" type="button" class="pill">📁 اختار مكان الحفظ</button>' +
+            '<span id="dl-dir" class="muted" dir="ltr" style="font-size:12px;word-break:break-all"></span></div>' +
+            '<div class="actions" style="flex-wrap:wrap;margin-top:8px"><button id="dl-go" type="button" class="pill">⬇️ نزّل كل الروابط مباشرة</button>' +
+            '<button id="dl-open" type="button" class="pill">📂 افتح المجلد</button><span id="dl-sum" class="muted" style="font-size:12px"></span></div>' +
+            '<div id="dl-list" style="margin-top:8px"></div></div></section>';
+        var ref = i("view-vg");
+        ref && ref.parentNode ? ref.parentNode.insertBefore(view, ref) : document.body.appendChild(view);
+        var dirOf = function() {
+            var d = p("sb.dl.dir", "");
+            return d && e.existsSync(d) ? d : r.join(n.homedir(), "Downloads")
+        };
+        var showDir = function() { i("dl-dir").textContent = dirOf() };
+        showDir();
+        i("dl-pick").onclick = function() {
+            try {
+                var rr = window.cep.fs.showOpenDialog(!1, !0, "وين بدك تحفظ التحميلات؟", dirOf());
+                rr && rr.data && rr.data[0] && (h("sb.dl.dir", rr.data[0]), showDir())
+            } catch (x) { f("ما قدرت أفتح نافذة اختيار المجلد: " + (x.message || x), "e") }
+        };
+        i("dl-open").onclick = function() { try { a.execFile("darwin" === process.platform ? "open" : "explorer", [dirOf()], function() {}) } catch (x) {} };
+        var dlUrls = function() {
+            var seen = {}, urls = [];
+            (String(i("dl-urls").value || "").match(/https?:\/\/[^\s"'<>«»]+/g) || []).forEach(function(u) { u = u.replace(/[),.،؛]+$/, ""), seen[u] || (seen[u] = 1, urls.push(u)) });
+            return urls
+        };
+        // عنصر واحد: تنزيل لمجلد الحفظ، والحالة جنبه
+        var dlOne = async function(it, st) {
+            var dir = dirOf();
+            try { e.mkdirSync(dir, { recursive: !0 }) } catch (x) {}
+            st.textContent = "⬇️ بنزّل…", st.className = "rc-st";
+            try {
+                var res = await Se({ url: it.url, from: null, to: null, pi: it.pi || 1, tgi: it.tgi, _st: st, outDir: dir, onPicked: function(fp) { try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {} } }, !0);
+                if (res && res.file) return st.textContent = "✓ " + r.basename(res.file), st.className = "rc-st ok", !0
+            } catch (x) {}
+            return !1
+        };
+        // أول ما تلصق/تكتب روابط: بنقرا كل منشور لحاله وبنعرض شو فيه (اللي انقرا قبل ما بينعاد)
+        var scCache = {}, scBusy = !1, scAgain = !1, scLast = "";
+        var doScan = async function() {
+            var urls = dlUrls(), list = i("dl-list");
+            if (urls.join("\n") === scLast) return;
+            if (scBusy) return void (scAgain = !0);
+            scBusy = !0, scLast = urls.join("\n"), list.innerHTML = "", i("dl-sum").textContent = "";
+            for (var k = 0; k < urls.length; k++) {
+                var box = document.createElement("div");
+                box.style.cssText = "padding:8px 0;border-bottom:1px solid rgba(255,255,255,.08)";
+                var hd = document.createElement("div");
+                hd.dir = "ltr", hd.style.cssText = "font-size:11px;opacity:.75;word-break:break-all", hd.textContent = urls[k];
+                var st0 = document.createElement("div");
+                st0.className = "muted", st0.style.fontSize = "12px", st0.textContent = "🔍 بقرا المنشور…";
+                box.appendChild(hd), box.appendChild(st0), list.appendChild(box);
+                try {
+                    var sc = scCache[urls[k]] || (scCache[urls[k]] = await sbDlScan(urls[k])), nv = sc.items.filter(function(x) { return "video" === x.kind }).length, np = sc.items.filter(function(x) { return "photo" === x.kind }).length;
+                    st0.textContent = sc.items.length ? "فيه " + [nv ? nv + " فيديو" : "", np ? np + " صورة" : "", sc.items.length - nv - np ? sc.items.length - nv - np + " ملف" : ""].filter(Boolean).join(" و") : "⚠ " + sc.note;
+                    sc.items.length || (st0.style.color = "#ffb74d");
+                    var rows = sc.items.map(function(it, q) {
+                        var row = document.createElement("div");
+                        row.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0";
+                        var lb = document.createElement("span");
+                        lb.style.cssText = "flex:1;min-width:160px;font-size:12px", lb.textContent = ("photo" === it.kind ? "🖼 صورة " : "audio" === it.kind ? "🎵 صوت " : "file" === it.kind ? "📄 ملف " : "🎬 فيديو ") + (q + 1) + (it.dur ? " · " + sbFmtDur(it.dur) : "") + (it.size ? " · " + (it.size >= 1048576 ? (it.size / 1048576).toFixed(1) + " ميغا" : Math.max(1, Math.round(it.size / 1024)) + " كيلو") : "") + (it.title ? " · " : "");
+                        if (it.title) { var bd = document.createElement("bdi"); bd.textContent = String(it.title).slice(0, 60), lb.appendChild(bd) }
+                        var b1 = document.createElement("button");
+                        b1.type = "button", b1.className = "pill", b1.textContent = "⬇️ تحميل";
+                        var st = document.createElement("span");
+                        st.className = "rc-st", st.style.fontSize = "11px";
+                        b1.onclick = async function() { b1.disabled = !0, await dlOne(it, st), b1.disabled = !1 };
+                        row.appendChild(lb), row.appendChild(b1), row.appendChild(st), box.appendChild(row);
+                        return { it: it, st: st, b: b1 }
+                    });
+                    if (rows.length > 1) {
+                        var ba = document.createElement("button");
+                        ba.type = "button", ba.className = "pill", ba.textContent = "⬇️ نزّل الكل (" + rows.length + ")";
+                        ba.onclick = async function() { ba.disabled = !0; for (var q = 0; q < rows.length; q++) rows[q].b.disabled = !0, await dlOne(rows[q].it, rows[q].st), rows[q].b.disabled = !1; ba.disabled = !1 };
+                        box.appendChild(ba)
+                    }
+                } catch (x) {
+                    st0.textContent = "⚠ ما قدرت أقرا المنشور: " + String(x.message || x).slice(0, 200), st0.style.color = "#ff8a80"
+                }
+                if (scAgain) break
+            }
+            scBusy = !1;
+            scAgain && (scAgain = !1, scLast = "", doScan())
+        };
+        var scT = null;
+        i("dl-urls").addEventListener("input", function() { clearTimeout(scT), scT = setTimeout(doScan, 600) });
+        i("dl-go").onclick = async function() {
+            var txt = i("dl-urls").value || "", seen = {}, urls = [];
+            (txt.match(/https?:\/\/[^\s"'<>«»]+/g) || []).forEach(function(u) { u = u.replace(/[),.،؛]+$/, ""), seen[u] || (seen[u] = 1, urls.push(u)) });
+            if (!urls.length) return void f("ما لقيت ولا رابط — الصق رابط يبلّش بـ https://", "w");
+            var dir = dirOf();
+            try { e.mkdirSync(dir, { recursive: !0 }) } catch (x) {}
+            var list = i("dl-list"), go = i("dl-go"), ok = 0, bad = 0;
+            list.innerHTML = "", go.disabled = !0, i("dl-sum").textContent = "";
+            var rows = urls.map(function(u) {
+                var row = document.createElement("div");
+                row.style.cssText = "display:flex;flex-direction:column;gap:2px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)";
+                var a0 = document.createElement("span");
+                a0.dir = "ltr", a0.style.cssText = "font-size:11px;opacity:.75;word-break:break-all", a0.textContent = u;
+                var st = document.createElement("span");
+                st.className = "rc-st", st.textContent = "⏳ بالدور…";
+                row.appendChild(a0), row.appendChild(st), list.appendChild(row);
+                return st
+            });
+            for (var k = 0; k < urls.length; k++) {
+                var st = rows[k];
+                st.textContent = "⬇️ بنزّل…";
+                try {
+                    var res = await Se({ url: urls[k], from: null, to: null, pi: 1, _st: st, outDir: dir, onPicked: function(fp) {
+                        try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {}
+                    } }, !0);
+                    res && res.file ? (ok++, st.textContent = "✓ " + r.basename(res.file), st.className = "rc-st ok") : bad++
+                } catch (x) { bad++ }
+                i("dl-sum").textContent = "نزل " + ok + " من " + urls.length + (bad ? " · فشل " + bad : "")
+            }
+            go.disabled = !1;
+            f("⬇️ التحميل خلص: " + ok + " من " + urls.length + " بـ " + dir + (bad ? " — اللي فشل جنبه زر «ارفع من جهازك» أو «جرّب كمان مرة»." : "."), bad ? "w" : "ok")
+        };
+        var others = Array.prototype.filter.call(modes.querySelectorAll("button"), function(b) { return b !== btn });
+        btn.addEventListener("click", function() {
+            Array.prototype.forEach.call(document.querySelectorAll('[id^="view-"]'), function(v) { v !== view && /^view-[a-z]+$/.test(v.id) && (v.hidden = !0) });
+            Array.prototype.forEach.call(modes.querySelectorAll("button"), function(b) { b.classList.toggle("on", b === btn) });
+            view.hidden = !1
+        });
+        others.forEach(function(b) { b.addEventListener("click", function() { view.hidden = !0, btn.classList.remove("on") }) });
+        // تبويبات بتنضاف بعدين (شبكات، قصة قصيرة): كمان بتخبّي التحميل
+        new MutationObserver(function() {
+            Array.prototype.forEach.call(modes.querySelectorAll("button"), function(b) { b === btn || b.sbDlHook || (b.sbDlHook = 1, b.addEventListener("click", function() { view.hidden = !0, btn.classList.remove("on") })) });
+            modes.lastElementChild !== btn && modes.appendChild(btn)
+        }).observe(modes, { childList: !0 });
+        others.forEach(function(b) { b.sbDlHook = 1 })
+    }
+    setTimeout(sbDlTab, 0);
 
     function sbChunkAtoms(atoms, opt) {
         opt = opt || {};

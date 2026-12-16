@@ -550,6 +550,7 @@ function sb_placeAll(items, trackNum, opts) {
           if (!sdn) { try { for (var mc = 0; mc < ti.components.numItems; mc++) { var cm = ti.components[mc]; if (String(cm.matchName) !== 'AE.ADBE Motion') continue; for (var mp = 0; mp < cm.properties.numItems; mp++) if (String(cm.properties[mp].displayName) === 'Scale') { cm.properties[mp].setValue(Number(it.scaleAbs), true); break; } } } catch (e6b) {} }
         }
         if (it.scale && it.scale < 99.5) { var sdone = false; try { sdone = _sbMgtScale(ti.getMGTComponent(), it.scale / 100); } catch (e4) {} if (!sdone) { try { var me = _sbMotion(ti, it.scale, it.ref); if (me) r.error = me; } catch (e3) { r.error = 'scale: ' + e3; } } }
+        if (isNew && it.mot) { try { var mn = _sbMotionNudge(ti, it.mot); if (mn) r.log.push({ name: 'motion', ok: true, got: mn }); } catch (e8) {} }
         r.ok = true;
         for (var k = 0; k < r.log.length; k++) if (!r.log[k].ok) r.ok = false;
       } catch (e) { r.error = String(e); }
@@ -863,6 +864,67 @@ function sb_readSubs(names) {
     out.sort(function (x, y) { return x.s - y.s; });
     return _sbJson({ ok: true, id: String(seq.sequenceID), name: String(seq.name), items: out });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+// «🧠 تعلّم من تعديلي عالموقرتات»: كل موقرت (مش سبتايتل) على السيكونس — اسمه، وقته، تراكه، أسطر نصه، ومكانه/حجمه من Motion
+function _sbMotionRead(c) {
+  var o = { x: null, y: null, sc: null };
+  try {
+    for (var k = 0; k < c.components.numItems; k++) {
+      var cm = c.components[k]; if (String(cm.matchName) !== 'AE.ADBE Motion') continue;
+      for (var q = 0; q < cm.properties.numItems; q++) {
+        var pr = cm.properties[q], dn = String(pr.displayName);
+        try {
+          if (/^(Position|الموضع|الموقع)$/i.test(dn)) { var v = pr.getValue(); o.x = Number(v[0]); o.y = Number(v[1]); }
+          else if (/^(Scale|المقياس|القياس)$/i.test(dn)) o.sc = Number(pr.getValue());
+        } catch (e1) {}
+      }
+      break;
+    }
+  } catch (e) {}
+  return o;
+}
+function sb_readMogrts() {
+  try {
+    var seq = app.project.activeSequence; if (!seq) return _sbJson({ ok: false, error: 'ما في سيكونس مفتوح' });
+    var zero = _sbZero(seq), out = [];
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+      var tr = seq.videoTracks[t];
+      for (var j = 0; j < tr.clips.numItems; j++) {
+        var c = tr.clips[j], nm = String(c.name);
+        if (/Subtitle|^Sub(-Int)?$|LOCKED|Adjustment|Logo/i.test(nm)) continue;
+        var m = null; try { m = c.getMGTComponent(); } catch (e0) {}
+        if (!m) continue;
+        var lines = [];
+        try {
+          for (var k = 0; k < m.properties.numItems; k++) {
+            var v = String(m.properties[k].getValue());
+            if (!_sbIsText(v)) continue;
+            var tx = String(eval('(' + v + ')').textEditValue || '');
+            if (tx) { var L = tx.split(/[\r\n]+/); for (var q = 0; q < L.length; q++) if (L[q].replace(/\s+/g, '')) lines.push(L[q]); }
+          }
+        } catch (e1) {}
+        var mo = _sbMotionRead(c);
+        out.push({ n: nm, s: c.start.seconds - zero, e: c.end.seconds - zero, trk: t + 1, lines: lines, x: mo.x, y: mo.y, sc: mo.sc });
+      }
+    }
+    out.sort(function (a, b) { return a.s - b.s; });
+    return _sbJson({ ok: true, id: String(seq.sequenceID), items: out });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+// إزاحة مكان/حجم تعلّمناها من المونتير (فرق عن مكان القالب الأصلي): dx/dy كنسبة من الشاشة، rs = نسبة الحجم
+function _sbMotionNudge(ti, mot) {
+  try {
+    for (var k = 0; k < ti.components.numItems; k++) {
+      var cm = ti.components[k]; if (String(cm.matchName) !== 'AE.ADBE Motion') continue;
+      for (var q = 0; q < cm.properties.numItems; q++) {
+        var pr = cm.properties[q], dn = String(pr.displayName);
+        if (/^(Position|الموضع|الموقع)$/i.test(dn) && (mot.dx || mot.dy)) { var v = pr.getValue(); pr.setValue([Number(v[0]) + (mot.dx || 0), Number(v[1]) + (mot.dy || 0)], true); }
+        else if (/^(Scale|المقياس|القياس)$/i.test(dn) && mot.rs && Math.abs(mot.rs - 1) > 0.005) pr.setValue(Number(pr.getValue()) * mot.rs, true);
+      }
+      return '';
+    }
+    return 'no motion';
+  } catch (e) { return String(e); }
 }
 function sb_activeSeq() {
   try { var s = app.project.activeSequence; return _sbJson({ ok: true, id: s ? String(s.sequenceID) : '', name: s ? String(s.name) : '' }); } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
@@ -1825,6 +1887,37 @@ function _sbFlashGroup(seq) {
   }
   scan(seq.videoTracks); scan(seq.audioTracks);
   return { clips: out, start: s0, used: false };
+}
+// نسخة القالب ممكن تكون جاية من سيكونس انبنى فيه شغل (صوت تعليق، سبتايتل، موقرتات، خامات): منشيل كل اللي بمنطقة الشغل
+// ومنخلّي طبقات القالب الثابتة (اللي بتبلّش من الصفر وممدودة لآخر القالب: Adjustment/LOCKED/Logo…) والعناصر المركونة بعد آخره.
+// بيشتغل على النسخة بس (seqId) — القالب نفسه ما بينلمس.
+function sb_cleanBuilt(seqId) {
+  try {
+    var seq = null, i, t, k;
+    for (i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].sequenceID) === String(seqId)) seq = app.project.sequences[i];
+    if (!seq) return _sbJson({ ok: false, error: 'sequence not found' });
+    var zero = _sbZero(seq), KEEP = /LOCKED|Adjustment|Logo|GRADING|BLUR|SHADOW|scanline|Color Matte/i, R = 0, all = [];
+    var groups = [seq.videoTracks, seq.audioTracks];
+    for (var g = 0; g < 2; g++) for (t = 0; t < groups[g].numTracks; t++) {
+      var tr = groups[g][t];
+      for (k = 0; k < tr.clips.numItems; k++) {
+        var c = tr.clips[k], s0 = c.start.seconds - zero, e0 = c.end.seconds - zero, nm = String(c.name);
+        all.push({ c: c, s: s0, e: e0, nm: nm });
+        if (g === 0 && s0 < 0.5 && KEEP.test(nm)) R = Math.max(R, e0);
+      }
+    }
+    if (R <= 0) return _sbJson({ ok: true, removed: 0, region: 0 });
+    var removed = 0, names = {};
+    for (i = 0; i < all.length; i++) {
+      var x = all[i];
+      if (x.s >= R - 0.01) continue;                 // مركون بعد آخر القالب
+      if (x.s < 0.5 && x.e >= R - 0.5) continue;      // طبقة ممدودة على طول القالب
+      if (KEEP.test(x.nm)) continue;
+      try { x.c.remove(false, false); removed++; names[x.nm] = (names[x.nm] || 0) + 1; } catch (er) {}
+    }
+    var list = []; for (var nm2 in names) list.push(nm2 + (names[nm2] > 1 ? ' ×' + names[nm2] : ''));
+    return _sbJson({ ok: true, removed: removed, region: R, names: list.slice(0, 12) });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 function sb_storyBuild(spec) {
   try {
