@@ -71,6 +71,7 @@
     function sbQuotes(s) {
         if ("string" != typeof s || !/[«»“”„‟″＂〝〞‘’']/.test(s)) return s;
         if (/^(?:[A-Za-z]:[\\/]|\/|\\\\|file:)/.test(s) || /[\\/][^\\/\n]*\.[A-Za-z0-9]{2,5}$/.test(s)) return s; // مسار ملف
+        if (/^[^\n\\/]+\.(?:mp4|mov|mkv|webm|m4v|avi|mxf|mts|m2ts|mpe?g|wmv|flv|3gp|mp3|wav|m4a|aac|aiff?|flac|ogg|png|jpe?g|webp|gif|tiff?|psd|ai|mogrt|aegraphic|srt|prproj)$/i.test(s)) return s; // اسم ملف لحاله (yt-dlp بيحط ＂ و： بالأسماء) — لازم يضل متل ما هو حتى نلاقيه بالمشروع
         s = s.replace(/[«»“”„‟″＂〝〞]/g, '"').replace(/‘([^‘’\n]+)’/g, '"$1"');
         return s.split("\n").map(function(l) { return l.replace(/^(\s*)'([^'\n]+)'(\s*)$/, '$1"$2"$3') }).join("\n")
     }
