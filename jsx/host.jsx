@@ -2229,7 +2229,6 @@ var SB_YT_LAYOUT = {
   'AJA.png':            [0.2729167, 0.6712963, 100],
   // الشعار كـ MOGRT (القالب الجديد): مقاس من الطولي ← نفس مكان AJA.png بالمرجع (فوق يسار)
   'Logo AJA':           [0.27318, 0.74491, 100],
-  'black.png':          [0.5, 0.5, 195],
   'Color Matte':        [0.5, 0.5, 203]
 };
 function _sbYtMotion(clip) {
@@ -2310,6 +2309,14 @@ function sb_youtube(arg) {
         var cl = T.clips[j], nm = String(cl.name), m = _sbYtMotion(cl);
         if (!m) { n.keep++; continue; }
         var P = _sbYtProp(m, /^Position$/), S = _sbYtProp(m, /^Scale$/), key = _sbYtKey(nm);
+        // طبقات بتغطي الشاشة كلها بالطولي (التدرّج الأسود black.png والـ Adjustment Layer): بتنمطّ على 1920×1080 بالظبط
+        // (عرض وطول كل واحد لحاله) — زي ما كانت بالريل بالنسبة للشاشة، مش مكبّرة من النص
+        if (/^black\.png$/i.test(nm) || /^Adjustment Layer/i.test(nm)) {
+          var U = _sbYtProp(m, /^Uniform Scale$/), SW = _sbYtProp(m, /^Scale Width$/);
+          var ok1 = U && _sbYtSet(U, false), ok2 = _sbYtSet(S, Math.round(H / sh * 10000) / 100), ok3 = _sbYtSet(SW, Math.round(W / sw * 10000) / 100), ok4 = _sbYtSet(P, [0.5, 0.5]);
+          ok1 && ok2 && ok3 && ok4 ? (n.stretch = (n.stretch || 0) + 1) : (n.keyed++, log.push('V' + (t + 1) + ' ' + nm + ': stretch failed'));
+          continue;
+        }
         if (key) {
           var L = SB_YT_LAYOUT[key];
           // «الصوت من المصدر الأصلي» (AJ - Name Reporter): القالب القديم كان 42٪، الجديد 100٪ بنص الشاشة ← مكان تاني عشان يطلع فوق يمين زي المرجع
