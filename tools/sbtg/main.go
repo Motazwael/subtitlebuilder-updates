@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gotd/td/session"
@@ -94,17 +95,17 @@ func readKV() (*kvData, error) {
 }
 
 type item struct {
-	I    int    `json:"i"`
-	Kind string `json:"kind"`
+	I    int     `json:"i"`
+	Kind string  `json:"kind"`
 	Dur  float64 `json:"dur,omitempty"`
-	Size int64  `json:"size,omitempty"`
-	W    int    `json:"w,omitempty"`
-	H    int    `json:"h,omitempty"`
-	Name string `json:"name,omitempty"`
-	Msg  int    `json:"msg"`
+	Size int64   `json:"size,omitempty"`
+	W    int     `json:"w,omitempty"`
+	H    int     `json:"h,omitempty"`
+	Name string  `json:"name,omitempty"`
+	Msg  int     `json:"msg"`
 
-	loc  tg.InputFileLocationClass
-	ext  string
+	loc tg.InputFileLocationClass
+	ext string
 }
 
 var reURL = regexp.MustCompile(`(?i)(?:t|telegram)\.me/(?:s/)?(c/)?([\w]+)/(\d+)`)
@@ -365,6 +366,7 @@ func collect(ctx context.Context, api *tg.Client, ch *tg.InputChannel, id int) (
 }
 
 type pctWriter struct {
+	mu    sync.Mutex
 	f     *os.File
 	got   int64
 	total int64
@@ -373,12 +375,25 @@ type pctWriter struct {
 
 func (w *pctWriter) Write(p []byte) (int, error) {
 	n, err := w.f.Write(p)
+	w.tick(n)
+	return n, err
+}
+
+// WriteAt: للتنزيل المتوازي (كذا قطعة بنفس الوقت، كل وحدة بمكانها بالملف)
+func (w *pctWriter) WriteAt(p []byte, off int64) (int, error) {
+	n, err := w.f.WriteAt(p, off)
+	w.tick(n)
+	return n, err
+}
+
+func (w *pctWriter) tick(n int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.got += int64(n)
 	if w.total > 0 && time.Since(w.last) > 300*time.Millisecond {
 		w.last = time.Now()
 		fmt.Printf("PCT %.1f\n", float64(w.got)*100/float64(w.total))
 	}
-	return n, err
 }
 
 func safe(s string) string {
@@ -396,7 +411,7 @@ func run(ctx context.Context, args []string) error {
 	client := telegram.NewClient(appID, appHash, telegram.Options{
 		SessionStorage: &memStore{data: kv.session},
 		NoUpdates:      true,
-		Device: telegram.DeviceConfig{DeviceModel: "Desktop", SystemVersion: "Windows 10", AppVersion: "5.13.1 x64", LangPack: "tdesktop", SystemLangCode: "en", LangCode: "en"},
+		Device:         telegram.DeviceConfig{DeviceModel: "Desktop", SystemVersion: "Windows 10", AppVersion: "5.13.1 x64", LangPack: "tdesktop", SystemLangCode: "en", LangCode: "en"},
 	})
 	return client.Run(ctx, func(ctx context.Context) error {
 		api := client.API()
@@ -460,7 +475,14 @@ func run(ctx context.Context, args []string) error {
 				return err
 			}
 			w := &pctWriter{f: f, total: it.Size}
-			_, err = d.Download(api, it.loc).WithThreads(4).Stream(ctx, io.Writer(w))
+			// 8 قطع بنفس الوقت (أسرع بكتير من الترتيب)؛ إذا ما زبط (بعض السيرفرات) منرجع للتنزيل بالترتيب
+			_, err = d.Download(api, it.loc).WithThreads(8).Parallel(ctx, w)
+			if err != nil && ctx.Err() == nil {
+				f.Truncate(0)
+				f.Seek(0, 0)
+				w.got = 0
+				_, err = d.Download(api, it.loc).WithThreads(4).Stream(ctx, io.Writer(w))
+			}
 			f.Close()
 			if err != nil {
 				os.Remove(tmp)

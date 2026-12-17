@@ -4479,6 +4479,40 @@
         t ? (W(t.a, t.b, null), window.getSelection().removeAllRanges()) : f("ظلّل الكلمات المعلّمة أولاً.", "w")
     };
     var _t = r.join(n.homedir(), ".subtitlebuilder", "bin", "win32" === process.platform ? "yt-dlp.exe" : "yt-dlp");
+    // ===== yt-dlp السريع: النسخة الرسمية «مجلد» (yt-dlp_macos.zip / yt-dlp_win.zip) =====
+    // نسخة الملف الواحد بتفك حالها كل مرة بتشتغل (~6 ثواني قبل ما تنزّل ولا بايت)؛ نسخة المجلد بتشتغل بربع ثانية.
+    // بتنزل مرة وحدة بالخلفية (مع فحص البصمة من ملف SHA2-256SUMS الرسمي)، ولحد ما تجهز منضل على القديمة.
+    var YTF_DIR = r.join(n.homedir(), ".subtitlebuilder", "bin", "yt-dlp-fast"),
+        YTF_ASSET = "darwin" === process.platform ? "yt-dlp_macos.zip" : "win32" === process.platform ? ("arm64" === process.arch ? "yt-dlp_win_arm64.zip" : "ia32" === process.arch ? "yt-dlp_win_x86.zip" : "yt-dlp_win.zip") : "",
+        YTF_BIN = r.join(YTF_DIR, "darwin" === process.platform ? "yt-dlp_macos" : "yt-dlp.exe"), ytfBusy = !1;
+    function ytFast() { try { return e.existsSync(YTF_BIN) && e.existsSync(r.join(YTF_DIR, "_internal")) ? YTF_BIN : "" } catch (x) { return "" } }
+    async function ytFastInstall() {
+        if (ytfBusy || !YTF_ASSET || Date.now() - (Number(p("sb.ytfFailAt", "0")) || 0) < 216e5) return;
+        ytfBusy = !0;
+        var base = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/", tmpd = r.join(n.tmpdir(), "sb_ytf_" + Date.now()), zip = r.join(tmpd, YTF_ASSET), xd = YTF_DIR + ".new";
+        try {
+            e.mkdirSync(tmpd, { recursive: !0 });
+            await At(base + "SHA2-256SUMS", r.join(tmpd, "sums"));
+            var want = ((new RegExp("^([0-9a-f]{64})\\s+" + YTF_ASSET.replace(/\./g, "\\.") + "$", "m")).exec(e.readFileSync(r.join(tmpd, "sums"), "utf8")) || [])[1];
+            if (!want) throw new Error("no sum");
+            // نسخة المجلد ما بتحدّث حالها بـ -U: إذا بصمة آخر إصدار نفس اللي عندنا، خلص
+            if (ytFast() && p("sb.ytfSha", "") === want) return;
+            await At(base + YTF_ASSET, zip);
+            if (require("crypto").createHash("sha256").update(e.readFileSync(zip)).digest("hex") !== want) throw new Error("checksum");
+            try { e.rmSync(xd, { recursive: !0, force: !0 }) } catch (x) {}
+            e.mkdirSync(xd, { recursive: !0 });
+            "win32" === process.platform ? a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + zip + "' -DestinationPath '" + xd + "'"], { windowsHide: !0 }) : a.execFileSync("/usr/bin/ditto", ["-x", "-k", zip, xd]);
+            var exe = r.join(xd, r.basename(YTF_BIN));
+            if (!e.existsSync(exe)) throw new Error("bad zip");
+            "win32" !== process.platform && e.chmodSync(exe, 493);
+            // أول تشغيل بياخد وقت (النظام بيفحص البرنامج الجديد) — منعمله هلقيت بدل ما يصير وقت أول تنزيل
+            await jt(exe, ["--version"]).catch(function() {});
+            try { e.rmSync(YTF_DIR, { recursive: !0, force: !0 }) } catch (x) {}
+            e.renameSync(xd, YTF_DIR), h("sb.ytfSha", want);
+            console.log("[yt-dlp] fast build ready")
+        } catch (x) { h("sb.ytfFailAt", String(Date.now())), console.log("[yt-dlp] fast build failed", x && x.message || x); try { e.rmSync(xd, { recursive: !0, force: !0 }) } catch (y) {} }
+        finally { ytfBusy = !1; try { e.rmSync(tmpd, { recursive: !0, force: !0 }) } catch (x) {} }
+    }
 
     // آخر معلومات تنزيل (كم نزل من كم، السرعة، الباقي) — بيعبّيها yt-dlp أو التنزيل المباشر، وبيعرضها sbDlBar تحت الشريط
     var sbDlInfo = null;
@@ -4554,7 +4588,7 @@
     async function Lt(t) {
         // نسختنا الخاصة أولاً: بتتحدّث لحالها (-U). نسخة brew/pip ما بتقبل -U فبتضل قديمة
         // (مثلاً 2025.07 ← يوتيوب «content is not available on this app»)، فما منستعملها إلا إذا تعذّر تنزيل نسختنا.
-        var a = !t && Q([_t]);
+        var a = !t && (ytFast() || Q([_t]));
         if (a) {
             // يوتيوب/إنستغرام/فيسبوك بيغيّروا طريقة حمايتهم باستمرار، وyt-dlp بيصدر تحديثات
             // كل كم يوم عشان يلحق هالتغييرات — نسخة قديمة = تنزيل بيفشل بشكل متقطع وغير
@@ -4562,7 +4596,7 @@
             // بدون ما نوقف التنزيل إذا فشل التحديث لأي سبب، مثلاً عدم وجود إنترنت).
             // التحديث اليومي بيصير بالخلفية (sbYtAutoUpdate)؛ هون بس إذا صارلها أكتر من يومين بدون تحديث
             var lastUpd = Number(p("sb.ytdlpUpdatedAt", "0")) || 0;
-            if (Date.now() - lastUpd > 1728e5) {
+            if (a !== YTF_BIN && Date.now() - lastUpd > 1728e5) {
                 try {
                     await jt(a, ["-U"]), h("sb.ytdlpUpdatedAt", String(Date.now()))
                 } catch (t) {}
@@ -4590,19 +4624,21 @@
     // أول ما تنفتح الإضافة (بعد شوي) وبعدين كل ساعة منفحص إذا مرق ٢٤ ساعة. فشل (ما في نت) = منرجع نحاول بعد ساعة.
     var sbYtUpdBusy = !1;
     async function sbYtAutoUpdate() {
-        if (sbYtUpdBusy || !e.existsSync(_t)) return;
-        var last = Number(p("sb.ytdlpUpdatedAt", "0")) || 0;
-        if (Date.now() - last < 864e5) return;
+        var last = Number(p("sb.ytdlpUpdatedAt", "0")) || 0, due = Date.now() - last >= 864e5;
+        (!ytFast() || due) && ytFastInstall().then(function() { ytFast() && due && h("sb.ytdlpUpdatedAt", String(Date.now())) });
+        // نسخة الملف الواحد القديمة (احتياط) بتتحدّث بـ -U
+        var yb = e.existsSync(_t) ? _t : "";
+        if (sbYtUpdBusy || !yb || !due || ytFast()) return;
         sbYtUpdBusy = !0;
         try {
-            var out = String(await jt(_t, ["-U"]) || "");
+            var out = String(await jt(yb, ["-U"]) || "");
             h("sb.ytdlpUpdatedAt", String(Date.now()));
             /Updated yt-dlp to|Updating to/i.test(out) && console.log("[yt-dlp] " + out.trim().split("\n").pop())
         } catch (x) { console.log("[yt-dlp] auto-update failed", x && x.message || x) }
         finally { sbYtUpdBusy = !1 }
     }
     // تايمرات Node بتضل عايشة بعد إعادة تحميل البانل — واحد بس، وبيتلغى عند الإغلاق
-    setTimeout(sbYtAutoUpdate, 2e4);
+    setTimeout(sbYtAutoUpdate, 8e3);
     try { global.__sbYtUpd && clearInterval(global.__sbYtUpd), global.__sbYtUpd = setInterval(sbYtAutoUpdate, 36e5), window.addEventListener("unload", function() { try { clearInterval(global.__sbYtUpd), global.__sbYtUpd = null } catch (x) {} }) } catch (x) {}
 
     function jt(t, e, k) {
@@ -4860,10 +4896,10 @@
     // ===== sbtg: أداتنا لتيليغرام (tools/sbtg، مبنية على gotd الجديد) — بتشوف المنشورات الجديدة (rich_message) اللي فيها كذا
     // فيديو وصورة برسالة وحدة، والألبومات. بتستعمل تسجيل دخول tdl نفسه (قراءة بس). بتنزل من bin/ بالريبو مع فحص البصمة.
     var SBTG_SHA = {
-        "sbtg-darwin-arm64": "0c1973b40ae1f4dfa3a9f80ed749925d409b803b6a12561edca6b7eed3429233",
-        "sbtg-darwin-amd64": "8128bd0fcb4b404ba888f902c53cb377793dffd5e4cc7082b12b77c2625985fb",
-        "sbtg-windows-amd64.exe": "b1fc23d3c389c478dc6cdf088f6137df1c933a86cc412d28fd76b8a5b1716940",
-        "sbtg-windows-arm64.exe": "1b9bc096ce1015cccabda914498aaaea28e938809cd6d71b1073b95a81fef13e"
+        "sbtg-darwin-arm64": "8fd7351cbde171442674f84c7e6ea2364119aad78257f1c2e736ac469647dea8",
+        "sbtg-darwin-amd64": "ed86dd370a6cab760a9ef69f63be3917b71fef9961cddd0b127ec1f6db94c12e",
+        "sbtg-windows-amd64.exe": "f08767d0a3f78e58bdd8d8e3c0549a704e7d49d01f352baf62f881e0425a64f5",
+        "sbtg-windows-arm64.exe": "a507c05508523cb8af101fa360afee8201694ccf5bf03e56185931bff93461b1"
     };
     function sbtgAsset() { return "win32" === process.platform ? "arm64" === process.arch ? "sbtg-windows-arm64.exe" : "sbtg-windows-amd64.exe" : "darwin" === process.platform ? "arm64" === process.arch ? "sbtg-darwin-arm64" : "sbtg-darwin-amd64" : "" }
     function sbtgBin() { return r.join(n.homedir(), ".subtitlebuilder", "bin", "win32" === process.platform ? "sbtg.exe" : "sbtg") }
@@ -5190,7 +5226,8 @@
 
     function Bt(t) {
         // على ويندوز ffFind ممكن يرجّع "ffmpeg" (من الـ PATH) بلا مسار — وقتها yt-dlp بيلاقيه لحاله
-        return t ? ["-S", "vcodec:h264,res,acodec:m4a", "-f", "bv*+ba/b", "--merge-output-format", "mp4"].concat(/[\\\/]/.test(t) ? ["--ffmpeg-location", r.dirname(t)] : []) : ["-f", "b[ext=mp4][vcodec^=avc]/b[ext=mp4]/b"]
+        // -N 8: الفيديو بينزل 8 قطع بنفس الوقت (يوتيوب/رويترز/HLS) — أسرع بكتير من خط واحد
+        return t ? ["-N", "8", "-S", "vcodec:h264,res,acodec:m4a", "-f", "bv*+ba/b", "--merge-output-format", "mp4"].concat(/[\\\/]/.test(t) ? ["--ffmpeg-location", r.dirname(t)] : []) : ["-N", "8", "-f", "b[ext=mp4][vcodec^=avc]/b[ext=mp4]/b"]
     }
     // ملف «فيديو» طلع صورة (درايف فيه صورة ملتقطة PNG/JPG): منصلّح امتداده وما منحوّله — بريمير بيحطه كصورة ثابتة
     function sbImgFix(t) {
@@ -7829,7 +7866,9 @@
         // نفس ملاحظة Ht() فوق: لازم نمتص أي رفض سابق بالسلسلة المشتركة قبل ما نضيف
         // تنزيل جديد، وإلا أي فشل قديم (حتى لفيديو/رابط تاني كلياً) بيفشّل كل تنزيل
         // جاي بعده تلقائياً بنفس الخطأ القديم، من غير ما ينفّذ أي محاولة فعلية جديدة.
-        return c.dlChain = (c.dlChain || Promise.resolve()).catch(function() {}).then(async function() {
+        // تاب «تحميل» (t.lane): كل تنزيل بخطه لحاله — كذا واحد بنفس الوقت، بدون ما يستنوا دور باقي الإضافة
+        var chq = t.lane ? {} : c;
+        return chq.dlChain = (chq.dlChain || Promise.resolve()).catch(function() {}).then(async function() {
             var a = function(e, n) {
                     t._st && (t._st.textContent = e, t._st.className = "rc-st" + (n ? " " + n : ""))
                 },
@@ -9392,8 +9431,9 @@
         view.innerHTML = '<section class="step"><div class="body"><h2>⬇️ تحميل فيديوهات وصور</h2>' +
             '<p class="muted" style="font-size:12px;margin:4px 0 8px">الصق رابط أو أكتر (كل رابط بسطر، أو الصق السكربت كله وأنا بطلّع الروابط منه): يوتيوب، رويترز، شترستوك، جوجل درايف، فيسبوك، إكس، تيك توك، إنستغرام، وروابط الصور والفيديو المباشرة.</p>' +
             '<textarea id="dl-urls" dir="ltr" rows="6" style="width:100%" placeholder="https://…"></textarea>' +
-            '<div class="actions" style="flex-wrap:wrap;align-items:center;margin-top:8px"><button id="dl-pick" type="button" class="pill">📁 اختار مكان الحفظ</button>' +
-            '<span id="dl-dir" class="muted" dir="ltr" style="font-size:12px;word-break:break-all"></span></div>' +
+            '<div class="actions" style="flex-wrap:wrap;align-items:center;margin-top:8px"><button id="dl-tg" type="button" class="pill"></button>' +
+            '<span id="dl-tgst" class="muted" style="font-size:12px"></span></div>' +
+            '<p class="muted" style="font-size:12px;margin:6px 0 0">📁 بعد ما يخلص التنزيل بسألك وين تحفظ (آخر مكان: <span id="dl-dir" dir="ltr" style="word-break:break-all"></span>)</p>' +
             '<div class="actions" style="flex-wrap:wrap;margin-top:8px"><button id="dl-go" type="button" class="pill">⬇️ نزّل كل الروابط مباشرة</button>' +
             '<button id="dl-open" type="button" class="pill">📂 افتح المجلد</button><span id="dl-sum" class="muted" style="font-size:12px"></span></div>' +
             '<div id="dl-list" style="margin-top:8px"></div></div></section>';
@@ -9405,15 +9445,54 @@
         };
         var showDir = function() { i("dl-dir").textContent = dirOf() };
         showDir();
-        i("dl-pick").onclick = function() {
+        // ===== تيلجرام: زر ربط/حالة بالتاب نفسه =====
+        var tgUi = function() {
+            var ok = tgReady(), b = i("dl-tg");
+            b.textContent = ok ? "🔄 أعد ربط تيلجرام" : "🔗 اربط تيلجرام بحسابك";
+            i("dl-tgst").textContent = ok ? "✓ تيلجرام مربوط — بينزل كل فيديوهات المنشورات حتى الكبيرة" : "مش مربوط: فيديوهات تيلجرام الكبيرة ومنشورات القنوات بدها ربط بحسابك (مرة وحدة)";
+            i("dl-tgst").style.color = ok ? "#81c784" : "#ffb74d"
+        };
+        tgUi();
+        i("dl-tg").onclick = async function() {
+            await tgLogin();
+            var t0 = Date.now(), iv = setInterval(function() { tgUi(); (tgReady() || Date.now() - t0 > 6e5) && clearInterval(iv) }, 2e3)
+        };
+        // ===== التنزيل لمجلد مؤقت، وبعد ما يخلص كل شي: «وين بدك تحفظ؟» =====
+        var STAGE = r.join(n.homedir(), ".subtitlebuilder", "dl-staging"), pend = [], active = 0;
+        var moveFile = function(src, dir) {
+            var to = r.join(dir, r.basename(src));
+            for (var q = 2; e.existsSync(to); q++) to = r.join(dir, r.basename(src).replace(/(\.[^.]+)?$/, " " + q + "$1"));
+            try { e.renameSync(src, to) } catch (x) { e.copyFileSync(src, to), e.unlinkSync(src) }
+            return to
+        };
+        var askSave = function() {
+            if (active || !pend.length) return;
+            var items = pend.splice(0), dir = "";
             try {
-                var rr = window.cep.fs.showOpenDialog(!1, !0, "وين بدك تحفظ التحميلات؟", dirOf());
-                if (!rr || !rr.data || !rr.data[0]) return;
-                // النافذة أحياناً بترجّع «file:///…%20…» — منحوّله لمسار عادي قبل ما نحفظه
-                var dd = sbStoryDir(rr.data[0]);
-                if (!e.existsSync(dd)) return void f("المجلد اللي اخترته مش موجود: " + dd, "e");
-                h("sb.dl.dir", dd), showDir(), f("📁 التحميلات رح تنحفظ بـ " + dd)
-            } catch (x) { f("ما قدرت أفتح نافذة اختيار المجلد: " + (x.message || x), "e") }
+                var rr = window.cep.fs.showOpenDialog(!1, !0, "نزل " + items.length + " ملف — وين بدك تحفظهم؟", dirOf());
+                rr && rr.data && rr.data[0] && (dir = sbStoryDir(rr.data[0]))
+            } catch (x) {}
+            var chosen = !!dir && e.existsSync(dir);
+            chosen || (dir = dirOf());
+            try { e.mkdirSync(dir, { recursive: !0 }) } catch (x) {}
+            var moved = 0;
+            items.forEach(function(it) {
+                try {
+                    var fin = 0 === it.file.indexOf(STAGE) ? moveFile(it.file, dir) : (e.copyFileSync(it.file, r.join(dir, r.basename(it.file))), r.join(dir, r.basename(it.file)));
+                    moved++, it.st.textContent = "✓ " + r.basename(fin), it.st.className = "rc-st ok", it.st.title = fin
+                } catch (x) { it.st.textContent = "⚠ نزل بس ما قدرت أنقله: " + String(x.message || x).slice(0, 120), it.st.className = "rc-st" }
+            });
+            // المجلدات المؤقتة اللي فضيت
+            try { e.readdirSync(STAGE).forEach(function(d0) { var pd = r.join(STAGE, d0); try { e.statSync(pd).isDirectory() && !e.readdirSync(pd).length && e.rmdirSync(pd) } catch (x) {} }) } catch (x) {}
+            h("sb.dl.dir", dir), showDir();
+            f("📁 " + moved + " ملف انحفظ بـ " + dir + (chosen ? "" : " (ما اخترت مكان، فحطيتهم بآخر مجلد)"), chosen ? "ok" : "w")
+        };
+        // 3 تنزيلات بنفس الوقت (بدل واحد ورا التاني)
+        var pool = async function(jobs, n0) {
+            var k0 = 0, run = async function() { for (; k0 < jobs.length;) { var j = jobs[k0++]; await j() } };
+            var ws = [];
+            for (var q = 0; q < Math.min(n0, jobs.length); q++) ws.push(run());
+            await Promise.all(ws)
         };
         i("dl-open").onclick = function() { try { a.execFile("darwin" === process.platform ? "open" : "explorer", [dirOf()], function() {}) } catch (x) {} };
         var dlUrls = function() {
@@ -9422,15 +9501,21 @@
             return urls
         };
         // عنصر واحد: تنزيل لمجلد الحفظ، والحالة جنبه
-        var dlOne = async function(it, st) {
-            var dir = dirOf();
+        var dlOne = async function(it, st, batch) {
+            // كل تنزيل بمجلد مؤقت لحاله (تنزيلين بنفس الوقت ما بيتلخبطوا)
+            var dir = r.join(STAGE, Date.now() + "-" + Math.random().toString(36).slice(2, 7));
             try { e.mkdirSync(dir, { recursive: !0 }) } catch (x) {}
-            st.textContent = "⬇️ بنزّل…", st.className = "rc-st";
+            st.textContent = "⬇️ بنزّل…", st.className = "rc-st", active++;
+            var ok = !1;
             try {
-                var res = await Se({ url: it.url, from: null, to: null, pi: it.pi || 1, tgi: it.tgi, _st: st, outDir: dir, onPicked: function(fp) { try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {} } }, !0);
-                if (res && res.file) return st.textContent = "✓ " + r.basename(res.file), st.className = "rc-st ok", !0
+                var res = await Se({ url: it.url, from: null, to: null, pi: it.pi || 1, tgi: it.tgi, _st: st, outDir: dir, lane: !0, onPicked: function(fp) { try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {} } }, !0);
+                if (res && res.file) {
+                    var inStage = r.join(dir, r.basename(res.file));
+                    pend.push({ file: e.existsSync(inStage) ? inStage : res.file, st: st }), st.textContent = "✓ نزل: " + r.basename(res.file), st.className = "rc-st ok", ok = !0
+                }
             } catch (x) {}
-            return !1
+            active--, batch || setTimeout(askSave, 300);
+            return ok
         };
         // أول ما تلصق/تكتب روابط: بنقرا كل منشور لحاله وبنعرض شو فيه (اللي انقرا قبل ما بينعاد)
         var scCache = {}, scBusy = !1, scAgain = !1, scLast = "";
@@ -9468,7 +9553,11 @@
                     if (rows.length > 1) {
                         var ba = document.createElement("button");
                         ba.type = "button", ba.className = "pill", ba.textContent = "⬇️ نزّل الكل (" + rows.length + ")";
-                        ba.onclick = async function() { ba.disabled = !0; for (var q = 0; q < rows.length; q++) rows[q].b.disabled = !0, await dlOne(rows[q].it, rows[q].st), rows[q].b.disabled = !1; ba.disabled = !1 };
+                        ba.onclick = async function() {
+                            ba.disabled = !0, rows.forEach(function(x) { x.b.disabled = !0, x.st.textContent = "⏳ بالدور…" });
+                            await pool(rows.map(function(x) { return function() { return dlOne(x.it, x.st, !0).then(function() { x.b.disabled = !1 }) } }), 3);
+                            ba.disabled = !1, askSave()
+                        };
                         box.appendChild(ba)
                     }
                 } catch (x) {
@@ -9485,10 +9574,8 @@
             var txt = i("dl-urls").value || "", seen = {}, urls = [];
             (txt.match(/https?:\/\/[^\s"'<>«»]+/g) || []).forEach(function(u) { u = u.replace(/[),.،؛]+$/, ""), seen[u] || (seen[u] = 1, urls.push(u)) });
             if (!urls.length) return void f("ما لقيت ولا رابط — الصق رابط يبلّش بـ https://", "w");
-            var dir = dirOf();
-            try { e.mkdirSync(dir, { recursive: !0 }) } catch (x) {}
             var list = i("dl-list"), go = i("dl-go"), ok = 0, bad = 0;
-            list.innerHTML = "", go.disabled = !0, i("dl-sum").textContent = "";
+            list.innerHTML = "", go.disabled = !0, i("dl-sum").textContent = "", scLast = urls.join("\n");
             var rows = urls.map(function(u) {
                 var row = document.createElement("div");
                 row.style.cssText = "display:flex;flex-direction:column;gap:2px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)";
@@ -9499,19 +9586,14 @@
                 row.appendChild(a0), row.appendChild(st), list.appendChild(row);
                 return st
             });
-            for (var k = 0; k < urls.length; k++) {
-                var st = rows[k];
-                st.textContent = "⬇️ بنزّل…";
-                try {
-                    var res = await Se({ url: urls[k], from: null, to: null, pi: 1, _st: st, outDir: dir, onPicked: function(fp) {
-                        try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {}
-                    } }, !0);
-                    res && res.file ? (ok++, st.textContent = "✓ " + r.basename(res.file), st.className = "rc-st ok") : bad++
-                } catch (x) { bad++ }
-                i("dl-sum").textContent = "نزل " + ok + " من " + urls.length + (bad ? " · فشل " + bad : "")
-            }
+            await pool(urls.map(function(u, k) {
+                return function() {
+                    return dlOne({ url: u, pi: 1 }, rows[k], !0).then(function(r0) { r0 ? ok++ : bad++, i("dl-sum").textContent = "نزل " + ok + " من " + urls.length + (bad ? " · فشل " + bad : "") })
+                }
+            }), 3);
             go.disabled = !1;
-            f("⬇️ التحميل خلص: " + ok + " من " + urls.length + " بـ " + dir + (bad ? " — اللي فشل جنبه زر «ارفع من جهازك» أو «جرّب كمان مرة»." : "."), bad ? "w" : "ok")
+            bad && f("⬇️ فشل " + bad + " من " + urls.length + " — اللي فشل جنبه زر «ارفع من جهازك» أو «جرّب كمان مرة».", "w");
+            askSave()
         };
         var others = Array.prototype.filter.call(modes.querySelectorAll("button"), function(b) { return b !== btn });
         btn.addEventListener("click", function() {
