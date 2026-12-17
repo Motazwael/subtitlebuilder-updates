@@ -8105,6 +8105,7 @@
                 M = [],
                 N = !1;
             S = /instagram\.com|facebook\.com|fb\.watch/i.test(t.url) ? Dt(S) : S;
+            var seUnsup = !1;
             // تيلجرام مربوط بحسابك: أول إشي عن طريق الحساب (أي حجم)
             if (sbIsTg(t.url) && tgReady()) try {
                 a("جاري التنزيل… تيلجرام (حسابك)");
@@ -8121,6 +8122,7 @@
                         a("جاري التنزيل… " + plat2 + ("بملف الكوكيز" === S[_][0] ? " (بملف الكوكيز)" : "") + " — " + pc + "٪"), sbDlBar(t._st, pc)
                     })
                 } catch (e) {
+                    if (/Unsupported URL/i.test(e.message)) { M.push(S[_][0] + ": " + String(e.message).slice(0, 200)), seUnsup = !0; break }
                     if (M.push(S[_][0] + ": " + String(e.message).slice(0, 260)), !N && /unsupported url|unable to extract|nsig|HTTP Error 4(0[0-3]|29)|sign in|login required|not available|cookies|consent|rate-?limit|precondition|JSON metadata/i.test(String(e.message)) && v === _t) {
                         N = !0, a("تحديث الأداة…");
                         try {
@@ -8132,6 +8134,21 @@
                         }
                     }
                 }
+            }
+            // موقع مش معروف لـ yt-dlp (DHA…): منطلّع رابط الفيديو من الصفحة ومنزّله بـ yt-dlp (مع Referer الصفحة)
+            // وكمان لمواقع عادية (مش يوتيوب/انستا/…) لما yt-dlp يفشل لأنه ما لقى فيديو بالصفحة
+            null != C || seUnsup || /youtube\.com|youtu\.be|instagram\.com|facebook\.com|fb\.watch|tiktok\.com|twitter\.com|\/\/(www\.)?x\.com|t\.me\/|telegram\.me|drive\.google/i.test(t.url) || !/Unsupported URL|No video|Unable to extract|\[generic\]/i.test(M.join(" ")) || (seUnsup = !0);
+            if (null == C && seUnsup) {
+                a("بدوّر على الفيديو جوا الصفحة…");
+                try {
+                    var sn = await sbSniff(t.url, function(m0) { a(m0) }), E2 = E.slice(), oi = E2.indexOf("-o");
+                    oi >= 0 && (E2[oi + 1] = r.join(b, sn.title + (y > 1 ? "-" + y : "") + k + ".%(ext)s"));
+                    sn.cands.length || M.push("الصفحة: ما لقيت رابط فيديو فيها");
+                    for (var sq = 0; sq < sn.cands.length && null == C; sq++) try {
+                        a("جاري التنزيل… من الصفحة");
+                        C = await jt(v, ["--referer", t.url].concat(E2, [sn.cands[sq]]), function(pc) { a("جاري التنزيل… من الصفحة — " + pc + "٪"), sbDlBar(t._st, pc) })
+                    } catch (se2) { M.push("من الصفحة: " + String(se2.message || se2).slice(0, 160)) }
+                } catch (se1) { M.push("قراءة الصفحة: " + String(se1.message || se1).slice(0, 160)) }
             }
             // القص فشل (غالباً المدى أطول من الفيديو، أو ffmpeg ما قدر يقص) — منزّل الفيديو كامل ومنطبّق المدى بالتايم لاين
             if (null == C && l && /ffmpeg|download-sections|section/i.test(M.join(" "))) {
@@ -9447,6 +9464,140 @@
         });
         return { items: items, note: items.length ? "" : "هالمنشور ما فيه فيديو أو صورة بتنزل — تيليغرام بيعرضه بس جوّا تطبيقه (غالباً بث مباشر أو نوع جديد). افتحه بالتطبيق واحفظ الفيديو بإيدك." }
     }
+    // ===== مواقع أخبار عادية (DHA، يونيسيف…) اللي yt-dlp ما بيعرفها: منقرا الصفحة ومنطلّع رابط الفيديو منها =====
+    // m3u8/mp4 جوا الكود (حتى «//…» بدون https أو «\/» من JSON)، og:video، أو مشغّل يوتيوب/فيميو/… مضمّن
+    var sbBr = (function() {
+        // ===== متصفح مخفي (Chrome/Edge اللي على الجهاز، بروفايل فاضي مؤقت): بيفتح الصفحة، بيشغّل الفيديو، وبيلقط رابط
+        // الفيديو (m3u8/mpd/mp4) من طلبات الشبكة — لمواقع الفيديو فيها ما بيبيّن إلا لما المشغّل يشتغل =====
+        var cpm = require("child_process"), fs = require("fs"), path = require("path"), os = require("os");
+        function sbChromePath() {
+            var c = process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", path.join(os.homedir(), "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/Applications/Chromium.app/Contents/MacOS/Chromium"]
+                : process.platform === "win32" ? [process.env["ProgramFiles"], process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA].filter(Boolean).reduce(function(a, b) { return a.concat([path.join(b, "Google/Chrome/Application/chrome.exe"), path.join(b, "Microsoft/Edge/Application/msedge.exe"), path.join(b, "BraveSoftware/Brave-Browser/Application/brave.exe")]) }, []) : [];
+            for (var i = 0; i < c.length; i++) try { if (fs.existsSync(c[i])) return c[i] } catch (x) {}
+            return ""
+        }
+
+        function sbBrowserSniff(pageUrl, prog, maxMs) {
+            prog = prog || function() {};
+            maxMs = maxMs || 35e3;
+            return new Promise(function(resolve, reject) {
+                var exe = sbChromePath();
+                if (!exe) return reject(new Error("ما لقيت Chrome أو Edge على الجهاز"));
+                var prof = fs.mkdtempSync(path.join(os.tmpdir(), "sb_br_")), proc = null, ws = null, done = !1, id = 0, cbs = {}, found = {}, list = [], title = "", t0 = Date.now(), timers = [];
+                var finish = function(err) {
+                    if (done) return;
+                    done = !0, timers.forEach(clearTimeout);
+                    try { ws && ws.close() } catch (x) {}
+                    try { proc && proc.kill() } catch (x) {}
+                    setTimeout(function() { try { fs.rmSync(prof, { recursive: !0, force: !0 }) } catch (x) {} }, 1500);
+                    if (err && !list.length) return reject(err);
+                    // الترتيب: m3u8 الرئيسي (master) ← m3u8 ← mpd ← mp4 الأكبر
+                    var sc = function(c) { return (/\.m3u8/i.test(c.url) || /mpegurl/i.test(c.mime) ? 400 : /\.mpd/i.test(c.url) || /dash/i.test(c.mime) ? 300 : 100) + (/master|playlist|index/i.test(c.url) ? 50 : 0) + Math.min(49, (c.len || 0) / 2e6) };
+                    list.sort(function(a, b) { return sc(b) - sc(a) });
+                    resolve({ cands: list.map(function(c) { return c.url }).slice(0, 6), title: title })
+                };
+                var bad = /doubleclick|googlesyndication|imasdk|googleads|taboola|outbrain|adserver|preroll|\/vast|\/ads?\/|analytics|beacon|\.ts(\?|$)|\.m4s(\?|$)|\.aac(\?|$)|init\.mp4|segment|\/seg-|chunk|frag/i;
+                var consider = function(u, mime, len) {
+                    if (!u || !/^https?:/i.test(u) || bad.test(u) || found[u.split("#")[0]]) return;
+                    var isV = /\.(m3u8|mpd)(\?|$)/i.test(u) || /mpegurl|dash\+xml/i.test(mime || "") || (/^video\//i.test(mime || "") || /\.mp4(\?|$)/i.test(u)) && (!len || len > 3e5);
+                    if (!isV) return;
+                    found[u.split("#")[0]] = 1, list.push({ url: u, mime: mime || "", len: len || 0 }), prog("لقيت الفيديو بالصفحة…");
+                    // لقينا ملف قائمة (m3u8/mpd): منستنى ثانيتين كمان لو في جودة أعلى، وبعدين خلص
+                    timers.push(setTimeout(finish, 2500))
+                };
+                var send = function(method, params, sid) {
+                    return new Promise(function(ok) { var k = ++id; cbs[k] = ok; var m = { id: k, method: method, params: params || {} }; sid && (m.sessionId = sid); try { ws.send(JSON.stringify(m)) } catch (x) { ok({}) } })
+                };
+                var UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+                var setup = function(sid) {
+                    send("Network.enable", {}, sid), send("Network.setUserAgentOverride", { userAgent: UA }, sid);
+                    send("Target.setAutoAttach", { autoAttach: !0, waitForDebuggerOnStart: !1, flatten: !0 }, sid)
+                };
+                // يشغّل الفيديو: كل <video> + أزرار التشغيل المعروفة + ضغطة بنص أكبر مشغّل/إطار
+                var PLAY = "(function(){var n=0;document.querySelectorAll('video').forEach(function(v){try{v.muted=true;v.play();n++}catch(e){}});" +
+                    "document.querySelectorAll('.vjs-big-play-button,.jw-display-icon-container,.jw-icon-display,.ytp-large-play-button,.plyr__control--overlaid,.fp-play,[class*=play-button],[class*=playButton],[class*=PlayButton],button[aria-label*=lay],[data-testid*=play]').forEach(function(b){try{b.click();n++}catch(e){}});" +
+                    "var best=null,ba=0;document.querySelectorAll('video,iframe,[class*=player],[id*=player]').forEach(function(e){var r=e.getBoundingClientRect(),a=r.width*r.height;r.width>150&&r.height>90&&a>ba&&(ba=a,best=r)});" +
+                    "if(best)window.scrollTo(0,Math.max(0,window.scrollY+best.top-100));var r2=best&&best.getBoundingClientRect();return JSON.stringify({n:n,x:r2?r2.left+r2.width/2:0,y:r2?r2.top+r2.height/2:0,t:(document.querySelector('meta[property=\"og:title\"]')||{}).content||document.title})})()";
+                var poke = async function(sid) {
+                    var r = await send("Runtime.evaluate", { expression: PLAY, returnByValue: !0 }, sid), v = {};
+                    try { v = JSON.parse(r.result && r.result.result && r.result.result.value || "{}") } catch (x) {}
+                    v.t && !title && (title = v.t);
+                    if (v.x && v.y) for (var ev of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type: ev, x: v.x, y: v.y, button: "left", clickCount: 1 }, sid)
+                };
+                proc = cpm.spawn(exe, ["--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=*", "--user-data-dir=" + prof, "--no-first-run", "--no-default-browser-check", "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--window-size=1280,900", "--disable-extensions", "about:blank"], { windowsHide: !0, stdio: "ignore" });
+                proc.on("error", function(x) { finish(x) }), proc.on("exit", function() { done || finish(new Error("المتصفح سكّر لحاله")) });
+                timers.push(setTimeout(function() { finish(list.length ? null : new Error("ما لقيت فيديو بالصفحة حتى بعد ما شغّلتها")) }, maxMs));
+                prog("بفتح الصفحة بمتصفح مخفي وبشغّل الفيديو…");
+                // Chrome بيكتب البورت بملف DevToolsActivePort
+                var waitPort = function() {
+                    if (done) return;
+                    var f = path.join(prof, "DevToolsActivePort");
+                    if (!fs.existsSync(f) || fs.readFileSync(f, "utf8").split("\n").length < 2) return void(Date.now() - t0 > 2e4 ? finish(new Error("المتصفح المخفي ما اشتغل")) : timers.push(setTimeout(waitPort, 200)));
+                    var ln = fs.readFileSync(f, "utf8").split("\n");
+                    ws = new WebSocket("ws://127.0.0.1:" + ln[0].trim() + ln[1].trim());
+                    ws.onerror = function() { finish(new Error("ما قدرت أتصل بالمتصفح المخفي")) };
+                    ws.onmessage = function(ev) {
+                        var m; try { m = JSON.parse(ev.data) } catch (x) { return }
+                        if (m.id && cbs[m.id]) return cbs[m.id](m), void delete cbs[m.id];
+                        if (m.method === "Network.requestWillBeSent") consider(m.params.request.url, "", 0);
+                        else if (m.method === "Network.responseReceived") consider(m.params.response.url, m.params.response.mimeType, +(m.params.response.headers || {})["content-length"] || +(m.params.response.headers || {})["Content-Length"] || 0);
+                        else if (m.method === "Target.attachedToTarget") { var s2 = m.params.sessionId; setup(s2), send("Runtime.runIfWaitingForDebugger", {}, s2), /iframe/.test(m.params.targetInfo.type) && timers.push(setTimeout(function() { poke(s2) }, 2500)) }
+                    };
+                    ws.onopen = async function() {
+                        var tg = await send("Target.createTarget", { url: "about:blank" }), tid = tg.result && tg.result.targetId;
+                        var at = await send("Target.attachToTarget", { targetId: tid, flatten: !0 }), sid = at.result && at.result.sessionId;
+                        setup(sid), await send("Page.enable", {}, sid);
+                        await send("Page.navigate", { url: pageUrl }, sid);
+                        // نحاول نشغّل الفيديو كذا مرة (المشغّلات بتحمّل متأخر)
+                        [3e3, 6e3, 1e4, 15e3, 22e3].forEach(function(d0) { timers.push(setTimeout(function() { done || poke(sid) }, d0)) })
+                    }
+                };
+                waitPort()
+            })
+        }
+        return { sniff: sbBrowserSniff, chrome: sbChromePath }
+    })();
+    var sbSniffCache = {};
+    function sbCleanTitle(tt) {
+        return String(tt || "").replace(/&#(\d+);/g, function(x, c0) { return String.fromCharCode(+c0) }).replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/[\\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60)
+    }
+    // أول: قراءة كود الصفحة (سريع)؛ ما لقينا إشي ← المتصفح المخفي. النتيجة بتنحفظ 10 دقايق (القراءة والتنزيل ما بيعيدوا الشغل)
+    async function sbSniff(pg, prog) {
+        var ck = sbSniffCache[pg];
+        if (ck && Date.now() - ck.t < 6e5) return ck.r;
+        var st = null, res;
+        try { st = await sbSniffStatic(pg) } catch (x) {}
+        res = st;
+        if (!st || !st.cands.length) {
+            try {
+                var br = await sbBr.sniff(pg, prog || function() {});
+                res = { cands: br.cands, title: sbCleanTitle(br.title) || st && st.title || "video" }
+            } catch (x) { if (!st) throw x; console.log("[sniff] browser", x && x.message || x) }
+        }
+        res.cands.length && (sbSniffCache[pg] = { t: Date.now(), r: res });
+        return res
+    }
+    async function sbSniffStatic(pg) {
+        var res = await Ut(String(pg).replace(/^http:/i, "https:"), 0);
+        if (res.status >= 400) throw new Error("الصفحة رجّعت " + res.status);
+        var base = res.url || pg, h0 = String(res.body || "").replace(/\\u002F/gi, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&"),
+            seen = {}, out = [], m;
+        var add = function(u) {
+            u = String(u || "").trim();
+            if (/^\/\//.test(u)) u = "https:" + u;
+            else if (/^\//.test(u)) try { u = new URL(u, base).href } catch (x) { return }
+            if (!/^https?:\/\//i.test(u) || seen[u] || /doubleclick|googlesyndication|imasdk|taboola|outbrain|adserver|preroll|vast|\/ads?\//i.test(u)) return;
+            seen[u] = 1, out.push(u)
+        };
+        [/["'(\s=]((?:https?:)?\/\/[^"'\s<>()]+?\.m3u8(?:\?[^"'\s<>()]*)?)/gi, /["'(\s=]((?:https?:)?\/\/[^"'\s<>()]+?\.mp4(?:\?[^"'\s<>()]*)?)/gi,
+            /<meta[^>]+(?:property|name)=["'](?:og:video(?::secure_url|:url)?|twitter:player:stream)["'][^>]*content=["']([^"']+)/gi,
+            /<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:video(?::secure_url|:url)?|twitter:player:stream)["']/gi
+        ].forEach(function(re) { for (; m = re.exec(h0);) add(m[1]) });
+        for (var re4 = /<iframe[^>]+src=["']([^"']+)/gi; m = re4.exec(h0);) /youtube(-nocookie)?\.com\/embed|player\.vimeo|dailymotion\.com\/embed|facebook\.com\/plugins\/video|platform\.twitter|jwplayer|jwplatform|brightcove|vk\.com\/video_ext|rumble\.com\/embed|streamable\.com/i.test(m[1]) && add(m[1]);
+        var tt = (/<meta[^>]+property=["']og:title["'][^>]*content=["']([^"']+)/i.exec(h0) || /<title[^>]*>([^<]+)/i.exec(h0) || [])[1] || "video";
+        tt = sbCleanTitle(tt) || "video";
+        return { cands: out.slice(0, 6), title: tt }
+    }
     async function sbYtScan(url) {
         var v = await Lt(!1), S = It(url), last = null;
         for (var k = 0; k < S.length; k++) {
@@ -9456,7 +9607,15 @@
                 var en = d.entries && d.entries.length ? d.entries : null;
                 if (!en) return { items: [{ kind: d.vcodec === "none" && /^(jpe?g|png|webp)$/i.test(d.ext || "") ? "photo" : "video", dur: d.duration || 0, title: d.title || "", url: url, pi: 1 }], note: "" };
                 return { items: en.map(function(x, q) { return { kind: x.ie_key === "Image" || /^(jpe?g|png|webp)$/i.test(x.ext || "") ? "photo" : "video", dur: x.duration || 0, title: x.title || "", url: url, pi: q + 1 } }), note: "" }
-            } catch (x) { last = x }
+            } catch (x) {
+                // الموقع مش معروف لـ yt-dlp: الكوكيز ما بتفيد — منقرا الصفحة نفسها
+                if (/Unsupported URL/i.test(x.message)) {
+                    var sn = await sbSniff(url).catch(function() { return null });
+                    if (sn && sn.cands.length) return { items: [{ kind: "video", dur: 0, title: sn.title, url: url, pi: 1 }], note: "" };
+                    throw new Error(sbBr.chrome() ? "هالموقع مش مدعوم، وفتحت الصفحة بمتصفح مخفي وشغّلتها — وما طلع فيها فيديو بينزل (يمكن محمي أو بدو تسجيل دخول)" : "هالموقع مش مدعوم، وما لقيت رابط فيديو جوا الصفحة. نزّل Google Chrome عشان أقدر أفتح الصفحة وألقط الفيديو منها")
+                }
+                last = last || x
+            }
         }
         throw last || new Error("ما قدرت أقرا الرابط")
     }
