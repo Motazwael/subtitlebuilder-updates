@@ -2950,12 +2950,60 @@
             if (wHas("ffmpeg")) return "ffmpeg";
             // winget بيحطه هون، بس بريمير المفتوح ما بيشوف تحديث الـ PATH لحد ما يرجع يفتح
             var la = process.env.LOCALAPPDATA || r.join(n.homedir(), "AppData", "Local");
-            return Q([r.join(la, "Microsoft", "WinGet", "Links", "ffmpeg.exe"), "C:\\ffmpeg\\bin\\ffmpeg.exe", "C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe"])
+            return Q([r.join(la, "Microsoft", "WinGet", "Links", "ffmpeg.exe"), "C:\\ffmpeg\\bin\\ffmpeg.exe", "C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe", r.join(FF_OWN, "ffmpeg.exe")])
         }
-        return Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"])
+        return Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", r.join(FF_OWN, "ffmpeg")])
+    }
+    // ===== ffmpeg تلقائي بدون Homebrew/winget (بدونه التنزيل بينزل لجودة 360/720 بس) =====
+    // ماك: نسخة ثابتة من ffmpeg.martin-riedl.de بإصدار محدد وبصمة مثبّتة هون؛ ويندوز: yt-dlp/FFmpeg-Builds على GitHub مع ملف البصمات الرسمي
+    var FF_OWN = r.join(n.homedir(), ".subtitlebuilder", "bin", "ff"), _ffAuto = null;
+    var FF_MAC = {
+        arm64: { dir: "arm64/1795207104_9.1", ffmpeg: "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1", ffprobe: "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd" },
+        x64: { dir: "amd64/1795212433_9.1", ffmpeg: "35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e", ffprobe: "41ca7b7cba7992e33f1da3f1bf54db8ec103a4d387b1bfac3162062e8b1074ad" }
+    };
+    function ffAuto(prog) {
+        var have = ffFind();
+        if (have) return Promise.resolve(have);
+        if (_ffAuto) return _ffAuto;
+        prog = prog || function() {};
+        var sha = function(fp) { return require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex") };
+        _ffAuto = (async function() {
+            var tmpd = r.join(n.tmpdir(), "sb_ff_" + Date.now()), win = "win32" === process.platform;
+            e.mkdirSync(tmpd, { recursive: !0 }), e.mkdirSync(FF_OWN, { recursive: !0 });
+            try {
+                if ("darwin" === process.platform) {
+                    var M = FF_MAC["arm64" === process.arch ? "arm64" : "x64"];
+                    for (var tool of ["ffmpeg", "ffprobe"]) {
+                        prog("بنزّل " + tool + " مرة وحدة (حوالي 30 ميغا) عشان الفيديوهات تنزل بأعلى جودة…");
+                        var z = r.join(tmpd, tool + ".zip");
+                        await At("https://ffmpeg.martin-riedl.de/download/macos/" + M.dir + "/" + tool + ".zip", z);
+                        if (sha(z) !== M[tool]) throw new Error(tool + " مش مطابق (checksum) — ما رح أشغّله");
+                        a.execFileSync("/usr/bin/ditto", ["-x", "-k", z, tmpd]);
+                        e.copyFileSync(r.join(tmpd, tool), r.join(FF_OWN, tool)), e.chmodSync(r.join(FF_OWN, tool), 493)
+                    }
+                } else if (win) {
+                    var asset = "arm64" === process.arch ? "ffmpeg-master-latest-winarm64-gpl" : "ffmpeg-master-latest-win64-gpl",
+                        base = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/";
+                    await At(base + "checksums.sha256", r.join(tmpd, "sums"));
+                    var want = ((new RegExp("^([0-9a-f]{64})\\s+\\*?" + asset + "\\.zip$", "m")).exec(e.readFileSync(r.join(tmpd, "sums"), "utf8")) || [])[1];
+                    if (!want) throw new Error("ما لقيت بصمة ffmpeg");
+                    prog("بنزّل ffmpeg مرة وحدة (حوالي 150 ميغا) عشان الفيديوهات تنزل بأعلى جودة…");
+                    var zw = r.join(tmpd, asset + ".zip");
+                    await At(base + asset + ".zip", zw);
+                    if (sha(zw) !== want) throw new Error("ffmpeg مش مطابق (checksum) — ما رح أشغّله");
+                    a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + zw + "' -DestinationPath '" + tmpd + "'"], { windowsHide: !0 });
+                    ["ffmpeg.exe", "ffprobe.exe"].forEach(function(x) { e.copyFileSync(r.join(tmpd, asset, "bin", x), r.join(FF_OWN, x)) })
+                } else throw new Error("نظام مش مدعوم");
+                var got = ffFind();
+                if (!got) throw new Error("نزل ffmpeg بس ما اشتغل");
+                return got
+            } finally { try { e.rmSync(tmpd, { recursive: !0, force: !0 }) } catch (x) {} }
+        })().catch(function(x) { _ffAuto = null; throw x });
+        return _ffAuto
     }
     async function ffInstall(prog) {
         prog = prog || function() {};
+        try { return await ffAuto(prog) } catch (x) { prog("التنزيل المباشر ما زبط (" + (x.message || x) + ") — بجرّب الطريقة التانية…") }
         if ("win32" === process.platform) {
             if (!wHas("winget")) throw new Error("ما في winget على هالجهاز. نزّل ffmpeg يدوي من gyan.dev/ffmpeg/builds وحط مجلد bin بالـ PATH.");
             prog("بنزّل ffmpeg عبر winget (دقيقة أو دقيقتين)…");
@@ -5224,7 +5272,9 @@
         ].concat(t) : t
     }
 
-    function Bt(t) {
+    function Bt(t, hq) {
+        // hq (تاب «تحميل» ← أعلى جودة): أعلى دقة أول (حتى لو VP9/AV1)، وبعدين بنحوّلها H.264 عشان بريمير
+        if (t && hq) return ["-N", "8", "-S", "res,fps,vcodec:h264,acodec:m4a", "-f", "bv*+ba/b", "--merge-output-format", "mp4"].concat(/[\\\/]/.test(t) ? ["--ffmpeg-location", r.dirname(t)] : []);
         // على ويندوز ffFind ممكن يرجّع "ffmpeg" (من الـ PATH) بلا مسار — وقتها yt-dlp بيلاقيه لحاله
         // -N 8: الفيديو بينزل 8 قطع بنفس الوقت (يوتيوب/رويترز/HLS) — أسرع بكتير من خط واحد
         return t ? ["-N", "8", "-S", "vcodec:h264,res,acodec:m4a", "-f", "bv*+ba/b", "--merge-output-format", "mp4"].concat(/[\\\/]/.test(t) ? ["--ffmpeg-location", r.dirname(t)] : []) : ["-N", "8", "-f", "b[ext=mp4][vcodec^=avc]/b[ext=mp4]/b"]
@@ -5326,6 +5376,7 @@
                     })
                 } catch (t) {}
                 ffp = ffFind();
+                if (!ffp) try { ffp = await ffAuto(o) } catch (ffe) {}
                 var v = ["--no-playlist", "--no-warnings", "-o", r.join(dlDir, "%(title).50B-%(id)s.%(ext)s"), "--print", "after_move:filepath"];
                 v = Bt(ffp).concat(v);
                 var g = It(t.url),
@@ -7916,6 +7967,7 @@
             // «ارفع الفيديو من جهازك» بنافذة الفشل يضل شغّال حتى لو صار الفشل
             // بدري جداً قبل ما توصل منطق التنزيل الفعلي أصلاً.
             var x = ffFind();
+            if (!x) try { x = await ffAuto(function(m0) { a(m0) }) } catch (ffe) { console.log("[ffmpeg] auto", ffe && ffe.message || ffe) }
             l && !x && (l = !1);
 
             async function onManualPick(filePath) {
@@ -8043,7 +8095,7 @@
             var k = l ? "-" + Math.round(s) + "s-" + Math.round(toSec) + "s" : "",
                 y = Math.max(1, t.pi || 1),
                 E = ["--playlist-items", String(y), "--no-warnings", "-o", r.join(b, "%(title).50B-%(id)s" + (y > 1 ? "-" + y : "") + k + ".%(ext)s"), "--print", "after_move:filepath"];
-            E = Bt(x).concat(E);
+            E = Bt(x, t.hq).concat(E);
             var wantCut = l, Efull = E.map(function(z) { return z.replace(k + ".%(ext)s", ".%(ext)s") });
             l && (E = ["--download-sections", "*" + s + "-" + toSec, "--force-keyframes-at-cuts"].concat(E));
             var plat2 = sbPlatformName(t.url);
@@ -9433,6 +9485,7 @@
             '<textarea id="dl-urls" dir="ltr" rows="6" style="width:100%" placeholder="https://…"></textarea>' +
             '<div class="actions" style="flex-wrap:wrap;align-items:center;margin-top:8px"><button id="dl-tg" type="button" class="pill"></button>' +
             '<span id="dl-tgst" class="muted" style="font-size:12px"></span></div>' +
+            '<label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="dl-hq"> 🎞️ أعلى جودة متوفرة (حتى 4K — أبطأ وملفات أكبر)</label>' +
             '<p class="muted" style="font-size:12px;margin:6px 0 0">📁 بعد ما يخلص التنزيل بسألك وين تحفظ (آخر مكان: <span id="dl-dir" dir="ltr" style="word-break:break-all"></span>)</p>' +
             '<div class="actions" style="flex-wrap:wrap;margin-top:8px"><button id="dl-go" type="button" class="pill">⬇️ نزّل كل الروابط مباشرة</button>' +
             '<button id="dl-open" type="button" class="pill">📂 افتح المجلد</button><span id="dl-sum" class="muted" style="font-size:12px"></span></div>' +
@@ -9453,6 +9506,20 @@
             i("dl-tgst").style.color = ok ? "#81c784" : "#ffb74d"
         };
         tgUi();
+        i("dl-hq").checked = "1" === p("sb.dl.hq", "0");
+        i("dl-hq").onchange = function() { h("sb.dl.hq", i("dl-hq").checked ? "1" : "0") };
+        // ===== دقة الفيديو + تحويل VP9/AV1 لـ H.264 (بريمير بيعلّق عليهم) =====
+        var vInfo = function(fp) {
+            return new Promise(function(ok) {
+                var ff = ffFind();
+                if (!ff) return ok(null);
+                a.execFile(ff, ["-hide_banner", "-i", fp], { windowsHide: !0, maxBuffer: 4e6 }, function(er, so, se) {
+                    var m0 = /Stream[^\n]*Video: (\w+)[^\n]*?, (\d{2,5})x(\d{2,5})/.exec(String(se || ""));
+                    ok(m0 ? { codec: m0[1], w: +m0[2], h: +m0[3] } : null)
+                })
+            })
+        };
+        var resTag = function(v) { if (!v) return ""; var q = Math.min(v.w, v.h); return " · " + (q >= 2100 ? "4K" : q >= 1400 ? "1440p" : q + "p") };
         i("dl-tg").onclick = async function() {
             await tgLogin();
             var t0 = Date.now(), iv = setInterval(function() { tgUi(); (tgReady() || Date.now() - t0 > 6e5) && clearInterval(iv) }, 2e3)
@@ -9479,7 +9546,9 @@
             items.forEach(function(it) {
                 try {
                     var fin = 0 === it.file.indexOf(STAGE) ? moveFile(it.file, dir) : (e.copyFileSync(it.file, r.join(dir, r.basename(it.file))), r.join(dir, r.basename(it.file)));
-                    moved++, it.st.textContent = "✓ " + r.basename(fin), it.st.className = "rc-st ok", it.st.title = fin
+                    // بقايا المجلد المؤقت (مثلاً الـ webm الأصلي بعد التحويل لـ H.264)
+                    if (0 === it.file.indexOf(STAGE + r.sep)) try { e.rmSync(r.dirname(it.file), { recursive: !0, force: !0 }) } catch (x) {}
+                    moved++, it.st.textContent = "✓ " + r.basename(fin) + (it.tag || ""), it.st.className = "rc-st ok", it.st.title = fin
                 } catch (x) { it.st.textContent = "⚠ نزل بس ما قدرت أنقله: " + String(x.message || x).slice(0, 120), it.st.className = "rc-st" }
             });
             // المجلدات المؤقتة اللي فضيت
@@ -9508,10 +9577,12 @@
             st.textContent = "⬇️ بنزّل…", st.className = "rc-st", active++;
             var ok = !1;
             try {
-                var res = await Se({ url: it.url, from: null, to: null, pi: it.pi || 1, tgi: it.tgi, _st: st, outDir: dir, lane: !0, onPicked: function(fp) { try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {} } }, !0);
+                var res = await Se({ url: it.url, from: null, to: null, pi: it.pi || 1, tgi: it.tgi, _st: st, outDir: dir, lane: !0, hq: i("dl-hq").checked, onPicked: function(fp) { try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {} } }, !0);
                 if (res && res.file) {
-                    var inStage = r.join(dir, r.basename(res.file));
-                    pend.push({ file: e.existsSync(inStage) ? inStage : res.file, st: st }), st.textContent = "✓ نزل: " + r.basename(res.file), st.className = "rc-st ok", ok = !0
+                    var inStage = r.join(dir, r.basename(res.file)), fp0 = e.existsSync(inStage) ? inStage : res.file, vi = await vInfo(fp0);
+                    // التحويل لـ H.264 (VP9/AV1) بيصير جوا محرك التنزيل وبيطلع «….h264.mp4» — منرجّع الاسم نظيف
+                    if (/\.h264\.mp4$/i.test(fp0) && 0 === fp0.indexOf(STAGE)) { var cl = fp0.replace(/\.h264\.mp4$/i, ".mp4"); try { e.existsSync(cl) || (e.renameSync(fp0, cl), fp0 = cl) } catch (x) {} }
+                    pend.push({ file: fp0, st: st, tag: resTag(vi) }), st.textContent = "✓ نزل: " + r.basename(fp0) + resTag(vi), st.className = "rc-st ok", ok = !0
                 }
             } catch (x) {}
             active--, batch || setTimeout(askSave, 300);
