@@ -437,3 +437,11 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 #th-ed > div:nth-child(2) { min-width: 205px !important; }
 #th-z { min-width: 0; width: 100%; }
 #th-edn { word-break: normal !important; overflow-wrap: anywhere; }
+
+/* القوائم المنسدلة: خلفية الخيارات داكنة ونصها فاتح (كانت بيضا على أبيض وما بتبيّن إلا تحت الماوس) */
+select { color-scheme:dark; }
+select option, select optgroup { background-color:#1b1f28; color:#e9ecf3; }
+select option:checked { background-color:#1046e5; color:#fff; }
+select option:disabled { color:#7d8496; }
+/* الأزرار المعطّلة: باينة أكتر (كانت باهتة كتير وصعب تنقرا) بس واضح إنها مش شغّالة */
+.pill:disabled { opacity:.55; }
