@@ -56,9 +56,29 @@
             menus: []
         };
 
-    function f(t, e) {
-        var n = document.createElement("div");
-        e && (n.className = e), n.textContent = t, i("log").appendChild(n), i("log").scrollTop = i("log").scrollHeight;
+    // ===== مربع الخطوات: كل تاب إله رسائله (اللي بيصير بالخلفية بتاب تاني ما بيظهر هون) =====
+    var SB_LOGS = {};
+    function sbLogShown() {
+        var d = i("view-dl"), nt = i("view-net");
+        return d && !d.hidden ? "dl" : nt && !nt.hidden ? "net" : p("sb.mode", "vg")
+    }
+    // صاحب الرسالة لما ما حدا حدّده: التاب الرئيسي الحالي (التحميل والشبكات بيحددوا تابهم صراحة)
+    function sbLogOwner() { var k = sbLogShown(); return "dl" === k || "net" === k ? p("sb.mode", "vg") : k }
+    function sbLogRender() {
+        var L = i("log");
+        if (!L) return;
+        var k = sbLogShown(), arr = SB_LOGS[k] || [];
+        L.innerHTML = "", arr.forEach(function(x) { var n = document.createElement("div"); x.c && (n.className = x.c), n.textContent = x.t, L.appendChild(n) });
+        L.scrollTop = L.scrollHeight, L.style.display = "net" === k ? "none" : ""
+    }
+    function sbF(t, e, k) { return f(t, e, k) }
+    function f(t, e, tab) {
+        var k = tab || sbLogOwner(), arr = SB_LOGS[k] = SB_LOGS[k] || [];
+        arr.push({ t: t, c: e }), arr.length > 200 && arr.shift();
+        if (k === sbLogShown() && i("log")) {
+            var n = document.createElement("div");
+            e && (n.className = e), n.textContent = t, i("log").appendChild(n), i("log").scrollTop = i("log").scrollHeight
+        }
         try {
             var L = window.__sbLog = window.__sbLog || [];
             L.push(new Date().toTimeString().slice(0, 8) + (e ? " [" + e + "] " : " ") + t), L.length > 60 && L.shift();
@@ -4920,7 +4940,8 @@
         return _tgInst
     }
     // بيفتح نافذة تيرمنال فيها تسجيل الدخول — بعد ما ينجح بيعمل علامة، واللوحة بتلقطها لحالها
-    async function tgLogin() {
+    async function tgLogin(logTab) {
+        var f = function(m0, c0) { sbF(m0, c0, logTab || sbLogOwner()) };
         try {
             var bin = await tgInstall(), mk = tgMark();
             try { e.unlinkSync(mk) } catch (x) {}
@@ -5322,6 +5343,14 @@
         }), l
     }
 
+    // ===== دور التنزيلات: لحد 3 بنفس الوقت (كان واحد ورا التاني). فشل وحدة ما بيوقف الباقي =====
+    var sbDlQ = [], sbDlActive = 0, SB_DL_MAX = 3;
+    function sbDlPump() { for (; sbDlActive < SB_DL_MAX && sbDlQ.length;) sbDlQ.shift()() }
+    function sbDlSlot(fn) {
+        return new Promise(function(res, rej) {
+            sbDlQ.push(function() { sbDlActive++, Promise.resolve().then(fn).then(res, rej).then(function() { sbDlActive--, sbDlPump() }) }), sbDlPump()
+        })
+    }
     function Ht(t, a) {
         c.dl = c.dl || {};
         var dlmap = {};
@@ -5338,7 +5367,7 @@
         // تصير مرفوضة (rejected) — ولو بنربط عليها .then() مباشرة بدون .catch() قبلها،
         // أي تنزيل جديد بعدها (حتى لرابط تاني كلياً) رح يفشل فوراً بنفس خطأ الفيديو
         // الأول القديم، من غير ما ينفّذ أي كود فعلي! لازم نمتص أي رفض سابق أول.
-        return o("في الانتظار…"), c.dlChain = (c.dlChain || Promise.resolve()).catch(function() {}).then(async function() {
+        return o("في الانتظار…"), sbDlSlot(async function() {
             var plat = sbPlatformName(t.url),
                 ffp, u, dlDir, startTime = Date.now();
 
@@ -5407,6 +5436,13 @@
                         }
                     }
                 }
+                // موقع مش معروف/ما لقى فيديو: منطلّع رابط الفيديو من الصفحة (أو بالمتصفح المخفي)
+                if (null == w && !/youtube\.com|youtu\.be|instagram\.com|facebook\.com|fb\.watch|tiktok\.com|twitter\.com|\/\/(www\.)?x\.com|t\.me\/|telegram\.me|drive\.google/i.test(t.url) && /Unsupported URL|No video|Unable to extract|\[generic\]/i.test(b.join(" "))) try {
+                    o("بدوّر على الفيديو جوا الصفحة…");
+                    var hsn = await sbSniff(t.url, o), v2 = v.slice(), oi2 = v2.indexOf("-o");
+                    oi2 >= 0 && (v2[oi2 + 1] = r.join(dlDir, hsn.title + ".%(ext)s"));
+                    for (var hq0 = 0; hq0 < hsn.cands.length && null == w; hq0++) try { w = await jt(s, ["--referer", t.url].concat(v2, [hsn.cands[hq0]]), function(pc) { o("جاري التنزيل… من الصفحة — " + pc + "٪"), sbDlBar(a, pc) }) } catch (he) { b.push("من الصفحة: " + String(he.message || he).slice(0, 140)) }
+                } catch (hse) { b.push("قراءة الصفحة: " + String(hse.message || hse).slice(0, 140)) }
                 if (null == w) {
                     var y = "";
                     try {
@@ -5453,7 +5489,7 @@
                 sbDlFallback(a, t.url, finishWithFile, function() { Ht(t, a) });
                 f("تعذّر تنزيل " + t.url.slice(0, 70) + ": " + C, "e")
             }
-        }), c.dlChain
+        })
     }
     var $t = {
         video: ["mp4", "mov", "m4v", "mxf", "avi", "mkv", "webm", "mpg", "mpeg", "wmv", "mts"],
@@ -6657,6 +6693,14 @@
 
     // روابط سوشال ميديا / درايف / يوتيوب / تيليغرام: الإضافة بتنزّلها لحالها (yt-dlp) أول ما ينلصق السكربت.
     // نفس الرابط مكرر ببلوكات مختلفة = تنزيل واحد، وكل بلوك بياخد التايم كود تبعه من نفس الملف.
+    // روابط القصة اللي بتنزل لحالها: سوشال/درايف + أي موقع عادي (محرك التنزيل بيقرا الصفحة). وكالات بدها تسجيل دخول
+    // (رويترز كونكت، AP نيوزروم، AFP…) لا — بيطلع منها معاينة بعلامة مائية — هدول بتنفتح بكروم تنزّلهم بإيدك
+    function sbStoryAuto(u) {
+        u = String(u || "");
+        if (!/^https?:\/\//i.test(u)) return !1;
+        var hs = u.replace(/^https?:\/\//i, "").split(/[\/?#]/)[0].replace(/^www\.|^m\./, "").toLowerCase();
+        return sbStoryDirect(u) || !/(^|\.)(reutersconnect\.com|newsroom\.ap\.org|aparchive\.com|afpforum\.com|afp\.com|gettyimages\.[a-z.]+|storyful\.com|newsflare\.com|jukinmedia\.com|viralhog\.com|collab\.(?:com|net)|apvideohub\.ap\.org|dropbox\.com|wetransfer\.com|we\.tl|mega\.nz)$/i.test(hs)
+    }
     function sbStoryDirect(u) {
         var hs = String(u || "").replace(/^https?:\/\//i, "").split(/[\/?#]/)[0].replace(/^www\.|^m\./, "").toLowerCase();
         return /(^|\.)(facebook\.com|fb\.watch|fb\.com|instagram\.com|twitter\.com|x\.com|t\.co|tiktok\.com|youtube\.com|youtu\.be|t\.me|telegram\.me|vimeo\.com|drive\.google\.com)$/i.test(hs)
@@ -6669,20 +6713,21 @@
     }
     var STA = { busy: {}, st: {}, fail: {} };
     function sbStoryAutoDl() {
+        var f = function(m0, c0) { sbF(m0, c0, "reel") };
         var urls = [];
         // اللي فشل قبل ما منعيد نجرّبه مع كل لصقة — بيضل معلّم ✖ وزر «الناقص من الوكالات» بيفتحله صفحته
         var mk = 0;
         ST.rows.forEach(function(rw) { rw.url && !rw.file && STA.fail[rw.url] && (rw.dl = "✖ ما نزل — نزّله بإيدك (زر الناقص بيفتحلك صفحته)", mk++) });
         mk && sbStoryRender();
-        ST.rows.forEach(function(rw) { rw.url && !rw.file && sbStoryDirect(rw.url) && !STA.busy[rw.url] && !STA.fail[rw.url] && !sbStoryDlFile(rw.url) && urls.indexOf(rw.url) < 0 && urls.push(rw.url) });
+        ST.rows.forEach(function(rw) { rw.url && !rw.file && sbStoryAuto(rw.url) && !STA.busy[rw.url] && !STA.fail[rw.url] && !sbStoryDlFile(rw.url) && urls.indexOf(rw.url) < 0 && urls.push(rw.url) });
         if (!urls.length) return;
-        f("بنزّل " + urls.length + " فيديو سوشال/درايف للقصة لحالي (كل رابط مرة وحدة حتى لو متكرر)…", "ok");
+        f("بنزّل " + urls.length + " فيديو للقصة لحالي (3 بنفس الوقت) (كل رابط مرة وحدة حتى لو متكرر)…", "ok");
         urls.forEach(function(u) {
             var st = document.createElement("span"), bl = ST.rows.filter(function(rw) { return rw.url === u }).map(function(rw) { return rw.block }).filter(function(b, k, A) { return A.indexOf(b) === k });
             ST.rows.forEach(function(rw) { rw.url === u && !rw.file && (rw.dl = "⏳ بالدور للتنزيل…") });
             st.__set = function() { var tx = st.textContent; ST.rows.forEach(function(rw) { rw.url === u && !rw.file && (rw.dl = "⏳ " + tx) }); sbStoryDlCell(u) };
             new MutationObserver(st.__set).observe(st, { childList: !0, characterData: !0, subtree: !0 });
-            STA.st[u] = st, STA.busy[u] = Se({ url: u, from: null, to: null, pi: 1, pick: "", _st: st }, !0).then(function(res) {
+            STA.st[u] = st, STA.busy[u] = Se({ url: u, from: null, to: null, pi: 1, pick: "", _st: st, logTab: "reel" }, !0).then(function(res) {
                 var fp = res && res.file;
                 if (!fp || !e.existsSync(fp)) throw new Error(st.textContent || "ما نزل");
                 ST.rows.forEach(function(rw) { rw.url === u && (rw.dl = ""), rw.url === u && !rw.fileManual && (rw.file = fp, rw.suggested = !1) });
@@ -6706,7 +6751,7 @@
 
     function sbStoryMatch(row, urlNo) {
         // نزّلته الإضافة قبل (سوشال/درايف)
-        var dl0 = row.url && sbStoryDirect(row.url) ? sbStoryDlFile(row.url) : "";
+        var dl0 = row.url && sbStoryAuto(row.url) ? sbStoryDlFile(row.url) : "";
         if (dl0) { ST.files.some(function(x) { return x.path === dl0 }) || ST.files.push({ path: dl0, name: r.basename(dl0), size: 0, mt: 0 }); return dl0 }
         var keys = (row.keys || []).map(function(k) { return String(k).toLowerCase() }).filter(function(k) { return k.length >= 5 });
         var hit = ST.files.filter(function(f) {
@@ -7023,7 +7068,7 @@
         ST.rows.forEach(function(rw) {
             if (!rw.url || seen[rw.url] || rw.file && !rw.suggested && e.existsSync(rw.file)) return;
             // سوشال/درايف: بتنزل لحالها؛ اللي فشل منها بنفتحله صفحته بكروم لتنزّله بإيدك
-            if (sbStoryDirect(rw.url) && !STA.fail[rw.url]) return void(seen[rw.url] = 1, STA.busy[rw.url] ? wait++ : sbStoryAutoDl());
+            if (sbStoryAuto(rw.url) && !STA.fail[rw.url]) return void(seen[rw.url] = 1, STA.busy[rw.url] ? wait++ : sbStoryAutoDl());
             seen[rw.url] = 1, q.push({ url: rw.url, key: (rw.keys || [])[0] || "", keys: rw.keys || [], label: rw.block + (rw.sub ? "." + rw.sub : ""), n: rw.urlNo || q.length + 1 })
         });
         if (!q.length) return void f(wait ? "في " + wait + " رابط سوشال/درايف لسا عم ينزل لحاله — نطّر، واللي بيفشل منها بيفتحلك صفحته بكروم لما تكبس الزر مرة تانية." : "كل الروابط إلها ملفات — ما في شي ناقص.", "ok");
@@ -7190,7 +7235,7 @@
     function ee(t) {
         te.indexOf(t) < 0 && (t = "vg");
         var prevMode = p("sb.mode", "vg");
-        prevMode !== t && i("log") && (i("log").innerHTML = "");
+
         te.forEach(function(e) {
             var n = i("view-" + e);
             n && (n.hidden = e !== t)
@@ -7207,7 +7252,10 @@
         if ("reel" === t) try {
             sbStoryInit(), sbStoryTplPopulate()
         } catch (t) {}
+        setTimeout(sbLogRender, 0)
     }
+    // أي كبسة على شريط التابات (كمان التحميل والشبكات): منعرض رسائل التاب اللي صار ظاهر
+    document.addEventListener("click", function(ev) { ev.target && ev.target.closest && ev.target.closest("#modes") && setTimeout(sbLogRender, 0) }, !0);
     i("modes") || setTimeout(function() {
         try {
             Ne()
@@ -7913,13 +7961,14 @@
     }
 
     function Se(t, silent) {
+        var seTab = t.lane ? "dl" : t.logTab || sbLogOwner(), f = function(m0, c0) { sbF(m0, c0, seTab) };
         var seMat = t.outDir ? null : t.mat || matCur(null, t.url);
         // نفس ملاحظة Ht() فوق: لازم نمتص أي رفض سابق بالسلسلة المشتركة قبل ما نضيف
         // تنزيل جديد، وإلا أي فشل قديم (حتى لفيديو/رابط تاني كلياً) بيفشّل كل تنزيل
         // جاي بعده تلقائياً بنفس الخطأ القديم، من غير ما ينفّذ أي محاولة فعلية جديدة.
         // تاب «تحميل» (t.lane): كل تنزيل بخطه لحاله — كذا واحد بنفس الوقت، بدون ما يستنوا دور باقي الإضافة
-        var chq = t.lane ? {} : c;
-        return chq.dlChain = (chq.dlChain || Promise.resolve()).catch(function() {}).then(async function() {
+        // 3 تنزيلات بنفس الوقت بكل التابات (تاب «تحميل» إله دوره لحاله)
+        return (t.lane ? function(fn) { return fn() } : sbDlSlot)(async function() {
             var a = function(e, n) {
                     t._st && (t._st.textContent = e, t._st.className = "rc-st" + (n ? " " + n : ""))
                 },
@@ -9631,22 +9680,30 @@
         if (/\.(jpe?g|png|webp|gif|mp4|mov|m4v|webm)(\?|$)/i.test(url)) return { items: [{ kind: /\.(mp4|mov|m4v|webm)/i.test(url) ? "video" : "photo", dur: 0, title: r.basename(url.split("?")[0]), url: url, pi: 1 }], note: "" };
         return await sbYtScan(url)
     }
+    // أيقونة التحميل: سهم بخط ناعم فوق صينية مدوّرة (بتاخد لون النص — بتصير بيضا لما التاب مختار)
+    var SB_DL_ICON = '<svg class="sb-dl-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 15.5v2a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3v-2"/></svg>';
+    !function() {
+        var st0 = document.createElement("style");
+        st0.textContent = "#modes button.sb-dl-tab{display:inline-flex;align-items:center;justify-content:center;gap:6px}#modes button.sb-dl-tab .sb-dl-ic{flex:none;transition:transform .2s}#modes button.sb-dl-tab:hover .sb-dl-ic{transform:translateY(1px)}#modes button.sb-dl-tab.on .sb-dl-ic{animation:sbDlBob 1.6s ease-in-out 1}@keyframes sbDlBob{0%,100%{transform:none}40%{transform:translateY(2px)}}#view-dl .sb-ic-btn{display:inline-flex;align-items:center;gap:6px}#view-dl .sb-ic-btn .sb-dl-ic{flex:none}#view-dl h2 .sb-dl-ic{vertical-align:-2px;margin-inline-end:6px;color:var(--accent,#3b6cff)}";
+        document.head.appendChild(st0)
+    }();
     function sbDlTab() {
+        var f = function(m0, c0) { sbF(m0, c0, "dl") };
         var modes = i("modes");
         if (!modes || i("view-dl")) return;
         var btn = document.createElement("button");
-        btn.type = "button", btn.setAttribute("data-mode", "dl"), btn.textContent = "⬇️ تحميل";
+        btn.type = "button", btn.setAttribute("data-mode", "dl"), btn.innerHTML = SB_DL_ICON + '<span>تحميل</span>', btn.classList.add("sb-dl-tab");
         modes.appendChild(btn);
         var view = document.createElement("div");
         view.id = "view-dl", view.hidden = !0;
-        view.innerHTML = '<section class="step"><div class="body"><h2>⬇️ تحميل فيديوهات وصور</h2>' +
+        view.innerHTML = '<section class="step"><div class="body"><h2>' + SB_DL_ICON.replace('width="15" height="15"', 'width="18" height="18"') + 'تحميل فيديوهات وصور</h2>' +
             '<p class="muted" style="font-size:12px;margin:4px 0 8px">الصق رابط أو أكتر (كل رابط بسطر، أو الصق السكربت كله وأنا بطلّع الروابط منه): يوتيوب، رويترز، شترستوك، جوجل درايف، فيسبوك، إكس، تيك توك، إنستغرام، وروابط الصور والفيديو المباشرة.</p>' +
             '<textarea id="dl-urls" dir="ltr" rows="6" style="width:100%" placeholder="https://…"></textarea>' +
             '<div class="actions" style="flex-wrap:wrap;align-items:center;margin-top:8px"><button id="dl-tg" type="button" class="pill"></button>' +
             '<span id="dl-tgst" class="muted" style="font-size:12px"></span></div>' +
             '<label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="dl-hq"> 🎞️ أعلى جودة متوفرة (حتى 4K — أبطأ وملفات أكبر)</label>' +
             '<p class="muted" style="font-size:12px;margin:6px 0 0">📁 بعد ما يخلص التنزيل بسألك وين تحفظ (آخر مكان: <span id="dl-dir" dir="ltr" style="word-break:break-all"></span>)</p>' +
-            '<div class="actions" style="flex-wrap:wrap;margin-top:8px"><button id="dl-go" type="button" class="pill">⬇️ نزّل كل الروابط مباشرة</button>' +
+            '<div class="actions" style="flex-wrap:wrap;margin-top:8px"><button id="dl-go" type="button" class="pill sb-ic-btn">' + SB_DL_ICON + 'نزّل كل الروابط مباشرة</button>' +
             '<button id="dl-open" type="button" class="pill">📂 افتح المجلد</button><span id="dl-sum" class="muted" style="font-size:12px"></span></div>' +
             '<div id="dl-list" style="margin-top:8px"></div></div></section>';
         var ref = i("view-vg");
@@ -9680,7 +9737,7 @@
         };
         var resTag = function(v) { if (!v) return ""; var q = Math.min(v.w, v.h); return " · " + (q >= 2100 ? "4K" : q >= 1400 ? "1440p" : q + "p") };
         i("dl-tg").onclick = async function() {
-            await tgLogin();
+            await tgLogin("dl");
             var t0 = Date.now(), iv = setInterval(function() { tgUi(); (tgReady() || Date.now() - t0 > 6e5) && clearInterval(iv) }, 2e3)
         };
         // ===== التنزيل لمجلد مؤقت، وبعد ما يخلص كل شي: «وين بدك تحفظ؟» =====
@@ -9773,7 +9830,7 @@
                         lb.style.cssText = "flex:1;min-width:160px;font-size:12px", lb.textContent = ("photo" === it.kind ? "🖼 صورة " : "audio" === it.kind ? "🎵 صوت " : "file" === it.kind ? "📄 ملف " : "🎬 فيديو ") + (q + 1) + (it.dur ? " · " + sbFmtDur(it.dur) : "") + (it.size ? " · " + (it.size >= 1048576 ? (it.size / 1048576).toFixed(1) + " ميغا" : Math.max(1, Math.round(it.size / 1024)) + " كيلو") : "") + (it.title ? " · " : "");
                         if (it.title) { var bd = document.createElement("bdi"); bd.textContent = String(it.title).slice(0, 60), lb.appendChild(bd) }
                         var b1 = document.createElement("button");
-                        b1.type = "button", b1.className = "pill", b1.textContent = "⬇️ تحميل";
+                        b1.type = "button", b1.className = "pill sb-ic-btn", b1.innerHTML = SB_DL_ICON + "تحميل";
                         var st = document.createElement("span");
                         st.className = "rc-st", st.style.fontSize = "11px";
                         b1.onclick = async function() { b1.disabled = !0, await dlOne(it, st), b1.disabled = !1 };
@@ -9782,7 +9839,7 @@
                     });
                     if (rows.length > 1) {
                         var ba = document.createElement("button");
-                        ba.type = "button", ba.className = "pill", ba.textContent = "⬇️ نزّل الكل (" + rows.length + ")";
+                        ba.type = "button", ba.className = "pill sb-ic-btn", ba.innerHTML = SB_DL_ICON + "نزّل الكل (" + rows.length + ")";
                         ba.onclick = async function() {
                             ba.disabled = !0, rows.forEach(function(x) { x.b.disabled = !0, x.st.textContent = "⏳ بالدور…" });
                             await pool(rows.map(function(x) { return function() { return dlOne(x.it, x.st, !0).then(function() { x.b.disabled = !1 }) } }), 3);
