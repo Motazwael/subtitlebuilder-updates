@@ -286,8 +286,8 @@ html:not(.sb-ready) #modes, html:not(.sb-ready) [id^="view-"] { visibility:hidde
 #view-vg.vg-simple #align,
 #view-vg.vg-simple #align-state,
 #view-vg.vg-simple #st3,
-#view-vg.vg-simple #st4 .body > :not(h2):not(.vg-simple-go):not(.step-content),
-#view-vg.vg-simple #st4 .step-content > :not(.vg-simple-go),
+#view-vg.vg-simple #st4 .body > :not(h2):not(.vg-simple-go):not(.step-content):not(.vg-how):not(.vg-how-hint):not(.vg-pick),
+#view-vg.vg-simple #st4 .step-content > :not(.vg-simple-go):not(.vg-how):not(.vg-how-hint):not(.vg-pick),
 #view-vg.vg-simple #st4 .vg-simple-go > :not(#magic):not(#mg-learn):not(#mg-learn-st) { display:none !important; }
 #view-vg.vg-simple #st4 .num { display:none; }
 #view-vg.vg-simple #magic { font-size:15px; padding:10px 22px; }
@@ -445,3 +445,23 @@ select option:checked { background-color:#1046e5; color:#fff; }
 select option:disabled { color:#7d8496; }
 /* الأزرار المعطّلة: باينة أكتر (كانت باهتة كتير وصعب تنقرا) بس واضح إنها مش شغّالة */
 .pill:disabled { opacity:.55; }
+
+/* الفيديوغراف: طريقة التنزيل + اختيار الموقرت لكل سطر */
+.vg-how { display:flex; gap:6px; margin:4px 0 6px; padding:4px; border-radius:14px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); }
+.vg-how-b { flex:1; padding:9px 8px; border-radius:10px; border:0; background:transparent; color:#c9cfdc; font:inherit; font-weight:700; cursor:pointer; }
+.vg-how-b:hover { background:rgba(255,255,255,.06); color:#fff; }
+.vg-how-b.on { background:#1046e5; color:#fff; box-shadow:0 2px 10px rgba(16,70,229,.35); }
+.vg-how-hint { font-size:12px; color:#9aa3b5; margin:0 4px 10px; line-height:1.6; }
+.vg-pick[hidden] { display:none!important; }
+.vg-pick { margin:0 0 12px; }
+.vg-pick-top { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+.vg-pick-n { font-size:12px; color:#9aa3b5; margin-inline-start:auto; }
+.vg-pick-list { max-height:420px; overflow:auto; border-radius:12px; border:1px solid rgba(255,255,255,.08); background:rgba(0,0,0,.18); padding:6px; }
+.vg-pick-row { display:grid; grid-template-columns:1fr minmax(130px,42%); gap:8px; align-items:center; padding:5px 8px; border-radius:9px; border-inline-start:3px solid transparent; }
+.vg-pick-row:hover { background:rgba(255,255,255,.04); }
+.vg-pick-row.on { border-inline-start-color:var(--c,#1046e5); background:rgba(16,70,229,.10); }
+.vg-pick-tx { color:#e9ecf3; font-size:13px; line-height:1.5; }
+.vg-pick-row select { width:100%; min-width:0; padding:5px 6px; border-radius:8px; background:#1b1f28; color:#e9ecf3; border:1px solid rgba(255,255,255,.12); font:inherit; font-size:12px; }
+.vg-pick-row.on select { border-color:var(--c,#1046e5); }
+.vg-pick-gap { height:10px; border-bottom:1px dashed rgba(255,255,255,.08); margin:0 6px 6px; }
+.vg-pick-empty { padding:14px; text-align:center; color:#9aa3b5; font-size:13px; border:1px dashed rgba(255,255,255,.12); border-radius:12px; }

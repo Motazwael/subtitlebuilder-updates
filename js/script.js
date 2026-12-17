@@ -96,6 +96,12 @@
         v = function(s) {
             return s.split(/\s+/).filter(Boolean).length
         };
+    var ENDSEC = /^(النص\s*(بعد\s*التشكيل|المشكول|المشكّل|المشكل|مشكول|مشكّل|مشكل)|بعد\s*التشكيل|التشكيل)\s*[:：]?$/,
+        // عمود «الخامة البصرية»: كلمات بتوصف الصورة، مش تعليق صوتي
+        VIS = /^(ذكاء\s*[اإ]صطناعي|بالذكاء\s*الاصطناعي|ai|a\.i\.?|غرافيك|جرافيك|موشن(\s*(غرافيك|جرافيك))?|[اإ]نفو?غرافي?ك|[اإ]نفوجرافي?ك|خريطة|خرائط|أرشيف|ارشيف|صور\s*أرشيفية|صور\s*ارشيفية|ستوك|stock)$/i,
+        // أول كلمة باسم جهة/منظمة (مصدر المعلومة، بينكتب آخر سطر بالفقرة)
+        ORG = /^(ال)?(منظمة|منظمات|مفوضية|المفوضية|أطباء|اطباء|هيئة|وكالة|صحيفة|مجلة|موقع|شبكة|قناة|مركز|المرصد|مرصد|مكتب|لجنة|اللجنة|مجلس|وزارة|الأمم|الامم|برنامج|صندوق|اتحاد|الاتحاد|نقابة|جمعية|مؤسسة|معهد|جامعة|حملة|تحالف|ائتلاف|رابطة|دائرة|سلطة|الصليب|الهلال|يونيسف|اليونيسف|الأونروا|الاونروا|أونروا|unicef|unrwa|who|hrw|amnesty|هيومن|أمنستي|العفو)(\s|$)/i;
+    function normSrc(s) { return String(s).replace(/[\u064B-\u0652\u0640]/g, "").replace(/\s*[-–—]\s*/g, " - ").replace(/\s+/g, " ").trim() }
     var x = /(^|\.)(facebook\.com|fb\.watch|fb\.com|instagram\.com|twitter\.com|x\.com|t\.co|tiktok\.com|vm\.tiktok\.com)$/i;
 
     function w(s) {
@@ -132,7 +138,18 @@
                     f = hx, hx--
                 }
                 // سطر قصير لحاله (بين سطرين فاضيين) بيتكرر بالسكربت = اسم مصدر (متل «التايمز» تحت كل فقرة)، حتى لو مش بقائمتنا
-                var repSrc = {};
+                var repSrc = {}, tailSrc = {};
+                var endsPara = function(q) {
+                    for (var t2 = q + 1; t2 < o.length; t2++) { if (!o[t2]) return !0; if (VIS.test(o[t2])) continue; return m(o[t2]) || d(o[t2]) || n.test(o[t2]) || ENDSEC.test(o[t2]) }
+                    return !0
+                };
+                var tailOk = function(q) {
+                    var z1 = o[q];
+                    return z1 && q > 0 && o[q - 1] && !m(o[q - 1]) && !VIS.test(o[q - 1]) && v(z1) <= 7 && !m(z1) && !d(z1) && !g(z1) && !n.test(z1) && !r.test(z1) && !/[.!؟?،,:"«»]/.test(z1) && endsPara(q)
+                };
+                (function() {
+                    for (var q = f; q < o.length; q++) { if (ENDSEC.test(o[q])) break; tailOk(q) && (tailSrc[normSrc(o[q])] = (tailSrc[normSrc(o[q])] || 0) + 1) }
+                })();
                 (function() {
                     for (var q = f; q < o.length; q++) {
                         if (/^(المصادر|مصادر)\s*[:：]?$/.test(o[q])) break;
@@ -239,7 +256,7 @@
                         brk = !0;
                         continue
                     }
-                    if (/^(المصادر|مصادر)\s*[:：]?$/.test(z)) break;
+                    if (/^(المصادر|مصادر)\s*[:：]?$/.test(z) || ENDSEC.test(z)) break;
                     var C = w;
                     if (w = !1, n.test(z)) {
                         var nx = nextLine(i);
@@ -261,7 +278,7 @@
                         j ? A() : L(), brk = !0, hard = !0, afterLink = numbered;
                         continue
                     }
-                    if (/^(فيديو|فيديوهات|صورة|صور|ملاحظة)$/.test(z)) continue;
+                    if (/^(فيديو|فيديوهات|صورة|صور|ملاحظة)$/.test(z) || VIS.test(z)) { brk = !0; continue }
                     // رقم الصف بجدول السكربت (1، 2، 13…) لحاله بسطر = فاصل بين الصفوف، مش نص مقروء
                     if (/^[\d٠-٩]{1,2}$/.test(z)) {
                         L(), brk = !0, hard = !0, afterLink = !1;
@@ -292,7 +309,7 @@
                     }
                     // سطر ملاحظات: لاصق مباشرة تحت الرابط (عمود الملاحظات بالجدول)
                     if (i > 0 && m(o[i - 1]) && v(z) <= 4 && !j) continue;
-                    var G = a(z) || (t[z.toLowerCase()] && v(z) <= 2 ? t[z.toLowerCase()] : "") || (!j && repSrc[z] >= 2 && "" === o[i - 1] ? z : "");
+                    var G = a(z) || (t[z.toLowerCase()] && v(z) <= 2 ? t[z.toLowerCase()] : "") || (!j && repSrc[z] >= 2 && "" === o[i - 1] ? z : "") || (!j && tailOk(i) && (tailSrc[normSrc(z)] >= 2 || ORG.test(normSrc(z))) ? normSrc(z) : "");
                     // اسم مصدر بسطر لحاله تحت الفقرة، بينه وبينها سطر فاضي واحد، وبعده رابط أو فراغ
                     // اسم مصدر بسطر لحاله: آخر سطر قبل الرابط/التايم كود، وبينه وبين النص فوقه سطر فاضي أو أكتر،
                     // ومش بادئ بحرف جر/عطف (عشان «في السودان» تضل نص مقروء).
@@ -344,7 +361,7 @@
                     afterLink = !1, hd = !1;
                 for (t = 0; t < u.length; t++)
                     if (i = u[t]) {
-                        if (/^(المصادر|مصادر)\s*[:：]?$/.test(i)) break;
+                        if (/^(المصادر|مصادر)\s*[:：]?$/.test(i) || ENDSEC.test(i)) break;
                         // العنوان/الكابشن فوق السكربت: مش سياق خامة
                         if (hd) { if (t > 0 && !u[t - 1] || m(i)) hd = !1; else continue }
                         if (!o.length && !f.length && /^(العنوان(?:\s*(?:الرئيسي|الفرعي))?|الكابشن|كابشن|الوصف|الثامبنيل.*|التوصيف|العنوان والكابشن)\s*[:：]?(.*)$/.test(i)) { hd = !0; continue }

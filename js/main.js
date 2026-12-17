@@ -2653,6 +2653,138 @@
         apply("0" !== p("sb.vgsimple", "1"))
     }();
 
+
+    // ===== الفيديوغراف: طريقة التنزيل — كله سبتايتل / تلقائي / أنا بختار الموقرت لكل سطر =====
+    var vgHow = function() { var x = p("sb.vghow", "auto"); return "sub" === x || "pick" === x ? x : "auto" };
+    !function() {
+        var mg = i("magic");
+        if (!mg || i("vg-how")) return;
+        var box = document.createElement("div");
+        box.id = "vg-how", box.className = "vg-how", box.setAttribute("role", "radiogroup");
+        [["sub", "📝 كله سبتايتل", "كل التسجيل الصوتي بينزل سبتايتل، بدون هايلايت ولا موقرتات نصوص (المصادر وتعريف الضيوف بينزلوا عادي)"],
+         ["auto", "✨ تلقائي", "الأداة بتختار الموقرتات لحالها"],
+         ["pick", "🎯 أنا بختار", "بتختار الموقرت لكل سطر من القائمة"]].forEach(function(x) {
+            var b = document.createElement("button");
+            b.type = "button", b.className = "vg-how-b", b.dataset.how = x[0], b.textContent = x[1], b.title = x[2];
+            b.onclick = function() { h("sb.vghow", x[0]), paint() };
+            box.appendChild(b)
+        });
+        var hint = document.createElement("div");
+        hint.className = "vg-how-hint";
+        var pk = document.createElement("div");
+        pk.id = "vg-pick", pk.className = "vg-pick";
+        var go = mg.parentNode;
+        go.parentNode.insertBefore(box, go), go.parentNode.insertBefore(hint, go), go.parentNode.insertBefore(pk, go);
+
+        function mgOpts() {
+            var L = l.filter(function(t) { return "caption" !== t.kind && t.name }),
+                TX = /highlight|text|number|question|quote|underline|word|strap|line|سؤال/i,
+                fav = L.filter(function(t) { return t.fav }),
+                tx = L.filter(function(t) { return !t.fav && TX.test(t.name) }),
+                rest = L.filter(function(t) { return !t.fav && !TX.test(t.name) }),
+                esc = function(t) { return String(t).replace(/[&<>"]/g, function(ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch] }) },
+                grp = function(lbl, a) { return a.length ? '<optgroup label="' + lbl + '">' + a.map(function(t) { return '<option value="' + esc(t.id) + '">' + esc(t.name) + "</option>" }).join("") + "</optgroup>" : "" };
+            return '<option value="">— سبتايتل —</option>' + grp("★ المفضلة", fav) + grp("نصوص وهايلايت", tx) + grp("الباقي", rest)
+        }
+
+        // الأسطر مع مكانها بالنص (حرف البداية والنهاية) ورقم الفقرة
+        function lines() {
+            var t = c.text || "", out = [], para = 0, pos = 0;
+            t.split("\n").forEach(function(ln) {
+                var a = pos + (ln.length - ln.replace(/^\s+/, "").length), b = pos + ln.replace(/\s+$/, "").length;
+                ln.trim() ? out.push({ s: a, e: b, t: ln.trim(), para: para }) : out.length && out[out.length - 1].para === para && para++;
+                pos += ln.length + 1
+            });
+            return out
+        }
+
+        function markOf(L) {
+            var hit = null, part = !1;
+            c.marks.forEach(function(m) {
+                var x = w(m.mg);
+                x && "caption" !== x.kind && m.end > L.s && m.start < L.e && (hit = hit || m, (m.start > L.s || m.end < L.e) && (part = !0))
+            });
+            return { m: hit, part: part }
+        }
+
+        function setLine(L, all, id) {
+            // شيل أي موقرت بيلمس هالسطر (والجزء اللي بره السطر من موقرت ممتد بيضل لحاله)
+            var keep = [];
+            c.marks.forEach(function(m) {
+                if (!(m.end > L.s && m.start < L.e)) return void keep.push(m);
+                m.start < L.s && keep.push({ start: m.start, end: Math.max(m.start, L.s - 1), mg: m.mg });
+                m.end > L.e && keep.push({ start: L.e + 1, end: m.end, mg: m.mg })
+            });
+            keep = keep.filter(function(m) { return c.text.slice(m.start, m.end).trim() }).map(function(m) {
+                var tx = c.text.slice(m.start, m.end), a = tx.length - tx.replace(/^\s+/, "").length;
+                return { start: m.start + a, end: m.start + tx.replace(/\s+$/, "").length, mg: m.mg }
+            });
+            id && keep.push({ start: L.s, end: L.e, mg: id });
+            // أسطر ورا بعض بنفس الفقرة وبنفس الموقرت = موقرت واحد فيه الأسطر كلها
+            keep.sort(function(a, b) { return a.start - b.start });
+            var paraOf = function(pos) { for (var q = 0; q < all.length; q++) if (pos >= all[q].s && pos <= all[q].e) return all[q].para; return -1 },
+                out = [];
+            keep.forEach(function(m) {
+                var pv = out[out.length - 1];
+                pv && pv.mg === m.mg && /^\s*$/.test(c.text.slice(pv.end, m.start)) && c.text.slice(pv.end, m.start).indexOf("\n\n") < 0 && paraOf(pv.start) === paraOf(m.start) && paraOf(m.start) >= 0 ? pv.end = m.end : out.push(m)
+            });
+            c.marks = out, h("sb.marks", c.marks), R(), G(), it(), ut()
+        }
+
+        var busyDraw = !1;
+        function draw() {
+            if ("pick" !== vgHow()) return void (pk.hidden = !0);
+            pk.hidden = !1, busyDraw = !0;
+            var all = lines();
+            pk.textContent = "";
+            var top = document.createElement("div");
+            top.className = "vg-pick-top";
+            var sug = document.createElement("button");
+            sug.type = "button", sug.className = "pill", sug.textContent = "✨ عبّي اقتراح تلقائي";
+            sug.title = "بيعبّي الاختيارات من اقتراح الأداة، وبعدها بتغيّر اللي بدك ياه";
+            sug.onclick = function() { if (!c.text.trim()) return void f("الصق السكربت أولاً.", "w"); c.marks = [], h("sb.marks", c.marks); try { var k = autoMarks(); f("اقترحت " + k + " موقرت — غيّر اللي بدك ياه من القائمة.", "ok") } catch (err) { f("تعذّر الاقتراح: " + (err && err.message || err), "e") } draw() };
+            var clr = document.createElement("button");
+            clr.type = "button", clr.className = "pill", clr.textContent = "↺ رجّع الكل سبتايتل";
+            clr.onclick = function() { c.marks = c.marks.filter(function(m) { var x = w(m.mg); return !x || "caption" === x.kind }), h("sb.marks", c.marks), R(), G(), it(), ut(), draw() };
+            var cnt = document.createElement("span");
+            cnt.className = "vg-pick-n";
+            cnt.textContent = all.length ? lt().length + " موقرت مختار · " + all.length + " سطر" : "";
+            top.appendChild(sug), top.appendChild(clr), top.appendChild(cnt), pk.appendChild(top);
+            if (!all.length) {
+                var em = document.createElement("div");
+                em.className = "vg-pick-empty", em.textContent = "الصق السكربت فوق، وهون بتطلعلك أسطره لتختار موقرت لكل سطر.";
+                pk.appendChild(em), busyDraw = !1;
+                return
+            }
+            var opts = mgOpts(), lastPara = -1, list = document.createElement("div");
+            list.className = "vg-pick-list";
+            all.forEach(function(L, idx) {
+                L.para !== lastPara && lastPara >= 0 && list.appendChild(Object.assign(document.createElement("div"), { className: "vg-pick-gap" })), lastPara = L.para;
+                var row = document.createElement("div"), mk = markOf(L), x = mk.m && w(mk.m.mg);
+                row.className = "vg-pick-row" + (x ? " on" : ""), x && row.style.setProperty("--c", x.color || "#1046e5");
+                var tx = document.createElement("div");
+                tx.className = "vg-pick-tx", tx.dir = "auto", tx.textContent = L.t;
+                var sel = document.createElement("select");
+                sel.innerHTML = opts, sel.value = x ? x.id : "";
+                mk.part && (sel.title = "الموقرت مختار لجزء من السطر — لو غيّرته بيصير للسطر كامل");
+                sel.onchange = function() { setLine(L, all, sel.value), draw() };
+                row.appendChild(tx), row.appendChild(sel), list.appendChild(row)
+            });
+            pk.appendChild(list), busyDraw = !1
+        }
+
+        function paint() {
+            var how = vgHow();
+            Array.prototype.forEach.call(box.children, function(b) { var on = b.dataset.how === how; b.classList.toggle("on", on), b.setAttribute("aria-checked", on ? "true" : "false") });
+            hint.textContent = { sub: "كل التسجيل الصوتي بينزل سبتايتل (بدون هايلايت ولا موقرتات نصوص). المصادر وتعريف الضيوف بينزلوا عادي.", auto: "الأداة بتحلل النص وبتختار الموقرتات لحالها.", pick: "اختار الموقرت لكل سطر من القائمة تحت. اللي بتتركه «سبتايتل» بينزل سبتايتل. سطرين ورا بعض بنفس الموقرت بيطلعوا بموقرت واحد." }[how];
+            draw()
+        }
+        // أي تغيير بالنص أو الموقرتات (لصق سكربت، تعديل، تراجع) بيرجّع يرسم القائمة
+        var vw = i("view"), tm = null;
+        vw && new MutationObserver(function() { busyDraw || "pick" !== vgHow() || (clearTimeout(tm), tm = setTimeout(draw, 150)) }).observe(vw, { childList: !0 });
+        paint(), setTimeout(paint, 0)
+    }();
+
     // ===== إحصائيات الاستخدام والأخطاء — بتوصل لشيت خاص بالمطوّر بس =====
     // الرابط بينقرا من usage.json بالريبو (فاضي = ما في إرسال). العدّادات تراكمية بملف على الجهاز
     // والشيت بياخد الأكبر، فلو انقطع النت ما بيضيع شي.
@@ -6446,8 +6578,10 @@
                 // كل ضغطة بالواجهة المبسّطة: نشيل شغل المرة الماضية (والصوت بينشال وبيرجع ينزل مع المطابقة) ومنبني من الصفر
                 fresh && (await clearBuilt(), c.built = null, c.times = null);
                 if ((!c.times || i("o-novo") && i("o-novo").checked) && await rt(), !c.times) return void f("ما في توقيت للكلمات بعد المطابقة، فما نزّلت شي. شوف الرسائل اللي فوق.", "e");
-                fresh && (c.marks = [], h("sb.marks", c.marks));
-                if (lt().length) f("في " + lt().length + " موقرت معلّمة من قبل، رح أستخدمها.", "ok");
+                var how = vgHow();
+                if ("sub" === how) c.marks = c.marks.filter(function(m) { var x = w(m.mg); return !x || "caption" === x.kind }), h("sb.marks", c.marks), f("📝 كله سبتايتل: رح أنزّل كل التسجيل سبتايتل بدون موقرتات نصوص.", "ok");
+                else if ("pick" === how) lt().length ? f("🎯 رح أنزّل " + lt().length + " موقرت اخترتهم، والباقي سبتايتل.", "ok") : f("🎯 ما اخترت ولا موقرت، فرح ينزل كله سبتايتل.", "w");
+                else if (fresh && (c.marks = [], h("sb.marks", c.marks)), lt().length) f("في " + lt().length + " موقرت معلّمة من قبل، رح أستخدمها.", "ok");
                 else try {
                     var t = autoMarks();
                     f("تحليل النص: " + t + " موقرت أضيفت تلقائياً.", t ? "ok" : "w")
