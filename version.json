@@ -1,5 +1,5 @@
 {
-  "version": "1.8.90",
+  "version": "1.8.91",
   "notes": "تحسينات وإصلاحات",
   "files": [
     "js/cs.js",
@@ -23,7 +23,8 @@
     "jsx/net.jsx",
     "js/sbtrack.py",
     "css/font.css",
-    "js/xalign.py"
+    "js/xalign.py",
+    "js/qwen_ear.py"
   ],
   "optionalFiles": [
     "css/kimo.css",

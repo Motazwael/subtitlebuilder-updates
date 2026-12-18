@@ -160,7 +160,15 @@ def main():
         # أسامي ما بتنقسم: كلمة نطقها بيطابق اسم بالكلام (حرف كبير) + جارتها إذا كمان اسم أو ما إلها مقابل
         # واضح وما هي كلمة عربية عادية (و…/ال…/قصيرة) — «غادي آيزنكوت»، «دونالد ترمب»
         ws = lines[li]
-        isname = [bool(re.match(r"^[A-Z]", src[m[k]])) and SequenceMatcher(None, a_sk[rows[k]], s_sk[m[k]]).ratio() >= 0.6 if k in m else False for k in range(len(ws))]
+        # الاسم ما بيبلّش بـ«ال» (المسلمين، الأمريكي)، والنسبة/الصفة بحرف كبير بالإنجليزي (Muslim, American) مش اسم
+        NOTNAME = re.compile(r"^(muslims?|islamic|islam|americans?|arabs?|arabic|israelis?|palestinians?|jews?|jewish|christians?|republicans?|democrats?|democratic|europeans?|russians?|ukrainians?|iranians?|chinese|french|british|english|german|turkish|syrian|iraqi|lebanese|egyptian|sudanese|yemeni|gazan|hamas|congress|senate|house|god|constitution|white|black|supreme|court|president|minister|mayor|senator|representative|i)$", re.I)
+        def _isname(k):
+            if k not in m: return False
+            sw, aw = src[m[k]], ws[k] if k < len(ws) else ""
+            if not re.match(r"^[A-Z]", sw) or NOTNAME.match(re.sub(r"[^A-Za-z]", "", sw)): return False
+            if re.match(r"^(ال|وال|بال|لل|فال|كال)", aw): return False
+            return SequenceMatcher(None, a_sk[rows[k]], s_sk[m[k]]).ratio() >= 0.6
+        isname = [_isname(k) for k in range(len(ws))]
         foreign = lambda k: 0 <= k < len(ws) and len(ws[k]) >= 3 and not re.match(r"^(و|ال|لل|بال|وال|فال)", ws[k]) and (k not in m or isname[k])
         keep, k = [], 0
         while k < len(ws):

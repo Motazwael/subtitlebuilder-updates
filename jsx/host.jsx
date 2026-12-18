@@ -134,7 +134,7 @@ function sb_info() {
     var ph = 0;
     try { ph = seq.getPlayerPosition().seconds; } catch (e) {}
     return _sbJson({
-      ok: true, name: String(seq.name), fps: fps, zero: _sbZero(seq),
+      ok: true, name: String(seq.name), id: String(seq.sequenceID), fps: fps, zero: _sbZero(seq),
       width: Number(seq.frameSizeHorizontal) || 1080, height: Number(seq.frameSizeVertical) || 1920,
       playhead: ph, projectPath: String(app.project.path || '')
     });
@@ -1953,7 +1953,8 @@ function sb_cleanBuilt(seqId) {
       var x = all[i];
       if (x.s >= R - 0.01) continue;                 // مركون بعد آخر القالب
       if (x.s < 0.5 && x.e >= R - 0.5) continue;      // طبقة ممدودة على طول القالب
-      if (KEEP.test(x.nm)) continue;
+      // فلاشات الانتقال القصيرة (Adjustment/Color Matte) بنص القالب = بقايا شغل قديم، مش طبقات القالب
+      if (KEEP.test(x.nm) && !(/Adjustment|Color Matte/i.test(x.nm) && x.e - x.s < 2)) continue;
       try { x.c.remove(false, false); removed++; names[x.nm] = (names[x.nm] || 0) + 1; } catch (er) {}
     }
     var list = []; for (var nm2 in names) list.push(nm2 + (names[nm2] > 1 ? ' ×' + names[nm2] : ''));

@@ -797,6 +797,143 @@
         return { lines: L, used: used, keep: keep };
     }
 
-    g.SubQuote = { parse: parse, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors };
+    // ===== الأذن التانية: مقارنة تفريغ Whisper مع تفريغ Qwen3-ASR لنفس الصوت =====
+    // W = كلمات Whisper [{t,s,e}] (ثواني من بداية المقطع)، Q = {text, words:[{t,s,e}]} من Qwen (الأوقات إذا اللغة مدعومة للتوقيت)،
+    // vad = مقاطع الكلام [{s,e}] (نفس المرجع). الخرج: كلمات مصلّحة + أماكن الشك.
+    // القواعد: الكلمة اللي الاتنين سمعوها = أكيدة (وإذا Qwen إله وقت دقيق منوخده). كلام Whisper لحاله بمكان سكوت = هلوسة ← بينشال.
+    // كلام كل واحد سمعه غير التاني = شك ← بيطلع بالمراجعة. كلام Qwen سمعه وWhisper فوّته (مع وقت) ← بينضاف.
+    function secondEar(W, Q, vad) {
+        W = (W || []).map(function (w) { var o = {}; for (var k in w) o[k] = w[k]; return o; });
+        var qw = Q && Q.words && Q.words.length ? Q.words.slice() : String(Q && Q.text || "").split(/\s+/).filter(Boolean).map(function (t) { return { t: t }; }),
+            timed = !!(Q && Q.words && Q.words.length), n = W.length, m = qw.length;
+        var res = { words: W, doubts: [], agree: 0, retimed: 0, dropped: 0, added: 0, timed: timed, used: false };
+        if (!n || !m) return res;
+        var A = W.map(function (w) { return rtNorm(w.t); }), B = qw.map(function (w) { return rtNorm(w.t); });
+        // أطول تسلسل مشترك (مع تشابه الكلمات بدل التطابق الحرفي)
+        var D = [], i, j;
+        for (i = 0; i <= n; i++) { D[i] = new Int32Array(m + 1); }
+        for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--)
+            D[i][j] = A[i] && B[j] && rtSim(A[i], B[j]) > 0 ? D[i + 1][j + 1] + 1 : Math.max(D[i + 1][j], D[i][j + 1]);
+        var pairs = []; i = 0; j = 0;
+        while (i < n && j < m) {
+            if (A[i] && B[j] && rtSim(A[i], B[j]) > 0 && D[i][j] === D[i + 1][j + 1] + 1) pairs.push([i, j]), i++, j++;
+            else if (D[i + 1][j] >= D[i][j + 1]) i++; else j++;
+        }
+        var nWords = A.filter(Boolean).length;
+        res.agree = nWords ? pairs.length / nWords : 0;
+        // اللغة مش مدعومة أو Qwen سمع إشي تاني كلياً ← ما منعتمد عليه
+        if (res.agree < 0.35) return res;
+        res.used = true;
+        var inSpeech = function (s, e) {
+            if (!vad || !vad.length || !(e > s)) return 1;
+            var ov = 0; vad.forEach(function (v) { ov += Math.max(0, Math.min(e, v.e) - Math.max(s, v.s)); });
+            return ov / (e - s);
+        };
+        // الكلمات المتفق عليها: وقت Qwen (محاذاة إجبارية) أدق من تخمين Whisper — إذا معقول
+        timed && pairs.forEach(function (pr) {
+            var w = W[pr[0]], q = qw[pr[1]];
+            if (!(q.e > q.s) || q.e - q.s > 3) return;
+            if (Math.abs(q.s - w.s) > 0.12 || Math.abs(q.e - w.e) > 0.12) w.s = q.s, w.e = q.e, w.q = 1, res.retimed++;
+            w.ok = 1;
+        });
+        timed || pairs.forEach(function (pr) { W[pr[0]].ok = 1; });
+        // الفجوات بين الكلمات المتفق عليها
+        var gaps = [], pi = -1, pj = -1;
+        pairs.concat([[n, m]]).forEach(function (pr) {
+            var wr = [], qr = [];
+            for (var a = pi + 1; a < pr[0]; a++) A[a] && wr.push(a);
+            for (var b = pj + 1; b < pr[1]; b++) B[b] && qr.push(b);
+            (wr.length || qr.length) && gaps.push({ w: wr, q: qr, ps: pi >= 0 && pi < n ? W[pi].e : 0, ns: pr[0] < n ? W[pr[0]].s : (n ? W[n - 1].e : 0) });
+            pi = pr[0], pj = pr[1];
+        });
+        var drop = {}, add = [];
+        gaps.forEach(function (g0) {
+            var wTxt = g0.w.map(function (k) { return W[k].t; }).join(" "), qTxt = g0.q.map(function (k) { return qw[k].t; }).join(" ");
+            var s0 = g0.w.length ? W[g0.w[0]].s : g0.ps, e0 = g0.w.length ? W[g0.w[g0.w.length - 1]].e : g0.ns;
+            if (g0.w.length && !g0.q.length) {
+                // Whisper لحاله: إذا أغلبه بالسكوت = هلوسة
+                if (inSpeech(s0, e0) < 0.3) { g0.w.forEach(function (k) { drop[k] = 1; }); res.dropped += g0.w.length; return; }
+                g0.w.length >= 2 && res.doubts.push({ s: s0, e: e0, why: "whisper", w: wTxt, q: "" });
+                return;
+            }
+            if (!g0.w.length && g0.q.length) {
+                // Qwen سمع كلام Whisper فوّته
+                if (timed && g0.q.length >= 2) {
+                    var qa = g0.q.map(function (k) { return qw[k]; }).filter(function (q) { return q.e > q.s; });
+                    if (qa.length && inSpeech(qa[0].s, qa[qa.length - 1].e) >= 0.5) { qa.forEach(function (q) { add.push({ t: q.t, s: q.s, e: q.e, q: 1, ok: 1 }); }); res.added += qa.length; return; }
+                }
+                g0.q.length >= 2 && res.doubts.push({ s: timed && qw[g0.q[0]].e > 0 ? qw[g0.q[0]].s : g0.ps, e: timed && qw[g0.q[g0.q.length - 1]].e > 0 ? qw[g0.q[g0.q.length - 1]].e : g0.ns, why: "qwen", w: "", q: qTxt });
+                return;
+            }
+            // الاتنين سمعوا إشي مختلف بنفس المكان
+            (g0.w.length + g0.q.length >= 3) && res.doubts.push({ s: s0, e: e0, why: "diff", w: wTxt, q: qTxt });
+        });
+        var out = W.filter(function (w, k) { return !drop[k]; }).concat(add).sort(function (a, b) { return a.s - b.s; });
+        // الأوقات ما بتتداخل
+        for (var u = 1; u < out.length; u++) if (out[u].s < out[u - 1].e) out[u - 1].e = Math.max(out[u - 1].s + 0.02, out[u].s);
+        res.words = out;
+        return res;
+    }
+
+    // ===== المراجعة قبل التطبيق: فحص كل كابشن (توقيت + نص) =====
+    // cues = [{text,start,end,how}] (ثواني سيكونس)، doubts/vad بنفس المرجع. بيرجّع لكل كابشن فيه مشكلة سبب واضح.
+    function reviewCues(cues, doubts, vad) {
+        var out = [];
+        (cues || []).forEach(function (c0, k) {
+            var why = [], d = c0.end - c0.start;
+            if (!(d > 0)) why.push("توقيته مقلوب أو صفر");
+            else if (d < 0.6) why.push("قصير كتير (" + d.toFixed(1) + " ث)");
+            else if (d > 7.5) why.push("طويل كتير (" + d.toFixed(1) + " ث)");
+            if (c0.how === "script") why.push("ما انربط بكلام الضيف — نازل على توقيت السكربت");
+            if (vad && vad.length) {
+                var inS = vad.some(function (v) { return c0.start >= v.s - 0.25 && c0.start <= v.e + 0.1; });
+                inS || why.push("بيبلّش وقت سكوت");
+            }
+            (doubts || []).forEach(function (dd) {
+                if (dd.e > c0.start && dd.s < c0.end) why.push(dd.why === "diff" ? "المحركين سمعوا كلام مختلف: «" + dd.w + "» / «" + dd.q + "»" : dd.why === "whisper" ? "Whisper سمع «" + dd.w + "» وQwen لا" : "Qwen سمع «" + dd.q + "» وWhisper فوّته");
+            });
+            k && c0.start < cues[k - 1].end - 0.05 && why.push("متداخل مع اللي قبله");
+            why.length && out.push({ i: k, start: c0.start, end: c0.end, text: c0.text, why: why });
+        });
+        return out;
+    }
+
+    // ===== قصّات الكابشن على حدود كلام الضيف =====
+    // الربط بالمعنى بيحط القصّة على أول كلمة مربوطة — فممكن تيجي قبل آخر كلمة بالجملة («…are | spreading.») أو بعد
+    // «and Mayor» لأنه ربط الاسم بس. إذا في قريب (≤ ٠.٩٥ ث) نهاية جملة/فاصلة بكلام الضيف أو سكتة واضحة، القصّة بتنزاح لعندها.
+    // cues: [{start,end}] مرتبة، W: كلمات [{s,e,p(نقطة),c(فاصلة)}] بنفس المرجع. بيرجّع عدد القصّات اللي انزاحت.
+    function snapCuts(cues, W, opt) {
+        opt = opt || {};
+        var MAXD = opt.maxDist || 0.95, MINC = opt.minDur || 0.8, LEAD = 0.08, moved = 0;
+        if (!W || W.length < 2 || !cues || cues.length < 2) return 0;
+        var B = [];
+        for (var i = 0; i + 1 < W.length; i++) {
+            var g0 = W[i + 1].s - W[i].e, st = W[i].p ? 3 : W[i].c ? 2 : 0;
+            g0 >= 0.35 ? st += 2 : g0 >= 0.2 && (st += 1);
+            st && B.push({ t: Math.max(W[i].e, W[i + 1].s - LEAD), st: st });
+        }
+        if (!B.length) return 0;
+        for (var k = 0; k + 1 < cues.length; k++) {
+            var a = cues[k], b = cues[k + 1], t = b.start;
+            if (Math.abs(a.end - t) > 0.05) continue;
+            // القصّة أصلاً على حد قوي ← ما منلمسها
+            if (B.some(function (x) { return x.st >= 2 && Math.abs(x.t - t) <= 0.15; })) continue;
+            var best = null, bs = -1e9;
+            B.forEach(function (x) {
+                var d = Math.abs(x.t - t);
+                if (d > MAXD || d < 0.15) return;
+                var sc = x.st * 0.35 - d;
+                sc > bs && (bs = sc, best = x);
+            });
+            if (!best || bs < -0.45) continue;
+            var nt = best.t;
+            // الكابشنين لازم يضلوا بينقروا
+            if (nt - a.start < MINC || b.end - nt < MINC) continue;
+            a.end = nt, b.start = nt, moved++;
+        }
+        return moved;
+    }
+
+    g.SubQuote = { snapCuts: snapCuts, parse: parse, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, secondEar: secondEar, reviewCues: reviewCues };
     "undefined" != typeof module && module.exports && (module.exports = g.SubQuote);
 }("undefined" != typeof window ? window : this);

@@ -138,7 +138,8 @@
                     f = hx, hx--
                 }
                 // سطر قصير لحاله (بين سطرين فاضيين) بيتكرر بالسكربت = اسم مصدر (متل «التايمز» تحت كل فقرة)، حتى لو مش بقائمتنا
-                var repSrc = {}, tailSrc = {};
+                var repSrc = {}, tailSrc = {}, allCnt = {};
+                for (var qa = f; qa < o.length; qa++) { if (ENDSEC.test(o[qa])) break; o[qa] && (allCnt[normSrc(o[qa])] = (allCnt[normSrc(o[qa])] || 0) + 1) }
                 var endsPara = function(q) {
                     for (var t2 = q + 1; t2 < o.length; t2++) { if (!o[t2]) return !0; if (VIS.test(o[t2])) continue; return m(o[t2]) || d(o[t2]) || n.test(o[t2]) || ENDSEC.test(o[t2]) }
                     return !0
@@ -291,6 +292,12 @@
                             continue
                         }
                         var rg = tcRange(z);
+                        if (!rg) {
+                            var q1 = /^(\d+)[.:](\d{2})$/.exec(z.replace(/\s+/g, "")), ni = i + 1;
+                            for (; ni < o.length && !o[ni]; ni++);
+                            var q2 = ni < o.length ? /^(\d+)[.:](\d{2})$/.exec(o[ni].replace(/\s+/g, "")) : null;
+                            q1 && q2 && 60 * +q2[1] + +q2[2] > 60 * +q1[1] + +q1[2] && (rg = [60 * +q1[1] + +q1[2], 60 * +q2[1] + +q2[2]], i = ni)
+                        }
                         if (rg && !$ && retro(!0) || rg && $ && S && retro(!0)) {
                             $.tcs = rg;
                             continue
@@ -308,8 +315,10 @@
                         continue
                     }
                     // سطر ملاحظات: لاصق مباشرة تحت الرابط (عمود الملاحظات بالجدول)
-                    if (i > 0 && m(o[i - 1]) && v(z) <= 4 && !j) continue;
-                    var G = a(z) || (t[z.toLowerCase()] && v(z) <= 2 ? t[z.toLowerCase()] : "") || (!j && repSrc[z] >= 2 && "" === o[i - 1] ? z : "") || (!j && tailOk(i) && (tailSrc[normSrc(z)] >= 2 || ORG.test(normSrc(z))) ? normSrc(z) : "");
+                    if (i > 0 && m(o[i - 1]) && v(z) <= 4 && !j && (i + 1 >= o.length || !o[i + 1] || m(o[i + 1]) || d(o[i + 1]))) continue;
+                    var G = a(z) || (t[z.toLowerCase()] && v(z) <= 2 ? t[z.toLowerCase()] : "") || (!j && repSrc[z] >= 2 && "" === o[i - 1] ? z : "") || (!j && tailOk(i) && (tailSrc[normSrc(z)] >= 2 || ORG.test(normSrc(z))) ? normSrc(z) : "")
+                        // اسم جهة متكرر (أو انعرف مصدر بمكان تاني) بس ما بعده رابط ولا فراغ — سكربت ملزوق بلا فراغات
+                        || (!j && i > 0 && o[i - 1] && ORG.test(normSrc(z)) && v(z) <= 7 && !/[.!؟?،,:"«»]/.test(z) && (allCnt[normSrc(z)] >= 2 || tailSrc[normSrc(z)] >= 1) ? normSrc(z) : "");
                     // اسم مصدر بسطر لحاله تحت الفقرة، بينه وبينها سطر فاضي واحد، وبعده رابط أو فراغ
                     // اسم مصدر بسطر لحاله: آخر سطر قبل الرابط/التايم كود، وبينه وبين النص فوقه سطر فاضي أو أكتر،
                     // ومش بادئ بحرف جر/عطف (عشان «في السودان» تضل نص مقروء).
