@@ -525,7 +525,7 @@
             // no next line to borrow a boundary from (last/only entry) — estimate from word count
             // instead of a flat +3s, since a multi-line block can run well past that.
             var wc = String(ln.text || "").trim().split(/\s+/).filter(Boolean).length;
-            ln.end = ln.start + Math.max(3, wc / 2.6);
+            ln.end = ln.start + Math.max(3, wc / 2.6), ln.estEnd = true;
         });
         if (out.hook && out.hook.start != null && out.hook.text) {
             var hwc = out.hook.text.trim().split(/\s+/).filter(Boolean).length;

@@ -9003,8 +9003,8 @@
     }), i("raw-apply") && (i("raw-apply").onclick = function() {
         yt(Ae)
     }), i("raw-now") && (i("raw-now").onclick = async function() {
-        var btn = i("raw-now");
-        btn.disabled = !0;
+        var btn = i("raw-now"), nowExtra = window.__sbNowExtra || [];
+        window.__sbNowExtra = null, btn.disabled = !0;
         try {
             var cur = await m("sb_activeSeq");
             if (!cur || !cur.ok || !cur.id) return void f("افتح السيكونس المطلوب تحويله لنسخة أحمر «الآن» أولاً، ثم اضغط الزر.", "w");
@@ -9033,7 +9033,8 @@
             // بالقائمة أحمر. قراءة أسماء الخيارات من ملف الموقرت مش موثوقة دايماً لموقرت موجود فعلاً على
             // السيكونس (نفس القيد الموجود أصلاً بخيار "رقم خيار اللون الأزرق" اليدوي بوضع الخام العادي)، فبجرّب
             // أقرأها تلقائياً أولاً، وإذا فشلت بستخدم رقم الخيار مباشرة (افتراضياً ٠ كما أكدت، وقابل للتغيير).
-            var titleNames = ["AJ - RAW Title 1", "AJ - Title 2 RAW", "AJ - Name Reporter"],
+            // من الاقتباس: اسم الضيف (AJ - Name) كمان بيصير أحمر
+            var titleNames = ["AJ - RAW Title 1", "AJ - Title 2 RAW", "AJ - Name Reporter"].concat(nowExtra),
                 redIdxDefault = d("raw-red", 0),
                 fr1 = await m("sb_findClipsByName", titleNames);
             if (fr1 && fr1.ok)
@@ -10264,6 +10265,35 @@
         f("🎞 في " + add.length + " سطر ترجمة برّا الوقت المكتوب تحت اللينك، فزدت الفيديو ليغطّيهم: " + out.map(function(x) { return sbQuoteMmss(x.from) + "–" + sbQuoteMmss(x.to) }).join(" ، "), "w");
         return out
     }
+    // السكربت فيه وقت بداية بس (بدون نهاية): النهاية كانت تخمين من عدد الكلمات (2.6 كلمة/ث) — ضيف بيحكي على مهله
+    // بياخد ضعفها، فالفيديو بينقص والترجمة بتنحشر. هون منسمع الصوت من البداية لقدّام، ومنلاقي وين بيقول آخر كلام السكربت.
+    function sbArNorm(w) { return String(w || "").toLowerCase().replace(/[\u064B-\u0652\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[^\p{L}\p{N}]/gu, "").replace(/^(وال|بال|فال|كال|لل|ال)(?=..)/, "") }
+    async function sbQuoteFindEnd(src, from, estTo, lines, bst) {
+        var eng = K();
+        if (!eng || !src || !e.existsSync(src)) return null;
+        var est = Math.max(10, estTo - from), win = Math.max(240, 4 * est), wav = r.join(n.tmpdir(), "sb_qend_" + Date.now() + ".wav"), js = wav.replace(/\.wav$/, ".json");
+        try {
+            await Z(ffFind() || "ffmpeg", ["-v", "error", "-y", "-i", src, "-ss", String(from), "-t", String(win), "-ac", "1", "-ar", "16000", "-f", "wav", wav]);
+            var mlx = "mlx" === (i("o-engine") ? i("o-engine").value : "") && "darwin" === process.platform;
+            await nt(eng, wav, null, js, "large-v3", function(pc) { bst && (bst.textContent = "السكربت ما فيه وقت نهاية — بسمع وين بيخلص الضيف كلامه… " + pc) }, mlx, null, 6e5, "auto");
+            var W = SubAlign.flatten(JSON.parse(e.readFileSync(js, "utf8"))).map(function(w) { return { n: sbArNorm(w.t), e: w.e } }).filter(function(w) { return w.n });
+            var T = lines.map(function(l) { return l.text || "" }).join(" ").split(/\s+/).map(sbArNorm).filter(Boolean);
+            if (T.length < 4 || !W.length) return null;
+            var sim = function(x, y) { return x === y || x.length >= 3 && y.length >= 3 && (x.indexOf(y) === 0 || y.indexOf(x) === 0 || x.slice(0, 3) === y.slice(0, 3) && Math.abs(x.length - y.length) <= 2) };
+            // مطابقة بالترتيب: كل كلمة مسموعة بتدوّر على أقرب كلمة من السكربت لقدّام (لحد 5 كلمات)
+            var j = 0, hit = 0, lastE = null;
+            for (var k = 0; k < W.length && j < T.length; k++) for (var d = 0; d < 5 && j + d < T.length; d++) if (sim(W[k].n, T[j + d])) { j += d + 1, hit++, lastE = W[k].e; break }
+            if (hit < .5 * T.length || j < .85 * T.length || lastE == null) return null;
+            return Math.round((from + lastE + .4) * 100) / 100
+        } catch (x) { return null } finally { try { e.unlinkSync(wav) } catch (x) {} try { e.unlinkSync(js) } catch (x) {} }
+    }
+    function sbMediaDur(fp) {
+        return new Promise(function(ok) {
+            var fb = ffFind(), pr = fb ? r.join(r.dirname(fb), "win32" === process.platform ? "ffprobe.exe" : "ffprobe") : "ffprobe";
+            e.existsSync(pr) || (pr = Q(["/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe"]) || "ffprobe");
+            a.execFile(pr, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", fp], { timeout: 2e4 }, function(err, out) { var d0 = parseFloat(String(out || "")); ok(err || !(d0 > 0) ? null : d0) })
+        })
+    }
     function sbQuoteMmss(t) { t = Math.round(t || 0); return Math.floor(t / 60) + ":" + ("0" + t % 60).slice(-2) }
     // اقتباس من كذا فيديو: كل فيديو إله توقيته الخاص (الأول 7:02، التاني 0:15). عشان كل الحسابات تضل متل ما هي
     // منعطي كل فيديو «مساحة وقت» لحاله (فيديو ٢ = +١٠٠٠٠٠ث) وقت البناء بس، ومنرجّع التوقيت الأصلي بعده.
@@ -10394,6 +10424,12 @@
             f("🎬 " + ranges.length + " فيديوهات ورا بعض: " + ranges.map(function(rg) { return "فيديو " + rg.vid + " (" + sbQuoteMmss(qvR(rg.from, rg)) + "–" + sbQuoteMmss(qvR(rg.to, rg)) + ")" }).join(" ثم "))
         } else ranges = sbQuoteCoverLines(ranges, q.lines);
         tFrom = ranges[0].from, tTo = ranges[ranges.length - 1].to;
+        var qLast = q.lines[q.lines.length - 1];
+        if (!MV && ranges.length === 1 && tFrom != null && qLast && qLast.estEnd && !(q.timeRange && q.timeRange.to != null) && !(q.ranges || []).some(function(rr) { return rr && rr.to != null })) {
+            bst.textContent = "السكربت ما فيه وقت نهاية — بسمع وين بيخلص الضيف كلامه…";
+            var qEnd = await sbQuoteFindEnd(qvFile(ranges[0]), tFrom, tTo, q.lines, bst);
+            qEnd && qEnd > tFrom + 2 ? (f("⏱ السكربت فيه وقت بداية بس — سمعت الصوت ولقيت الضيف بيخلص كلامه عند " + sbQuoteMmss(qEnd) + " (بدل التخمين " + sbQuoteMmss(tTo) + ").", "ok"), ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1) : (qEnd = await sbMediaDur(qvFile(ranges[0])), qEnd && qEnd > tFrom + 2 ? (ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1, f("⚠ السكربت فيه وقت بداية بس، وما قدرت أحدّد من الصوت وين بيخلص الضيف — أخدت الفيديو لآخره (" + sbQuoteMmss(qEnd) + ") والترجمة رح تنحط على الكلام من الصوت. قصّ الزيادة بالتايم لاين، أو اكتب النهاية بالسكربت (مثلاً «00:24 - 02:47»).", "w")) : f("⚠ السكربت فيه وقت بداية بس وما قدرت أقرأ الصوت — اكتب النهاية بالسكربت (مثلاً «00:24 - 02:47») وابنِ من جديد.", "e"))
+        }
         var vr, dur, hookDur = 0;
         if (q.hook && q.hook.start != null && q.hook.text) {
             bst.textContent = "أضع الهوك ثم الفيديو الرئيسي…";
@@ -11840,6 +11876,13 @@
                 var hd = document.createElement("span");
                 hd.className = "tag q-after", hd.textContent = "بعد البناء";
                 act.insertBefore(hd, b.nextSibling);
+            }
+            if (!document.getElementById("q-now") && document.getElementById("raw-now")) {
+                var qn = document.createElement("button");
+                qn.type = "button", qn.id = "q-now", qn.className = "pill danger", qn.textContent = "🔴 نسخة أحمر «الآن»";
+                qn.title = "بينسخ السيكونس المفتوح باسمه + «الآن»، وبيلوّن العنوان أحمر وبيبدّل اللوقو لـ AJA Now";
+                qn.onclick = function() { window.__sbNowExtra = ["AJ - Name"], document.getElementById("raw-now").click(), window.__sbNowExtra = null };
+                act.appendChild(qn);
             }
             var tpl = document.getElementById("q-tpl"), tl = tpl && tpl.closest("label");
             tl && tl.classList.add("q-tplrow");
