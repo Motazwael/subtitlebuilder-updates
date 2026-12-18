@@ -3292,6 +3292,31 @@
         var psScript = await thumbEnsure();
         var pf = r.join(tmp, "params.json"), resf = r.join(tmp, "result.json"), run = r.join(tmp, "run.jsx");
         params.result = resf;
+        // ماك: الفوتوشوب ممكن يكون ممنوع يكتب بمجلد المادة (هارد خارجي/سطح المكتب/المستندات) — «write access was not granted».
+        // فبيحفظ بالمؤقت (مسموحله دايماً، هون بيكتب result.json) واللوحة بتنسخ الملفات لمكانها الحقيقي.
+        var stage = r.join(tmp, "stage"), moves = [];
+        var stageOut = function(obj, key) {
+            var real = obj && obj[key];
+            if (!real || "string" != typeof real || r.resolve(real).indexOf(r.resolve(tmp)) === 0) return;
+            e.mkdirSync(stage, { recursive: !0 });
+            var st = r.join(stage, moves.length + "_" + r.basename(real));
+            moves.push({ st: st, real: real }), obj[key] = st
+        };
+        stageOut(params, "outJpg"), stageOut(params, "outPsd"), stageOut(params.expand, "out");
+        var stageBack = function(res) {
+            moves.forEach(function(mv) {
+                var pairs = [[mv.st, mv.real]];
+                /\.jpe?g$/i.test(mv.st) && pairs.push([mv.st.replace(/\.jpe?g$/i, "") + "_marks.jpg", mv.real.replace(/\.jpe?g$/i, "") + "_marks.jpg"]);
+                pairs.forEach(function(pr) {
+                    if (!e.existsSync(pr[0])) return;
+                    e.mkdirSync(r.dirname(pr[1]), { recursive: !0 });
+                    e.copyFileSync(pr[0], pr[1]);
+                    try { e.unlinkSync(pr[0]) } catch (t) {}
+                });
+                res && res.jpg === mv.st && (res.jpg = mv.real)
+            });
+            moves.forEach(function(mv) { params.outJpg === mv.st && (params.outJpg = mv.real), params.outPsd === mv.st && (params.outPsd = mv.real), params.expand && params.expand.out === mv.st && (params.expand.out = mv.real) })
+        };
         e.writeFileSync(pf, JSON.stringify(sbQuotesDeep(params)), "utf8");
         e.writeFileSync(run, "var SB_THUMB_PARAMS=" + JSON.stringify(pf) + ";$.evalFile(new File(" + JSON.stringify(psScript) + "));", "utf8");
         msg("بفتح الفوتوشوب… (أول مرة ممكن ياخد دقيقة)");
@@ -3307,6 +3332,8 @@
         });
         if (!e.existsSync(resf)) throw new Error("الفوتوشوب ما رجّع نتيجة");
         var res = JSON.parse(e.readFileSync(resf, "utf8"));
+        stageBack(res);
+        if (!res.ok && /write access was not granted/i.test(res.error || "")) res.error = "الفوتوشوب ممنوع يكتب بهالمجلد (صلاحيات الماك). افتح System Settings ← Privacy & Security ← Files and Folders ← Adobe Photoshop وفعّل المجلد/الهارد. (" + res.error + ")";
         return res
     }
     // نافذة الثمبنيل بوضع يوتيوب (لوحة HD 1920×1080 بنفس القالب)
