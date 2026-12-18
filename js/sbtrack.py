@@ -272,13 +272,13 @@ def find_dissolves(cap, cuts, f1):
     out, dis = [cuts[0]], {}
     for j in range(1, len(cuts)):
         c = cuts[j]; prev = out[-1]; nxt = cuts[j + 1] - 1 if j + 1 < len(cuts) else f1
-        a0, b0 = max(prev, c - 6), min(nxt, c + 20)
+        a0, b0 = max(prev, c - 16), min(nxt, c + 34)
         A, B = tg(a0), tg(b0)
         if A is None or B is None or b0 - a0 < 10: out.append(c); continue
         d = B - A; den = float((d * d).sum())
         if den < 1e-3: out.append(c); continue
         al = {}
-        for f in range(a0 + 1, min(b0, c + 16)):
+        for f in range(a0 + 1, min(b0, c + 32)):
             F = tg(f)
             if F is None: break
             al[f] = float(((F - A) * d).sum() / den)
@@ -287,9 +287,9 @@ def find_dissolves(cap, cuts, f1):
             if al.get(f, 0) > 0.06: st = f
             else: break
         en = None
-        for f in range(c, min(b0, c + 16)):
+        for f in range(c, min(b0, c + 32)):
             if al.get(f, 0) >= 0.9: en = f; break
-        if en is not None and 2 <= en - st <= 15 and st > prev:
+        if en is not None and 2 <= en - st <= 30 and st > prev:
             out.append(st); dis[st] = en - st
         else: out.append(c)
     return out, dis

@@ -86,6 +86,76 @@
         } catch (x) {}
     }
 
+    // ---- حجم ونسبة التنزيل لكل أداة/نموذج
+    function sbMB(b) { b = (+b || 0) / 1048576; return b >= 1000 ? (b / 1024).toFixed(1) + " غيغا" : (b >= 10 ? Math.round(b) : b.toFixed(1)) + " ميغا" }
+    // سطر بالسجل بيتحدّث مكانه (النسبة بتمشي) بدل ما يعبّي السجل أسطر
+    function fLive(key, t, c) {
+        var k = sbLogOwner(), arr = SB_LOGS[k] = SB_LOGS[k] || [], ent = null;
+        for (var j = arr.length - 1; j >= 0 && j >= arr.length - 40; j--) if (arr[j].lid === key) { ent = arr[j]; break }
+        var lg = i("log");
+        if (!ent) { f(t, c); ent = arr[arr.length - 1]; ent && (ent.lid = key); k === sbLogShown() && lg && lg.lastChild && lg.lastChild.setAttribute("data-lid", key); return }
+        ent.t = t, ent.c = c;
+        var el = k === sbLogShown() && lg && lg.querySelector('[data-lid="' + key + '"]');
+        el && (el.textContent = t, el.className = c || "")
+    }
+    function sbDirSize(d, cb) {
+        var fs = require("fs"), pa = require("path"), tot = 0, pend = 1, fin = function() { --pend || cb(tot) };
+        (function walk(p) {
+            fs.readdir(p, { withFileTypes: !0 }, function(er, xs) {
+                er || xs.forEach(function(x) {
+                    var q = pa.join(p, x.name);
+                    if (x.isDirectory()) pend++, walk(q);
+                    else if (x.isFile()) pend++, fs.stat(q, function(e2, st) { e2 || (tot += st.size); fin() })
+                });
+                fin()
+            })
+        })(d)
+    }
+    // نموذج بينزل لمجلد: منقيس كبر المجلد ونقسم على حجمه المعروف
+    function sbWatch(dirs, total, label, out) {
+        dirs = [].concat(dirs);
+        var base = null, stop = !1, tm = 0;
+        function tick() {
+            if (stop) return;
+            var sum = 0, k = dirs.length;
+            dirs.forEach(function(d) { sbDirSize(d, function(v) { sum += v; if (--k || stop) return; null == base && (base = sum); var g = Math.max(0, sum - base); out(label + " — " + sbMB(g) + " من ~" + sbMB(total) + " (" + Math.min(99, Math.floor(g / total * 100)) + "%)"); tm = setTimeout(tick, 1500) }) })
+        }
+        tick();
+        return function() { stop = !0, clearTimeout(tm) }
+    }
+    // لتنزيل ملف مباشر (At): الحجم الحقيقي والنسبة
+    function sbAtP(label, out) { var fn = function(pc, got, tot) { out(label + " — " + (null != got ? sbMB(got) + (tot ? " من " + sbMB(tot) : "") : "") + " (" + pc + "%)") }; return fn.noInfo = !0, fn }
+    // pip ما بيطبع شريط تقدّم بدون طرفية: منقرا حجم كل ملف من سطر «Downloading x (63.9 MB)» ومنقيس مجلد التنزيل المؤقت
+    function sbPipTrack(cmd, args, env, out) {
+        var A = [cmd].concat(args).join(" ");
+        if (!out || !/\bpip(3|\.exe)?\b/.test(A) || args.indexOf("install") < 0) return null;
+        var fs = require("fs"), dir = require("path").join(require("os").tmpdir(), "sb_pip_" + Date.now());
+        try { fs.mkdirSync(dir, { recursive: !0 }) } catch (x) { return null }
+        env.TMPDIR = env.TEMP = env.TMP = dir;
+        var cur = null, done = 0, sum = 0, n0 = 0, stop = !1, tm = 0, U = { kB: 1024, KB: 1024, MB: 1048576, GB: 1073741824 };
+        function tick() {
+            if (stop) return;
+            cur ? sbDirSize(dir, function(v) {
+                if (stop || !cur) return;
+                var g = v - done; g < 0 && (g = v); g = Math.min(g, cur.total);
+                out("⬇️ " + cur.name + " — " + sbMB(g) + " من " + sbMB(cur.total) + " (" + Math.min(100, Math.floor(g / cur.total * 100)) + "%)" + (n0 > 1 ? " · ملف " + n0 + " · نزل " + sbMB(sum - cur.total + g) : ""));
+                tm = setTimeout(tick, 1e3)
+            }) : tm = setTimeout(tick, 1e3)
+        }
+        tick();
+        return {
+            feed: function(txt) {
+                String(txt).split(/\r?\n/).forEach(function(ln) {
+                    var m = /^\s*Downloading\s+(\S+?)(?:-\d[^\s]*)?\.(?:whl|tar\.gz|zip)\s+\(([\d.]+)\s*(kB|KB|MB|GB)\)/.exec(ln);
+                    if (m) { cur && (done += cur.total); cur = { name: m[1], total: Math.max(1, parseFloat(m[2]) * U[m[3]]) }; sum += cur.total; n0++ }
+                    else if (/^\s*Installing collected packages/.test(ln)) cur && (done += cur.total), cur = null, out("📦 بثبّت المكتبات (نزل " + sbMB(sum) + ")…")
+                })
+            },
+            busy: function() { return !!cur },
+            stop: function() { stop = !0, clearTimeout(tm); try { fs.rmSync(dir, { recursive: !0, force: !0 }) } catch (x) {} }
+        }
+    }
+
     // أي نص بين علامات تنصيص (« » “ ” „ ‟ ‘ ’ أو ' ' حوالين سطر كامل) بيطلع دايماً بالشكل "…"
     // بكل التبويبات والثمبنيل — منطبّقها على كل نص رايح لبريمير/الفوتوشوب (مش على المسارات)
     function sbQuotes(s) {
@@ -990,6 +1060,7 @@
                     PIP_DISABLE_PIP_VERSION_CHECK: "1",
                     PYTHONIOENCODING: "utf-8"
                 }),
+                pt = sbPipTrack(t, e, o, n),
                 s = a.spawn(t, e, {
                     env: o,
                     windowsHide: !0
@@ -997,14 +1068,14 @@
                 c = "",
                 l = function(t) {
                     var e = t.toString();
-                    c = (c + e).slice(-1200);
+                    c = (c + e).slice(-1200), pt && pt.feed(e);
                     var r = e.split(/\r?\n/).filter(Boolean).pop();
-                    r && n && n(r.slice(0, 90))
+                    r && n && !(pt && pt.busy()) && n(r.slice(0, 90))
                 };
             s.stdout.on("data", l), s.stderr.on("data", l), s.on("error", function(t) {
-                i(new Error(t.message))
+                pt && pt.stop(), i(new Error(t.message))
             }), s.on("close", function(t) {
-                0 === t ? r(c) : i(new Error(c.split("\n").slice(-5).join("\n")))
+                pt && pt.stop(), 0 === t ? r(c) : i(new Error(c.split("\n").slice(-5).join("\n")))
             })
         })
     }
@@ -1076,7 +1147,7 @@
             exe = r.join(n.tmpdir(), "sb_python_" + ver + "_" + arch + ".exe"), err1 = null;
         try {
             msg("بنزّل Python " + ver + " من python.org…");
-            e.existsSync(exe) || await At(url, exe, 0, function(pc) { msg("بنزّل Python… " + pc + "%") });
+            e.existsSync(exe) || await At(url, exe, 0, sbAtP("بنزّل Python " + ver, msg));
             msg("بثبّت Python (دقيقة أو اتنين)…");
             await Z(exe, ["/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_launcher=1", "InstallLauncherAllUsers=0", "Include_test=0", "Include_doc=0", "SimpleInstall=1"], msg)
         } catch (x) { err1 = x }
@@ -1109,7 +1180,7 @@
                 var c = r.join(n.homedir(), "collectpro-env"),
                     vpy = r.join(c, "Scripts", "python.exe"),
                     vpip = r.join(c, "Scripts", "pip.exe");
-                e.existsSync(vpy) ? f("الخطوة ٣/٤: البيئة موجودة.", "ok") : (f("الخطوة ٣/٤: إنشاء البيئة…"), pt("إنشاء البيئة…"), await Z(py, wPyIsLauncher(py) ? ["-3", "-m", "venv", c] : ["-m", "venv", c], pt)), f("الخطوة ٤/٤: تثبيت أداة المطابقة (قد تأخذ دقائق، لا تغلق اللوحة)…"), pt("تثبيت المطابقة…"), await Z(vpip, ["install", "-U", "stable-ts"], pt);
+                e.existsSync(vpy) ? f("الخطوة ٣/٤: البيئة موجودة.", "ok") : (f("الخطوة ٣/٤: إنشاء البيئة…"), pt("إنشاء البيئة…"), await Z(py, wPyIsLauncher(py) ? ["-3", "-m", "venv", c] : ["-m", "venv", c], pt)), f("الخطوة ٤/٤: تثبيت أداة المطابقة (قد تأخذ دقائق، لا تغلق اللوحة)… (المحرك ~1.3 غيغا)"), pt("تثبيت المطابقة…"), await Z(vpip, ["install", "-U", "stable-ts"], pt);
                 if (!K()) throw new Error("انتهى التثبيت لكن الأداة لم تظهر. أرسل لي هذا السطر.");
                 et(), f("تم تثبيت المحرك. يمكنك الآن الضغط على «طابق النص مع الصوت». أول مطابقة تنزّل نموذج اللغة وقد تتأخر قليلاً.", "ok")
             } catch (t) {
@@ -1137,7 +1208,7 @@
                     f("الخطوة ٢/٤: تثبيت ffmpeg…"), t("تثبيت ffmpeg…"), await Z(a, ["install", "ffmpeg"], t)
                 }
                 var c = r.join(n.homedir(), "collectpro-env");
-                e.existsSync(r.join(c, "bin", "python")) ? f("الخطوة ٣/٤: البيئة موجودة.", "ok") : (f("الخطوة ٣/٤: إنشاء البيئة…"), t("إنشاء البيئة…"), await Z(s, ["-m", "venv", c], t)), f("الخطوة ٤/٤: تثبيت أداة المطابقة (قد تأخذ ٣–٨ دقائق، لا تغلق اللوحة)…"), t("تثبيت المطابقة…");
+                e.existsSync(r.join(c, "bin", "python")) ? f("الخطوة ٣/٤: البيئة موجودة.", "ok") : (f("الخطوة ٣/٤: إنشاء البيئة…"), t("إنشاء البيئة…"), await Z(s, ["-m", "venv", c], t)), f("الخطوة ٤/٤: تثبيت أداة المطابقة (قد تأخذ ٣–٨ دقائق، لا تغلق اللوحة)… (المحرك ~1.3 غيغا)"), t("تثبيت المطابقة…");
                 var l = "arm64" === n.arch() ? "stable-ts[mlx]" : "stable-ts";
                 try {
                     await Z(r.join(c, "bin", "pip"), ["install", "-U", l], t)
@@ -1220,9 +1291,11 @@
         if (!e.existsSync(P.py)) return Promise.reject(new Error("بده نموذج MMS يكون مثبّت (فيه بايثون والـ torch)"));
         _xlInst = (async function() {
             f("بنزّل نموذج الربط المحلي بين اللغات بالخلفية (مرة وحدة، ~480 ميغا)…", "w");
-            await Z(P.py, ["-m", "pip", "install", "transformers", "tokenizers", "safetensors", "huggingface_hub"]);
+            var xlL = function(m) { fLive("dl-xl", m, "w") };
+            await Z(P.py, ["-m", "pip", "install", "transformers", "tokenizers", "safetensors", "huggingface_hub"], xlL);
             e.mkdirSync(P.dir, { recursive: !0 });
-            await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', local_dir=sys.argv[1], allow_patterns=['config.json','model.safetensors','tokenizer*','special_tokens_map.json','sentencepiece*','unigram.json'])", P.dir]);
+            var xlW = sbWatch(P.dir, 470 * 1048576, "⬇️ نموذج الربط بين اللغات", xlL);
+            try { await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', local_dir=sys.argv[1], allow_patterns=['config.json','model.safetensors','tokenizer*','special_tokens_map.json','sentencepiece*','unigram.json'])", P.dir]) } finally { xlW() }
             _xlOk = null;
             if (!xlReady()) throw new Error("خلص التنزيل بس النموذج مش جاهز");
             f("✓ نموذج الربط المحلي جاهز — من الاقتباس الجاي بيربط الترجمة بكلام الضيف بدون Gemini.", "ok")
@@ -1282,10 +1355,11 @@
                 await Z(py, ["-m", "venv", P.venv])
             }
         }
-        msg("بثبّت Qwen3-ASR (ممكن ياخد كم دقيقة)…");
+        msg("بثبّت Qwen3-ASR (المكتبات ~1.6 غيغا، ممكن ياخد كم دقيقة)…");
         await Z(P.py, ["-m", "pip", "install", "-U", "--prefer-binary", "--timeout", "60", "--retries", "8", "qwen-asr", "huggingface_hub"], msg);
         msg(W ? "بنزّل نموذج السمع (~1.8 جيجا) ونموذج التوقيت (~1.8 جيجا)…" : "بنزّل نموذج السمع (~4.5 جيجا) ونموذج التوقيت (~1.8 جيجا)…");
-        await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[3], local_dir=sys.argv[1])\nsnapshot_download('Qwen/Qwen3-ForcedAligner-0.6B', local_dir=sys.argv[2])", P.asr, P.al, W ? "Qwen/Qwen3-ASR-0.6B" : "Qwen/Qwen3-ASR-1.7B"], msg);
+        var qwW = sbWatch([P.asr, P.al], (W ? 1900 + 1760 : 4490 + 1760) * 1048576, "⬇️ نماذج Qwen (السمع + التوقيت)", msg);
+        try { await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[3], local_dir=sys.argv[1])\nsnapshot_download('Qwen/Qwen3-ForcedAligner-0.6B', local_dir=sys.argv[2])", P.asr, P.al, W ? "Qwen/Qwen3-ASR-0.6B" : "Qwen/Qwen3-ASR-1.7B"], msg) } finally { qwW() }
         _qwOk = null;
         if (!qwReady()) throw new Error("خلص التنزيل بس Qwen مش جاهز")
     }
@@ -1423,7 +1497,7 @@
             await Z(paths.python, ["-m", "pip", "install", "--upgrade", "pip"], function(m) {
                 mmsProgress("تحضير pip", m)
             });
-            mmsProgress("تثبيت PyTorch و torchaudio (قد يأخذ عدة دقائق، ~1.5GB، لا تغلق اللوحة)");
+            mmsProgress("تثبيت PyTorch و torchaudio (قد يأخذ عدة دقائق، ~1 غيغا، لا تغلق اللوحة)");
             await Z(paths.python, ["-m", "pip", "install", "torch", "torchaudio"], function(m) {
                 mmsProgress("تثبيت PyTorch/torchaudio", m)
             });
@@ -1436,9 +1510,10 @@
                 mmsProgress("تثبيت soundfile", m)
             });
             mmsProgress("تنزيل نموذج المحاذاة (مرة واحدة، ~1.3GB)");
-            await Z(paths.python, ["-c", "from torchaudio.pipelines import MMS_FA as b\nb.get_model(with_star=False)\n"], function(m) {
-                mmsProgress("تنزيل نموذج المحاذاة", m)
-            });
+            var mmW = sbWatch(r.join(n.homedir(), ".cache", "torch", "hub", "checkpoints"), 1205 * 1048576, "نموذج المحاذاة", function(m) { mmsProgress("تنزيل", m) });
+            try {
+                await Z(paths.python, ["-c", "from torchaudio.pipelines import MMS_FA as b\nb.get_model(with_star=False)\n"], function(m) {})
+            } finally { mmW() }
             if (!mmsReady()) throw new Error("انتهى التثبيت لكن Python الخاص بنموذج المحاذاة لم يظهر بالمسار المتوقع. أرسل لي آخر سطر من السجل.");
             mmsState(), f("تم تثبيت نموذج المحاذاة (MMS) بنجاح.", "ok")
         } catch (t) {
@@ -1471,6 +1546,14 @@
                 lgA = "auto" === lg ? [] : ["--language", lg || "ar"],
                 h = n ? [e, "--align", n].concat(lgA, ["--model", i, "-o", r]) : [e].concat(lgA, ["--model", i, "-o", r]);
             s && h.push("--mlx_whisper"), c && (h = h.concat(c));
+            var whW = null;
+            try {
+                var MB = { tiny: 75, base: 145, small: 484, medium: 1500, "large-v1": 3090, "large-v2": 3090, "large-v3": 3090, large: 3090, "large-v3-turbo": 1620, turbo: 1620 }[i] || 0,
+                    home = require("os").homedir(), pa = require("path"), fs0 = require("fs"),
+                    wd = s ? pa.join(home, ".cache", "huggingface", "hub", "models--mlx-community--whisper-" + ("turbo" === i ? "large-v3-turbo" : i) + "-mlx") : pa.join(home, ".cache", "whisper"),
+                    have = s ? (function() { try { var sn = pa.join(wd, "snapshots"); return fs0.readdirSync(sn).some(function(v) { return fs0.readdirSync(pa.join(sn, v)).some(function(x) { return /\.(npz|safetensors)$/.test(x) }) }) } catch (x) { return !1 } })() : fs0.existsSync(pa.join(wd, ("turbo" === i ? "large-v3-turbo" : i) + ".pt"));
+                MB && !have && (whW = sbWatch(s ? pa.join(home, ".cache", "huggingface", "hub") : wd, MB * 1048576, "⬇️ نموذج Whisper " + i + " (مرة وحدة)", function(m) { fLive("dl-wh", m, "w") }))
+            } catch (x) {}
             var p = a.spawn(t, h, {
                     env: d
                 }),
@@ -1491,7 +1574,7 @@
             p.stdout.on("data", b), p.stderr.on("data", b), p.on("error", function(t) {
                 f(new Error("تعذّر تشغيل أداة المطابقة: " + t.message))
             }), p.on("close", function(t) {
-                if (w && clearTimeout(w), g) return f(new Error("انتهت المهلة (" + Math.round(l / 6e4) + " دقائق) بدون نتيجة."));
+                if (whW && (whW(), 0 === t && fLive("dl-wh", "✓ نزل نموذج Whisper " + i, "ok")), w && clearTimeout(w), g) return f(new Error("انتهت المهلة (" + Math.round(l / 6e4) + " دقائق) بدون نتيجة."));
                 0 === t ? u() : f(new Error("فشلت المطابقة.\n" + v.split("\n").slice(-6).join("\n")))
             })
         })
@@ -3224,7 +3307,7 @@
                     for (var tool of ["ffmpeg", "ffprobe"]) {
                         prog("بنزّل " + tool + " مرة وحدة (حوالي 30 ميغا) عشان الفيديوهات تنزل بأعلى جودة…");
                         var z = r.join(tmpd, tool + ".zip");
-                        await At("https://ffmpeg.martin-riedl.de/download/macos/" + M.dir + "/" + tool + ".zip", z);
+                        await At("https://ffmpeg.martin-riedl.de/download/macos/" + M.dir + "/" + tool + ".zip", z, 0, sbAtP("⬇️ " + tool, prog));
                         if (sha(z) !== M[tool]) throw new Error(tool + " مش مطابق (checksum) — ما رح أشغّله");
                         a.execFileSync("/usr/bin/ditto", ["-x", "-k", z, tmpd]);
                         e.copyFileSync(r.join(tmpd, tool), r.join(FF_OWN, tool)), e.chmodSync(r.join(FF_OWN, tool), 493)
@@ -3237,7 +3320,7 @@
                     if (!want) throw new Error("ما لقيت بصمة ffmpeg");
                     prog("بنزّل ffmpeg مرة وحدة (حوالي 150 ميغا) عشان الفيديوهات تنزل بأعلى جودة…");
                     var zw = r.join(tmpd, asset + ".zip");
-                    await At(base + asset + ".zip", zw);
+                    await At(base + asset + ".zip", zw, 0, sbAtP("⬇️ ffmpeg", prog));
                     if (sha(zw) !== want) throw new Error("ffmpeg مش مطابق (checksum) — ما رح أشغّله");
                     a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + zw + "' -DestinationPath '" + tmpd + "'"], { windowsHide: !0 });
                     ["ffmpeg.exe", "ffprobe.exe"].forEach(function(x) { e.copyFileSync(r.join(tmpd, asset, "bin", x), r.join(FF_OWN, x)) })
@@ -4895,7 +4978,7 @@
                     got = 0,
                     lastPct = -1,
                     t0 = Date.now(), tS = t0, gS = 0, spd = 0, lastInfo = 0;
-                onProgress && (sbDlInfo = { got: 0, total: total, speed: 0, eta: "" }, onProgress(0));
+                onProgress && (onProgress.noInfo || (sbDlInfo = { got: 0, total: total, speed: 0, eta: "" }), onProgress(0, 0, total));
                 onProgress && t.on("data", function(chunk) {
                     got += chunk.length;
                     var now = Date.now();
@@ -4903,8 +4986,8 @@
                     if (now - tS >= 700) { var inst = (got - gS) / ((now - tS) / 1e3); spd = spd ? .6 * spd + .4 * inst : inst; tS = now, gS = got }
                     else if (!spd && now > t0) spd = got / ((now - t0) / 1e3);
                     var pct = total > 0 ? Math.min(99, Math.floor(got / total * 100)) : Math.min(90, Math.floor(Math.log(got / 1e6 + 1) / Math.log(100) * 90));
-                    sbDlInfo = { got: got, total: total, speed: spd, eta: total > 0 && spd > 0 ? sbFmtEta((total - got) / spd) : "" };
-                    (pct !== lastPct || now - lastInfo > 500) && (lastPct = pct, lastInfo = now, onProgress(pct))
+                    onProgress.noInfo || (sbDlInfo = { got: got, total: total, speed: spd, eta: total > 0 && spd > 0 ? sbFmtEta((total - got) / spd) : "" });
+                    (pct !== lastPct || now - lastInfo > 500) && (lastPct = pct, lastInfo = now, onProgress(pct, got, total))
                 });
                 var o = n + ".part",
                     s = e.createWriteStream(o);
@@ -4912,7 +4995,7 @@
                 var fail = function(x) { try { s.destroy() } catch (y) {} try { e.unlinkSync(o) } catch (y) {} i(x || new Error("انقطع التنزيل")) };
                 t.on("error", fail), t.on("aborted", function() { fail() });
                 t.pipe(s), s.on("finish", function() {
-                    onProgress && onProgress(100), s.close(function() {
+                    onProgress && onProgress(100, got, total || got), s.close(function() {
                         try {
                             e.renameSync(o, n), a()
                         } catch (t) {
@@ -4945,7 +5028,7 @@
         var i = "darwin" === process.platform ? "yt-dlp_macos" : "win32" === process.platform ? "yt-dlp.exe" : "yt-dlp_linux";
         f("أنزّل أداة yt-dlp مرة واحدة (حوالي 30 ميغا)…", "w");
         try {
-            await At("https://github.com/yt-dlp/yt-dlp/releases/latest/download/" + i, _t)
+            await At("https://github.com/yt-dlp/yt-dlp/releases/latest/download/" + i, _t, 0, sbAtP("⬇️ yt-dlp", function(m) { fLive("dl-ytdlp", m, "w") }))
         } catch (dlErr) {
             var sysY = Q(["/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp", r.join(n.homedir(), ".local/bin/yt-dlp")]);
             if (sysY) return sysY;
@@ -5198,7 +5281,7 @@
             var dir = r.dirname(tgBin()), tmp = r.join(n.tmpdir(), "sb_" + asset), xd = r.join(n.tmpdir(), "sb_tdl_" + Date.now());
             e.mkdirSync(dir, { recursive: !0 });
             f("بنزّل أداة تيلجرام (tdl، حوالي 14 ميغا، مرة وحدة)…", "w");
-            await At("https://github.com/iyear/tdl/releases/download/" + TG_VER + "/" + asset, tmp);
+            await At("https://github.com/iyear/tdl/releases/download/" + TG_VER + "/" + asset, tmp, 0, sbAtP("⬇️ tdl", function(m) { fLive("dl-tdl", m, "w") }));
             var sh = require("crypto").createHash("sha256").update(e.readFileSync(tmp)).digest("hex");
             if (sh !== TG_SHA[asset]) throw new Error("ملف أداة تيلجرام مش مطابق (checksum) — ما رح أشغّله");
             e.mkdirSync(xd, { recursive: !0 });
@@ -5253,7 +5336,7 @@
             var tmp = r.join(n.tmpdir(), "sb_" + as + "_" + Date.now());
             e.mkdirSync(r.dirname(sbtgBin()), { recursive: !0 });
             f("بنزّل أداة تيليغرام الجديدة (حوالي 16 ميغا، مرة وحدة)…", "w");
-            await At("https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/" + as, tmp);
+            await At("https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/" + as, tmp, 0, sbAtP("⬇️ أداة تيليغرام", function(m) { fLive("dl-sbtg", m, "w") }));
             if (sbtgSha(tmp) !== SBTG_SHA[as]) { try { e.unlinkSync(tmp) } catch (x) {} throw new Error("ملف أداة تيليغرام مش مطابق (checksum) — ما رح أشغّله") }
             e.copyFileSync(tmp, sbtgBin()), "win32" !== process.platform && e.chmodSync(sbtgBin(), 493);
             try { e.unlinkSync(tmp) } catch (x) {}

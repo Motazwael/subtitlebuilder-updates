@@ -276,7 +276,24 @@ function sbn_apply(spec) {
     }
     var disN = 0, disNote = '';
     if (cutN && spec.plan && spec.span) { try { var dr = _snDissolveFix(app.project.activeSequence, spec.ref.track, spec.span, spec.plan); disN = dr.n; disNote = dr.note || ''; } catch (eD) { disNote = String(eD); } }
-    return _snJson({ ok: n > 0, keys: n, verify: got, cuts: cutN, dis: disN, disNote: disNote, razorErr: rErr, inPoint: ti.inPoint.seconds, errors: errs, error: n ? '' : ('\u062a\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0627\u0644\u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a: ' + errs.join(' | ')) });
+    // القطع اللي ما فيها المذيع (فيديو بالنص): بلا كيفريمات، ثابتة بالسنتر
+    var cenN = 0;
+    if (cutN && spec.plan && spec.span) {
+      try {
+        var sq2 = app.project.activeSequence, tr2 = sq2.videoTracks[spec.ref.track], PP = [];
+        for (var pc = 0; pc < tr2.clips.numItems; pc++) { var xc = tr2.clips[pc]; if (xc.start.seconds >= spec.span[0] - 0.05 && xc.end.seconds <= spec.span[1] + 0.05 && xc.end.seconds - xc.start.seconds > 0.001) PP.push(xc); }
+        if (PP.length === spec.plan.length) for (var pi = 0; pi < PP.length; pi++) {
+          var pl = spec.plan[pi]; if (pl.mode !== 'skip') continue;
+          var mo2 = _snMotion(PP[pi]); if (!mo2) continue;
+          var pp2 = _snParam(mo2, ['Position', '\u0627\u0644\u0645\u0648\u0636\u0639'], 0), sp2 = _snParam(mo2, ['Scale', '\u0627\u0644\u062d\u062c\u0645'], 1);
+          var cp = pl.pos || [0.5, 0.5];
+          try { pp2.setTimeVarying(false); pp2.setValue(val(cp[0], cp[1]), true); cenN++; } catch (eC) {}
+          if (spec.scale != null) try { sp2.setTimeVarying(false); sp2.setValue(Number(spec.scale), true); } catch (eC2) {}
+        }
+        else disNote += (disNote ? ' · ' : '') + 'center: pieces ' + PP.length + '/' + spec.plan.length;
+      } catch (eCn) { disNote += ' · center: ' + String(eCn); }
+    }
+    return _snJson({ ok: n > 0, keys: n, verify: got, cuts: cutN, dis: disN, cen: cenN, disNote: disNote, razorErr: rErr, inPoint: ti.inPoint.seconds, errors: errs, error: n ? '' : ('\u062a\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0627\u0644\u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a: ' + errs.join(' | ')) });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
 

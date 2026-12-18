@@ -68,12 +68,36 @@
     var procs = [];
     function killAll() { procs.slice().forEach(function (q) { try { q.kill(); } catch (e) {} }); }
     window.addEventListener("beforeunload", killAll);
+    // حجم ونسبة تنزيل مكتبات pip (pip ما بيطبع شريط بدون طرفية): حجم الملف من سطر Downloading + كبر مجلد التنزيل المؤقت
+    function mb(b) { b = (+b || 0) / 1048576; return b >= 1000 ? (b / 1024).toFixed(1) + " غيغا" : (b >= 10 ? Math.round(b) : b.toFixed(1)) + " ميغا"; }
+    function dirSize(d) { var t = 0; try { fs.readdirSync(d, { withFileTypes: true }).forEach(function (x) { var q = path.join(d, x.name); t += x.isDirectory() ? dirSize(q) : x.isFile() ? fs.statSync(q).size : 0; }); } catch (e) {} return t; }
+    function pipTrack(args, env, onLine) {
+        if (!onLine || args.indexOf("pip") < 0 || args.indexOf("install") < 0) return null;
+        var dir = path.join(os.tmpdir(), "sb_pip_" + Date.now()); try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { return null; }
+        env.TMPDIR = env.TEMP = env.TMP = dir;
+        var cur = null, done = 0, U = { kB: 1024, KB: 1024, MB: 1048576, GB: 1073741824 };
+        var tm = setInterval(function () {
+            if (!cur) return;
+            var v = dirSize(dir), g = v - done; if (g < 0) g = v; g = Math.min(g, cur.total);
+            onLine("⬇️ " + cur.name + " — " + mb(g) + " من " + mb(cur.total) + " (" + Math.min(100, Math.floor(g / cur.total * 100)) + "%)");
+        }, 1000);
+        return {
+            feed: function (ln) {
+                var m = /^\s*Downloading\s+(\S+?)(?:-\d[^\s]*)?\.(?:whl|tar\.gz|zip)\s+\(([\d.]+)\s*(kB|KB|MB|GB)\)/.exec(ln);
+                if (m) { if (cur) done += cur.total; cur = { name: m[1], total: Math.max(1, parseFloat(m[2]) * U[m[3]]) }; }
+                else if (/^\s*Installing collected packages/.test(ln)) { if (cur) done += cur.total; cur = null; }
+                return !!cur;
+            },
+            stop: function () { clearInterval(tm); try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {} }
+        };
+    }
     function run(cmd, args, onLine) {
         return new Promise(function (resolve, reject) {
             var env = Object.assign({}, process.env, {
                 PATH: (IS_WIN ? "" : "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:") + (process.env.PATH || ""),
                 PYTHONIOENCODING: "utf-8", PIP_DISABLE_PIP_VERSION_CHECK: "1", HOMEBREW_NO_AUTO_UPDATE: "1"
             });
+            var pt = pipTrack(args, env, onLine);
             var p;
             try { p = cp.spawn(cmd, args, { env: env, windowsHide: true }); } catch (e) { return reject(e); }
             running = p; procs.push(p);
@@ -85,12 +109,13 @@
                 if (isOut) out += s;
                 part += s;
                 var lines = part.split(/\r?\n/); part = lines.pop();
-                lines.forEach(function (ln) { ln && onLine && onLine(ln); });
+                lines.forEach(function (ln) { ln && onLine && !(pt && pt.feed(ln)) && onLine(ln); });
             }
             p.stdout.on("data", function (c) { feed(c, true); });
             p.stderr.on("data", function (c) { feed(c, false); });
-            p.on("error", function (e) { drop(); reject(e); });
+            p.on("error", function (e) { pt && pt.stop(); drop(); reject(e); });
             p.on("close", function (code) {
+                pt && pt.stop();
                 drop();
                 if (code === 0) resolve(out);
                 else { var e = new Error(code === null ? "انلغت العملية." : tail.split(/\r?\n/).filter(Boolean).slice(-4).join("\n")); e.out = out; reject(e); }
@@ -196,7 +221,7 @@
             step("تحضير pip…");
             await run(VPY, ["-m", "pip", "install", "--upgrade", "pip"]);
             step("تنزيل OpenCV (حوالي 50 ميغا)…");
-            await run(VPY, ["-m", "pip", "install", "--upgrade", "numpy", "opencv-contrib-python-headless"], function (ln) { step("OpenCV — " + ln.slice(0, 70)); });
+            await run(VPY, ["-m", "pip", "install", "--upgrade", "numpy", "opencv-contrib-python-headless"], function (ln) { step(/^⬇️/.test(ln) ? ln : "OpenCV — " + ln.slice(0, 70)); });
             await checkEngine();
             engineOk && log("✓ تم تثبيت أداة التتبع.", "ok");
         } catch (e) {
@@ -285,8 +310,8 @@
         '</div></div>' +
 
         '<div class="step"><div class="num">٤</div><div class="body"><h2>تطبيق</h2>' +
-        '<div class="sn-row"><label><input type="checkbox" id="sn-razor" checked> قص الكليب عند كل تغيير لقطة</label></div>' +
-        '<div class="sn-row"><label><input type="checkbox" id="sn-dis"> شيل فريمات الديزولف بين اللقطات وبطّئ الفيديو المعروض بنفس المقدار (الصوت ما بيتغيّر)</label></div>' +
+        '<div class="sn-row"><label><input type="checkbox" id="sn-razor" checked> قص الكليب بين المذيع والفيديوهات (وشيل الديزولف)</label></div>' +
+        '<div class="sn-row" hidden><label><input type="checkbox" id="sn-dis" checked> شيل فريمات الديزولف بين اللقطات وبطّئ الفيديو المعروض بنفس المقدار (الصوت ما بيتغيّر)</label></div>' +
         '<div class="sn-row"><button class="pill primary" id="sn-apply" disabled>طبّق على الكليب</button><button class="pill" id="sn-reset" disabled>رجّع الكليب لأصله</button></div>' +
         '<div class="sn-hint">بيحط كيفريمات Position (وقيمة Scale) على الكليب نفسه. لازم يكون «Scale to Frame Size» مطفي على الكليب.</div>' +
         '<div id="sn-log"></div>' +
@@ -769,9 +794,12 @@
             var lk = keys[keys.length - 1];
             if (lk[0] < ts[sg.i1] - 1e-6) keys.push([ts[sg.i1], sx[sx.length - 1] / W, sy[sy.length - 1] / H]);
         });
-        var sgl = segs(), cuts = sgl.slice(1).map(function (sg) { return ts[sg.i0]; });
-        // لكل قطعة: وضعها (تتبع/تجاوز) وطول الديزولف بأولها — عشان نشيل الفريمات المخلوطة
-        var plan = sgl.map(function (sg) { var sh = (tr.shots || [])[sg.k] || {}; return { mode: sg.mode, dis: Number(sh.dis) || 0 }; });
+        // القص بس بين المذيع والفيديو: اللقطات ورا بعض بنفس الوضع (فيديو ← فيديو، مذيع ← مذيع) بتضل قطعة وحدة كاملة،
+        // وطول الديزولف = تبع أول لقطة فيها (الديزولف اللي بيدخل منه). القطعة بدون مذيع بتضل بالسنتر بدون كيفريمات.
+        var sgl = [];
+        segs().forEach(function (sg) { var pv = sgl[sgl.length - 1], sh = (tr.shots || [])[sg.k] || {}; pv && pv.mode === sg.mode ? pv.i1 = sg.i1 : sgl.push({ i0: sg.i0, i1: sg.i1, mode: sg.mode, dis: Number(sh.dis) || 0 }); });
+        var cuts = sgl.slice(1).map(function (sg) { return ts[sg.i0]; });
+        var plan = sgl.map(function (sg) { return { mode: sg.mode, dis: sg.dis, pos: sg.mode === "skip" ? [px[sg.i0] / W, pyv[sg.i0] / H] : null }; });
         S.calc = { s: s, w: w, h: h, W: W, H: H, px: px, py: pyv, ts: ts, keys: keys, cuts: cuts, plan: plan };
         var stabNote = st.stab > 0 && AY > 1 && (ymax - ymin) < 2 * AY ? " — الرجفة العمودية ما بتنشال على هالزوم: زيد الزوم الإضافي لـ 108% تقريباً" : "";
         stabNote += st.stab > 0 && AX > 1 && (xmax - xmin) < 2 * AX ? " — الرجفة الأفقية ما بتنشال على هالزوم: زيد الزوم الإضافي" : "";
@@ -874,7 +902,7 @@
         var posPixels = !!(c.pos && (Math.abs(c.pos[0]) > 2 || Math.abs(c.pos[1]) > 2));
         $("sn-apply").disabled = true;
         log("جارِ وضع " + k.keys.length + " كيفريم…", "muted");
-        var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, span: [c.startAbs, c.startAbs + (c.end - c.start)], seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels, cuts: $("sn-razor").checked ? k.cuts : [], plan: $("sn-razor").checked && $("sn-dis").checked ? k.plan : null });
+        var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, span: [c.startAbs, c.startAbs + (c.end - c.start)], seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels, cuts: $("sn-razor").checked ? k.cuts : [], plan: $("sn-razor").checked ? k.plan : null });
         $("sn-apply").disabled = false;
         if (!r || !r.ok) return log("فشل التطبيق: " + (r && r.error || ""), "e");
         log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + (r.pieces ? " — حدّثت كل القطع (" + r.pieces + ")" : "") + (r.dis ? " — شلت " + r.dis + " ديزولف وبطّأت الفيديو المعروض" : "") + ". شغّل السيكونس وتأكد.", "ok");
@@ -902,7 +930,7 @@
         var optSet = function (show) { $("sn-opts").hidden = !show; $("sn-optbtn").textContent = show ? "⚙️ إخفاء الخيارات ▴" : "⚙️ إظهار الخيارات ▾"; lsSet("opts", show ? "1" : "0"); };
         optSet(ls("opts", "0") === "1");
         $("sn-optbtn").onclick = function () { optSet($("sn-opts").hidden); };
-        $("sn-dis").checked = ls("dis", "1") === "1";
+        $("sn-dis").checked = true;
         $("sn-dis").onchange = function () { lsSet("dis", this.checked ? "1" : "0"); };
         $("sn-nv").onclick = netPickVideo;
         $("sn-nbuild").onclick = function () { netBuild().catch(function (e) { netMsg("خطأ: " + (e && e.message || e), "e"); }); };
