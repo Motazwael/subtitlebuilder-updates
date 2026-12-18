@@ -56,14 +56,14 @@ function _snFind(seq, ref) {
       var nid = ''; try { nid = String(ti.nodeId); } catch (e) {}
       if (ref.nodeId && nid === ref.nodeId) return ti;
       if (!ref.nodeId || ref.nodeId === 'undefined') {
-        if (t === ref.track && Math.abs(ti.start.seconds - ref.startAbs) < 0.01) return ti;
+        if (t === ref.track && Math.abs(ti.start.seconds - ref.startAbs) < 0.01 && ti.end.seconds - ti.start.seconds > 0.001) return ti;
       }
     }
   }
   // \u0627\u062d\u062a\u064a\u0627\u0637\u064a: \u0646\u0641\u0633 \u0627\u0644\u062a\u0631\u0627\u0643 \u0648\u0646\u0641\u0633 \u0627\u0644\u0628\u062f\u0627\u064a\u0629
   if (ref.track < seq.videoTracks.numTracks) {
     tr = seq.videoTracks[ref.track];
-    for (c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - ref.startAbs) < 0.01) return tr.clips[c];
+    for (c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - ref.startAbs) < 0.01 && tr.clips[c].end.seconds - tr.clips[c].start.seconds > 0.001) return tr.clips[c];
   }
   return null;
 }
@@ -94,12 +94,22 @@ function sbn_clipInfo(spec) {
     var sel = null;
     try { sel = seq.getSelection(); } catch (eg) { return _snJson({ ok: false, error: '\u0646\u0633\u062e\u0629 \u0628\u0631\u064a\u0645\u064a\u0631 \u0645\u0627 \u0628\u062a\u062f\u0639\u0645 \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u062a\u062d\u062f\u064a\u062f: ' + eg }); }
     var ti = null, t, c, trackIdx = -1;
+    // أول إشي: الكليب المحدد فعلاً (isSelected) وإله طول — بعد القص بيضل أحياناً قطعة طولها صفر بنفس البداية والاسم،
+    // وكانت تنقرا هي بدل الكليب المحدد فيطلع فيديو من مكان تاني
+    for (t = 0; t < seq.videoTracks.numTracks && !ti; t++) {
+      var trS = seq.videoTracks[t];
+      for (c = 0; c < trS.clips.numItems; c++) {
+        var xs = trS.clips[c], on = false;
+        try { on = !!xs.isSelected(); } catch (eSel) {}
+        if (on && xs.end.seconds - xs.start.seconds > 0.001 && (xs.projectItem || any)) { ti = xs; trackIdx = t; break; }
+      }
+    }
     for (var s = 0; sel && s < sel.length && !ti; s++) {
       for (t = 0; t < seq.videoTracks.numTracks && !ti; t++) {
         var tr = seq.videoTracks[t];
         for (c = 0; c < tr.clips.numItems; c++) {
           var x = tr.clips[c];
-          if (Math.abs(x.start.seconds - sel[s].start.seconds) < 0.001 && String(x.name) === String(sel[s].name) && (x.projectItem || any)) { ti = x; trackIdx = t; break; }
+          if (Math.abs(x.start.seconds - sel[s].start.seconds) < 0.001 && x.end.seconds - x.start.seconds > 0.001 && String(x.name) === String(sel[s].name) && (x.projectItem || any)) { ti = x; trackIdx = t; break; }
         }
       }
     }
@@ -155,6 +165,7 @@ function _snDissolveFix(seq, trk, span, plan) {
   for (i = 0; i < P.length; i++) {
     if (!head[i]) continue;
     var y = at(P[i]); if (!y) continue;
+    if (y.end.seconds - y.start.seconds <= head[i] + 0.05) { head[i] = 0; if (i > 0) ext[i - 1] = 0; continue; }
     var yin = y.inPoint.seconds;
     y.start = T(P[i] + head[i]); y.inPoint = T(yin + head[i]);
     P[i] = P[i] + head[i];
@@ -249,10 +260,14 @@ function sbn_apply(spec) {
         var tbS = 1 / _snFps(seq), sset = seq.getSettings();
         app.enableQE();
         var qs = qe.project.getActiveSequence(), qt = qs ? qs.getVideoTrackAt(spec.ref.track) : null;
+        var done = [];
         for (var ci = 0; ci < spec.cuts.length && qt; ci++) {
           var tt = cSt + (Number(spec.cuts[ci]) - inS);
           if (tbS > 0) tt = Math.round(tt / tbS) * tbS;
           if (tt <= cSt + 0.03 || tt >= cEn - 0.03) continue;
+          // قطعين على نفس الفريم (بعد التقريب) كانوا يعملوا قطعة طولها صفر
+          var dup = false; for (var di = 0; di < done.length; di++) if (Math.abs(done[di] - tt) < tbS * 0.99) dup = true;
+          if (dup) continue; done.push(tt);
           try { var tc = new Time(); tc.seconds = tt; qt.razor(tc.getFormatted(sset.videoFrameRate, sset.videoDisplayFormat)); cutN++; }
           catch (eR) { if (!rErr) rErr = String(eR); }
         }
