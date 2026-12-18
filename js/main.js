@@ -2448,18 +2448,9 @@
                 s = srcL && srcL.length > 1 && srcL.length <= Math.max(1, e.texts.length) && srcL.every(function(x) {
                     return x.length <= (e.maxChars || 25)
                 }) ? function(L) {
-                    if (!o.kashida) return {
-                        lines: L,
-                        over: !1
-                    };
-                    var mx = Math.max.apply(null, L.map(function(x) {
-                        return x.length
-                    }));
+                    // أسطر المونتير زي ما هي، والكشيدة بآخر كلمة بكل سطر حسب شكلها (ما بتساويها ببعض)
                     return {
-                        lines: L.map(function(x) {
-                            var k = Math.min(mx - x.length, Math.floor(.3 * x.length), (e.maxChars || 25) - x.length);
-                            return k > 0 ? SubShape.kashidize(x, k, 3) : x
-                        }),
+                        lines: o.kashida ? SubShape.kashidaLines(L, o.shape, e.maxChars) : L,
                         over: !1
                     }
                 }(srcL) : SubShape.shapeLines(n, {
@@ -3120,6 +3111,19 @@
         } catch (x) {}
     }, 1500);
     setTimeout(function() { sbLockPing() }, 9e4);
+    // شكل أسطر الموقرت: «تلقائي» = بيختار أحسن شكل من الأربعة حسب المعنى (هرم، هرم مقلوب، الطويل بالنص)
+    setTimeout(function() {
+        try {
+            var so = i("o-shape");
+            if (so && !so.querySelector('option[value="auto"]')) {
+                var op = document.createElement("option");
+                op.value = "auto", op.textContent = "تلقائي حسب المعنى (هرم/مقلوب/الطويل بالنص)", so.insertBefore(op, so.firstChild);
+                so.value = p("sb.shape", "auto"), so.addEventListener("change", function() { h("sb.shape", so.value) })
+            }
+            var kl = i("o-kashida");
+            kl && kl.parentNode && kl.parentNode.lastChild && 3 === kl.parentNode.lastChild.nodeType && (kl.parentNode.lastChild.textContent = " كشيدة قبل آخر حرف بآخر كلمة بكل سطر (لتظبيط الشكل)")
+        } catch (x) {}
+    }, 800);
     function telErr(msg, stack) {
         try {
             msg = String(msg || "");
