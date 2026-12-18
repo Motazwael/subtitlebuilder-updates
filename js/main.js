@@ -10352,23 +10352,46 @@
     // السكربت فيه وقت بداية بس (بدون نهاية): النهاية كانت تخمين من عدد الكلمات (2.6 كلمة/ث) — ضيف بيحكي على مهله
     // بياخد ضعفها، فالفيديو بينقص والترجمة بتنحشر. هون منسمع الصوت من البداية لقدّام، ومنلاقي وين بيقول آخر كلام السكربت.
     function sbArNorm(w) { return String(w || "").toLowerCase().replace(/[\u064B-\u0652\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[^\p{L}\p{N}]/gu, "").replace(/^(وال|بال|فال|كال|لل|ال)(?=..)/, "") }
+    // مربع الفيديو ممكن يكون فيه اسم الملف بس (متل ما بيبيّن ببريمير): منلاقي المسار الكامل — مجلد اليوم أول، بعدين من بريمير
+    async function sbQuoteSrc(nm) {
+        nm = String(nm || "").trim();
+        if (!nm) return "";
+        if (r.isAbsolute(nm) && e.existsSync(nm)) return nm;
+        var bn = r.basename(nm), hit = "";
+        try {
+            var dd = dayDir();
+            dd && (function walk(d, dep) {
+                if (hit || dep > 3) return;
+                var xs = []; try { xs = e.readdirSync(d, { withFileTypes: !0 }) } catch (x) {}
+                for (var k = 0; k < xs.length && !hit; k++) { var q2 = r.join(d, xs[k].name); xs[k].isFile() && xs[k].name === bn ? hit = q2 : xs[k].isDirectory() && "." !== xs[k].name.charAt(0) && walk(q2, dep + 1) }
+            })(dd, 0)
+        } catch (x) {}
+        if (hit) return hit;
+        try { var pr = await m("sb_itemPathByName", bn); if (pr && pr.ok && pr.path && e.existsSync(pr.path)) return pr.path } catch (x) {}
+        return ""
+    }
     async function sbQuoteFindEnd(src, from, estTo, lines, bst) {
         var eng = K();
-        if (!eng || !src || !e.existsSync(src)) return null;
-        var est = Math.max(10, estTo - from), win = Math.max(240, 4 * est), wav = r.join(n.tmpdir(), "sb_qend_" + Date.now() + ".wav"), js = wav.replace(/\.wav$/, ".json");
+        src = await sbQuoteSrc(src);
+        if (!eng || !src) return null;
+        // المحرر ما حط وقت نهاية: منسمع الفيديو كله من وقت البداية (مش بس كم دقيقة) ومنمشي مع السكربت لآخر كلمة
+        var full = await sbMediaDur(src), est = Math.max(10, estTo - from), win = full && full > from ? Math.min(1800, full - from + 1) : Math.max(240, 4 * est), wav = r.join(n.tmpdir(), "sb_qend_" + Date.now() + ".wav"), js = wav.replace(/\.wav$/, ".json");
         try {
             await Z(ffFind() || "ffmpeg", ["-v", "error", "-y", "-i", src, "-ss", String(from), "-t", String(win), "-ac", "1", "-ar", "16000", "-f", "wav", wav]);
             var mlx = "mlx" === (i("o-engine") ? i("o-engine").value : "") && "darwin" === process.platform;
             await nt(eng, wav, null, js, "large-v3", function(pc) { bst && (bst.textContent = "السكربت ما فيه وقت نهاية — بسمع وين بيخلص الضيف كلامه… " + pc) }, mlx, null, 6e5, "auto");
-            var W = SubAlign.flatten(JSON.parse(e.readFileSync(js, "utf8"))).map(function(w) { return { n: sbArNorm(w.t), e: w.e } }).filter(function(w) { return w.n });
+            var W = SubAlign.flatten(JSON.parse(e.readFileSync(js, "utf8"))).map(function(w) { return { n: sbArNorm(w.t), s: w.s, e: w.e } }).filter(function(w) { return w.n });
             var T = lines.map(function(l) { return l.text || "" }).join(" ").split(/\s+/).map(sbArNorm).filter(Boolean);
             if (T.length < 4 || !W.length) return null;
             var sim = function(x, y) { return x === y || x.length >= 3 && y.length >= 3 && (x.indexOf(y) === 0 || y.indexOf(x) === 0 || x.slice(0, 3) === y.slice(0, 3) && Math.abs(x.length - y.length) <= 2) };
             // مطابقة بالترتيب: كل كلمة مسموعة بتدوّر على أقرب كلمة من السكربت لقدّام (لحد 5 كلمات)
-            var j = 0, hit = 0, lastE = null;
-            for (var k = 0; k < W.length && j < T.length; k++) for (var d = 0; d < 5 && j + d < T.length; d++) if (sim(W[k].n, T[j + d])) { j += d + 1, hit++, lastE = W[k].e; break }
+            var j = 0, hit = 0, lastE = null, lastK = -1;
+            for (var k = 0; k < W.length && j < T.length; k++) for (var d = 0; d < 5 && j + d < T.length; d++) if (sim(W[k].n, T[j + d])) { j += d + 1, hit++, lastE = W[k].e, lastK = k; break }
             if (hit < .5 * T.length || j < .85 * T.length || lastE == null) return null;
-            return Math.round((from + lastE + .4) * 100) / 100
+            // نقص بعد آخر كلمة بشوي — بس قبل ما يبلّش بالكلمة اللي بعدها (مش بالسكربت)
+            var cut = lastE + .4, nx = W[lastK + 1];
+            nx && null != nx.s && nx.s - .05 < cut && (cut = Math.max(lastE + .05, nx.s - .05));
+            return Math.round((from + cut) * 100) / 100
         } catch (x) { return null } finally { try { e.unlinkSync(wav) } catch (x) {} try { e.unlinkSync(js) } catch (x) {} }
     }
     function sbMediaDur(fp) {
@@ -10526,9 +10549,9 @@
         tFrom = ranges[0].from, tTo = ranges[ranges.length - 1].to;
         var qLast = q.lines[q.lines.length - 1];
         if (!MV && ranges.length === 1 && tFrom != null && qLast && qLast.estEnd && !(q.timeRange && q.timeRange.to != null) && !(q.ranges || []).some(function(rr) { return rr && rr.to != null })) {
-            bst.textContent = "السكربت ما فيه وقت نهاية — بسمع وين بيخلص الضيف كلامه…";
+            bst.textContent = "السكربت ما فيه وقت نهاية — بسمع الفيديو كله وبمشي مع السكربت لآخر كلمة…";
             var qEnd = await sbQuoteFindEnd(qvFile(ranges[0]), tFrom, tTo, q.lines, bst);
-            qEnd && qEnd > tFrom + 2 ? (f("⏱ السكربت فيه وقت بداية بس — سمعت الصوت ولقيت الضيف بيخلص كلامه عند " + sbQuoteMmss(qEnd) + " (بدل التخمين " + sbQuoteMmss(tTo) + ").", "ok"), ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1) : (qEnd = await sbMediaDur(qvFile(ranges[0])), qEnd && qEnd > tFrom + 2 ? (ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1, f("⚠ السكربت فيه وقت بداية بس، وما قدرت أحدّد من الصوت وين بيخلص الضيف — أخدت الفيديو لآخره (" + sbQuoteMmss(qEnd) + ") والترجمة رح تنحط على الكلام من الصوت. قصّ الزيادة بالتايم لاين، أو اكتب النهاية بالسكربت (مثلاً «00:24 - 02:47»).", "w")) : f("⚠ السكربت فيه وقت بداية بس وما قدرت أقرأ الصوت — اكتب النهاية بالسكربت (مثلاً «00:24 - 02:47») وابنِ من جديد.", "e"))
+            qEnd && qEnd > tFrom + 2 ? (f("⏱ السكربت فيه وقت بداية بس — سمعت الصوت ولقيت الضيف بيخلص كلامه عند " + sbQuoteMmss(qEnd) + " (بدل التخمين " + sbQuoteMmss(tTo) + ").", "ok"), ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1) : (qEnd = await sbMediaDur(await sbQuoteSrc(qvFile(ranges[0]))), qEnd && qEnd > tFrom + 2 ? (ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1, f("⚠ السكربت فيه وقت بداية بس، وما قدرت أحدّد من الصوت وين بيخلص الضيف — أخدت الفيديو لآخره (" + sbQuoteMmss(qEnd) + ") والترجمة رح تنحط على الكلام من الصوت. قصّ الزيادة بالتايم لاين، أو اكتب النهاية بالسكربت (مثلاً «00:24 - 02:47»).", "w")) : f("⚠ السكربت فيه وقت بداية بس وما قدرت أقرأ الصوت — اكتب النهاية بالسكربت (مثلاً «00:24 - 02:47») وابنِ من جديد.", "e"))
         }
         var vr, dur, hookDur = 0;
         if (q.hook && q.hook.start != null && q.hook.text) {

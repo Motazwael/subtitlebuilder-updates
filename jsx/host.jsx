@@ -926,6 +926,15 @@ function _sbMotionNudge(ti, mot) {
     return 'no motion';
   } catch (e) { return String(e); }
 }
+// مسار ملف الميديا من اسمه بالمشروع (مربع فيديو الاقتباس أحياناً فيه الاسم بس)
+function sb_itemPathByName(nm) {
+  try {
+    var hit = '';
+    var walk = function (b) { for (var i = 0; i < b.children.numItems && !hit; i++) { var it = b.children[i]; if (it.type === ProjectItemType.BIN) walk(it); else if (String(it.name) === String(nm)) { try { hit = String(it.getMediaPath() || ''); } catch (e1) {} } } };
+    walk(app.project.rootItem);
+    return _sbJson({ ok: !!hit, path: hit });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
 function sb_activeSeq() {
   try { var s = app.project.activeSequence; return _sbJson({ ok: true, id: s ? String(s.sequenceID) : '', name: s ? String(s.name) : '' }); } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
