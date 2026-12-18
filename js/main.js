@@ -9188,6 +9188,7 @@
             var txt = i("q-text").value || "";
             if (!txt.trim()) return void f("الصق سكربت الاقتباس أولاً.", "w");
             var q = SubQuote.parse(txt);
+            q.hookNote && f("🪝 السكربت فيه هوك — تخطّيته هو ونصوصه (ما بيدخل بالترجمة ولا بالاسم)، ورح أذكّرك فيه بعد البناء.", "w");
             c.quote = q, sbQuoteRender(q), i("q-state").textContent = "تم: " + q.lines.length + " سطر ترجمة.", f("حلّلت سكربت الاقتباس: العنوان، " + (q.guestName ? "الضيف (" + q.guestName + ")، " : "") + q.lines.length + " سطر ترجمة بتوقيت.", "ok");
             // كتابة توقيت ما بنعرفها: منبيّنها للمستخدم، ومنبعتها لشيت الأخطاء حتى نضيفها للأداة
             if (q.warn && q.warn.length) {
@@ -10299,6 +10300,22 @@
     // منعطي كل فيديو «مساحة وقت» لحاله (فيديو ٢ = +١٠٠٠٠٠ث) وقت البناء بس، ومنرجّع التوقيت الأصلي بعده.
     var QV_OFF = 1e5;
     async function sbQuoteBuild() {
+        var q = c.quote, qv0 = c.quoteVideo, res = await sbQuoteBuild1();
+        // السكربت فيه هوك: الأداة تخطّته (بيتعمل بالإيد) — منذكّر فيه بعد البناء
+        q && q.hookNote && c.quoteVideo && c.quoteVideo !== qv0 && (f("🪝 تذكير: بالسكربت في هوك ما نزّلته — اعمله بإيدك: «" + q.hookNote + "»", "w"), sbHookReminder(q.hookNote));
+        return res
+    }
+    function sbHookReminder(txt) {
+        var ov = document.createElement("div");
+        ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99999;display:flex;align-items:center;justify-content:center;direction:rtl";
+        var bx = document.createElement("div");
+        bx.style.cssText = "background:#1e1f24;color:#eee;border:1px solid #c0392b;border-radius:10px;padding:16px;width:86%;display:flex;flex-direction:column;gap:10px;font-size:13px";
+        bx.innerHTML = '<div style="font-size:15px;font-weight:700">🪝 لا تنسى الهوك</div><div style="color:#bbb">السكربت فيه هوك، والأداة ما نزّلته — اعمله بإيدك على التايم لاين:</div><div class="t" style="background:#26272e;border-radius:6px;padding:8px;white-space:pre-wrap;line-height:1.7"></div><button class="pill" style="align-self:flex-start">تمام</button>';
+        bx.querySelector(".t").textContent = String(txt).split(" | ").join("\n");
+        ov.appendChild(bx), document.body.appendChild(ov);
+        bx.querySelector("button").onclick = function() { ov.remove() }
+    }
+    async function sbQuoteBuild1() {
         var q = c.quote, mv = q && q.videos && q.videos.length > 1 && q.lines && q.lines.length;
         if (!mv) return sbQuoteBuild0();
         q.lines.forEach(function(l) { var o = ((l.vid || 1) - 1) * QV_OFF; l._s0 = l.start, l._e0 = l.end, null != l.start && (l.start += o), null != l.end && (l.end += o) });

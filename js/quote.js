@@ -147,8 +147,25 @@
     function parse(raw) {
         var rawLines = String(raw || "").replace(/\r\n?/g, "\n").split("\n");
         var lines = rawLines.map(function (l) { return l.trim(); });
+        // الهوك («هوك:» / «هوك بخط كبير:» / «Hook») بيتعمل بإيد المونتير: منشيله هو ونصوصه من السكربت كلياً
+        // (ما بيدخل بالترجمة ولا بالاسم ولا بالتوقيت)، ومنحفظ نصه عشان نذكّر فيه بعد البناء
+        var hookNotes = [];
+        for (var hk = 0; hk < lines.length; hk++) {
+            var hm = /^[\s*#\-–—•]*(?:هوك|الهوك|hook)(?=[\s:：]|$)\s*([^:：]*)[:：]?\s*(.*)$/i.exec(lines[hk]);
+            if (!hm || hm[1].split(/\s+/).filter(Boolean).length > 4) continue;
+            var hTxt = [];
+            hm[2] && hTxt.push(hm[2]), lines[hk] = "";
+            for (var hj = hk + 1; hj < lines.length; hj++) {
+                var hl = lines[hj];
+                if (!hl || /^[\s\-–—_=ـ*•]+$/.test(hl) || matchLabel(hl)) break;
+                /^\d{1,2}:\d{2}/.test(hl) || hTxt.push(hl), lines[hj] = "";
+            }
+            // الفاصل («-» / «—») اللي بعد الهوك تابع إله: منشيله عشان ما ينقرا اسم ضيف
+            for (var hs = hj; hs < lines.length && (!lines[hs] || /^[\s\-–—_=ـ*•]+$/.test(lines[hs])); hs++) if (lines[hs]) { lines[hs] = ""; break; }
+            hookNotes.push(hTxt.join(" ") || "—"), hk = hj - 1;
+        }
         var n = lines.length;
-        var out = { title: "", source: "", location: "", link: "", links: [], timeRange: null, ranges: [], guestName: "", guestTitle: "", speakers: [], guests: [], caption: "", hook: null, lines: [], warn: [] };
+        var out = { title: "", source: "", location: "", link: "", links: [], timeRange: null, ranges: [], guestName: "", guestTitle: "", speakers: [], guests: [], caption: "", hook: null, hookNote: hookNotes.join(" | "), hookFound: hookNotes.length > 0 || false, lines: [], warn: [] };
         // «الفيديو الأول / الفيديو الثاني / فيديو 2» جوّا السابتيتل = الكلام اللي بعده من هالفيديو (اقتباس من كذا رابط)
         var VID_RE = /^[\s*#\-–—•]*(?:ال)?(?:فيديو|مقطع|رابط|لينك)\s*(?:رقم\s*)?(?:ال)?(الأول|الاول|أول|اول|الثاني|التاني|ثاني|تاني|الثالث|التالت|ثالث|الرابع|رابع|الخامس|خامس|\d{1,2})\s*[:：.\-–—]*\s*$/i;
         var VID_N = { "الأول": 1, "الاول": 1, "أول": 1, "اول": 1, "الثاني": 2, "التاني": 2, "ثاني": 2, "تاني": 2, "الثالث": 3, "التالت": 3, "ثالث": 3, "الرابع": 4, "رابع": 4, "الخامس": 5, "خامس": 5 };
