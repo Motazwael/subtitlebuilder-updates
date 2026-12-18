@@ -313,16 +313,14 @@ body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:n
     radial-gradient(ellipse 120% 45% at 50% 108%, rgba(16,70,229,.28), rgba(16,70,229,0) 70%),
     var(--bg); }
 body::before { z-index:-2; }
-/* موج: حلقات ناعمة بتطلع من مركز الدواير وبتتوسّع وبتختفي، ورا بعض بدون توقف (تكبير + شفافية بس — ناعمة وما بتثقّل) */
+/* حلقات ثابتة (كانت متحرّكة بلا توقف وتاكل ~10% معالج لكل لوحة + ضغط على WindowServer وهو شغّال مونتاج) */
 html::before, html::after, body::after { content:""; position:fixed; z-index:-1; pointer-events:none;
   width:760px; height:760px; left:calc(88% - 380px); top:calc(6% - 380px); border-radius:50%;
   background:radial-gradient(circle, rgba(255,255,255,0) 58%, rgba(255,255,255,.05) 66%, rgba(255,255,255,.075) 69%, rgba(255,255,255,.035) 72%, rgba(255,255,255,0) 78%);
-  transform:scale(.2); opacity:0; will-change:transform, opacity; backface-visibility:hidden;
-  animation:sbWave 12s linear infinite; }
-html::after { animation-delay:-4s; }
-body::after { animation-delay:-8s; }
-@keyframes sbWave { 0% { transform:scale(.2); opacity:0; } 15% { opacity:1; } 70% { opacity:.6; } 100% { transform:scale(1.35); opacity:0; } }
-@media (prefers-reduced-motion: reduce) { html::before, html::after, body::after { animation:none; display:none; } }
+  animation:none; }
+html::before { transform:scale(.45); opacity:.9; }
+html::after { transform:scale(.8); opacity:.7; }
+body::after { transform:scale(1.15); opacity:.4; }
 /* الهيدر: العنوان أبيض لأزرق، والاسم بالأزرق الفاتح */
 header h1 { font-weight:900; background:linear-gradient(90deg,#fff 20%,var(--accent-t)); -webkit-background-clip:text; background-clip:text; color:transparent; }
 .author { color:var(--accent-t); }

@@ -4122,6 +4122,7 @@
     async function matDir(M, sub) {
         var day = dayDir();
         if (!day || !M || !MAT_K[M.kind]) return "";
+        if (!matNorm(M.title) && !String(M.src || "").trim()) return "";
         var K = MAT_K[M.kind], R = matReg(day), tk = matNorm(M.title), sk = matHash(M.src), it = null;
         R.items = R.items || [];
         tk && R.items.forEach(function(x) { !it && x.kind === M.kind && x.tkey && (x.tkey === tk || tk.length >= 8 && x.tkey.length >= 8 && (0 === x.tkey.indexOf(tk) || 0 === tk.indexOf(x.tkey))) && (it = x) });
@@ -4541,7 +4542,21 @@
     // منفتحها بكروم واحد ورا التاني، إنت بتكبس Download، ونحن بنلقط الملف الجديد من التنزيلات، بنحطه بمجلد المشروع وبنستورده.
     // وإذا نزّلت إشي لحالك: بنتعرّف عليه من رقم الكليب اللي بالرابط (لما ترجع عالإضافة أو بزر «تعرّف»).
     var VG = { btn: {}, links: [], on: !1, q: [], cur: null, timer: null, snap: {}, at: 0, total: 0, scanAt: 0 },
-        VG_MEDIA = /\.(mp4|mov|mxf|m4v|avi|mkv|webm|mts|jpe?g|png|tiff?|webp)$/i;
+        VG_MEDIA = /\.(mp4|mov|mxf|m4v|avi|mkv|webm|mts|jpe?g|png|tiff?|webp)$/i, VG_GET = /\.(mp4|mov|mxf|m4v|avi|mkv|webm|mts|jpe?g|png|tiff?|webp|zip)$/i;
+    // بعض المواقع (Envato) بتنزّل الفيديو جوّا zip: منفكّه بمجلد المادة ومناخد أكبر فيديو فيه
+    async function vgUnzip(fp, dir) {
+        var tmp = r.join(dir, ".sbzip_" + Date.now());
+        e.mkdirSync(tmp, { recursive: !0 });
+        try {
+            "win32" === process.platform ? await Z("powershell", ["-NoProfile", "-Command", "Expand-Archive -LiteralPath '" + fp.replace(/'/g, "''") + "' -DestinationPath '" + tmp.replace(/'/g, "''") + "' -Force"]) : await Z("/usr/bin/ditto", ["-x", "-k", fp, tmp]);
+            var best = null, walk = function(d) { e.readdirSync(d).forEach(function(nm) { if (/^\.|^__MACOSX$/.test(nm)) return; var q = r.join(d, nm), st = e.statSync(q); st.isDirectory() ? walk(q) : /\.(mp4|mov|mxf|m4v|avi|mkv|webm|mts)$/i.test(nm) && (!best || st.size > best.size) && (best = { p: q, size: st.size }) }) };
+            walk(tmp);
+            if (!best) throw new Error("ما لقيت فيديو جوّا الـ zip");
+            var out = r.join(dir, r.basename(best.p));
+            e.existsSync(out) && (out = r.join(dir, r.basename(fp, ".zip") + r.extname(best.p)));
+            return e.renameSync(best.p, out), out
+        } finally { try { e.rmSync(tmp, { recursive: !0, force: !0 }) } catch (x) {} }
+    }
     function vgDirect(t) { return !!t.social || /(^|\.)(drive\.google\.com|youtube\.com|youtu\.be|t\.me|telegram\.me|vimeo\.com)$/i.test(t.host || "") }
     function vgKeys(u) { try { return (window.SubStory ? SubStory.urlKeys(u) : []).filter(function(k) { return String(k).length >= 6 }) } catch (x) { return [] } }
     function vgMap() { try { return JSON.parse(p("sb.dlmap", "{}")) || {} } catch (x) { return {} } }
@@ -4559,7 +4574,7 @@
         var l = null;
         try { l = await m("sb_info") } catch (x) {}
         var u2 = l && l.ok && l.projectPath ? r.dirname(l.projectPath) : "", d = u2 ? r.join(u2, "01_Video") : r.join(n.homedir(), "Downloads", "SubtitleBuilder_Materials");
-        var vMat = await matDir(matCur(kind), MAT_VIDEO).catch(function() { return "" });
+        var vMat = await matDir(matCur(kind || "vg"), MAT_VIDEO).catch(function() { return "" });
         vMat && (d = vMat);
         try { e.mkdirSync(d, { recursive: !0 }) } catch (x) {}
         return { dir: d, bin: u2 ? "01_Video" : "" }
@@ -4573,6 +4588,8 @@
     }
     async function vgAttach(t, fp, move) {
         var dest = await vgDest(), fin = fp;
+        /\.zip$/i.test(fp) && (f("الرابط " + (t.no || "") + ": بفكّ الـ zip…"), fin = fp = await vgUnzip(fp, dest.dir));
+        if (move && r.dirname(fp) === dest.dir && /^\d\d_/.test(r.basename(fp))) move = !1;
         if (move) {
             fin = r.join(dest.dir, ("0" + (t.no || 0)).slice(-2) + "_" + (vgKeys(t.url)[0] || "clip") + "__" + r.basename(fp));
             sbStoryMove(fp, fin)
@@ -4588,7 +4605,7 @@
     // التعرّف: ملف بالتنزيلات أو بمجلد المشروع اسمه فيه رقم الكليب
     async function vgScan(silent) {
         if (!VG.links.length) return;
-        var mp = vgMap(), dest = await vgDest(), files = vgFiles(r.join(n.homedir(), "Downloads")).concat(vgFiles(dest.dir)).filter(function(x) { return VG_MEDIA.test(x.f) }), got = 0, used = {};
+        var mp = vgMap(), dest = await vgDest(), files = vgFiles(r.join(n.homedir(), "Downloads")).concat(vgFiles(dest.dir)).filter(function(x) { return VG_GET.test(x.f) }), got = 0, used = {};
         Object.keys(mp).forEach(function(u3) { used[mp[u3]] = 1 });
         for (var k = 0; k < VG.links.length; k++) {
             var t = VG.links[k];
@@ -4615,15 +4632,17 @@
         var it = VG.q.shift();
         if (!it) return vgChromeStop("خلص تنزيل خامات الوكالات."), void vgScan(!0);
         VG.cur = it, VG.snap = {}, VG.at = Date.now(), it.last = "", it.stable = 0;
-        vgFiles(r.join(n.homedir(), "Downloads")).forEach(function(x) { VG.snap[x.p] = x.size + ":" + x.mt });
+        VG.dirs = [r.join(n.homedir(), "Downloads")];
+        vgDest().then(function(d) { d && d.dir && VG.dirs.indexOf(d.dir) < 0 && (vgFiles(d.dir).forEach(function(x) { VG.snap[x.p] = x.size + ":" + x.mt }), VG.dirs.push(d.dir)) }).catch(function() {});
+        vgFiles(VG.dirs[0]).forEach(function(x) { VG.snap[x.p] = x.size + ":" + x.mt });
         vgUi("(" + (VG.total - VG.q.length) + "/" + VG.total + ") فتحت الرابط " + it.no + " بكروم — اكبس Download، وأنا بلقط الملف لحالي…");
         St(it.url), VG.timer && clearInterval(VG.timer), VG.timer = setInterval(vgChromePoll, 1e3)
     }
     function vgChromePoll() {
         var it = VG.cur;
         if (!it) return;
-        var files = vgFiles(r.join(n.homedir(), "Downloads")), busy = files.some(function(x) { return /\.(crdownload|download|part|tmp|partial)$/i.test(x.f) && x.mt >= VG.at - 2e3 });
-        var fresh = files.filter(function(x) { return VG_MEDIA.test(x.f) && VG.snap[x.p] !== x.size + ":" + x.mt && x.mt >= VG.at - 2e3 }).sort(function(x, y) { return y.mt - x.mt })[0];
+        var files = [].concat.apply([], (VG.dirs || [r.join(n.homedir(), "Downloads")]).map(vgFiles)), busy = files.some(function(x) { return /\.(crdownload|download|part|tmp|partial)$/i.test(x.f) && x.mt >= VG.at - 2e3 });
+        var fresh = files.filter(function(x) { return VG_GET.test(x.f) && VG.snap[x.p] !== x.size + ":" + x.mt && x.mt >= VG.at - 2e3 }).sort(function(x, y) { return y.mt - x.mt })[0];
         if (!fresh || busy) return;
         if (it.last !== fresh.p + ":" + fresh.size) return void(it.last = fresh.p + ":" + fresh.size, it.stable = 0);
         if (++it.stable < 2) return;
@@ -4707,7 +4726,13 @@
                             var d = document.createElement("button");
                             d.className = "chip", d.textContent = "⬇ تنزيل", a._dl = d, t.no = n + 1, d.addEventListener("click", function() {
                                 vgDlOne(t, d)
-                            }), a.appendChild(d), VG.btn[t.url] = d
+                            }), a.appendChild(d), VG.btn[t.url] = d;
+                            var pk = document.createElement("button");
+                            pk.className = "chip", pk.textContent = "📎 ملف…", pk.title = "اختار ملف الفيديو اللي نزّلته لهاد الرابط", pk.addEventListener("click", async function() {
+                                var dd = await vgDest().catch(function() { return null }), rr = window.cep.fs.showOpenDialog(!1, !1, "اختار ملف الرابط " + t.no, dd && dd.dir || "", ["mp4", "mov", "mxf", "m4v", "avi", "mkv", "webm", "mts", "jpg", "jpeg", "png", "tif", "tiff", "webp", "zip"]);
+                                var fp = rr && rr.data && rr.data[0];
+                                fp && vgAttach(t, fp, !0).catch(function(x) { f("ما قدرت أربط الملف: " + x, "e") })
+                            }), a.appendChild(pk)
                         }
                         a.appendChild(f), a.appendChild(m), e.appendChild(a), !t.dup && a._dl && u.push([t, a._dl])
                     }), u.length) {
@@ -4726,7 +4751,7 @@
                 i("o-autodl") && i("o-autodl").checked && u.forEach(function(t) {
                     vgDirect(t[0]) && ((c.dl || {})[t[0].url] || Ht(t[0], t[1]))
                 })
-            } else e.hidden = !0
+            } else e.hidden = !0, VG.links = []
         }
     }
     i("audio-pick").onclick = function() {
