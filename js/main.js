@@ -3040,11 +3040,86 @@
             var L = window.SBLock;
             if (!L || !L.id || "off" === L.state) return;
             var c0 = telState().counts || {}, u = ["raw", "sub", "quote", "thumb"].map(function(k) { return Math.max(0, parseInt(c0[k], 10) || 0) }).join(",");
-            var q = "a=check&id=" + encodeURIComponent(L.id) + "&n=" + require("crypto").randomBytes(12).toString("hex") + "&u=" + encodeURIComponent(u);
+            var hs = ""; try { hs = sbHealthCode(sbHealth()) } catch (xh) {}
+            var q = "a=check&id=" + encodeURIComponent(L.id) + "&n=" + require("crypto").randomBytes(12).toString("hex") + "&u=" + encodeURIComponent(u) + (hs ? "&h=" + encodeURIComponent(hs) : "");
             // السيرفر بيسجّل الرقم أول ما يوصله الطلب، فما منحتاج نلحق التحويلة ولا نقرا الرد
             require("https").get(SB_LOCK_URL + "?" + q, { timeout: 2e4 }, function(res) { res.resume() }).on("error", function() {}).on("timeout", function() { this.destroy() })
         } catch (x) {}
     }
+    // ===== 🩺 فحص الجهاز: الموقرتات اللي الأداة بتجيبها من المكتبة + المحركات + الأدوات =====
+    // req=1: الأداة بتجيبه من المكتبة دايماً (بدونه الشغل بيفشل/بينقص). sha = أول 16 حرف من بصمة النسخة المعدّلة
+    var SB_HEALTH_MG = [
+        ["NR", "AJ - Name Reporter", /^AJ\s*-\s*Name\s*Reporter$/i, 1, "الخام: «الصوت من المصدر الأصلي»", "5b6efa129b823c35"],
+        ["SUB", "AJ_Subtitle", /^aj[\s_-]*subtitle\s*$/i, 1, "الاقتباس: الترجمة", "e5daeb7e280d825d"],
+        ["HL2", "AJ_Highlight 02", /^aj[\s_-]*highlight\s*0?2\s*$/i, 1, "الاقتباس: نص الهوك", "54810ffb2dcb33ca"],
+        ["NAME", "AJ - Name", /^aj[\s_-]*name\s*$/i, 1, "القصة القصيرة: اسم الضيف", "9b4d8cbdeaa5b488"],
+        ["INFO", "AJ - Info Date", /^aj[\s_-]*info[\s_-]*date\s*$/i, 0, "المصدر (احتياط)", "c72f23f356945c2b"],
+        ["SRC", "AJ - Source", /^aj[\s_-]*source\s*$/i, 0, "المصدر (احتياط)", "6a70c5e209013aec"],
+        ["T2", "AJ - Title 2 RAW", /^aj[\s_-]*title\s*2\s*raw\s*$/i, 0, "الخام (احتياط)", "5520daf2291cfc76"],
+        ["LOGO", "Logo AJA", /^logo\s*aja\s*$/i, 0, "الشعار (احتياط)", "73cc7d21af00879a"]
+    ];
+    var _sbHashC = {};
+    function sbHealth() {
+        var W = "win32" === process.platform, home = n.homedir(), out = [], ex = function(fp) { try { return !!fp && e.existsSync(fp) } catch (x) { return !1 } };
+        SB_HEALTH_MG.forEach(function(z) {
+            var it = l.filter(function(t) { return "caption" !== t.kind && z[2].test(String(t.name || "").trim()) })[0], fp = it && (it.src || it.file) || "", st = it ? "ok" : z[3] ? "bad" : "warn";
+            if (it && fp && ex(fp)) try {
+                var mt = e.statSync(fp).mtimeMs, ck = fp + "|" + mt;
+                null == _sbHashC[ck] && (_sbHashC[ck] = require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex").slice(0, 16));
+                _sbHashC[ck] !== z[5] && (st = "old")
+            } catch (x) {}
+            out.push({ g: "mg", k: z[0], name: z[1], use: z[4], req: z[3], st: st })
+        });
+        var py = function(v) { return r.join(home, v, W ? "Scripts" : "bin", W ? "python.exe" : "python3") };
+        [["WH", "محرك المطابقة (Whisper)", !!K(), "بتنزّل الترجمة على الصوت"],
+         ["MMS", "نموذج المحاذاة (MMS)", ex(mmsPaths().python), "حدود الكلمات بالزبط"],
+         ["QW", "الأذن التانية (Qwen)", (function() { try { var P = qwPaths(); return ex(P.py) && ex(r.join(P.asr, "config.json")) } catch (x) { return !1 } })(), "تأكيد الكلام بالاقتباس"],
+         ["XL", "الربط بين اللغات", (function() { try { var P = xlPaths(); return ex(P.py) && ex(r.join(P.dir, "model.safetensors")) } catch (x) { return !1 } })(), "ربط الترجمة بكلام الضيف بدون Gemini"],
+         ["TRK", "محرك التتبّع (OpenCV)", ex(py(".sb_track_venv")), "التتبّع والشبكات"]
+        ].forEach(function(z) { out.push({ g: "eng", k: z[0], name: z[1], use: z[3], req: 0, st: z[2] ? "ok" : "warn" }) });
+        [["FF", "ffmpeg", !!ffFind(), "التنزيل بأعلى جودة وقراءة الصوت", 1],
+         ["YT", "yt-dlp", !!(ytFast() || ex(_t)), "تنزيل الفيديوهات", 1],
+         ["TG", "أداة تيليغرام", ex(sbtgBin()) || ex(tgBin()), "تنزيل من تيليغرام", 0]
+        ].forEach(function(z) { out.push({ g: "tool", k: z[0], name: z[1], use: z[3], req: z[4], st: z[2] ? "ok" : z[4] ? "bad" : "warn" }) });
+        return out
+    }
+    // للسيرفر: بس الناقص والقديم، مختصر (مثلاً «NR-,SUB~,WH-»)؛ «ok» = كل إشي تمام
+    function sbHealthCode(H) {
+        var b = H.filter(function(x) { return "ok" !== x.st }).map(function(x) { return x.k + ("old" === x.st ? "~" : x.req ? "!" : "-") });
+        return b.length ? b.join(",") : "ok"
+    }
+    window.__sbHealth = sbHealth;
+    function sbHealthModal() {
+        var H = sbHealth(), ic = { ok: "✅", bad: "❌", warn: "⚪", old: "⚠️" }, tx = { ok: "موجود", bad: "ناقص — لازم", warn: "مش مركّب", old: "نسخة قديمة" },
+            G = { mg: "الموقرتات (بمكتبة البريمير)", eng: "المحركات والنماذج", tool: "الأدوات" };
+        var ov = document.createElement("div");
+        ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99999;display:flex;align-items:center;justify-content:center;direction:rtl";
+        var bx = document.createElement("div");
+        bx.style.cssText = "background:#1e1f24;color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:90%;max-height:86vh;overflow:auto;font-size:12.5px;line-height:1.7";
+        var bad = H.filter(function(x) { return "bad" === x.st || "old" === x.st }).length, h = '<div style="font-size:15px;font-weight:700;margin-bottom:6px">🩺 فحص الجهاز</div>' +
+            '<div style="margin-bottom:8px;color:' + (bad ? "#ff8a80" : "#8bd17c") + '">' + (bad ? bad + " إشي لازم يتصلّح" : "كل اللي بتحتاجه الأداة موجود ✓") + "</div>";
+        ["mg", "eng", "tool"].forEach(function(g) {
+            h += '<div style="font-weight:700;margin:8px 0 2px;color:#bbb">' + G[g] + "</div>";
+            H.filter(function(x) { return x.g === g }).forEach(function(x) {
+                h += '<div style="display:flex;gap:6px;padding:2px 0;border-bottom:1px solid #2c2d33"><span>' + ic[x.st] + '</span><span style="flex:1"><b>' + x.name.replace(/</g, "&lt;") + '</b> <span style="color:#999">— ' + x.use + '</span></span><span style="color:' + ("ok" === x.st ? "#8bd17c" : "warn" === x.st ? "#aaa" : "#ff8a80") + '">' + tx[x.st] + "</span></div>"
+            })
+        });
+        h += '<div style="color:#999;margin-top:8px">❌/⚠️ بالموقرتات: ركّب الموقرت من فولدر «موقرتات الأداة» (Essential Graphics ← Browse ← Install Motion Graphics Template). ⚪ المحركات بتنزل لحالها أول مرة بتحتاجها.</div>' +
+            '<div style="display:flex;gap:6px;justify-content:flex-start;margin-top:10px"><button class="pill primary sbh-ok">تمام</button><button class="pill sbh-re">افحص من جديد</button></div>';
+        bx.innerHTML = h, ov.appendChild(bx), document.body.appendChild(ov);
+        bx.querySelector(".sbh-ok").onclick = function() { ov.remove() };
+        bx.querySelector(".sbh-re").onclick = function() { ov.remove(), q && q(!0).catch(function() {}).then(function() { sbHealthModal(), sbLockPing() }) };
+        ov.onclick = function(ev) { ev.target === ov && ov.remove() };
+        sbLockPing()
+    }
+    // الزر جنب «تحقق من تحديث»، والتقرير للسيرفر أول ما تفتح اللوحة (بعد ما تنقرا المكتبة)
+    setTimeout(function() {
+        try {
+            var up = i("upd-check");
+            if (up && !i("sb-health")) { var hb = document.createElement("button"); hb.id = "sb-health", hb.className = up.className || "pill", hb.textContent = "🩺 فحص الجهاز", hb.title = "شو ناقص على هالجهاز: موقرتات، محركات، أدوات", hb.onclick = sbHealthModal, up.parentNode.insertBefore(hb, up) }
+        } catch (x) {}
+    }, 1500);
+    setTimeout(function() { sbLockPing() }, 9e4);
     function telErr(msg, stack) {
         try {
             msg = String(msg || "");
