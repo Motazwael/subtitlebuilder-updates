@@ -91,7 +91,10 @@ ditto -c -k --norsrc --keepParent "$W" "$OUT/SubtitleBuilder-Windows.zip"
 # 4) لوحة المسؤول (لجهازك بس)
 A="$OUT/SB-Admin-Installer"
 mkdir -p "$A"
-copy_ext "$REPO/device-lock/SBAdmin" "$A/SBAdmin"
+# لوحة المسؤول مش بالريبو العام — نسختها الخاصة على جهازك
+ADM="$HOME/Desktop/SubtitleBuilder-Keys/device-lock/SBAdmin"
+[ -d "$ADM" ] || ADM="$REPO/device-lock/SBAdmin"
+copy_ext "$ADM" "$A/SBAdmin"
 cp "$INST/Install-Mac.command" "$INST/Install-Windows.bat" "$INST/install-windows.ps1" "$A/"
 chmod +x "$A/Install-Mac.command"
 
