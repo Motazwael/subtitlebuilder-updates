@@ -4511,6 +4511,24 @@
         field: "sb.geminikey", fieldPh: "الصق مفتاح Gemini API هون",
         check: async function() { return { ok: !!String(p("sb.geminikey", "")).trim(), note: String(p("sb.geminikey", "")).trim() ? "محفوظ" : "" } }
     }];
+    // قياس نسبة التنزيل من حجم اللي انكتب عالقرص (للأدوات اللي ما بتطبع نسبة)
+    var SB_ENG_SIZE = {
+        ytdlp: function() { return [_t, "win32" === process.platform ? 18e6 : 36e6] },
+        engine: function() { return [r.join(n.homedir(), "collectpro-env"), "win32" === process.platform ? 2.6e9 : 1.35e9] },
+        whisper: function() { return "win32" === process.platform ? [r.join(n.homedir(), ".cache", "whisper"), 3.09e9] : [SB_WHISPER_DIR, 3.08e9] }
+    };
+    async function sbDirBytes(fp) {
+        var fsp = require("fs").promises, tot = 0;
+        async function walk(x, d) {
+            var st; try { st = await fsp.lstat(x) } catch (e0) { return }
+            if (st.isFile()) return void(tot += st.size);
+            if (!st.isDirectory() || d > 12) return;
+            var L = []; try { L = await fsp.readdir(x) } catch (e1) {}
+            for (var k = 0; k < L.length; k++) await walk(r.join(x, L[k]), d + 1)
+        }
+        await walk(fp, 0);
+        return tot
+    }
     // ترتيب التنزيل حسب الأولوية: مدير البرامج ← Python ← ffmpeg ← yt-dlp ← المحرك ← النموذج ← الباقي
     var SB_ENGINE_ORDER = ["brew", "winget", "python", "ffmpeg", "ytdlp", "engine", "whisper", "track", "faces", "ps", "tpl", "mms", "qwear", "gemini"];
     function sbVerCmp(a, b) { a = String(a).split(".").map(Number), b = String(b).split(".").map(Number); for (var k = 0; k < 3; k++) { var d = (a[k] || 0) - (b[k] || 0); if (d) return d } return 0 }
@@ -4550,8 +4568,35 @@
         document.body.appendChild(box);
         // النافذة ممكن تتسكّر وهي لسا بتفحص: بعدها منكتب على عنصر وهمي بدل ما يطلع خطأ
         var $ = function(x) { return box.isConnected && document.getElementById(x) || (x === "eng-all" ? null : document.createElement("div")) },
-            msg = function(t, bad) { $("eng-msg").textContent = String(t || "").split("\n").pop().slice(0, 160), $("eng-msg").style.color = bad ? "#ff6b6b" : "#7bd88f" },
-            busy = !1;
+            busy = !1,
+            // التقدّم: «جاري ٢ من ٥» + نسبة الأداة الحالية (من رسالتها أو من حجم اللي نزل) + شريط
+            P = { i: 0, n: 0, pc: null, name: "" },
+            bar = function() {
+                var el = $("eng-bar");
+                if (!el.isConnected && box.isConnected) { el = document.createElement("div"), el.id = "eng-bar", el.style.cssText = "margin:6px 0 8px"; var mm = $("eng-msg"); mm.parentNode && mm.parentNode.insertBefore(el, mm.nextSibling) }
+                if (!busy || !P.name) return void(el.innerHTML = "");
+                var one = null == P.pc ? null : Math.max(0, Math.min(100, P.pc)),
+                    all = P.n ? Math.round(100 * ((P.i - 1) + (one || 0) / 100) / P.n) : one || 0;
+                el.innerHTML = '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>' + (P.n > 1 ? "جاري " + P.i + " من " + P.n + ": " : "جاري: ") + P.name + '</span><b>' + (null == one ? "…" : one + "%") + '</b></div><div style="height:8px;background:#333;border-radius:4px;overflow:hidden"><div style="height:100%;width:' + (null == one ? 0 : one) + '%;background:#7bd88f;transition:width .4s"></div></div>' + (P.n > 1 ? '<div style="font-size:11px;opacity:.8;margin-top:3px">الكل: ' + all + "%</div>" : "")
+            },
+            msg = function(t, bad) {
+                var line = String(t || "").split("\n").pop(), mp = /(\d{1,3}(?:\.\d+)?)\s*%/.exec(line);
+                mp && +mp[1] <= 100 && (P.pc = Math.round(+mp[1]));
+                $("eng-msg").textContent = line.slice(0, bad ? 500 : 160), $("eng-msg").style.color = bad ? "#ff6b6b" : "#7bd88f", bar()
+            },
+            // بيشغّل تنزيل أداة وهو بيقيس النسبة من الحجم إذا الأداة ما بتطبع نسبة
+            runOne = async function(rw, i, n) {
+                P = { i: i, n: n, pc: null, name: rw.eng.name }, bar();
+                var sz = SB_ENG_SIZE[rw.eng.id] && SB_ENG_SIZE[rw.eng.id](), base = sz ? await sbDirBytes(sz[0]) : 0, lastMsg = Date.now(), tm = null;
+                var m0 = msg; msg = function(t, bad) { lastMsg = Date.now(), m0(t, bad) };
+                var walking = !1;
+                sz && (tm = setInterval(async function() {
+                    if (walking) return; walking = !0;
+                    var got = await sbDirBytes(sz[0]) - base; walking = !1;
+                    got > 0 && (P.pc = Math.min(99, Math.round(100 * got / sz[1])), $("eng-msg").textContent = rw.eng.name + " — " + sbMB(got) + " من ~" + sbMB(sz[1]), bar())
+                }, 3000));
+                try { await rw.eng.install(msg), P.pc = 100, bar() } finally { tm && clearInterval(tm), msg = m0 }
+            };
         box.onclick = function(ev) { ev.target === box && !busy && box.remove() }, $("eng-close").onclick = function() { box.remove() };
         var render = async function() {
             $("eng-list").textContent = "بفحص…";
@@ -4559,7 +4604,7 @@
             rows.forEach(function(rw) { byId[rw.eng.id] = rw });
             var depMiss = function(rw) { return (rw.eng.dep || []).filter(function(d) { return byId[d] && !byId[d].st.ok }).map(function(d) { return byId[d].eng.name })[0] || "" };
             rows.forEach(function(rw, ix) {
-                var ok = rw.st.ok, opt = /اختياري/.test(rw.eng.need), dm = depMiss(rw);
+                var ok = rw.st.ok, opt = /اختياري/.test(rw.eng.need), dm = depMiss(rw) || (rows.slice(0, ix).filter(function(q) { return !q.st.ok && !/اختياري/.test(q.eng.need) && q.eng.install && (!q.eng.macInstall || "darwin" === process.platform) }).map(function(q) { return q.eng.name })[0] || "");
                 ok || opt || miss++;
                 var btn = "";
                 (rw.eng.install && (!rw.eng.macInstall || "darwin" === process.platform) && (!ok || rw.eng.always && (!rw.eng.showBtn || rw.eng.showBtn(rw.st)))) && (btn = dm && !ok ? '<button class="pill" disabled style="opacity:.6">⏳ بعد «' + dm + "»</button>" : '<button class="pill" data-eng="' + ix + '" style="' + (ok ? "" : "background:#ffb347;color:var(--card2)") + '">' + (rw.eng.installLabel ? rw.eng.installLabel(rw.st) : "⬇️ تنزيل") + "</button>");
@@ -4572,27 +4617,37 @@
             $("eng-all") && ($("eng-all").onclick = async function() {
                 if (busy) return;
                 busy = !0, this.disabled = !0;
+                var todo = rows.filter(function(rw) { return !(rw.st.ok || /اختياري/.test(rw.eng.need) || !rw.eng.install || rw.eng.macInstall && "darwin" !== process.platform) }), done = 0;
+                // ما منوقف عند أول فشل: منكمّل عالباقي، ومنتخطى بس اللي بيعتمد على شي ناقص — وبالآخر ملخص
+                var okL = [], badL = [];
                 try {
                     for (var q = 0; q < rows.length; q++) {
                         var rw = rows[q];
                         if (rw.st.ok || /اختياري/.test(rw.eng.need) || !rw.eng.install || rw.eng.macInstall && "darwin" !== process.platform) continue;
+                        done++;
                         var dm2 = (rw.eng.dep || []).filter(function(d) { return byId[d] && !byId[d].st.ok })[0];
-                        if (dm2) throw new Error("لازم «" + byId[dm2].eng.name + "» أول — نزّله يدوياً وارجع اكبس");
-                        msg("جاري " + (q + 1) + ": " + rw.eng.name + "…");
-                        await rw.eng.install(msg);
-                        rw.st = await rw.eng.check();
-                        if (!rw.st.ok) throw new Error("ما اكتمل: " + rw.eng.name);
-                        f("🔧 " + rw.eng.name + ": تم", "ok")
+                        if (dm2) { badL.push(rw.eng.name + " (بدها «" + byId[dm2].eng.name + "» أول)"); f("🔧 " + rw.eng.name + ": بدها «" + byId[dm2].eng.name + "» أول", "e"); continue }
+                        msg("جاري " + done + " من " + todo.length + ": " + rw.eng.name + "…");
+                        try {
+                            await runOne(rw, done, todo.length);
+                            rw.st = await rw.eng.check();
+                            if (!rw.st.ok) throw new Error("ما اكتمل");
+                            okL.push(rw.eng.name), f("🔧 " + rw.eng.name + ": تم", "ok")
+                        } catch (err1) {
+                            rw.st = { ok: !1 };
+                            var why = String(err1.message || err1).split("\n").pop().slice(0, 140);
+                            badL.push(rw.eng.name + " (" + why + ")"), f("🔧 " + rw.eng.name + ": " + why, "e")
+                        }
                     }
-                    msg("✔ خلص تنزيل الناقص")
-                } catch (err) { msg(String(err.message || err), !0), f("🔧 " + (err.message || err), "e") } finally { busy = !1, render() }
+                    badL.length ? msg("نزل " + okL.length + "، وما نزل " + badL.length + ": " + badL.join(" · "), !0) : msg("✔ خلص تنزيل الناقص (" + okL.length + ")")
+                } catch (err) { msg(String(err.message || err), !0), f("🔧 " + (err.message || err), "e") } finally { busy = !1, render().then(function() { badL.length && msg("نزل " + okL.length + "، وما نزل " + badL.length + ": " + badL.join(" · "), !0) }) }
             });
             [].forEach.call($("eng-list").querySelectorAll("[data-eng]"), function(b) {
                 b.onclick = async function() {
                     if (busy) return;
                     var rw = rows[+b.getAttribute("data-eng")];
                     busy = !0, b.disabled = !0, msg("جاري: " + rw.eng.name + "…");
-                    try { await rw.eng.install(msg), msg("✔ خلص: " + rw.eng.name), f("🔧 " + rw.eng.name + ": تم", "ok") } catch (err) { msg(String(err.message || err), !0), f("🔧 " + rw.eng.name + ": " + (err.message || err), "e") } finally { busy = !1, render() }
+                    try { await runOne(rw, 1, 1), msg("✔ خلص: " + rw.eng.name), f("🔧 " + rw.eng.name + ": تم", "ok") } catch (err) { msg(String(err.message || err), !0), f("🔧 " + rw.eng.name + ": " + (err.message || err), "e") } finally { busy = !1, render() }
                 }
             });
             [].forEach.call($("eng-list").querySelectorAll("[data-field]"), function(inp) {
