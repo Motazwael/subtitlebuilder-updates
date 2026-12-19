@@ -3068,6 +3068,9 @@
         ["LOGO", "Logo AJA", /^logo\s*aja\s*$/i, 0, "الشعار (احتياط)", "73cc7d21af00879a"]
     ];
     var _sbHashC = {};
+    // هل الشخص بيشتغل بالفيديوغراف؟ (العدّاد «sub» بيزيد بس لما يبني بالفيديوغراف). اللي شغله خام واقتباس وشبكات
+    // ما منعرض عليه أدوات الفيديوغراف الاختيارية (نموذج المحاذاة MMS) لا بالقائمة ولا بفحص الجهاز
+    function sbUsesVg() { try { return (telState().counts.sub || 0) > 0 } catch (x) { return !0 } }
     function sbHealth() {
         var W = "win32" === process.platform, home = n.homedir(), out = [], ex = function(fp) { try { return !!fp && e.existsSync(fp) } catch (x) { return !1 } };
         SB_HEALTH_MG.forEach(function(z) {
@@ -3081,11 +3084,10 @@
         });
         var py = function(v) { return r.join(home, v, W ? "Scripts" : "bin", W ? "python.exe" : "python3") };
         [["WH", "محرك المطابقة (Whisper)", !!K(), "بتنزّل الترجمة على الصوت"],
-         ["MMS", "نموذج المحاذاة (MMS)", ex(mmsPaths().python), "حدود الكلمات بالزبط"],
-         ["QW", "الأذن التانية (Qwen)", (function() { try { var P = qwPaths(); return ex(P.py) && ex(r.join(P.asr, "config.json")) } catch (x) { return !1 } })(), "تأكيد الكلام بالاقتباس"],
+          ["QW", "الأذن التانية (Qwen)", (function() { try { var P = qwPaths(); return ex(P.py) && ex(r.join(P.asr, "config.json")) } catch (x) { return !1 } })(), "تأكيد الكلام بالاقتباس"],
          ["XL", "الربط بين اللغات", (function() { try { var P = xlPaths(); return ex(P.py) && ex(r.join(P.dir, "model.safetensors")) } catch (x) { return !1 } })(), "ربط الترجمة بكلام الضيف بدون Gemini"],
          ["TRK", "محرك التتبّع (OpenCV)", ex(py(".sb_track_venv")), "التتبّع والشبكات"]
-        ].forEach(function(z) { out.push({ g: "eng", k: z[0], name: z[1], use: z[3], req: 0, st: z[2] ? "ok" : "warn" }) });
+        ].concat(sbUsesVg() || ex(mmsPaths().python) ? [["MMS", "نموذج المحاذاة (MMS)", ex(mmsPaths().python), "حدود الكلمات بالزبط"]] : []).forEach(function(z) { out.push({ g: "eng", k: z[0], name: z[1], use: z[3], req: 0, st: z[2] ? "ok" : "warn" }) });
         [["FF", "ffmpeg", !!ffFind(), "التنزيل بأعلى جودة وقراءة الصوت", 1],
          ["YT", "yt-dlp", !!(ytFast() || ex(_t)), "تنزيل الفيديوهات", 1],
          ["TG", "أداة تيليغرام", ex(sbtgBin()) || ex(tgBin()), "تنزيل من تيليغرام", 0]
@@ -4511,7 +4513,7 @@
             }
         }
     }, {
-        id: "mms", kind: "ai", dep: ["python"], name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", use: "توقيت أدق للكلمات بالفيديوغراف",
+        id: "mms", kind: "ai", vgOnly: !0, dep: ["python"], name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", use: "توقيت أدق للكلمات بالفيديوغراف",
         check: async function() { var py = mmsPaths().python; if (!e.existsSync(py)) return { ok: !1, note: "darwin" === process.platform ? "" : "التنزيل التلقائي على الماك بس" }; return { ok: null !== await sbExecOk(py, ["-c", "import torch, torchaudio, uroman, soundfile"], 6e4) } },
         install: function() { return installMMS() }, macInstall: !0
     }, {
@@ -4548,10 +4550,6 @@
         id: "ps", name: "Adobe Photoshop", need: "للثمبنيل", use: "بناء الثمبنيل من القالب",
         check: async function() { var ps = sbPsApp(); return { ok: !!ps, note: ps.replace(/^Adobe Photoshop\s*/i, "") } }
     }, {
-        id: "tpl", kind: "file", name: "قالب الثمبنيل (PSD)", need: "للثمبنيل", use: "ملف الفوتوشوب اللي بينبنى منه الثمبنيل",
-        check: async function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; return { ok: e.existsSync(t), note: r.basename(t) } },
-        install: async function() { if (!thumbTpl(!0)) throw new Error("ما اخترت ملف.") }, installLabel: function(st) { return st.ok ? "📂 تغيير" : "📂 اختر القالب" }, always: !0
-    }, {
         id: "gemini", kind: "key", name: "مفتاح Gemini", need: "اختياري", use: "الفحص الذكي للاقتباس (بيسمع ويقارن مع الترجمة)",
         field: "sb.geminikey", fieldPh: "الصق مفتاح Gemini API هون",
         check: async function() { return { ok: !!String(p("sb.geminikey", "")).trim(), note: String(p("sb.geminikey", "")).trim() ? "محفوظ" : "" } }
@@ -4579,7 +4577,7 @@
         return tot
     }
     // ترتيب التنزيل حسب الأولوية: مدير البرامج ← Python ← ffmpeg ← yt-dlp ← المحرك ← النموذج ← الباقي
-    var SB_ENGINE_ORDER = ["brew", "winget", "python", "ffmpeg", "ytdlp", "engine", "whisper", "track", "faces", "ps", "tpl", "mms", "qwear", "gemini"];
+    var SB_ENGINE_ORDER = ["brew", "winget", "python", "ffmpeg", "ytdlp", "engine", "whisper", "track", "faces", "ps", "mms", "qwear", "gemini"];
     function sbVerCmp(a, b) { a = String(a).split(".").map(Number), b = String(b).split(".").map(Number); for (var k = 0; k < 3; k++) { var d = (a[k] || 0) - (b[k] || 0); if (d) return d } return 0 }
     var sbPyLat = null;
     // آخر إصدار ثابت من python.org (مرة بالجلسة)
@@ -4604,6 +4602,7 @@
         for (var k = 0; k < list.length; k++) {
             var st;
             try { st = await list[k].check() } catch (x) { st = { ok: !1, note: String(x.message || x) } }
+            if (list[k].vgOnly && !st.ok && !sbUsesVg()) continue; // أداة فيديوغراف وهو ما بيستعمله
             out.push({ eng: list[k], st: st })
         }
         return out
