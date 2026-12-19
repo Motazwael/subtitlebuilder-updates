@@ -4414,8 +4414,23 @@
     }, {
         id: "ytdlp", name: "yt-dlp", need: "أساسي", use: "تنزيل الفيديو من يوتيوب، فيسبوك، إكس، إنستغرام، تيك توك، تيليغرام",
         // بتتحدّث لحالها: كل ٢٤ ساعة بالخلفية، وقبل التنزيل إذا صارلها يومين، ولما يفشل تنزيل بتتحدّث وبتعيد المحاولة
-        check: async function() { if (!e.existsSync(_t)) return { ok: !1 }; var v = await sbExecOk(_t, ["--version"]); return { ok: !!v, note: v ? v + " — بتتحدّث لحالها كل يوم" : "" } },
-        install: async function(msg) { msg("بنزّل أداة التنزيل…"), await Lt(!1) }
+        // أي نسخة شغّالة بتكفي: السريعة (مجلد) أو الملف الواحد أو نسخة النظام — قبل كان يفحص الملف الواحد بس،
+        // فلما تكون السريعة موجودة كان التنزيل يخلص «100%» بلا ما ينزّل شي والأداة تضل ❌
+        check: async function() {
+            var L = [ytFast(), _t, "/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"].filter(function(x) { return x && e.existsSync(x) });
+            for (var k = 0; k < L.length; k++) { var v = await sbExecOk(L[k], ["--version"]); if (v) return { ok: !0, note: v + " — بتتحدّث لحالها كل يوم" } }
+            return { ok: !1 }
+        },
+        install: async function(msg) {
+            if ((await this.check()).ok) return;
+            msg("بنزّل أداة التنزيل…");
+            // ملف قديم/خربان موجود بيخلّي Lt يرجع بدون تنزيل — منشيله ومننزّل من جديد
+            try { e.existsSync(_t) && e.unlinkSync(_t) } catch (x) {}
+            await Lt(!0);
+            if ("darwin" === process.platform) try { a.execFileSync("/usr/bin/xattr", ["-d", "com.apple.quarantine", _t], { stdio: "ignore" }) } catch (x) {}
+            var v = e.existsSync(_t) ? await sbExecOk(_t, ["--version"]) : "";
+            if (!v) throw new Error(e.existsSync(_t) ? "نزلت بس ما اشتغلت — ممكن برنامج حماية حاجبها" : "ما نزلت — تأكد من النت")
+        }
     }, {
         id: "python", name: "Python 3.10+", need: "أساسي للأدوات والنماذج", use: "تشغيل محرك التعرّف على الكلام وأداة التتبّع ونموذج المحاذاة",
         dep: "darwin" === process.platform ? ["brew"] : [],
@@ -4624,6 +4639,9 @@
                             m0("علّق التنزيل — بعيد المحاولة (" + (att + 1) + " من 3)، بيكمّل من وين وقف…")
                         }
                     }
+                    // ما منكتب ١٠٠٪ إلا إذا الفحص أكّد إنها فعلاً صارت موجودة وشغّالة (قبل كان يكتب ١٠٠٪ والأداة تضل ❌)
+                    var ck = await rw.eng.check(); rw.st = ck;
+                    if (!ck.ok) { P.pc = null, P.got = "", bar(); throw new Error("ما اكتمل «" + rw.eng.name + "»" + (ck.note ? " — " + ck.note : "") + " — شوف السجل تحت أو اكبس «افحص من جديد»") }
                     P.pc = 100, bar()
                 } finally { tm && clearInterval(tm), clearInterval(dog), a.spawn = sp0, a.execFile = ef0, msg = m0 }
             };
