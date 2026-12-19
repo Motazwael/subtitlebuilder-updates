@@ -1339,6 +1339,200 @@ def cmd_register(media_img, seq_img):
     v = [(-tx / sc) / wa, (-ty / sc) / ha, ((wb - tx) / sc) / wa, ((hb - ty) / sc) / ha]
     out({"ok": True, "view": [round(x, 5) for x in v], "inliers": int(inl.sum()), "scale": round(sc, 4)})
 
+
+# ===================== «نقاش الساعة»: قص على اللقطات + الضيف اللي بيحكي بنص الشاشة =====================
+_FD = None
+def _face_dets():
+    global _FD
+    if _FD is None:
+        d = cv2.data.haarcascades
+        _FD = (cv2.CascadeClassifier(os.path.join(d, "haarcascade_frontalface_alt2.xml")),
+               cv2.CascadeClassifier(os.path.join(d, "haarcascade_profileface.xml")))
+    return _FD
+
+def _iou(a, b):
+    x0, y0 = max(a[0], b[0]), max(a[1], b[1]); x1, y1 = min(a[0] + a[2], b[0] + b[2]), min(a[1] + a[3], b[1] + b[3])
+    i = max(0, x1 - x0) * max(0, y1 - y0)
+    return i / float(a[2] * a[3] + b[2] * b[3] - i + 1e-6)
+
+def detect_faces(gray):
+    """وجوه من الأمام والجنب (الضيف غالباً مايل) — بترجع مربعات [x,y,w,h] بالبكسل."""
+    H = gray.shape[0]; fr, pr = _face_dets(); mn = (int(H * .09), int(H * .09))
+    eq = cv2.equalizeHist(gray); boxes = []
+    for b in fr.detectMultiScale(eq, 1.1, 5, minSize=mn): boxes.append(list(map(int, b)))
+    for b in pr.detectMultiScale(eq, 1.1, 6, minSize=mn): boxes.append(list(map(int, b)))
+    W = gray.shape[1]
+    for b in pr.detectMultiScale(cv2.flip(eq, 1), 1.1, 6, minSize=mn): boxes.append([W - int(b[0]) - int(b[2]), int(b[1]), int(b[2]), int(b[3])])
+    out = []
+    for b in sorted(boxes, key=lambda z: -z[2]):
+        if all(_iou(b, o) < .3 for o in out): out.append(b)
+    return out
+
+def _roi(g, b, fx0, fx1, fy0, fy1):
+    x, y, w, h = b; H, W = g.shape
+    a0, a1 = max(0, int(x + fx0 * w)), min(W, int(x + fx1 * w)); c0, c1 = max(0, int(y + fy0 * h)), min(H, int(y + fy1 * h))
+    if a1 - a0 < 4 or c1 - c0 < 4: return None
+    return cv2.resize(g[c0:c1, a0:a1], (24, 16), interpolation=cv2.INTER_AREA).astype(np.float32)
+
+def shot_speaker(cap, f0, f1, fps, AW=640):
+    """بيمرق على اللقطة (٥ فريم بالثانية): بيلاقي الوجوه وبيتبعها، وبيقيس حركة التم لكل وجه.
+    اللي تمه بيتحرك أكتر = اللي بيحكي. بيرجع [(t, x, y, w)] لمركز وجه اللي بيحكي (نسبة من الفيديو) أو None."""
+    step = max(1, int(round(fps / 5.0)))
+    tracks = []  # كل وحدة: {"pts": {i: box}, "act": {i: v}}
+    prev = None; samples = []
+    i = 0
+    for f in range(f0, f1 + 1, step):
+        seek(cap, f); ok, fr = cap.read()
+        if not ok: break
+        small, k = resize_max(fr, AW); g = gray_of(small)
+        Hs, Ws = g.shape
+        dets = detect_faces(g); samples.append((f, Ws, Hs))
+        for b in dets:
+            cx, cy = b[0] + b[2] / 2.0, b[1] + b[3] / 2.0; best = None; bd = 1e9
+            for tr in tracks:
+                lb = tr["last"]
+                d = math.hypot(lb[0] + lb[2] / 2.0 - cx, lb[1] + lb[3] / 2.0 - cy)
+                if d < .7 * max(lb[2], b[2]) and d < bd and tr["li"] < i: bd, best = d, tr
+            if best is None:
+                best = {"pts": {}, "act": {}, "last": b, "li": -1, "hist": None}; tracks.append(best)
+            if best["hist"] is None:
+                x, y, w, h = b; roi = small[max(0, y):min(Hs, y + int(h * 2.2)), max(0, x - w // 3):min(Ws, x + w + w // 3)]
+                if roi.size:
+                    hh = cv2.calcHist([cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)], [0, 1], None, [16, 16], [0, 180, 0, 256]); cv2.normalize(hh, hh); best["hist"] = hh
+            # حركة التم ناقص حركة الراس كله (عشان لما يهز راسه ما تنحسب حكي)
+            if prev is not None and best["li"] == i - 1:
+                pb = best["last"]
+                m0, m1 = _roi(prev, pb, .2, .8, .6, 1.0), _roi(g, b, .2, .8, .6, 1.0)
+                u0, u1 = _roi(prev, pb, .15, .85, .1, .45), _roi(g, b, .15, .85, .1, .45)
+                if m0 is not None and m1 is not None and u0 is not None and u1 is not None:
+                    dm = float(np.mean(np.abs(m1 - m0))); du = float(np.mean(np.abs(u1 - u0)))
+                    best["act"][i] = max(0.0, dm - .8 * du)
+            best["pts"][i] = b; best["last"] = b; best["li"] = i
+            if len(best.setdefault("crops", [])) < 12 and i % 2 == 0:
+                x, y, w, h = b; fc = g[max(0, y):y + h, max(0, x):x + w]
+                if fc.size: best["crops"].append(cv2.equalizeHist(cv2.resize(fc, (72, 72), interpolation=cv2.INTER_AREA)))
+        prev = g; i += 1
+    n = len(samples)
+    if not n: return [], []
+    # وجوه ثابتة (مش لمحة غلط): لازم تبيّن بـ ٣٠٪ من اللقطة على الأقل
+    tracks = [t for t in tracks if len(t["pts"]) >= max(2, .3 * n)]
+    if not tracks: return [], []
+    # وجه أصغر بكتير من الوجه الأساسي = خلفية/شاشة بالاستوديو، مش حدا بيحكي
+    for t in tracks: t["size"] = float(np.median([b[2] for b in t["pts"].values()]))
+    big = max(t["size"] for t in tracks)
+    tracks = [t for t in tracks if t["size"] >= .6 * big]
+    # تعبئة الفجوات + نشاط ناعم (ثانية)
+    for t in tracks:
+        ks = sorted(t["pts"]); full = {}
+        for j in range(n):
+            nb = min(ks, key=lambda q: abs(q - j)); full[j] = t["pts"][nb]
+        t["full"] = full
+        a = [t["act"].get(j, 0.0) for j in range(n)]
+        t["sm"] = [float(np.mean(a[max(0, j - 3):j + 4])) for j in range(n)]
+    cur = max(tracks, key=lambda t: sum(t["sm"]) + 2 * len(t["pts"]))
+    pick = []; hold = 0
+    for j in range(n):
+        cand = max(tracks, key=lambda t: t["sm"][j] if j in t["pts"] or len(tracks) == 1 else -1)
+        if cand is not cur and cand["sm"][j] > 1.6 * cur["sm"][j] + .4:
+            hold += 1
+            if hold >= 4: cur = cand; hold = 0   # لازم يضل بيحكي ~٠.٨ ث قبل ما ننقل عليه
+        else: hold = 0
+        pick.append(cur)
+    keys = []
+    for j, (f, Ws, Hs) in enumerate(samples):
+        b = pick[j]["full"][j]
+        keys.append([(f - f0) / fps, (b[0] + b[2] / 2.0) / Ws, (b[1] + b[3] * .42) / Hs, b[2] / float(Ws), tracks.index(pick[j])])
+    return keys, tracks
+
+def smooth_x(keys, view):
+    """حركة كاميرا هادية: فلتر وسيط + تنعيم، ومنطقة ميتة — إذا الوجه بالكاد بيتحرك، الكادر ثابت."""
+    if not keys: return [], True
+    xs = np.array([k[1] for k in keys], dtype=np.float64)
+    if len(xs) >= 5: xs = np.array([float(np.median(xs[max(0, j - 2):j + 3])) for j in range(len(xs))])
+    out = xs.copy(); a = .35
+    for j in range(1, len(xs)): out[j] = out[j - 1] + a * (xs[j] - out[j - 1])
+    for j in range(len(xs) - 2, -1, -1): out[j] = out[j + 1] + a * (out[j] - out[j + 1])
+    lo, hi = view / 2.0, 1 - view / 2.0
+    out = np.clip(out, lo, hi)
+    static = float(out.max() - out.min()) < .12 * view
+    return [[keys[j][0], float(out[j])] for j in range(len(keys))], static
+
+def cmd_debate(cfg_path):
+    cfg = json.load(open(cfg_path, encoding="utf-8"))
+    cap = open_video(cfg["video"]); info = video_info(cap); fps = info["fps"]
+    view = float(cfg.get("seqW", 1080)) / (info["w"] * float(cfg.get("seqH", 1920)) / info["h"])  # الجزء الظاهر من عرض الفيديو
+    res = []; R = cfg["ranges"]; tot = sum(max(.1, b - a) for a, b in R); done = 0.0
+    sigs = []  # بصمات الناس (لون الوجه واللبس) عشان نعرف مين مين بين اللقطات
+    thumbs = cfg.get("thumbs")
+    if thumbs: os.makedirs(thumbs, exist_ok=True)
+    for ri, (t0, t1) in enumerate(R):
+        f0, f1 = int(round(t0 * fps)), max(int(round(t0 * fps)), int(round(t1 * fps)) - 1)
+        base = done
+        if cfg.get("cuts"):  # قطعات بريمير (Scene Edit Detection) — أدق من كشفنا
+            C = sorted(set([f0] + [int(round(c * fps)) for c in cfg["cuts"] if f0 < int(round(c * fps)) <= f1] + [f1 + 1]))
+            shots = [(C[j], C[j + 1] - 1) for j in range(len(C) - 1) if C[j + 1] - 1 >= C[j]]
+        else:
+            shots = scan_shots(cap, f0, f1, fps, lambda i, fr: None, lambda p: progress(.95 * (base + .4 * p * (t1 - t0)) / tot, "بقرأ اللقطات"))
+        out_sh = []
+        for si, (a, b) in enumerate(shots):
+            keys, tracks = shot_speaker(cap, a, b, fps)
+            sk, static = smooth_x(keys, view)
+            spk = None
+            if keys:
+                main = max(set(k[4] for k in keys), key=lambda q: sum(1 for k in keys if k[4] == q))
+                tr = tracks[main]
+                # لقطة واسعة (الوجوه صغيرة): كادر ثابت على اللي بيحكي، وإذا ما بيّن = على الشخص الظاهر كمستمع.
+                # ما منحسبها بالتعرّف على الناس (الوجه صغير وبيلخبط التجميع)
+                if tr.get("size", 0) < .14 * 640 * info["h"] / info["w"]:
+                    big = [t for t in tracks if t.get("size", 0) >= .6 * max(q.get("size", 0) for q in tracks)]
+                    pick = tr if tr in big else max(big, key=lambda t: len(t["pts"]))
+                    xs = sorted(k[1] for k in keys if tracks[k[4]] is pick) or sorted(k[1] for k in keys)
+                    xm = float(np.clip(xs[len(xs) // 2], view / 2, 1 - view / 2))
+                    sk, static, tr = [[keys[0][0], xm]], True, {}
+                if tr.get("crops"):
+                    spk = len(sigs); mid = sorted(tr["pts"])[len(tr["pts"]) // 2]
+                    sigs.append({"crops": tr["crops"], "hist": tr.get("hist"), "f": a + mid * max(1, int(round(fps / 5.0))), "box": tr["pts"][mid]})
+            out_sh.append({"t0": a / fps, "t1": (b + 1) / fps, "static": static, "faces": len(tracks),
+                           "x": (float(np.mean([k[1] for k in sk])) if sk else .5), "keys": ([] if static else [[round(k[0], 3), round(k[1], 4)] for k in sk]),
+                           "spk": spk, "dis": int(getattr(scan_shots, "dis", {}).get(a, 0))})
+            done_s = (b - f0) / fps
+            progress(.95 * (base + .4 * (t1 - t0) + .6 * done_s) / tot, "بلاقي مين بيحكي")
+        res.append({"t0": t0, "t1": t1, "shots": out_sh}); done += max(.1, t1 - t0)
+    # تجميع اللقطات لأشخاص: العدد معروف من السكربت (الضيوف + المذيع)، فمنجمّع لحد ما يوصل له
+    N = len(sigs); want = max(1, int(cfg.get("people", 3)))
+    if N:
+        recs = []
+        for sg in sigs:
+            rc = cv2.face.LBPHFaceRecognizer_create(1, 8, 8, 8); rc.train(sg["crops"], np.zeros(len(sg["crops"]), dtype=np.int32)); recs.append(rc)
+        D = np.zeros((N, N))
+        for i in range(N):
+            for j in range(i + 1, N):
+                d1 = float(np.median([recs[j].predict(c)[1] for c in sigs[i]["crops"]])); d2 = float(np.median([recs[i].predict(c)[1] for c in sigs[j]["crops"]]))
+                dh = cv2.compareHist(sigs[i]["hist"], sigs[j]["hist"], cv2.HISTCMP_BHATTACHARYYA) if sigs[i]["hist"] is not None and sigs[j]["hist"] is not None else .5
+                D[i, j] = D[j, i] = (d1 + d2) / 2.0 + 60 * dh
+        G = [[i] for i in range(N)]
+        while len(G) > want:
+            best = None
+            for x in range(len(G)):
+                for y in range(x + 1, len(G)):
+                    d = float(np.mean([D[i, j] for i in G[x] for j in G[y]]))
+                    if best is None or d < best[0]: best = (d, x, y)
+            G[best[1]] += G[best[2]]; del G[best[2]]
+        G.sort(key=lambda g: min(g)); lab = {}
+        for gi, g in enumerate(G):
+            for i in g: lab[i] = gi
+            if thumbs:
+                sg = sigs[min(g)]; seek(cap, sg["f"]); ok, fr = cap.read()
+                if ok:
+                    sm, kk = resize_max(fr, 640); x, y, w, hh = sg["box"]
+                    crop = sm[max(0, y - hh // 2):y + int(hh * 1.8), max(0, x - w // 2):x + int(w * 1.5)]
+                    if crop.size: imwrite_safe(os.path.join(thumbs, "p%d.jpg" % gi), crop)
+        for r in res:
+            for sh in r["shots"]:
+                if sh["spk"] is not None: sh["spk"] = lab[sh["spk"]]
+    json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "view": view, "ranges": res, "people": min(N, want)}, open(cfg["out"], "w", encoding="utf-8"), ensure_ascii=False)
+    out({"ok": True, "out": cfg["out"], "people": min(len(sigs), want)})
+
 if __name__ == "__main__":
     # «إلغاء» بيبعت SIGTERM (ماك): منحوّله لخروج عادي حتى تشتغل finally وتنمسح الملفات المؤقتة
     try:
@@ -1355,6 +1549,7 @@ if __name__ == "__main__":
         elif c == "rigid": cmd_rigid(sys.argv[2])
         elif c == "follow": cmd_follow(sys.argv[2])
         elif c == "register": cmd_register(sys.argv[2], sys.argv[3])
+        elif c == "debate": cmd_debate(sys.argv[2])
         elif c == "samget": cmd_samget()
         elif c == "sam2get": cmd_sam2get()
         elif c == "sam2check": out({"ok": True, "ready": sam2_ready()})

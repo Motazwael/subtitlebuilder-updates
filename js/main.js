@@ -3525,7 +3525,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=27\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=28\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -12771,6 +12771,17 @@
             run(tx[0])
         }).catch(function() { cur && run() })
     } catch (t) { run() }
+}();
+
+// تاب «نقاش الساعة»: بيشتغل بس إذا ملفه موجود بالتركيبة (مش بالتحديث العام)
+! function() {
+    try {
+        var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
+        "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
+        var f = pa.join(pa.dirname(p), "js", "debate.js");
+        if (!fs.existsSync(f)) return;
+        var s = document.createElement("script"); s.src = "js/debate.js"; document.body.appendChild(s)
+    } catch (t) {}
 }();
 
 // ===== ⓘ شرح مختصر عند المرور بالماوس: النصوص التوضيحية الطويلة بتتحوّل لأيقونة جنب العنوان أو الزر =====

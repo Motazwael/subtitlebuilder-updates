@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=27
+// SB_THUMB_V=28
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -291,7 +291,18 @@
     var tf = new File(P.template), orig = null, wasOpen = false;
     if (!tf.exists) throw new Error('ملف القالب مش موجود: ' + tf.fsName + ' — اختاره من «تغيير القالب»');
     for (var di = 0; di < app.documents.length; di++) { try { if (app.documents[di].fullName.fsName === tf.fsName) { orig = app.documents[di]; wasOpen = true; break; } } catch (eD) {} }
-    if (!orig) orig = app.open(tf);
+    if (!orig) {
+      // «Cannot open the file because the open options are incorrect»: غالباً القالب على درايف/OneDrive ومش منزّل عالجهاز
+      // (ملف «أونلاين بس») أو اسمه/امتداده مش مفهوم — منفتح نسخة محلية منه، وإذا فشلت كمان منحكي السبب بوضوح
+      try { orig = app.open(tf); }
+      catch (eOpen) {
+        var lc = new File(Folder.temp.fsName + '/sb_thumb_tpl_' + new Date().getTime() + '.psd');
+        var copied = false; try { copied = tf.copy(lc.fsName) && lc.exists && lc.length > 1000; } catch (eCp) {}
+        if (copied) { try { orig = app.open(lc); } catch (eOpen2) { orig = null; } }
+        if (!orig) throw new Error('الفوتوشوب ما قدر يفتح قالب الثمبنيل «' + tf.name + '» (حجمه ' + Math.round((tf.length || 0) / 1048576) + ' ميغا). ' +
+          'إذا القالب على Google Drive أو OneDrive تأكد إنه منزّل عالجهاز (Available offline)، أو انسخه لمجلد عالجهاز واختاره من «تغيير القالب». الخطأ: ' + eOpen);
+      }
+    }
     app.activeDocument = orig;
     // خطوط الإرشاد (Guides) بالقالب = حدود الأمان — منرجّعها كنسبة من الأرتبورد عشان تنرسم فوق المعاينة باللوحة
     try {
