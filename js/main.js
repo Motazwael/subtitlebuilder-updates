@@ -1315,6 +1315,21 @@
 
     // ===== 🎧 الأذن التانية للاقتباس: Qwen3-ASR (رأي تاني جنب Whisper، مش بديل) =====
     // بيئة بايثون لحالها (~/.subtitlebuilder/qwen-env) عشان ما تخرّب بيئة MMS/الربط. النماذج: ASR 1.7B + مودل التوقيت 0.6B.
+    // مجموع حجم ملفات الأوزان الفعلية (safetensors/npz/bin/pt) بمجلد النموذج. ملفات config بتنزل أول ما يبلّش التنزيل
+    // والأوزان (الجزء الكبير) بتوصل بعد دقايق، فوجود المجلد أو config.json ما بيعني إنه النموذج كامل.
+    function sbWeightBytes(dir) {
+        var tot = 0;
+        (function walk(d, depth) {
+            var L; try { L = e.readdirSync(d) } catch (x) { return }
+            L.forEach(function(nm) {
+                if (".cache" === nm) return;
+                var fp = r.join(d, nm), st; try { st = e.statSync(fp) } catch (x) { return }
+                if (st.isDirectory()) depth < 3 && walk(fp, depth + 1);
+                else if (/\.(safetensors|npz|bin|pt)$/i.test(nm) && !/incomplete$/i.test(nm)) tot += st.size
+            })
+        })(dir, 0);
+        return tot
+    }
     function qwPaths() {
         var b = r.join(n.homedir(), ".subtitlebuilder"), v = r.join(b, "qwen-env");
         return { venv: v, py: r.join(v, "win32" === process.platform ? "Scripts" : "bin", "win32" === process.platform ? "python.exe" : "python"), asr: r.join(b, "models", "win32" === process.platform ? "qwen3-asr-0.6b" : "qwen3-asr-1.7b"), al: r.join(b, "models", "qwen3-aligner-0.6b"), script: r.join(extRoot, "js", "qwen_ear.py") }
@@ -1324,6 +1339,7 @@
         if (_qwOk) return !0;
         var P = qwPaths();
         if (!e.existsSync(P.py) || !e.existsSync(P.script) || !e.existsSync(r.join(P.asr, "config.json"))) return !1;
+        if (sbWeightBytes(P.asr) < ("win32" === process.platform ? 1.2e9 : 3.5e9) || sbWeightBytes(P.al) < 1.2e9) return !1;
         try { return a.execFileSync(P.py, ["-c", "import qwen_asr"], { stdio: "ignore", timeout: 9e4 }), _qwOk = !0 } catch (x) { return !1 }
     }
     function qwWanted() { return qwReady() && "0" !== p("sb.qwEar", "1") }
@@ -4457,7 +4473,17 @@
         }
     }, {
         id: "engine", dep: ["python"], name: "محرك التعرّف على الكلام (Whisper / stable-ts)", need: "أساسي للمطابقة والاقتباس", use: "بيسمع الفيديو وبيعطي وقت كل كلمة — مطابقة الفيديوغراف وترجمة الاقتباس",
-        check: async function() { var k = K(); if (!k) return { ok: !1 }; var mlx = e.existsSync(r.join(r.dirname(k), "mlx_whisper")); return { ok: !0, note: mlx ? "مع تسريع MLX" : "" } },
+        check: async function() {
+            var k = K(); if (!k) return { ok: !1 };
+            var mlx = e.existsSync(r.join(r.dirname(k), "mlx_whisper"));
+            // وجود الملف ما بيكفي: لو التثبيت انقطع أو بايثون انحدّث بتضل stable-ts موجودة وما بتشتغل. منجرّب نستورد المكتبة (مرة بالجلسة)
+            if (!window.__sbEngRan) {
+                var py = r.join(r.dirname(k), "win32" === process.platform ? "python.exe" : "python"), v = await sbExecOk(py, ["-c", "import stable_whisper"], 9e4);
+                if (null === v) return { ok: !1, note: "المحرك موجود بس خربان — دوس تنزيل لإعادة التثبيت" };
+                window.__sbEngRan = !0
+            }
+            return { ok: !0, note: mlx ? "مع تسريع MLX" : "" }
+        },
         install: async function(msg) {
             if (c.busy) throw new Error("الإضافة مشغولة بشغلة تانية — استنّى تخلص وارجع اكبس.");
             msg("بثبّت المحرك (ممكن ياخد ٥–١٠ دقايق) — التفاصيل بالسجل تحت…");
@@ -4468,7 +4494,9 @@
         id: "whisper", kind: "ai", dep: ["engine", "ffmpeg"], name: "نموذج اللغة Whisper large-v3 (MLX)", need: "أساسي للمطابقة والاقتباس", use: "النموذج اللي بيفهم الكلام (~3 جيجا، مرة وحدة)",
         check: async function() {
             // ويندوز: Whisper العادي بيحفظ النموذج بـ ~/.cache/whisper
-            return "win32" === process.platform ? { ok: e.existsSync(r.join(n.homedir(), ".cache", "whisper", "large-v3.pt")) } : { ok: e.existsSync(SB_WHISPER_DIR) }
+            // لازم الملف الكبير نفسه (~3 غيغا) يكون كامل، مش بس المجلد
+            if ("win32" === process.platform) { var wf = r.join(n.homedir(), ".cache", "whisper", "large-v3.pt"), ws = 0; try { ws = e.statSync(wf).size } catch (x) {} return { ok: ws > 2.8e9, note: ws && ws <= 2.8e9 ? "نزل جزء بس — كمّل التنزيل" : "" } }
+            var wb = sbWeightBytes(SB_WHISPER_DIR); return { ok: wb > 2e9, note: wb && wb <= 2e9 ? "نزل جزء بس — كمّل التنزيل" : "" }
         },
         install: async function(msg) {
             var k = K();
