@@ -3032,7 +3032,9 @@
             if (!L || !L.id || "off" === L.state) return;
             var c0 = telState().counts || {}, u = ["raw", "sub", "quote", "thumb"].map(function(k) { return Math.max(0, parseInt(c0[k], 10) || 0) }).join(",");
             var hs = ""; try { hs = sbHealthCode(sbHealth()) } catch (xh) {}
-            var q = "a=check&id=" + encodeURIComponent(L.id) + "&n=" + require("crypto").randomBytes(12).toString("hex") + "&u=" + encodeURIComponent(u) + (hs ? "&h=" + encodeURIComponent(hs) : "");
+            // رقم النسخة بكل فحص (قبل كان بس أول تسجيل) — عشان لوحة التحكم تعرض النسخة الحالية عند كل جهاز
+            var vv = ""; try { vv = telInfo().version || "" } catch (xv) {}
+            var q = "a=check&id=" + encodeURIComponent(L.id) + "&n=" + require("crypto").randomBytes(12).toString("hex") + "&u=" + encodeURIComponent(u) + (hs ? "&h=" + encodeURIComponent(hs) : "") + (vv ? "&v=" + encodeURIComponent(vv) : "");
             // السيرفر بيسجّل الرقم أول ما يوصله الطلب، فما منحتاج نلحق التحويلة ولا نقرا الرد
             require("https").get(SB_LOCK_URL + "?" + q, { timeout: 2e4 }, function(res) { res.resume() }).on("error", function() {}).on("timeout", function() { this.destroy() })
         } catch (x) {}
