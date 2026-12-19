@@ -4515,8 +4515,12 @@
     var SB_ENG_SIZE = {
         ytdlp: function() { return [_t, "win32" === process.platform ? 18e6 : 36e6] },
         engine: function() { return [r.join(n.homedir(), "collectpro-env"), "win32" === process.platform ? 2.6e9 : 1.35e9] },
-        whisper: function() { return "win32" === process.platform ? [r.join(n.homedir(), ".cache", "whisper"), 3.09e9] : [SB_WHISPER_DIR, 3.08e9] }
+        whisper: function() { return "win32" === process.platform ? [r.join(n.homedir(), ".cache", "whisper"), 3.09e9] : [SB_WHISPER_DIR, 3.08e9] },
+        // المكتبات (~1.6 غيغا) + نموذج السمع والتوقيت (ماك ~6.3 غيغا، ويندوز ~3.6)
+        qwear: function() { var P = qwPaths(); return [[P.venv, r.dirname(P.asr)], "win32" === process.platform ? 5.2e9 : 7.9e9] }
     };
+    // التنزيلات ما بتضل تستنى النت للأبد: pip و Hugging Face بيعيدوا المحاولة لحالهم بعد دقيقة
+    try { process.env.PIP_DEFAULT_TIMEOUT = process.env.PIP_DEFAULT_TIMEOUT || "60", process.env.PIP_RETRIES = process.env.PIP_RETRIES || "8", process.env.HF_HUB_DOWNLOAD_TIMEOUT = process.env.HF_HUB_DOWNLOAD_TIMEOUT || "60", process.env.HF_HUB_ETAG_TIMEOUT = process.env.HF_HUB_ETAG_TIMEOUT || "30" } catch (x) {}
     async function sbDirBytes(fp) {
         var fsp = require("fs").promises, tot = 0;
         async function walk(x, d) {
@@ -4526,7 +4530,7 @@
             var L = []; try { L = await fsp.readdir(x) } catch (e1) {}
             for (var k = 0; k < L.length; k++) await walk(r.join(x, L[k]), d + 1)
         }
-        await walk(fp, 0);
+        for (var q = [].concat(fp), k = 0; k < q.length; k++) await walk(q[k], 0);
         return tot
     }
     // ترتيب التنزيل حسب الأولوية: مدير البرامج ← Python ← ffmpeg ← yt-dlp ← المحرك ← النموذج ← الباقي
@@ -4577,7 +4581,7 @@
                 if (!busy || !P.name) return void(el.innerHTML = "");
                 var one = null == P.pc ? null : Math.max(0, Math.min(100, P.pc)),
                     all = P.n ? Math.round(100 * ((P.i - 1) + (one || 0) / 100) / P.n) : one || 0;
-                el.innerHTML = '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>' + (P.n > 1 ? "جاري " + P.i + " من " + P.n + ": " : "جاري: ") + P.name + '</span><b>' + (null == one ? "…" : one + "%") + '</b></div><div style="height:8px;background:#333;border-radius:4px;overflow:hidden"><div style="height:100%;width:' + (null == one ? 0 : one) + '%;background:#7bd88f;transition:width .4s"></div></div>' + (P.n > 1 ? '<div style="font-size:11px;opacity:.8;margin-top:3px">الكل: ' + all + "%</div>" : "")
+                el.innerHTML = '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>' + (P.n > 1 ? "جاري " + P.i + " من " + P.n + ": " : "جاري: ") + P.name + (P.got ? " — " + P.got : "") + '</span><b>' + (null == one ? "…" : one + "%") + '</b></div><div style="height:8px;background:#333;border-radius:4px;overflow:hidden"><div style="height:100%;width:' + (null == one ? 0 : one) + '%;background:#7bd88f;transition:width .4s"></div></div>' + (P.n > 1 ? '<div style="font-size:11px;opacity:.8;margin-top:3px">الكل: ' + all + "%</div>" : "")
             },
             msg = function(t, bad) {
                 var line = String(t || "").split("\n").pop(), mp = /(\d{1,3}(?:\.\d+)?)\s*%/.exec(line);
@@ -4588,14 +4592,38 @@
             runOne = async function(rw, i, n) {
                 P = { i: i, n: n, pc: null, name: rw.eng.name }, bar();
                 var sz = SB_ENG_SIZE[rw.eng.id] && SB_ENG_SIZE[rw.eng.id](), base = sz ? await sbDirBytes(sz[0]) : 0, lastMsg = Date.now(), tm = null;
-                var m0 = msg; msg = function(t, bad) { lastMsg = Date.now(), m0(t, bad) };
+                var m0 = msg; msg = function(t, bad) { var keep = P.pc; lastMsg = Date.now(), m0(t, bad), sz && (P.pc = keep, bar()) }; // النسبة من الحجم الكلي، مش من نسبة كل ملف صغير
                 var walking = !1;
                 sz && (tm = setInterval(async function() {
                     if (walking) return; walking = !0;
                     var got = await sbDirBytes(sz[0]) - base; walking = !1;
-                    got > 0 && (P.pc = Math.min(99, Math.round(100 * got / sz[1])), $("eng-msg").textContent = rw.eng.name + " — " + sbMB(got) + " من ~" + sbMB(sz[1]), bar())
+                    got > 0 && (P.pc = Math.min(99, Math.round(100 * got / sz[1])), P.got = sbMB(got) + " من ~" + sbMB(sz[1]), bar())
                 }, 3000));
-                try { await rw.eng.install(msg), P.pc = 100, bar() } finally { tm && clearInterval(tm), msg = m0 }
+                // مراقب التعليق: أي برنامج بيشغّله التنزيل (pip / brew / Python / النموذج) منسجّله، وكل ما يطبع شي أو يكبر
+                // الحجم = في حركة. ٤ دقايق بلا حركة (٦ للمحرك) ← منسكّره ومنعيد المحاولة (لحد ٣ مرات، بيكمّل من وين وقف)
+                var kids = [], sp0 = a.spawn, ef0 = a.execFile, live = Date.now(), lastGot = 0, stalled = !1, dog = null,
+                    poke = function() { live = Date.now() },
+                    track = function(ch) { try { kids.push(ch), ch.stdout && ch.stdout.on("data", poke), ch.stderr && ch.stderr.on("data", poke) } catch (x) {} return ch };
+                a.spawn = function() { return track(sp0.apply(a, arguments)) }, a.execFile = function() { return track(ef0.apply(a, arguments)) };
+                var m1 = msg; msg = function(t, bad) { poke(), m1(t, bad) };
+                var LIMIT = window.__sbStallMs || ("engine" === rw.eng.id ? 6 : 4) * 6e4;
+                dog = setInterval(function() {
+                    P.got && P.got !== lastGot && (lastGot = P.got, poke());
+                    if (Date.now() - live < LIMIT || stalled) return;
+                    stalled = !0, f("🔧 " + rw.eng.name + ": علّق " + Math.round(LIMIT / 6e4) + " دقايق بلا حركة — بوقفه وبعيد", "w");
+                    kids.forEach(function(ch) { try { ch.kill("SIGKILL") } catch (x) {} })
+                }, 15e3);
+                try {
+                    for (var att = 1; ; att++) {
+                        stalled = !1, poke();
+                        try { await rw.eng.install(msg); break }
+                        catch (err) {
+                            if (!stalled || att >= 3) throw stalled ? new Error("علّق " + att + " مرات — جرّب نت تاني أو بعدين") : err;
+                            m0("علّق التنزيل — بعيد المحاولة (" + (att + 1) + " من 3)، بيكمّل من وين وقف…")
+                        }
+                    }
+                    P.pc = 100, bar()
+                } finally { tm && clearInterval(tm), clearInterval(dog), a.spawn = sp0, a.execFile = ef0, msg = m0 }
             };
         box.onclick = function(ev) { ev.target === box && !busy && box.remove() }, $("eng-close").onclick = function() { box.remove() };
         var render = async function() {
