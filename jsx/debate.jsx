@@ -241,7 +241,10 @@ function sbd_build(specJson) {
       if (spec.q.text.length > 40) { try { c.getMGTComponent().properties[2].setValue(spec.q.text.length > 55 ? 58 : 66, true); } catch (eqs) {} }
     }
     if (spec.q && spec.q.text) {
-      var qIn = Number(spec.q.intro) || 0, qEnd = Number(spec.q.end), qOut = qEnd - qIn;
+      // الطول وحركة الدخول [ثواني، فريمات] بفريمات السيكونس
+      var sFps = seqTpf > 0 ? 254016000000 / seqTpf : 25;
+      var toSec = function (v) { return (v && v.length === 2) ? Number(v[0]) + Number(v[1]) / Math.round(sFps) : Number(v) || 0; };
+      var qIn = toSec(spec.q.intro), qEnd = spec.q.len ? Number(spec.q.at) + toSec(spec.q.len) : Number(spec.q.end), qOut = qEnd - qIn;
       var useRev = qIn > 0 && qOut - Number(spec.q.at) > qIn + 0.5;
       var qc = place('AJ - Question', hlTrackA, spec.q.at, useRev ? qOut : qEnd); qFill(qc);
       if (useRev && qc) {
