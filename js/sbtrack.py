@@ -140,7 +140,8 @@ def _l2(v):
 
 class FaceID(object):
     def __init__(self, det_path, rec_path=None):
-        self.det = cv2.FaceDetectorYN.create(det_path, "", (320, 320), 0.6, 0.3, 50)
+        # عتبة منخفضة (٠.٤٥) عشان الوجه المايل/الجانبي قريب من مكان المذيع ينلقط؛ الوجوه البعيدة لازم ≥ ٠.٦
+        self.det = cv2.FaceDetectorYN.create(det_path, "", (320, 320), 0.45, 0.3, 50)
         self.rec = None
         if rec_path and os.path.isfile(rec_path):
             try: self.rec = cv2.FaceRecognizerSF.create(rec_path, "")
@@ -218,6 +219,50 @@ class FaceFollower(object):
         self.on_face = True
         if not gal.e: gal.add(fid.embed(frame, face))
 
+    def _patch(self, frame):
+        x, y, w, h = self.box
+        p = frame[y:y + h, x:x + w]
+        if p.size == 0: return None
+        return (self.box, cv2.cvtColor(cv2.resize(p, (32, 48), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32))
+
+    def _still_there(self, frame):
+        """مكان المذيع الأخير لسا فيه نفس الشخص (لبسه وشكله) ولو وجهه مش باين؟"""
+        b = getattr(self, "body", None)
+        if b is None: return False
+        q = self._patch(frame)
+        if q is None: return False
+        a, c = b[1] - b[1].mean(), q[1] - q[1].mean()
+        den = float(np.sqrt((a * a).sum() * (c * c).sum())) or 1.0
+        return float((a * c).sum()) / den >= 0.5
+
+    def _profile(self, frame, px, py, fw):
+        """وجه جانبي/مايل بكاشف Haar (من الأمام والجنب بالاتجاهين) بمنطقة صغيرة حوالين المكان المتوقع."""
+        try:
+            H, W = frame.shape[:2]; R = 1.6 * fw
+            x0, y0 = int(max(0, px - R)), int(max(0, py - R)); x1, y1 = int(min(W, px + R)), int(min(H, py + R))
+            if x1 - x0 < 16 or y1 - y0 < 16: return None
+            g = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+            k = 1.0
+            if fw < 40: k = 40.0 / max(8.0, fw); g = cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_LINEAR)
+            g = cv2.equalizeHist(g)
+            fr, pr = _face_dets(); mn = int(0.6 * fw * k); mx = int(1.6 * fw * k) + 2
+            boxes = []
+            for b in fr.detectMultiScale(g, 1.1, 4, minSize=(mn, mn), maxSize=(mx, mx)): boxes.append(list(b))
+            for b in pr.detectMultiScale(g, 1.1, 4, minSize=(mn, mn), maxSize=(mx, mx)): boxes.append(list(b))
+            gw = g.shape[1]
+            for b in pr.detectMultiScale(cv2.flip(g, 1), 1.1, 4, minSize=(mn, mn), maxSize=(mx, mx)): boxes.append([gw - b[0] - b[2], b[1], b[2], b[3]])
+            best = None
+            for (bx, by, bw, bh) in boxes:
+                cx, cy = x0 + (bx + bw / 2.0) / k, y0 + (by + bh / 2.0) / k
+                d = math.hypot(cx - px, cy - py) / fw
+                if d < 0.9 and (best is None or d < best[0]): best = (d, cx, cy, bw / k, bh / k)
+            if best is None: return None
+            _, cx, cy, bw, bh = best
+            r = np.zeros(15, np.float32); r[0], r[1], r[2], r[3] = cx - bw / 2.0, cy - bh / 2.0, bw, bh; r[14] = 0.5
+            return r
+        except Exception:
+            return None
+
     def _box(self):
         fx, fy, fw, fh = self.f; rx, ry, rw, rh = self.rel
         bw, bh = rw * fw, rh * fh
@@ -229,15 +274,22 @@ class FaceFollower(object):
         # لقطة واسعة والمذيع صغير: منكبّر الفريم قبل الكشف بقدر ما الوجه صغير (وجه ~٣٦ بكسل عند الكاشف)
         dsc = min(1.0, 640.0 / max(frame.shape[:2]))
         fid.up = min(3.0 / dsc, max(1.0, 36.0 / max(6.0, self.f[2] * dsc)))
-        faces = fid.detect(frame)[:8]
+        tiny = cv2.cvtColor(cv2.resize(frame, (64, 36), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        tp = getattr(self, "tiny_prev", None); self.tiny_prev = tiny
+        cutlike = tp is not None and float(np.abs(tiny - tp).mean()) >= 15.0   # الكادر كله اتغيّر = قطع
+        allf = fid.detect(frame)[:10]
         fx, fy, fw, fh = self.f
         px, py = fx + self.v[0], fy + self.v[1]
         near = []
-        for r in faces:
+        for r in allf:
             cx, cy = _fc(r)
             d = math.hypot(cx - px, cy - py) / fw
             if d < 0.9 and 0.7 < r[2] / fw < 1.45: near.append((d, r))
         near.sort(key=lambda z: z[0])
+        faces = [r for r in allf if r[14] >= 0.6 or any(r is q[1] for q in near)][:8]
+        if not near:
+            pr = self._profile(frame, px, py, fw)   # وجه جانبي (لفّت راسها) قريب من المكان المتوقع
+            if pr is not None: near = [(0.0, pr)]
         pick, sc = None, 0.0
         if len(near) == 1 and (fid.rec is None or self.n % 8):
             pick, sc = near[0][1], 1.0   # وجه وحيد مكان المتوقع: ما في داعي للبصمة كل فريم
@@ -249,9 +301,21 @@ class FaceFollower(object):
                 key = s + (0.08 if isnear else 0.0)
                 if key > best[0]: best = (key, r, isnear, (s, e))
             r, isnear, (s, e) = best[1], best[2], best[3] if best[3] else (-1.0, None)
+            far = r is not None and not isnear and math.hypot(_fc(r)[0] - px, _fc(r)[1] - py) / fw > 1.5
+            if far:
+                # قفزة لوجه بعيد: بس إذا في قطع (الكادر كله اتغيّر)، أو إذا الوجه البعيد ضل يطابق بقوة ١٢ فريم ورا بعض.
+                # غير هيك ممكن يكون صورة على الشاشة/تغريدة (متل 3:06 عند علي: المذيعة لفّت وجهها والأداة راحت على صورة بالتغريدة)
+                lc = getattr(self, "farc", None)
+                same = lc is not None and math.hypot(_fc(r)[0] - lc[0], _fc(r)[1] - lc[1]) < 0.5 * r[2]
+                self.farn = (getattr(self, "farn", 0) + 1) if (same and s >= 0.5) else (1 if s >= 0.5 else 0)
+                self.farc = _fc(r)
+                # والمذيع لسا واقف مكانه (بس لافف وجهه)؟ منقارن مكانه القديم بصورته آخر مرة شفنا وجهه
+                still = self._still_there(frame)
+                if not ((cutlike and s >= FACE_SIM_FAR) or (not still and self.farn >= 6)): r = None
+            else: self.farn = 0
             if r is not None and (s >= FACE_SIM_FAR or (s >= FACE_SIM and isnear) or (isnear and s >= 0.25)):
                 pick, sc = r, s
-                if not isnear and math.hypot(_fc(r)[0] - px, _fc(r)[1] - py) / fw > 1.5: self.jumped = True
+                if far: self.jumped = True; self.farn = 0
                 if 0.4 <= s <= 0.85 and self.n % 25 == 0: self.gal.add(e)
         elif near:
             pick, sc = near[0][1], 0.8
@@ -264,8 +328,12 @@ class FaceFollower(object):
                 # الحجم بيتغيّر بهدوء (الكشف بيرجف شوي بالحجم)، المكان مباشرة
                 self.f = [cx, cy, 0.75 * fw + 0.25 * float(pick[2]), 0.75 * fh + 0.25 * float(pick[3])]
             self.box = self._box(); self.prev = frame; self.csrt = None; self.miss = 0; self.on_face = True
+            if self.n % 5 == 1 or getattr(self, "body", None) is None: self.body = self._patch(frame)
             return self.box, "ok", float(max(0.0, min(1.0, sc)))
-        # ما في وجه (لفّ راسه، إيده قدام وجهه، ضبابية): CSRT من آخر مكان لحد ما يرجع الوجه
+        # ما في وجه (لفّ راسه، إيده قدام وجهه، ضبابية): CSRT من آخر مكان لحد ما يرجع الوجه.
+        # الشخص ما بيقطع الكادر بثانيتين وهو لافف راسه: CSRT مسموحله يتحرك شوي حوالين آخر مكان للوجه بس،
+        # غير هيك بيعلق على الغرافيك/الشاشة جنبه — ساعتها منضل ثابتين مكان آخر وجه (الكادر ما بيروح عن المذيع).
+        if self.miss == 0: self.anchor = (fx, fy, fw)
         self.on_face = False; self.miss += 1
         try:
             if self.csrt is None: self.csrt = Follower(self.prev, self.box)
@@ -276,10 +344,17 @@ class FaceFollower(object):
         if st != "lost" and self.miss <= 150:
             ox = (b[0] + b[2] / 2.0) - (self.box[0] + self.box[2] / 2.0)
             oy = (b[1] + b[3] / 2.0) - (self.box[1] + self.box[3] / 2.0)
-            self.f[0] += ox; self.f[1] += oy; self.v = [0.0, 0.0]
-            self.box = self._box()
-            return self.box, "ok", 0.6
-        return self.box, "lost", 0.0
+            ax, ay, aw = getattr(self, "anchor", (fx, fy, fw))
+            step_ok = math.hypot(ox, oy) <= 0.25 * aw
+            nx, ny = self.f[0] + ox, self.f[1] + oy
+            in_reach = abs(nx - ax) <= 1.5 * aw and abs(ny - ay) <= 0.8 * aw
+            if step_ok and in_reach:
+                self.f[0], self.f[1] = nx, ny; self.v = [0.0, 0.0]
+                self.box = self._box()
+                return self.box, "ok", 0.6
+            self.csrt = None   # CSRT شرد: منرجع نبلّش من المكان الثابت بالفريم الجاي
+            return self.box, "hold", 0.4
+        return self.box, "hold" if self.miss <= 150 else "lost", 0.3
 
 def load_faceid(cfg):
     fm = cfg.get("faceModels") or {}
