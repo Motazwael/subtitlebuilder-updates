@@ -51,6 +51,21 @@
     } catch (e) {}
     try { app.activeDocument = d; } catch (e2) {}
   }
+  // الطبقة بالـ ID تبعها (ActionManager): مرجع الـ DOM لطبقة الصورة ممكن يأشّر على طبقة تانية بعد نقلها جوّا الأرتبورد
+  // (خاصة لما في ملفات تانية مفتوحة بنفس طبقات القالب) — فالتكبير والتحريك كانوا يروحوا لطبقة غلط والصورة تضل على الطرف
+  function curLayerId() {
+    try { var r = new ActionReference(); r.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum')); return executeActionGet(r).getInteger(sTID('layerID')); } catch (e) { return 0; }
+  }
+  function layerById(d, id) {
+    if (!id) return null;
+    try {
+      var r = new ActionReference(); r.putIdentifier(sTID('layer'), id);
+      var ds = new ActionDescriptor(); ds.putReference(sTID('null'), r); ds.putBoolean(sTID('makeVisible'), false);
+      executeAction(sTID('select'), ds, DialogModes.NO);
+      var L = d.activeLayer;
+      return curLayerId() === id ? L : null;
+    } catch (e) { return null; }
+  }
   function find(parent, name) {
     for (var i = 0; i < parent.layers.length; i++) if (parent.layers[i].name === name) return parent.layers[i];
     return null;
@@ -490,7 +505,7 @@
     // دايماً منشتغل على نسخة بلا اسم ملف (sb_thumb_work) ومنسكّر القالب الأصلي فوراً لو احنا فتحناه:
     // لو صار أي خطأ بالنص، ما بيضل القالب مفتوح معدّل — وحتى لو حدا داس Cmd+S ما بينكتب فوق القالب.
     // ملفات شغل قديمة لنفس اللوحة (من معاينات سابقة) — منسكّرها قبل ما نبني جديد
-    if (P.keepWork) closeWorks(BOARD + ':');
+    if (P.keepWork) closeWorks('');
     var OT = openTpl(), orig = OT.doc, wasOpen = OT.wasOpen;
     app.activeDocument = orig;
     // خطوط الإرشاد (Guides) بالقالب = حدود الأمان — منرجّعها كنسبة من الأرتبورد عشان تنرسم فوق المعاينة باللوحة
@@ -520,11 +535,15 @@
     var oldPhoto = mine || findPhotoSlot(ab);
     if (P.frame) {
       if (oldPhoto) select(doc, oldPhoto); else select(doc, ab.layers[ab.layers.length - 1]);
+      var OLDID = oldPhoto ? curLayerId() : 0;
       var pd = new ActionDescriptor();
       pd.putPath(cTID('null'), new File(P.frame));
       pd.putEnumerated(cTID('FTcs'), cTID('QCSt'), cTID('Qcsa'));
       executeAction(cTID('Plc '), pd, DialogModes.NO);
-      var ph = doc.activeLayer; ph.name = 'photo';
+      var ph = doc.activeLayer, PHID = curLayerId();
+      ph.name = 'sb_new_photo';
+      // مرجع طبقة الصورة الجديدة دايماً من الـ ID تبعها
+      var PH = function () { var L = layerById(doc, PHID); if (L) ph = L; return ph; };
 
       var pb = bnd(ph), pw = pb.r - pb.l, phh = pb.b - pb.t;
       var aw = AB.r - AB.l, ah = AB.b - AB.t;
@@ -539,47 +558,51 @@
       if (!nat && P.frameW > 0 && P.frameH > 0) nat = { W: +P.frameW, H: +P.frameH };
       var sc = nat ? nat.W / pw * 100 : 100;
       if (nat && (nat.W < aw || nat.H < ah)) sc = Math.max(aw / nat.W, ah / nat.H) * nat.W / pw * 100;
-      if (Math.abs(sc - 100) > 0.01) ph.resize(sc, sc, AnchorPosition.MIDDLECENTER);
+      if (Math.abs(sc - 100) > 0.01) PH().resize(sc, sc, AnchorPosition.MIDDLECENTER);
       // آخر شي: نضمن إنها بنفس مكان صورة القالب بالترتيب (مش فوق العناوين)
       try {
-        if (oldPhoto) ph.move(oldPhoto, ElementPlacement.PLACEBEFORE);
-        else ph.move(ab.layers[ab.layers.length - 1], ElementPlacement.PLACEAFTER);
+        if (oldPhoto) PH().move(oldPhoto, ElementPlacement.PLACEBEFORE);
+        else PH().move(ab.layers[ab.layers.length - 1], ElementPlacement.PLACEAFTER);
       } catch (eMv) { log.push('move: ' + eMv); }
-      if (mine) mine.remove(); else if (oldPhoto) oldPhoto.visible = false;
+      // صورة القالب المخفية: كمان بالـ ID (مش بالمرجع القديم)
+      if (oldPhoto) { var OL = layerById(doc, OLDID) || oldPhoto; try { OL.visible = false; } catch (eOV) { log.push('hide slot: ' + eOV); } }
       // التوسيط بعد النقل لجوّا الأرتبورد (النقل ممكن يزيح الطبقة)
       // (حدود الطبقة بعد النقل أحياناً بتكون قديمة — منقيس ومنصحّح لحد ما تركب بالظبط)
       for (var ci = 0; ci < 4; ci++) {
         refreshDoc(doc);
-        pb = bnd(ph);
+        pb = bnd(PH());
         var cdx = Math.round((SL.l + aw / 2) - (pb.l + pb.r) / 2), cdy = Math.round((SL.t + ah / 2) - (pb.t + pb.b) / 2);
         if (!cdx && !cdy) break;
-        ph.translate(cdx, cdy);
+        PH().translate(cdx, cdy);
       }
       refreshDoc(doc);
-      var pbX = bnd(ph);
+      var pbX = bnd(PH());
       log.push('photo placed, scale ' + Math.round(sc) + '% nat ' + (nat ? nat.W + 'x' + nat.H : '?') + ' AB ' + [AB.l, AB.t, AB.r, AB.b].join(',') + ' photo ' + [pbX.l, pbX.t, pbX.r, pbX.b].join(','));
       // شاشة المعاينة باللوحة: المستخدم حدّد مكان الصورة وحجمها بالظبط (بكسل الأرتبورد) — بدل السنتر التلقائي
-      if (P.rect && P.rect.w > 0) fitRect(ph, SL, P.rect);
-      else if (P.center !== false) { try { refreshDoc(doc); log.push(centerSubject(doc, ph, SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
+      if (P.rect && P.rect.w > 0) fitRect(PH(), SL, P.rect);
+      else if (P.center !== false) { try { refreshDoc(doc); log.push(centerSubject(doc, PH(), SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
       // أول معاينة (بدون مكان من المستخدم): الصورة لازم تغطي الأرتبورد كامل — لو السنتر أو حدود قديمة تركوا طرف فاضي منرجّعها لجوّا
       if (!(P.rect && P.rect.w > 0)) {
         try {
           for (var cv = 0; cv < 3; cv++) {
             refreshDoc(doc);
-            var cb = bnd(ph), cdx2 = 0, cdy2 = 0;
+            var cb = bnd(PH()), cdx2 = 0, cdy2 = 0;
             if (cb.r - cb.l >= aw - 1) { if (cb.l > SL.l) cdx2 = SL.l - cb.l; else if (cb.r < SL.r) cdx2 = SL.r - cb.r; }
             else cdx2 = Math.round((SL.l + aw / 2) - (cb.l + cb.r) / 2);
             if (cb.b - cb.t >= ah - 1) { if (cb.t > SL.t) cdy2 = SL.t - cb.t; else if (cb.b < SL.b) cdy2 = SL.b - cb.b; }
             else cdy2 = Math.round((SL.t + ah / 2) - (cb.t + cb.b) / 2);
             cdx2 = Math.round(cdx2); cdy2 = Math.round(cdy2);
             if (!cdx2 && !cdy2) break;
-            ph.translate(cdx2, cdy2); log.push('cover fix ' + cdx2 + ',' + cdy2);
+            PH().translate(cdx2, cdy2); log.push('cover fix ' + cdx2 + ',' + cdy2);
           }
         } catch (eCv) { log.push('cover fix err ' + eCv); }
       }
       refreshDoc(doc);
-      var fb = bnd(ph);
-      log.push('photo final ' + [fb.l, fb.t, fb.r, fb.b].join(','));
+      try { PH().name = 'photo'; } catch (eNm) {}
+      var fb = bnd(PH());
+      var amb = '';
+      try { var ar0 = new ActionReference(); ar0.putIdentifier(sTID('layer'), PHID); var bd0 = executeActionGet(ar0).getObjectValue(sTID('bounds')); amb = [bd0.getUnitDoubleValue(sTID('left')), bd0.getUnitDoubleValue(sTID('top')), bd0.getUnitDoubleValue(sTID('right')), bd0.getUnitDoubleValue(sTID('bottom'))].join(','); } catch (eAb) { amb = 'err ' + eAb; }
+      log.push('photo final ' + [fb.l, fb.t, fb.r, fb.b].join(',') + ' (id ' + PHID + ', am ' + amb + ', docs ' + app.documents.length + ')');
       place = { l: fb.l - SL.l, t: fb.t - SL.t, w: fb.r - fb.l, h: fb.b - fb.t, aw: aw, ah: ah };
     }
     // ===== المنصة: أزرق (الرئيسية) أو أحمر (الآن) =====
