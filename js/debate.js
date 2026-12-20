@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=10
+// SB_DEB_V=11
 (function (root) {
     "use strict";
 
@@ -544,7 +544,21 @@
             summary(); var x = S.script;
             if (!x.title || !x.hooks.length || !x.ranges.length) throw new Error("السكربت ناقص: يلزم عنوان وهوك وتايم كود.");
             var pd = await jsx("sbd_projDir"); if (!pd.ok) throw new Error("افتح مشروع قالب «نقاش الساعة» في بريمير.");
-            x.ids.forEach(function (i) { if (pd.seqs.indexOf(TPL[i]) < 0) throw new Error("لم أجد سيكونس «" + TPL[i] + "» في المشروع المفتوح."); });
+            // سيكونسات القالب: بالاسم بالظبط، وإلا بأسماء قريبة («نقاش الساعة - الآن»، «نقاش الساعة الان»…).
+            // الهوية اللي ما إلها قالب بالمشروع بنتخطاها بتنبيه، بدل ما يوقف كل شي
+            var nz = function (t) { return String(t || "").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/[\s\-–—_|]+/g, "").toLowerCase(); };
+            S.tpl = {};
+            x.ids.forEach(function (i) {
+                if (pd.seqs.indexOf(TPL[i]) >= 0) { S.tpl[i] = TPL[i]; return; }
+                var c = pd.seqs.filter(function (n) { var k = nz(n); return k.indexOf("نقاشالساعه") >= 0 && k.length <= 26 && (i === "now" ? /الان|now/.test(k) : !/الان|now/.test(k)); });
+                c.length && (S.tpl[i] = c.sort(function (a, b) { return a.length - b.length; })[0]);
+            });
+            var miss = x.ids.filter(function (i) { return !S.tpl[i]; });
+            if (miss.length === x.ids.length) {
+                var near = pd.seqs.filter(function (n) { return nz(n).indexOf("نقاش") >= 0; }).slice(0, 6);
+                throw new Error("لم أجد سيكونس القالب «" + TPL[x.ids[0]] + "» في المشروع المفتوح" + (near.length ? ". السيكونسات القريبة: " + near.join("، ") : "") + ".");
+            }
+            miss.forEach(function (i) { log("لم أجد سيكونس «" + TPL[i] + "» في المشروع، فلن أبني نسخة " + IDN[i] + ".", "e"); });
             var dir = path.join(pd.dir, "نقاش الساعة - ملفات"); fs.mkdirSync(dir, { recursive: true });
             $("sdb-go").disabled = true; $("sdb-build").disabled = true; $("sdb-ppl").innerHTML = ""; $("sdb-pplw").hidden = true;
             setStep(3, "run"); setStep(4, "");
@@ -642,8 +656,9 @@
             var who = {}; Array.prototype.forEach.call(document.querySelectorAll("#sdb-ppl select"), function (s) { who[+s.getAttribute("data-p")] = +s.value; });
             for (var i = 0; i < S.script.ids.length; i++) {
                 var idn = S.script.ids[i];
+                if (!S.tpl || !S.tpl[idn]) continue;
                 st("جارٍ بناء سيكونس " + IDN[idn] + "…", "run");
-                var spec = D.plan(S.script, S.L, S.R, who, { tpl: TPL[idn], video: S.video, videos: S.videos, name: S.script.title + " - " + IDN[idn] });
+                var spec = D.plan(S.script, S.L, S.R, who, { tpl: S.tpl[idn], video: S.video, videos: S.videos, name: S.script.title + " - " + IDN[idn] });
                 var r = await jsx("sbd_build", JSON.stringify(spec), 600000);
                 if (!r.ok) throw new Error(r.error);
                 log("«" + r.name + "»: " + r.placed + " مقطعًا، و" + r.mg + " قالب نص", "ok");
