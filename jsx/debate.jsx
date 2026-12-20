@@ -422,7 +422,8 @@ function sbd_sceneStart(fp) {
     var r = sq.performSceneEditDetectionOnSelection('ApplyCuts', false, 'MediumSensitivity');
     // فريمات الفيديو حسب بريمير (OpenCV أحيانًا بيقول 24 لفيديو 23.976، فبتنزاح القطعات فريم بكل كم ثانية)
     var vfps = 0; try { vfps = Number(it.getFootageInterpretation().frameRate) || 0; } catch (efr) {}
-    return _sbJson({ ok: !!r, id: String(made.sequenceID), orig: orig, fps: vfps });
+    // r فاضي = انلغى (Cancel) أو فشل: منرجّع ok مع detected:false، والتاب بيكمل بكشف القطعات تبعه
+    return _sbJson({ ok: true, detected: !!r, id: String(made.sequenceID), orig: orig, fps: vfps });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 function sbd_sceneRead(id) {

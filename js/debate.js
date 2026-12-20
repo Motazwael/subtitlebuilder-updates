@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=30
+// SB_DEB_V=31
 (function (root) {
     "use strict";
 
@@ -783,12 +783,17 @@
                 Lv.ranges.forEach(function (r, j) { L.ranges[sub.ranges[j].n] = r; });
                 Lv.warn.forEach(function (w) { log(w, "e"); });
                 // قطعات بريمير
-                st("جارٍ كشف القطعات في بريمير" + S.vtag + "…", "run");
-                var sc = await jsx("sbd_sceneStart", vid, 120000); if (!sc.ok) throw new Error("كشف القطعات: " + sc.error);
-                var last = -1, same = 0, cuts = [];
-                for (var k = 0; k < 120 && same < 2; k++) { await new Promise(function (r) { setTimeout(r, 3000); }); var rr = await jsx("sbd_sceneRead", sc.id); if (!rr.ok) break; cuts = rr.cuts; same = cuts.length === last && cuts.length > 2 ? same + 1 : 0; last = cuts.length; }
-                await jsx("sbd_sceneEnd", sc.id + "|" + (sc.orig || ""), 20000);
-                log("وجد بريمير " + Math.max(0, cuts.length - 2) + " قطعًا" + S.vtag, "ok");
+                // كشف القطعات تبع بريمير (أدق). نافذته ممكن تطوّل بفيديو طويل أو تعلق: الموظف بيضغط Cancel،
+                // أو بعد ١٠ دقايق منكمّل لحالنا؛ وبالحالتين المحرك بيكشف القطعات بنفسه من الفيديو
+                st("جارٍ كشف القطعات في بريمير" + S.vtag + "… إذا علقت نافذة بريمير اضغط Cancel وأكمل بكشف الأداة", "run");
+                var sc = await jsx("sbd_sceneStart", vid, 600000), cuts = [];
+                if (sc.ok && sc.detected !== false) {
+                    var last = -1, same = 0;
+                    for (var k = 0; k < 120 && same < 2; k++) { await new Promise(function (r) { setTimeout(r, 3000); }); var rr = await jsx("sbd_sceneRead", sc.id); if (!rr.ok) break; cuts = rr.cuts; same = cuts.length === last && cuts.length > 2 ? same + 1 : 0; last = cuts.length; }
+                }
+                sc.id && jsx("sbd_sceneEnd", sc.id + "|" + (sc.orig || ""), 20000);
+                if (cuts.length > 2) log("وجد بريمير " + Math.max(0, cuts.length - 2) + " قطعًا" + S.vtag, "ok");
+                else { cuts = []; log("ما كمل كشف القطعات ببريمير" + S.vtag + "، فالأداة رح تكشفها بنفسها من الفيديو", "e"); }
                 // المحرك: مين بيحكي ووين وجهه
                 st("جارٍ تحديد المتحدّث في كل لقطة" + S.vtag + "…", "run");
                 var ranges = Lv.hooks.map(function (q) { return [q.a, q.b]; }).concat(Lv.ranges.map(function (r) { return [r.a, r.b]; }));
