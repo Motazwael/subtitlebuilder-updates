@@ -43,17 +43,13 @@
   }
   function px(v) { return Number(String(v).replace(/[^\d.\-]/g, '')); }
   function bnd(l) { var b = l.bounds; return { l: px(b[0]), t: px(b[1]), r: px(b[2]), b: px(b[3]) }; }
-  // حدود الطبقة من الفوتوشوب نفسه (ActionManager) — layer.bounds بالـ DOM أحياناً بترجع حدود قديمة بعد Place/تكبير/تحريك،
-  // فالسنتر كان ينحسب غلط وتطلع أول معاينة بطرف فاضي
-  function bndL(l) {
+  // تبديل لملف تاني وراجع: بيجبر الفوتوشوب يحدّث حدود الطبقات (layer.bounds بترجع قديمة أحياناً بعد Place/تكبير/نقل،
+  // فكانت الصورة تنزاح لطرف الثمبنيل وتضيع وضعية المستخدم لما يتغيّر العنوان أو اللون)
+  function refreshDoc(d) {
     try {
-      app.activeDocument.activeLayer = l;
-      var r = new ActionReference(); r.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
-      var d = executeActionGet(r).getObjectValue(sTID('bounds'));
-      var o = { l: d.getUnitDoubleValue(sTID('left')), t: d.getUnitDoubleValue(sTID('top')), r: d.getUnitDoubleValue(sTID('right')), b: d.getUnitDoubleValue(sTID('bottom')) };
-      if (o.r > o.l && o.b > o.t) return o;
+      for (var i = 0; i < app.documents.length; i++) if (app.documents[i] !== d) { app.activeDocument = app.documents[i]; break; }
     } catch (e) {}
-    return bnd(l);
+    try { app.activeDocument = d; } catch (e2) {}
   }
   function find(parent, name) {
     for (var i = 0; i < parent.layers.length; i++) if (parent.layers[i].name === name) return parent.layers[i];
@@ -185,7 +181,7 @@
   // subj: الشخص الأساسي محسوب برّا (Vision على الماك — بيختار المتحدث لو في كذا شخص باللقطة)
   function centerSubject(doc, ph, SL, frame, subj) {
     // ملاحظة: ExtendScript بيغلط بالـ ternary المتداخل — if عادي
-    var pb = bndL(ph), S = null, Hd = null, how = 'file', info = null;
+    var pb = bnd(ph), S = null, Hd = null, how = 'file', info = null;
     if (subj && subj.W > 0) { info = subj; how = 'vision'; }
     else if (frame) info = subjectInFile(frame);
     if (info && info.W > 0) {
@@ -208,7 +204,7 @@
     // تكبير: الأساس لو الشخص صغير، وبعدين زيادة لحد ما الراس يقدر يوصل للنص (أقصى ١.٤)
     // ممنوع تكبير أو تصغير: بس تحريك. والصورة ما بتطلع عن حدود الأرتبورد لو بتغطيه
     var z = 1, lo, hi;
-    var pb2 = bndL(ph), sT = S.t, sB = S.b;
+    var pb2 = bnd(ph), sT = S.t, sB = S.b;
     var clampMv = function (v, a0, a1, b0, b1) { return (b1 - b0) >= (a1 - a0) ? Math.max(a1 - b1, Math.min(a0 - b0, v)) : (a0 + a1) / 2 - (b0 + b1) / 2; };
     var dx = clampMv(cxA - cxT, SL.l, SL.r, pb2.l, pb2.r);
     // عمودي: لو الشخص أقصر من الكادر، راسه تحت الحافة بـ ٨٪
@@ -251,10 +247,12 @@
   }
   // الصورة بالمكان والحجم اللي حدّده المستخدم بالظبط (بكسل الأرتبورد)
   function fitRect(ph, SL, R) {
-    var rb = bndL(ph), rsc = R.w / Math.max(1, rb.r - rb.l) * 100;
+    refreshDoc(app.activeDocument);
+    var rb = bnd(ph), rsc = R.w / Math.max(1, rb.r - rb.l) * 100;
     if (Math.abs(rsc - 100) > 0.01) ph.resize(rsc, rsc, AnchorPosition.MIDDLECENTER);
     for (var ri = 0; ri < 4; ri++) {
-      rb = bndL(ph);
+      refreshDoc(app.activeDocument);
+      rb = bnd(ph);
       var rdx = Math.round(SL.l + R.l - rb.l), rdy = Math.round(SL.t + R.t - rb.t);
       if (!rdx && !rdy) break;
       ph.translate(rdx, rdy);
@@ -393,7 +391,7 @@
       if (!fab || !fph || !P.rect || !(P.rect.w > 0)) { doc = null; app.preferences.rulerUnits = prevUnits; done({ ok: false, stale: true, error: 'no photo' }); return; }
       var FAB = artboardRect(fw, fab);
       fitRect(fph, FAB, P.rect);
-      var ffb = bndL(fph);
+      var ffb = bnd(fph);
       if (P.outJpg) exportJpg(fw, FAB, P.outJpg);
       if (P.outPsd) savePsd(fw, FAB, P.outPsd);
       WORK = { id: P.fast.id, sig: histSig(fw) };
@@ -410,11 +408,11 @@
       xd.putPath(cTID('null'), new File(P.frame));
       xd.putEnumerated(cTID('FTcs'), cTID('QCSt'), cTID('Qcsa'));
       executeAction(cTID('Plc '), xd, DialogModes.NO);
-      var xl = doc.activeLayer, xb = bndL(xl);
+      var xl = doc.activeLayer, xb = bnd(xl);
       var xs = XR.w / Math.max(1, xb.r - xb.l) * 100;
       if (Math.abs(xs - 100) > 0.01) xl.resize(xs, xs, AnchorPosition.MIDDLECENTER);
       for (var xi = 0; xi < 4; xi++) {
-        xb = bndL(xl);
+        xb = bnd(xl);
         var xdx = Math.round(XR.l - xb.l), xdy = Math.round(XR.t - xb.t);
         if (!xdx && !xdy) break;
         xl.translate(xdx, xdy);
@@ -525,15 +523,18 @@
       executeAction(cTID('Plc '), pd, DialogModes.NO);
       var ph = doc.activeLayer; ph.name = 'photo';
 
-      var pb = bndL(ph), pw = pb.r - pb.l, phh = pb.b - pb.t;
+      var pb = bnd(ph), pw = pb.r - pb.l, phh = pb.b - pb.t;
       var aw = AB.r - AB.l, ah = AB.b - AB.t;
       // المساحة المخصصة للصورة = الأرتبورد كامل (حدود طبقة الصورة المخفية بالقالب مش موثوقة)
       var SL = AB;
       aw = SL.r - SL.l; ah = SL.b - SL.t;
       // ممنوع نغيّر حجم الصورة: بترجع لحجمها الأصلي بالبكسل (فوتوشوب ممكن يصغّرها لحاله وقت الـ Place)
       // إلا إذا أصغر من الأرتبورد (لقطة بريمير 720p مثلاً): منكبّرها لأقل حجم بيعبّي الأرتبورد بدون فراغ أبيض
-      // حجم الصورة الأصلي: اللوحة بتقراه من ملف الصورة (أسرع من فتحها بالفوتوشوب مرة تانية)
-      var nat = P.frameW > 0 && P.frameH > 0 ? { W: +P.frameW, H: +P.frameH } : imgSize(P.frame), sc = nat ? nat.W / pw * 100 : 100;
+      // حجم الصورة الأصلي: منفتحها بالفوتوشوب ومنسكّرها (متل قبل). فتح/تبديل الملف هون كمان بيخلّي الفوتوشوب يحدّث حدود
+      // الطبقات — بدونه حدود الصورة بعد التكبير والنقل كانت ترجع قديمة، فالتوسيط يزيح الصورة لطرف الثمبنيل
+      var nat = imgSize(P.frame);
+      if (!nat && P.frameW > 0 && P.frameH > 0) nat = { W: +P.frameW, H: +P.frameH };
+      var sc = nat ? nat.W / pw * 100 : 100;
       if (nat && (nat.W < aw || nat.H < ah)) sc = Math.max(aw / nat.W, ah / nat.H) * nat.W / pw * 100;
       if (Math.abs(sc - 100) > 0.01) ph.resize(sc, sc, AnchorPosition.MIDDLECENTER);
       // آخر شي: نضمن إنها بنفس مكان صورة القالب بالترتيب (مش فوق العناوين)
@@ -545,20 +546,24 @@
       // التوسيط بعد النقل لجوّا الأرتبورد (النقل ممكن يزيح الطبقة)
       // (حدود الطبقة بعد النقل أحياناً بتكون قديمة — منقيس ومنصحّح لحد ما تركب بالظبط)
       for (var ci = 0; ci < 4; ci++) {
-        pb = bndL(ph);
+        refreshDoc(doc);
+        pb = bnd(ph);
         var cdx = Math.round((SL.l + aw / 2) - (pb.l + pb.r) / 2), cdy = Math.round((SL.t + ah / 2) - (pb.t + pb.b) / 2);
         if (!cdx && !cdy) break;
         ph.translate(cdx, cdy);
       }
-      log.push('photo placed, scale ' + Math.round(sc) + '%');
+      refreshDoc(doc);
+      var pbX = bnd(ph);
+      log.push('photo placed, scale ' + Math.round(sc) + '% nat ' + (nat ? nat.W + 'x' + nat.H : '?') + ' AB ' + [AB.l, AB.t, AB.r, AB.b].join(',') + ' photo ' + [pbX.l, pbX.t, pbX.r, pbX.b].join(','));
       // شاشة المعاينة باللوحة: المستخدم حدّد مكان الصورة وحجمها بالظبط (بكسل الأرتبورد) — بدل السنتر التلقائي
       if (P.rect && P.rect.w > 0) fitRect(ph, SL, P.rect);
-      else if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
+      else if (P.center !== false) { try { refreshDoc(doc); log.push(centerSubject(doc, ph, SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
       // أول معاينة (بدون مكان من المستخدم): الصورة لازم تغطي الأرتبورد كامل — لو السنتر أو حدود قديمة تركوا طرف فاضي منرجّعها لجوّا
       if (!(P.rect && P.rect.w > 0)) {
         try {
           for (var cv = 0; cv < 3; cv++) {
-            var cb = bndL(ph), cdx2 = 0, cdy2 = 0;
+            refreshDoc(doc);
+            var cb = bnd(ph), cdx2 = 0, cdy2 = 0;
             if (cb.r - cb.l >= aw - 1) { if (cb.l > SL.l) cdx2 = SL.l - cb.l; else if (cb.r < SL.r) cdx2 = SL.r - cb.r; }
             else cdx2 = Math.round((SL.l + aw / 2) - (cb.l + cb.r) / 2);
             if (cb.b - cb.t >= ah - 1) { if (cb.t > SL.t) cdy2 = SL.t - cb.t; else if (cb.b < SL.b) cdy2 = SL.b - cb.b; }
@@ -569,7 +574,9 @@
           }
         } catch (eCv) { log.push('cover fix err ' + eCv); }
       }
-      var fb = bndL(ph);
+      refreshDoc(doc);
+      var fb = bnd(ph);
+      log.push('photo final ' + [fb.l, fb.t, fb.r, fb.b].join(','));
       place = { l: fb.l - SL.l, t: fb.t - SL.t, w: fb.r - fb.l, h: fb.b - fb.t, aw: aw, ah: ah };
     }
     // ===== المنصة: أزرق (الرئيسية) أو أحمر (الآن) =====

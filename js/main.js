@@ -3827,6 +3827,12 @@
         if (!res.ok) throw new Error(res.error || "فشل");
         res.work && (THUMB_WORK_OPEN = !0);
         (res.log || []).forEach(function(x) { console.log("[thumb]", x) });
+        // سجل آخر نداءات الفوتوشوب بملف (للتشخيص): ~/.subtitlebuilder/thumb/last-log.txt
+        try {
+            var lf = r.join(n.homedir(), ".subtitlebuilder", "thumb", "last-log.txt"), old0 = "";
+            try { old0 = e.readFileSync(lf, "utf8").slice(-2e4) } catch (x) {}
+            e.mkdirSync(r.dirname(lf), { recursive: !0 }), e.writeFileSync(lf, old0 + "\n== " + new Date().toISOString() + (params.fast ? " fast" : params.rect ? " rect" : " first") + (THUMB_HD ? " hd" : "") + "\n" + (res.log || []).join("\n") + "\nplace " + JSON.stringify(res.place || null) + "\n", "utf8")
+        } catch (x) {}
         // ألوان السترابات: إذا لون نص سطر ما زبط منقول للمستخدم بدل ما يمرق بصمت
         try { var cw = (res.log || []).filter(function(x) { return /^colors err|FAIL|no invert|invert has no mask|no [wc] source/.test(String(x)) }); cw.length && msg("⚠️ لم يُطبَّق لون النص أو الشريط كما يجب: " + cw.join(" · "), !0) } catch (t) {}
         // سجل ألوان السترابات بالسجل الرئيسي (رسالة النافذة بتنمسح بعدها)
