@@ -4432,6 +4432,8 @@
 
     // ===== 🔧 المحركات: فحص كل اللي بتحتاجه الإضافة على الجهاز + تنزيل الناقص =====
     var SB_WHISPER_DIR = r.join(n.homedir(), ".cache", "huggingface", "hub", "models--mlx-community--whisper-large-v3-mlx");
+    // المحرك منزّل مع تسريع MLX (ماك M1 وأحدث) — غير هيك بيشتغل Whisper العادي ونموذجه بمكان تاني
+    function sbEngMlx() { var k = "darwin" === process.platform && K(); return !!k && e.existsSync(r.join(r.dirname(k), "mlx_whisper")) }
     function sbExecOk(bin, args, ms) {
         return new Promise(function(res) {
             try {
@@ -4508,11 +4510,12 @@
             try { await ttCore(msg, force) } finally { c.busy = !1, ut() }
         }
     }, {
-        id: "whisper", kind: "ai", dep: ["engine", "ffmpeg"], name: "darwin" === process.platform ? "نموذج اللغة Whisper large-v3 (MLX)" : "نموذج اللغة Whisper large-v3", need: "أساسي للمطابقة والاقتباس", size: "~3 غيغا", use: "النموذج اللي بيفهم الكلام (مرة وحدة)",
+        id: "whisper", kind: "ai", dep: ["engine", "ffmpeg"], name: "نموذج اللغة Whisper large-v3", need: "أساسي للمطابقة والاقتباس", size: "~3 غيغا", use: "النموذج اللي بيفهم الكلام (مرة وحدة)",
         check: async function() {
             // ويندوز: Whisper العادي بيحفظ النموذج بـ ~/.cache/whisper
             // لازم الملف الكبير نفسه (~3 غيغا) يكون كامل، مش بس المجلد
-            if ("win32" === process.platform) { var wf = r.join(n.homedir(), ".cache", "whisper", "large-v3.pt"), ws = 0; try { ws = e.statSync(wf).size } catch (x) {} return { ok: ws > 2.8e9, note: ws && ws <= 2.8e9 ? "نزل جزء بس — كمّل التنزيل" : "" } }
+            // ماك Intel (أو لما MLX ما انركّب): Whisper العادي متل ويندوز — النموذج بـ ~/.cache/whisper
+            if (!sbEngMlx()) { var wf = r.join(n.homedir(), ".cache", "whisper", "large-v3.pt"), ws = 0; try { ws = e.statSync(wf).size } catch (x) {} return { ok: ws > 2.8e9, note: ws && ws <= 2.8e9 ? "نزل جزء بس — كمّل التنزيل" : "" } }
             var wb = sbWeightBytes(SB_WHISPER_DIR); return { ok: wb > 2e9, note: wb && wb <= 2e9 ? "نزل جزء بس — كمّل التنزيل" : "" }
         },
         install: async function(msg) {
@@ -4523,7 +4526,7 @@
             var tmp = r.join(n.tmpdir(), "sb_warm_" + Date.now()), wav = tmp + ".wav", js = tmp + ".json";
             await thumbExec(ff, ["-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "1", wav], 3e4);
             msg("بنزّل نموذج اللغة (~3 جيجا) — ممكن ياخد كم دقيقة…");
-            try { await nt(k, wav, null, js, "large-v3", function(pc) { msg("بنزّل نموذج اللغة… " + pc) }, "darwin" === process.platform, null, 36e5, "auto") } finally {
+            try { await nt(k, wav, null, js, "large-v3", function(pc) { msg("بنزّل نموذج اللغة… " + pc) }, sbEngMlx(), null, 36e5, "auto") } finally {
                 try { e.unlinkSync(wav), e.unlinkSync(js) } catch (x) {}
             }
         }
@@ -4563,7 +4566,7 @@
     var SB_ENG_SIZE = {
         ytdlp: function() { return [_t, "win32" === process.platform ? 18e6 : 36e6] },
         engine: function() { return [r.join(n.homedir(), "collectpro-env"), "win32" === process.platform ? 2.6e9 : 1.35e9] },
-        whisper: function() { return "win32" === process.platform ? [r.join(n.homedir(), ".cache", "whisper"), 3.09e9] : [SB_WHISPER_DIR, 3.08e9] },
+        whisper: function() { return sbEngMlx() ? [SB_WHISPER_DIR, 3.08e9] : [r.join(n.homedir(), ".cache", "whisper"), 3.09e9] },
         // المكتبات (~1.6 غيغا) + نموذج السمع والتوقيت (ماك ~6.3 غيغا، ويندوز ~3.6)
         qwear: function() { var P = qwPaths(); return [[P.venv, r.dirname(P.asr)], "win32" === process.platform ? 5.2e9 : 7.9e9] }
     };
