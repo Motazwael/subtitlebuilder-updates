@@ -1983,6 +1983,223 @@ def smooth_x(keys, view):
     static = float(out.max() - out.min()) < .12 * view
     return [[keys[j][0], float(out[j])] for j in range(len(keys))], static
 
+# ---------- «نقاش الساعة» بمحرك الوجه (نفس محرك «شبكات»: YuNet + SFace) ----------
+FACE_MODELS = (("det", "face_detection_yunet_2023mar.onnx", "face_detection_yunet", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
+               ("rec", "face_recognition_sface_2021dec_int8.onnx", "face_recognition_sface", "2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc14048d78a"))
+
+def _sha256(p):
+    import hashlib
+    h = hashlib.sha256()
+    try:
+        with open(p, "rb") as f:
+            for c in iter(lambda: f.read(1 << 20), b""): h.update(c)
+    except Exception: return ""
+    return h.hexdigest()
+
+def _fetch(url, dst):
+    """تنزيل ملف: urllib أول، وإذا فشل (شهادات بايثون على الماك) curl."""
+    try:
+        import urllib.request
+        rq = urllib.request.Request(url, headers={"User-Agent": "SubtitleBuilder"})
+        with urllib.request.urlopen(rq, timeout=60) as r, open(dst, "wb") as f:
+            while True:
+                c = r.read(1 << 16)
+                if not c: break
+                f.write(c)
+        return True
+    except Exception: pass
+    try:
+        import subprocess
+        return subprocess.call(["curl", "-fsSL", "--max-time", "120", "-o", dst, url]) == 0
+    except Exception: return False
+
+def face_models(cfg):
+    """مسارات نماذج الوجه: من الإعدادات، وإلا من نفس مجلد «شبكات» (~/.subtitlebuilder/models/face)، وإذا ناقصة منزّلها مرة وحدة (مع فحص البصمة)."""
+    fm = dict(cfg.get("faceModels") or {})
+    if fm.get("det") and os.path.isfile(fm["det"]): return fm
+    d = os.path.join(os.path.expanduser("~"), ".subtitlebuilder", "models", "face")
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
+    fm = {}
+    for key, name, zoo, sha in FACE_MODELS:
+        dst = os.path.join(d, name)
+        if os.path.isfile(dst) and _sha256(dst) == sha: fm[key] = dst; continue
+        loc = os.path.join(here, name)   # لو النموذج جاي مع الأداة نفسها
+        if os.path.isfile(loc) and _sha256(loc) == sha: fm[key] = loc; continue
+        try: os.makedirs(d, exist_ok=True)
+        except Exception: pass
+        progress(0.0, "بنزّل نموذج الوجه (مرة وحدة)")
+        tmp = dst + ".part"
+        for u in ("https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/" + name,
+                  "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/%s/%s" % (zoo, name)):
+            if _fetch(u, tmp) and _sha256(tmp) == sha:
+                try: os.replace(tmp, dst); fm[key] = dst
+                except Exception: pass
+                break
+        try: os.path.exists(tmp) and os.remove(tmp)
+        except Exception: pass
+        if key == "det" and key not in fm: return {}
+    return fm
+
+def _talk(gp, g, b):
+    """قدّيش التم اتحرّك بين فريمين، بعد ما نلغي حركة الراس كلها: منلاقي إزاحة الوجه (العيون والأنف) بدقة
+    أقل من بكسل (phaseCorrelate)، منزيح الفريم القديم، ومنقيس الفرق بمنطقة التم ناقص الفرق بمنطقة العيون."""
+    x, y, w, h = b
+    if w < 8: return None
+    k = 64.0 / w
+    H, W = g.shape[:2]
+    a0, c0 = int(max(0, x - .25 * w)), int(max(0, y - .15 * h)); a1, c1 = int(min(W, x + 1.25 * w)), int(min(H, y + 1.25 * h))
+    if a1 - a0 < 8 or c1 - c0 < 8: return None
+    sz = (max(8, int((a1 - a0) * k)), max(8, int((c1 - c0) * k)))
+    A = cv2.resize(gp[c0:c1, a0:a1], sz, interpolation=cv2.INTER_AREA).astype(np.float32)
+    B = cv2.resize(g[c0:c1, a0:a1], sz, interpolation=cv2.INTER_AREA).astype(np.float32)
+    def zone(fx0, fy0, fx1, fy1):
+        return (max(0, int((x + fx0 * w - a0) * k)), max(0, int((y + fy0 * h - c0) * k)),
+                min(sz[0], int((x + fx1 * w - a0) * k)), min(sz[1], int((y + fy1 * h - c0) * k)))
+    u0, v0, u1, v1 = zone(.08, .12, .92, .6)   # جوّا الوجه بس (الخلفية الثابتة بتلخبط الإزاحة)
+    if u1 - u0 < 8 or v1 - v0 < 6: return None
+    try:
+        (dx, dy), _ = cv2.phaseCorrelate(A[v0:v1, u0:u1], B[v0:v1, u0:u1], cv2.createHanningWindow((u1 - u0, v1 - v0), cv2.CV_32F))
+    except Exception: dx = dy = 0.0
+    if abs(dx) > 12 or abs(dy) > 12: return None   # الراس قفز كتير (مش حكي)
+    As = cv2.warpAffine(A, np.float32([[1, 0, dx], [0, 1, dy]]), sz, borderMode=cv2.BORDER_REPLICATE)
+    D = np.abs(B - As)
+    m0, n0, m1, n1 = zone(.18, .64, .82, 1.02); e0, f0, e1, f1 = zone(.05, .2, .95, .5)
+    if m1 - m0 < 4 or n1 - n0 < 4 or e1 - e0 < 4 or f1 - f0 < 4: return None
+    # أعلى ١٥٪ من الفرق بكل منطقة: فتح التم بيعطي فرق كبير مركّز، ورجفة الصورة/الضغط بتعطي فرق خفيف منتشر
+    def top(z):
+        z = np.sort(z.ravel()); return float(z[int(len(z) * .85):].mean()) / 16.0
+    dm, de = top(D[n0:n1, m0:m1]), top(D[f0:f1, e0:e1])
+    return max(0.0, dm - de)
+
+def _haar_near(frame, px, py, fw):
+    """وجه جانبي/لافف (Haar من الأمام والجنب) قريب من آخر مكان — متل «شبكات»."""
+    try:
+        H, W = frame.shape[:2]; R = 1.6 * fw
+        x0, y0 = int(max(0, px - R)), int(max(0, py - R)); x1, y1 = int(min(W, px + R)), int(min(H, py + R))
+        if x1 - x0 < 16 or y1 - y0 < 16: return None
+        g = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY); k = 1.0
+        if fw < 40: k = 40.0 / max(8.0, fw); g = cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_LINEAR)
+        g = cv2.equalizeHist(g); fr, pr = _face_dets(); mn = int(.6 * fw * k); mx = int(1.6 * fw * k) + 2; bx = []
+        for b in fr.detectMultiScale(g, 1.1, 4, minSize=(mn, mn), maxSize=(mx, mx)): bx.append(list(b))
+        for b in pr.detectMultiScale(g, 1.1, 4, minSize=(mn, mn), maxSize=(mx, mx)): bx.append(list(b))
+        gw = g.shape[1]
+        for b in pr.detectMultiScale(cv2.flip(g, 1), 1.1, 4, minSize=(mn, mn), maxSize=(mx, mx)): bx.append([gw - b[0] - b[2], b[1], b[2], b[3]])
+        best = None
+        for (a, b, w, h) in bx:
+            cx, cy = x0 + (a + w / 2.0) / k, y0 + (b + h / 2.0) / k; d = math.hypot(cx - px, cy - py) / fw
+            if d < .9 and (best is None or d < best[0]): best = (d, cx, cy, w / k, h / k)
+        if best is None: return None
+        return [best[1] - best[3] / 2.0, best[2] - best[4] / 2.0, best[3], best[4]]
+    except Exception: return None
+
+def shot_speaker_face(cap, f0, f1, fps, fid, AW=640):
+    """متل shot_speaker بس بمحرك الوجه: YuNet بيلاقي الوجوه (حتى الصغيرة والمايلة)، بصمة SFace بتربط نفس الشخص
+    لو غاب ورجع، والتم بينقاس بنقاط الوجه نفسها. لما حدا يلف وجهه منضل ماسكينه مكانه (Haar جانبي، وإلا آخر مكان).
+    بيرجع نفس الشكل: keys [(t, x, y, w, track)] نسبية + tracks (size بمقياس 640)."""
+    step = max(1, int(round(fps / 5.0)))
+    tracks = []; samples = []; i = 0; prev_g = None
+    fid.up = 1.0
+    for f in range(f0, f1 + 1, step):
+        seek(cap, f); ok, fr = cap.read()
+        if not ok: break
+        Hf, Wf = fr.shape[:2]; sc = float(AW) / max(Hf, Wf); samples.append((f, Wf, Hf))
+        dets = [r for r in fid.detect(fr) if r[14] >= .45]
+        if not dets and fid.up < 2.0:   # ولا وجه: يمكن الوجوه صغيرة (لقطة واسعة) — منكبّر ومنعيد
+            fid.up = 2.0; dets = [r for r in fid.detect(fr) if r[14] >= .45]
+        if dets:
+            mw = min(float(r[2]) for r in dets) * sc
+            fid.up = 2.0 if mw < 28 else (1.0 if mw > 60 else fid.up)
+        g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
+        used = set(); embs = {}
+        def emb(j):
+            if j not in embs: embs[j] = fid.embed(fr, dets[j])
+            return embs[j]
+        # ربط الوجوه بالأشخاص: أول بالمكان والحجم، وبعدين بالبصمة (لو حدا غاب ورجع بمكان تاني)
+        order = sorted(tracks, key=lambda t: i - t["li"])
+        for tr in order:
+            if i - tr["li"] > 15: continue
+            lb = tr["last"]; best = None
+            for j, r in enumerate(dets):
+                if j in used: continue
+                d = math.hypot(_fc(r)[0] - (lb[0] + lb[2] / 2.0), _fc(r)[1] - (lb[1] + lb[3] / 2.0)) / max(lb[2], 1.0)
+                q = float(r[2]) / max(lb[2], 1.0)
+                if d < .9 + .1 * (i - tr["li"] - 1) and .6 < q < 1.6 and (best is None or d < best[0]): best = (d, j)
+            if best is not None: tr["hit"] = best[1]; used.add(best[1])
+        for j, r in enumerate(dets):
+            if j in used or r[14] < .6: continue
+            e = emb(j); tb = None
+            if e is not None:
+                for tr in tracks:
+                    if tr.get("hit") is not None or tr["li"] == i: continue
+                    s = max([float(np.dot(e, x)) for x in tr["emb"]] or [-1.0])
+                    if s >= FACE_SIM_FAR and (tb is None or s > tb[0]): tb = (s, tr)
+            if tb is not None: tb[1]["hit"] = j; used.add(j); continue
+            tr = {"pts": {}, "act": {}, "last": None, "li": -1, "hist": None, "emb": [], "hit": j, "land": {}}
+            tracks.append(tr); used.add(j)
+        for tr in tracks:
+            j = tr.pop("hit", None)
+            if j is not None:
+                r = dets[j]; b = [float(r[0]), float(r[1]), float(r[2]), float(r[3])]
+                if prev_g is not None and tr["li"] == i - 1:
+                    ta = _talk(prev_g, g, b)
+                    if ta is not None: tr["act"][i] = ta
+                tr["land"][i] = True
+                if len(tr["emb"]) < 10 and (i % 3 == 0 or not tr["emb"]):
+                    e = emb(j)
+                    if e is not None: tr["emb"].append(e)
+                if tr["hist"] is None:
+                    x, y, w, h = [int(v) for v in b]
+                    roi = fr[max(0, y):min(Hf, y + int(h * 2.2)), max(0, x - w // 3):min(Wf, x + w + w // 3)]
+                    if roi.size:
+                        hh = cv2.calcHist([cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)], [0, 1], None, [16, 16], [0, 180, 0, 256]); cv2.normalize(hh, hh); tr["hist"] = hh
+            elif tr["li"] >= 0 and i - tr["li"] <= 15:
+                # ما بيّن وجهه (لفّ راسه/إيده قدّامه): وجه جانبي قريب، وإلا منضل على آخر مكان
+                lb = tr["last"]; hb = _haar_near(fr, lb[0] + lb[2] / 2.0, lb[1] + lb[3] / 2.0, lb[2])
+                if hb is None: continue
+                b = [float(hb[0]), float(hb[1]), float(lb[2]), float(lb[3])]
+            else: continue
+            tr["pts"][i] = b; tr["last"] = b; tr["li"] = i
+        prev_g = g; i += 1
+    n = len(samples)
+    if not n: return [], []
+    W0 = samples[0][1]; k640 = float(AW) / max(W0, samples[0][2])
+    tracks = [t for t in tracks if len(t["land"]) >= max(2, .25 * n)]
+    if not tracks: return [], []
+    for t in tracks:
+        t["size"] = float(np.median([b[2] for b in t["pts"].values()])) * k640
+        # صورة/فيديو على شاشة الاستوديو: وجه ما بيتحرك أبداً، تمه ما بيتحرك
+        t["still"] = float(np.std([b[0] for b in t["pts"].values()])) < .01 * W0 and float(np.mean(list(t["act"].values()) or [0])) < .05
+    big = max(t["size"] for t in tracks)
+    tracks = [t for t in tracks if t["size"] >= .6 * big]
+    for t in tracks:
+        ks = sorted(t["pts"]); full = {}
+        for j in range(n):
+            prv = [q for q in ks if q <= j]; nb = prv[-1] if prv else ks[0]   # منضل على آخر مكان معروف
+            full[j] = t["pts"][nb]
+        t["full"] = full
+        a = [t["act"].get(j, 0.0) for j in range(n)]
+        t["sm"] = [float(np.mean(a[max(0, j - 3):j + 4])) for j in range(n)]
+        t["crops"] = t["emb"]
+    live = [t for t in tracks if not t["still"]] or tracks
+    head = min(n, 10)
+    cur = max(live, key=lambda t: (sum(t["sm"][:head]), t["size"]))
+    pick = []; hold = 0
+    for j in range(n):
+        cand = max(live, key=lambda t: t["sm"][j] if (j in t["pts"] or len(live) == 1) else -1)
+        if cand is not cur and cand["sm"][j] > 1.5 * cur["sm"][j] + .02:
+            hold += 1
+            if hold >= 4: cur = cand; hold = 0
+        else: hold = 0
+        pick.append(cur)
+    keys = []
+    for j, (f, Ws, Hs) in enumerate(samples):
+        b = pick[j]["full"][j]
+        keys.append([(f - f0) / fps, (b[0] + b[2] / 2.0) / Ws, (b[1] + b[3] * .42) / Hs, b[2] / float(Ws), tracks.index(pick[j])])
+    for t in tracks:
+        ks = sorted(t["pts"])
+        t["pts"] = {q: [int(round(v * k640)) for v in t["pts"][q]] for q in ks}   # بمقياس 640 متل المحرك القديم
+    return keys, tracks
+
 def cmd_debate(cfg_path):
     cfg = json.load(open(cfg_path, encoding="utf-8"))
     cap = open_video(cfg["video"]); info = video_info(cap); fps = info["fps"]
@@ -1991,6 +2208,14 @@ def cmd_debate(cfg_path):
     sigs = []  # بصمات الناس (لون الوجه واللبس) عشان نعرف مين مين بين اللقطات
     thumbs = cfg.get("thumbs")
     if thumbs: os.makedirs(thumbs, exist_ok=True)
+    # محرك الوجه (متل «شبكات») إذا النماذج موجودة/نزلت، وإلا المحرك القديم
+    fid = None
+    if cfg.get("engine") != "classic":
+        try:
+            fm = face_models(cfg)
+            if fm.get("det") and hasattr(cv2, "FaceDetectorYN"): fid = FaceID(fm["det"], fm.get("rec"))
+            if fid is not None and fid.rec is None: fid = None   # بدون البصمة ما منقدر نعرف مين مين
+        except Exception: fid = None
     for ri, (t0, t1) in enumerate(R):
         f0, f1 = int(round(t0 * fps)), max(int(round(t0 * fps)), int(round(t1 * fps)) - 1)
         base = done
@@ -2001,7 +2226,7 @@ def cmd_debate(cfg_path):
             shots = scan_shots(cap, f0, f1, fps, lambda i, fr: None, lambda p: progress(.95 * (base + .4 * p * (t1 - t0)) / tot, "بقرأ اللقطات"))
         out_sh = []
         for si, (a, b) in enumerate(shots):
-            keys, tracks = shot_speaker(cap, a, b, fps)
+            keys, tracks = shot_speaker_face(cap, a, b, fps, fid) if fid is not None else shot_speaker(cap, a, b, fps)
             sk, static = smooth_x(keys, view)
             spk = None
             if keys:
@@ -2027,15 +2252,24 @@ def cmd_debate(cfg_path):
     # تجميع اللقطات لأشخاص: العدد معروف من السكربت (الضيوف + المذيع)، فمنجمّع لحد ما يوصل له
     N = len(sigs); want = max(1, int(cfg.get("people", 3)))
     if N:
-        recs = []
-        for sg in sigs:
-            rc = cv2.face.LBPHFaceRecognizer_create(1, 8, 8, 8); rc.train(sg["crops"], np.zeros(len(sg["crops"]), dtype=np.int32)); recs.append(rc)
         D = np.zeros((N, N))
-        for i in range(N):
-            for j in range(i + 1, N):
-                d1 = float(np.median([recs[j].predict(c)[1] for c in sigs[i]["crops"]])); d2 = float(np.median([recs[i].predict(c)[1] for c in sigs[j]["crops"]]))
-                dh = cv2.compareHist(sigs[i]["hist"], sigs[j]["hist"], cv2.HISTCMP_BHATTACHARYYA) if sigs[i]["hist"] is not None and sigs[j]["hist"] is not None else .5
-                D[i, j] = D[j, i] = (d1 + d2) / 2.0 + 60 * dh
+        if fid is not None:
+            # بصمات SFace: نفس الشخص ≥ ٠.٣٦ تقريباً — المسافة = ١ − متوسط أحسن تطابق، واللبس بيساعد شوي
+            for i in range(N):
+                for j in range(i + 1, N):
+                    A, B = np.array(sigs[i]["crops"]), np.array(sigs[j]["crops"]); S = A.dot(B.T)
+                    sm = (float(np.median(S.max(1))) + float(np.median(S.max(0)))) / 2.0
+                    dh = cv2.compareHist(sigs[i]["hist"], sigs[j]["hist"], cv2.HISTCMP_BHATTACHARYYA) if sigs[i]["hist"] is not None and sigs[j]["hist"] is not None else .5
+                    D[i, j] = D[j, i] = (1.0 - sm) + .25 * dh
+        else:
+            recs = []
+            for sg in sigs:
+                rc = cv2.face.LBPHFaceRecognizer_create(1, 8, 8, 8); rc.train(sg["crops"], np.zeros(len(sg["crops"]), dtype=np.int32)); recs.append(rc)
+            for i in range(N):
+                for j in range(i + 1, N):
+                    d1 = float(np.median([recs[j].predict(c)[1] for c in sigs[i]["crops"]])); d2 = float(np.median([recs[i].predict(c)[1] for c in sigs[j]["crops"]]))
+                    dh = cv2.compareHist(sigs[i]["hist"], sigs[j]["hist"], cv2.HISTCMP_BHATTACHARYYA) if sigs[i]["hist"] is not None and sigs[j]["hist"] is not None else .5
+                    D[i, j] = D[j, i] = (d1 + d2) / 2.0 + 60 * dh
         G = [[i] for i in range(N)]
         while len(G) > want:
             best = None
@@ -2056,8 +2290,8 @@ def cmd_debate(cfg_path):
         for r in res:
             for sh in r["shots"]:
                 if sh["spk"] is not None: sh["spk"] = lab[sh["spk"]]
-    json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "view": view, "ranges": res, "people": min(N, want)}, open(cfg["out"], "w", encoding="utf-8"), ensure_ascii=False)
-    out({"ok": True, "out": cfg["out"], "people": min(len(sigs), want)})
+    json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "view": view, "ranges": res, "people": min(N, want), "engine": "face" if fid is not None else "classic"}, open(cfg["out"], "w", encoding="utf-8"), ensure_ascii=False)
+    out({"ok": True, "out": cfg["out"], "people": min(len(sigs), want), "engine": "face" if fid is not None else "classic"})
 
 if __name__ == "__main__":
     # «إلغاء» بيبعت SIGTERM (ماك): منحوّله لخروج عادي حتى تشتغل finally وتنمسح الملفات المؤقتة
