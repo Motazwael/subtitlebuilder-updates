@@ -4293,7 +4293,7 @@
         var box = document.createElement("div");
         box.id = "day-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
         var esc = function(s) { return "\u2068" + String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "\u2069" };
-        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:var(--accent-t)">📁 مجلد شغل اليوم</h2><div style="font-size:12px;opacity:.85;margin-bottom:10px;line-height:1.6">كل مادة بتنحفظ بمجلد جوّاه: «خام 1 - العنوان»، «اقتباس 1 - …»، «فيديوغراف 1 - …»، «قصة قصيرة 1 - …».<br>الفيديوهات بتنزل بـ «' + MAT_VIDEO + '» والثمبنيل بـ «' + MAT_EXPORT + '».</div>' + (dayDir() ? '<div style="font-size:12px;margin-bottom:8px">الحالي: <b>' + esc(dayDir()) + "</b></div>" : "") + '<div style="display:flex;flex-direction:column;gap:6px">' + (cand ? '<button id="day-cand" class="pill primary" style="text-align:right">' + (has ? "✔ استخدم «" + esc(nm) + "»" : "➕ اعمل مجلد «" + esc(nm) + "»") + ' <span style="opacity:.75;font-size:11px">جوّا ' + esc(r.basename(parent)) + "</span></button>" : "") + '<button id="day-pick" class="pill' + (cand ? "" : " primary") + '">📂 اختار مجلد اليوم</button><div id="day-msg" style="font-size:12px;min-height:14px;color:#ff6b6b"></div><button id="day-skip" class="link">' + (manual ? "إغلاق" : "مش هلقيت") + "</button></div></div>", document.body.appendChild(box);
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:var(--accent-t)">📁 مجلد شغل اليوم</h2><div style="font-size:12px;opacity:.85;margin-bottom:10px;line-height:1.6">كل مادة بتنحفظ بمجلد جوّاه: «خام 1 - العنوان»، «اقتباس 1 - …»، «فيديوغراف 1 - …»، «قصة قصيرة 1 - …».<br>الفيديوهات بتنزل بـ «' + MAT_VIDEO + '» والثمبنيل بـ «' + MAT_EXPORT + '».</div>' + (dayDir() ? '<div style="font-size:12px;margin-bottom:8px">الحالي: <b>' + esc(dayDir()) + "</b></div>" : "") + '<div style="display:flex;flex-direction:column;gap:6px">' + (cand ? '<button id="day-cand" class="pill primary" style="text-align:right">' + (has ? "✔ استخدم «" + esc(nm) + "»" : "➕ اعمل مجلد «" + esc(nm) + "»") + ' <span style="opacity:.75;font-size:11px">جوّا ' + esc(r.basename(parent)) + "</span></button>" : "") + '<button id="day-pick" class="pill' + (cand ? "" : " primary") + '">📂 اختار مجلد اليوم</button><div id="day-msg" style="font-size:12px;min-height:14px;color:#ff6b6b"></div><button id="day-skip" class="link">' + (manual ? "إغلاق" : "ليس الآن") + "</button></div></div>", document.body.appendChild(box);
         var close = function() { box.remove() };
         i("day-skip").onclick = close;
         i("day-cand") && (i("day-cand").onclick = function() {
@@ -4816,13 +4816,40 @@
         $("eng-re").onclick = function() { busy || (msg(""), render()) };
         render()
     }
+    // نافذة «أدوات ناقصة»: نفس شكل نافذة التحديث (window.__sbNotice من updater.js). «تنزيل الناقص» بيفتح
+    // قائمة «الأدوات والنماذج» وبيبدأ «تنزيل كل الناقص» بنفسه. «لاحقاً» بيخبيها لنفس القائمة لحد ما يتسكّر بريمير.
+    function sbMissNotice(missRows, preview, key) {
+        var names = missRows.map(function(rw) { return rw.eng.name }), shown = names.slice(0, 6);
+        names.length > 6 && shown.push("و" + (names.length - 6) + " عناصر أخرى");
+        window.__sbNotice({
+            icon: "🧰", title: preview ? "معاينة نافذة الأدوات الناقصة" : "بعض الأدوات غير مثبّتة",
+            badge: names.length + (names.length === 1 ? " عنصر" : names.length === 2 ? " عنصران" : names.length <= 10 ? " عناصر" : " عنصراً"),
+            text: "تحتاج الإضافة إلى ما يلي على هذا الجهاز لتعمل كل ميزاتها:", items: shown,
+            meta: "يجري التنزيل والتثبيت تلقائياً، ولا يتطلب كلمة سر.",
+            goLabel: preview ? "حسناً" : "تنزيل الناقص", laterLabel: "لاحقاً",
+            laterKey: preview ? null : "__sbMissLater", laterVal: key,
+            onGo: preview ? null : function(ctx) {
+                ctx.close(), sbEnginesPopup();
+                var n0 = 0, iv = setInterval(function() {
+                    var b0 = document.getElementById("eng-all");
+                    if (b0 && !b0.disabled) return clearInterval(iv), b0.click();
+                    ++n0 > 40 && clearInterval(iv)
+                }, 250)
+            }
+        })
+    }
     function sbEnginesButton() {
         if (document.getElementById("eng-open")) return;
         // جنب زر ⚙️ بالهيدر (صف التحديث بيندمج وبيتنقل وقت التحميل)
         var gear = i("sb-gear"), upd = i("upd-check"), host = gear ? gear.parentNode : upd ? upd.parentNode : null;
         if (!host) return;
         var bt = document.createElement("button");
-        bt.id = "eng-open", bt.type = "button", bt.className = "link", bt.textContent = "🧰 الأدوات والنماذج", bt.style.cssText = "white-space:nowrap", bt.onclick = sbEnginesPopup, host.insertBefore(bt, gear || upd);
+        bt.id = "eng-open", bt.type = "button", bt.className = "link", bt.textContent = "🧰 الأدوات والنماذج", bt.style.cssText = "white-space:nowrap", host.insertBefore(bt, gear || upd);
+        // Shift + نقرة = معاينة نافذة «أدوات ناقصة»
+        bt.onclick = function(ev) {
+            if (ev && ev.shiftKey && window.__sbNotice) return void sbEnginesStatus().then(function(rows) { var m = rows.filter(sbEngNeeded); sbMissNotice(m.length ? m : rows.slice(0, 3), !0) });
+            sbEnginesPopup()
+        };
         // فحص صامت عند الفتح: إذا في شي أساسي ناقص منكتب بالسجل
         setTimeout(async function() {
             try {
@@ -4830,7 +4857,13 @@
                 miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ينقص " + miss.length + ")", bt.classList.add("sbe-missing"), f("🧰 ناقص على هالجهاز: " + miss.join("، ") + " — افتح الإعدادات ⚙️ واضغط «🧰 الأدوات والنماذج» لتنزيلهم.", "w"));
                 // ناقص شي أساسي ← منفتحله نافذة المحركات لحالها (مرة باليوم) فيها زر تنزيل لكل ناقص
                 var today = (new Date).toISOString().slice(0, 10);
-                miss.length && p("sb.eng.nag", "") !== today && !c.busy && !document.getElementById("eng-modal") && !document.getElementById("day-modal") && (h("sb.eng.nag", today), sbEnginesPopup())
+                if (miss.length && window.__sbNotice) {
+                    // نافذة صغيرة بهوية الإضافة (بعد نافذة التحديث إن وُجدت — ما بيتكدّسوا)
+                    for (var w0 = 0; w0 < 20 && !window.__sbUpdDone; w0++) await new Promise(function(rs) { setTimeout(rs, 500) });
+                    var missRows = rows.filter(sbEngNeeded), key = missRows.map(function(rw) { return rw.eng.id }).sort().join(",");
+                    var later0 = null; try { later0 = global.__sbMissLater } catch (x0) {}
+                    later0 !== key && !document.getElementById("eng-modal") && sbMissNotice(missRows, !1, key)
+                } else miss.length && p("sb.eng.nag", "") !== today && !c.busy && !document.getElementById("eng-modal") && !document.getElementById("day-modal") && (h("sb.eng.nag", today), sbEnginesPopup())
             } catch (x) {}
         }, 2500)
     }
@@ -7722,7 +7755,7 @@
     }
     function sbStoryDlPick() {
         var it = STD.cur;
-        if (!it) return void f("ما في رابط شغّال هلقيت — دوس «الناقص من الوكالات» أول.", "w");
+        if (!it) return void f("ما في رابط شغّال الآن — دوس «الناقص من الوكالات» أول.", "w");
         var rr = window.cep.fs.showOpenDialog(!1, !1, "اختار ملف البلوك " + it.label, STD.proj || "", ["mp4", "mov", "mxf", "m4v", "avi", "mkv", "jpg", "jpeg", "png", "webp"]);
         // الماك بيرجّع file:///… مرمّز — منحوّله لمسار عادي
         rr && rr.data && rr.data.length && (sbStoryTake(it, sbStoryDir(rr.data[0]), "اخترته بإيدك"), sbStoryDlNext())
@@ -9042,7 +9075,7 @@
                     try { await Ne() } catch (t) {}
                     var rt2 = i("raw-tpl").options[i("raw-tpl").selectedIndex];
                     if (i("raw-tpl").value) s = await m("sb_cloneSequence", i("raw-tpl").value, o, r, rt2 ? String(rt2.text || "") : "");
-                    if (!s || !s.ok) return void f("ما لقيت سيكونس القالب" + (tplWas ? " «" + tplWas + "»" : "") + " بالمشروع المفتوح هلقيت. افتح المشروع اللي فيه القالب، أو اختار قالب تاني من قائمة «سيكونس القالب» بتبويب الخام، وجرّب كمان مرة.", "e")
+                    if (!s || !s.ok) return void f("ما لقيت سيكونس القالب" + (tplWas ? " «" + tplWas + "»" : "") + " بالمشروع المفتوح الآن. افتح المشروع اللي فيه القالب، أو اختار قالب تاني من قائمة «سيكونس القالب» بتبويب الخام، وجرّب كمان مرة.", "e")
                 }
                 if (!s || !s.ok) return void f("تعذّر نسخ سيكونس القالب، لم أغيّر شيئاً: " + (s && s.error || ""), "e");
                 r && f(s.bin ? "المجلد في المشروع: " + s.bin : "تعذّر إنشاء/نقل المجلد (" + (s.binErr || "") + "). السيكونس موجود في جذر المشروع.", s.bin ? "ok" : "w"), f("أنشأت سيكونساً جديداً باسم: " + s.name + (s.active ? "" : " (افتحه من لوحة المشروع إن لم يفتح تلقائياً)"), "ok");
@@ -11346,7 +11379,7 @@
                                     var pk = await Promise.race([sbGeminiPick(gKey), gSkipP]);
                                     f("Gemini: " + pk.notes.join(" · "), pk.model ? "ok" : "w");
                                     if (gSkip) throw new Error("تخطّيته إنت");
-                                    if (!pk.model) throw new Error("ولا موديل Gemini رد على حسابك هلقيت");
+                                    if (!pk.model) throw new Error("ولا موديل Gemini رد على حسابك الآن");
                                     gModel = pk.model, f("اخترت «" + gModel + "» (أحسن موديل ردّ).", "ok")
                                 }
                                 gT0 = Date.now(), gNc = 0, gSay(gLbl(gModel)), gTick();
@@ -12023,7 +12056,7 @@
             function finish(fn, arg) { done || (done = !0, clearTimeout(it), clearTimeout(mt), fn(arg)) }
             function fail(msg) { try { req.destroy() } catch (x) {} finish(reject, new Error(msg)) }
             window.__sbGemAbort = fail;
-            function idle() { var ms = raw ? idleMs : Math.max(idleMs, 45e3); clearTimeout(it), it = setTimeout(function() { fail(text ? "Gemini (" + model + ") وقف بالنص (" + Math.round(idleMs / 1e3) + " ث بلا رد) بعد " + text.length + " حرف." : "Gemini (" + model + ") ما بلّش يرد خلال " + Math.round(Math.max(idleMs, 45e3) / 1e3) + " ث — الموديل مشغول أو بطيء هلقيت، جرّب موديل تاني (Flash أسرع).") }, ms) }
+            function idle() { var ms = raw ? idleMs : Math.max(idleMs, 45e3); clearTimeout(it), it = setTimeout(function() { fail(text ? "Gemini (" + model + ") وقف بالنص (" + Math.round(idleMs / 1e3) + " ث بلا رد) بعد " + text.length + " حرف." : "Gemini (" + model + ") ما بلّش يرد خلال " + Math.round(Math.max(idleMs, 45e3) / 1e3) + " ث — الموديل مشغول أو بطيء الآن، جرّب موديل تاني (Flash أسرع).") }, ms) }
             var body = JSON.stringify(bodyObj), u = new URL(url),
                 req = require("https").request({ hostname: u.hostname, path: u.pathname + u.search, method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } }, function(res) {
                     res.setEncoding("utf8");

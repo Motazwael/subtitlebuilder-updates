@@ -75,7 +75,7 @@
             "#upd-pop .ux{position:absolute;top:12px;left:12px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:13px;cursor:pointer;line-height:1}" +
             "#upd-pop .ux:hover{background:rgba(255,255,255,.3)}" +
             "#upd-pop .ub{padding:14px 18px 6px;font-size:13px;line-height:1.7}" +
-            "#upd-pop .un{white-space:pre-line;color:var(--text,#f4f5f7)}" +
+            "#upd-pop .un{white-space:pre-line;color:var(--text,#f4f5f7)}#upd-pop .ul{margin:6px 0 0;padding-inline-start:18px;font-size:12px}#upd-pop .ul li{margin:2px 0}" +
             "#upd-pop .um{margin-top:6px;font-size:11px;color:var(--muted,#8c94a4)}" +
             "#upd-pop .us{min-height:18px;margin-top:8px;font-size:12px;color:var(--muted,#8c94a4)}#upd-pop .us.e{color:var(--err,#ff6b6b)}#upd-pop .us.ok{color:var(--ok,#3dd68c)}" +
             "#upd-pop .ubar{height:5px;margin-top:8px;border-radius:3px;background:var(--card2,#232833);overflow:hidden}#upd-pop .ubar i{display:block;height:100%;width:40%;background:var(--accent,#1046e5);border-radius:3px;animation:upd-slide 1.1s ease-in-out infinite alternate}" +
@@ -86,51 +86,69 @@
             "#upd-pop .ua button:disabled{opacity:.5;cursor:default}";
         document.head.appendChild(st);
     }
-    function popClose(later, ver) {
-        if (later && ver) { try { global.__sbUpdLater = ver; } catch (e) {} }
+    // نافذة تنبيه عامة بنفس الشكل (التحديث، والأدوات الناقصة من main.js عبر window.__sbNotice)
+    // o: { icon, title, badge, text, items[], meta, goLabel, laterLabel, onGo(ctx), laterKey, laterVal }
+    // ctx: { busy(msg), fail(msg, retryLabel), ok(msg), close() }
+    var popQueue = [];
+    function popClose(o, later) {
+        if (later && o && o.laterKey) { try { global[o.laterKey] = o.laterVal; } catch (e) {} }
         if (popEl && popEl.parentNode) popEl.parentNode.removeChild(popEl);
         popEl = null;
+        var nx = popQueue.shift(); nx && setTimeout(function () { notice(nx); }, 400);
     }
-    // run(onDone) = نفس عملية التحديث؛ preview = معاينة بس (Shift + «تحقق من تحديث»)
-    function popShow(data, run, preview) {
-        if (popEl || !document.body) return;
+    function notice(o) {
+        if (!document.body) return;
+        if (popEl) { popQueue.push(o); return; }   // لا تتكدّس نافذتان: الثانية تظهر بعد إغلاق الأولى
         popCss();
         var d = document.createElement("div"); d.id = "upd-pop";
         d.innerHTML = '<div class="uc" role="dialog" aria-modal="true"><div class="uh"><button class="ux" title="إغلاق">✕</button>' +
-            '<div class="ui">⬆</div><h3></h3><span class="uv"></span></div>' +
-            '<div class="ub"><div class="un"></div><div class="um"></div><div class="us"></div></div>' +
-            '<div class="ua"><button class="p"></button><button class="l">لاحقاً</button></div></div>';
+            '<div class="ui"></div><h3></h3><span class="uv"></span></div>' +
+            '<div class="ub"><div class="un"></div><ul class="ul"></ul><div class="um"></div><div class="us"></div></div>' +
+            '<div class="ua"><button class="p"></button><button class="l"></button></div></div>';
         var q = function (c) { return d.querySelector(c); };
-        q("h3").textContent = preview ? "معاينة نافذة التحديث" : "يوجد تحديث جديد";
-        q(".uv").textContent = "v" + data.version;
-        q(".un").textContent = data.notes ? String(data.notes) : "تحسينات وإصلاحات.";
-        q(".um").textContent = "نسختك الحالية: " + localVer + " — التحديث بياخد ثواني، والأداة بتعيد فتح حالها.";
-        var go = q(".p"), later = q(".l"), msg = q(".us");
-        go.textContent = preview ? "تمام" : "حدّث هلق";
-        var working = false;
-        go.onclick = function () {
-            if (preview) return popClose(false);
-            if (working) return;
-            working = true; go.disabled = later.disabled = q(".ux").disabled = true;
-            msg.className = "us"; msg.textContent = "جارِ تنزيل التحديث…";
-            var bar = document.createElement("div"); bar.className = "ubar"; bar.innerHTML = "<i></i>"; msg.parentNode.appendChild(bar);
-            run(function (err) {
-                bar.parentNode && bar.parentNode.removeChild(bar);
-                if (err) {
-                    working = false; go.disabled = later.disabled = q(".ux").disabled = false;
-                    go.textContent = "جرّب كمان مرة";
-                    msg.className = "us e"; msg.textContent = "ما زبط التحديث: " + (err.message || err);
-                    return;
-                }
-                msg.className = "us ok"; msg.textContent = "✓ تم التحديث لإصدار " + data.version + " — جارِ إعادة الفتح…";
-            });
+        q(".ui").textContent = o.icon || "⬆";
+        q("h3").textContent = o.title || "";
+        if (o.badge) q(".uv").textContent = o.badge; else q(".uv").remove();
+        q(".un").textContent = o.text || "";
+        var ul = q(".ul");
+        (o.items || []).forEach(function (t) { var li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+        if (!(o.items || []).length) ul.remove();
+        q(".um").textContent = o.meta || "";
+        var go = q(".p"), later = q(".l"), msg = q(".us"), x = q(".ux"), working = false, bar = null;
+        go.textContent = o.goLabel || "حسناً"; later.textContent = o.laterLabel || "لاحقاً";
+        var lock = function (v) { go.disabled = v; later.disabled = v; x.disabled = v; };
+        var ctx = {
+            busy: function (m) { working = true; lock(true); msg.className = "us"; msg.textContent = m || ""; if (!bar) { bar = document.createElement("div"); bar.className = "ubar"; bar.innerHTML = "<i></i>"; msg.parentNode.appendChild(bar); } },
+            fail: function (m, retry) { working = false; lock(false); if (bar) bar.remove(); bar = null; msg.className = "us e"; msg.textContent = m || ""; if (retry) go.textContent = retry; },
+            ok: function (m) { if (bar) bar.remove(); bar = null; msg.className = "us ok"; msg.textContent = m || ""; },
+            close: function () { working = false; popClose(o, false); }
         };
-        var dismiss = function () { if (!working) popClose(!preview, data.version); };
-        later.onclick = dismiss; q(".ux").onclick = dismiss;
+        go.onclick = function () { if (working) return; if (o.onGo) o.onGo(ctx); else popClose(o, false); };
+        var dismiss = function () { if (!working) popClose(o, true); };
+        later.onclick = dismiss; x.onclick = dismiss;
         d.addEventListener("mousedown", function (e) { if (e.target === d) dismiss(); });
-        document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { if (!popEl) document.removeEventListener("keydown", esc); else dismiss(); } });
+        d.addEventListener("keydown", function (e) { if (e.key === "Escape") dismiss(); });
         document.body.appendChild(d); popEl = d;
         setTimeout(function () { try { go.focus(); } catch (e) {} }, 50);
+    }
+    window.__sbNotice = notice;
+    window.__sbNoticeBusy = function () { return !!popEl || popQueue.length > 0; };
+    // run(onDone) = نفس عملية التحديث؛ preview = معاينة فقط (Shift + «تحقق من تحديث»)
+    function popShow(data, run, preview) {
+        notice({
+            icon: "⬆", title: preview ? "معاينة نافذة التحديث" : "يتوفّر تحديث جديد", badge: "v" + data.version,
+            text: data.notes ? String(data.notes) : "تحسينات وإصلاحات.",
+            meta: "إصدارك الحالي: " + localVer + ". يستغرق التحديث ثوانيَ، ثم تُعاد تهيئة الأداة تلقائياً.",
+            goLabel: preview ? "حسناً" : "حدّث الآن", laterLabel: "لاحقاً",
+            laterKey: preview ? null : "__sbUpdLater", laterVal: data.version,
+            onGo: preview ? null : function (ctx) {
+                ctx.busy("جارٍ تنزيل التحديث…");
+                run(function (err) {
+                    if (err) return ctx.fail("تعذّر التحديث: " + (err.message || err), "أعد المحاولة");
+                    ctx.ok("✓ تم التحديث إلى الإصدار " + data.version + "، جارٍ إعادة التشغيل…");
+                });
+            }
+        });
     }
     function popWanted(ver) {
         var g = null; try { g = global.__sbUpdLater; } catch (e) {}
@@ -310,6 +328,7 @@
         say("جارِ التحقق…", "muted");
         resolveBase(function (fetchBase) {
             fetchText(fetchBase + "version.json?t=" + Date.now(), function (err, text) {
+                setTimeout(function () { window.__sbUpdDone = true; }, 300);   // main.js بيستنى هالإشارة قبل نافذة «أدوات ناقصة»
                 if (err) { say("تعذّر الاتصال بخادم التحديثات.", "w"); return; }
                 var data;
                 try { data = JSON.parse(text); } catch (e) { say("ملف إصدار غير صالح على الخادم.", "w"); return; }
@@ -359,13 +378,13 @@
     // دايماً تعطي رد فعل مرئي (رسالة) بدل ما تضل بدون أي استجابة لو فشل التحديد بصمت.
     var checkBtn = el("upd-check");
     if (checkBtn) checkBtn.onclick = function (e) {
-        // Shift + كبسة = معاينة نافذة التحديث (بدون ما يتحدّث شي)
-        if (e && e.shiftKey) return popShow({ version: localVer, notes: "هيك بتطلع النافذة لما ينزل إصدار جديد." }, null, true);
+        // Shift + نقرة = معاينة نافذة التحديث (دون تحديث)
+        if (e && e.shiftKey) return popShow({ version: localVer, notes: "هكذا تظهر النافذة عند صدور إصدار جديد." }, null, true);
         check(true);
     };
 
     getExtRoot(function (root) {
-        if (!root) return; // فحص صامت فشل عند فتح اللوحة — رح نعيد المحاولة لما يضغط الزر يدوياً
+        if (!root) { window.__sbUpdDone = true; return; } // فحص صامت فشل عند فتح اللوحة — رح نعيد المحاولة لما يضغط الزر يدوياً
         extRoot = root;
         stateFile = extRoot + "/update-state.json";
         localVer = readState();

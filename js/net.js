@@ -353,17 +353,17 @@
         '</div></div>' +
 
         '<div class="step"><div class="num">٢</div><div class="body"><h2>حدد المذيع<span class="sn-engine" id="sn-eng" hidden></span></h2>' +
-        '<div class="sn-hint">اختار فريم واضح فيه وجه المذيع، وارسم مربع حوالين وجهه وكتافه. الأداة بتعرفه من وجهه، فبتلاقيه بكل اللقطات.</div>' +
+        '<div class="sn-hint">اختر إطاراً واضحاً يظهر فيه وجه المذيع، وارسم مربعاً حول وجهه وكتفيه. تتعرّف الأداة على المذيع من وجهه، فتجده في كل اللقطات.</div>' +
         '<div class="sn-stage" id="sn-stage">' +
         '<canvas id="sn-draw" width="640" height="360"></canvas>' +
         '<div class="sn-grid"><span>الفريم</span><input type="range" id="sn-ft" min="0" max="1" step="0.04" value="0"><span class="sn-v" id="sn-ftv"></span></div>' +
-        '<canvas id="sn-strip" width="600" height="30" title="كبسة على الشريط بتفتح هاللحظة فوق"></canvas>' +
-        '<div class="sn-legend" id="sn-legend" hidden><span><i style="background:var(--accent)"></i>المذيع</span><span><i style="background:#4a5160"></i>بدون مذيع</span><span><i style="background:#ff6b6b"></i>ضاع التتبع</span><span><i style="background:#f5c451"></i>ديزولف</span></div>' +
+        '<canvas id="sn-strip" width="600" height="30" title="انقر على الشريط لعرض هذه اللحظة في الصورة أعلاه"></canvas>' +
+        '<div class="sn-legend" id="sn-legend" hidden><span><i style="background:var(--accent)"></i>المذيع</span><span><i style="background:#4a5160"></i>دون مذيع</span><span><i style="background:#ff6b6b"></i>فُقد التتبّع</span><span><i style="background:#f5c451"></i>انتقال (ديزولف)</span></div>' +
         '<div class="sn-nav" id="sn-nav" hidden><button class="pill sm" id="sn-prev">‹ السابق</button><span id="sn-navt"></span><button class="pill sm" id="sn-next">التالي ›</button></div>' +
         '</div>' +
         '<div class="sn-row"><button class="pill sm" id="sn-ph">الفريم عند رأس التشغيل</button>' +
         '<label>الدقة <select id="sn-q"><option value="480">سريع</option><option value="640">متوازن</option><option value="960">دقيق</option></select></label></div>' +
-        '<div class="sn-row"><button class="pill primary" id="sn-track">ابدأ التتبع</button><button class="pill" id="sn-fix" disabled title="بيعيد تتبع اللقطة اللي فيها هالفريم بالمربع الجديد">صحّح هاللقطة</button><button class="pill danger" id="sn-cancel" hidden>إلغاء</button></div>' +
+        '<div class="sn-row"><button class="pill primary" id="sn-track">ابدأ التتبع</button><button class="pill" id="sn-fix" disabled title="يعيد تتبّع اللقطة التي يقع فيها هذا الإطار بالمربع الجديد">صحّح هذه اللقطة</button><button class="pill danger" id="sn-cancel" hidden>إلغاء</button></div>' +
         '<div class="pbar" id="sn-bar" hidden><div class="pbar-fill" id="sn-bar-fill" style="width:0"></div></div>' +
         '<div class="sn-hint" id="sn-barmsg" hidden></div>' +
         '<div id="sn-lost"></div>' +
@@ -578,7 +578,7 @@
         var r = await jsx("sbn_netBuild", { video: NET.video, title: title, name: "شبكات - " + title.join(" ") }, 120000);
         if (!r || !r.ok) return netMsg(r && r.error || "ما زبط", "e");
         NET.seqId = r.seqId; $("sn-nexp").disabled = false;
-        netMsg("✓ " + r.name + " — " + r.w + "×" + r.h + " بـ " + Math.round(r.fps * 100) / 100 + " فريم" + (r.logo ? "، اللوقو" : "، ⚠️ بدون لوقو") + (r.strap ? "، الستراب 5 ث" : "، ⚠️ بدون ستراب") + ". هلقيت حدد المذيع تحت وابدأ التتبع، طبّق، وبعدين «اكسبورت».", "ok");
+        netMsg("✓ " + r.name + " — " + r.w + "×" + r.h + " بـ " + Math.round(r.fps * 100) / 100 + " فريم" + (r.logo ? "، اللوقو" : "، ⚠️ بدون لوقو") + (r.strap ? "، الستراب 5 ث" : "، ⚠️ بدون ستراب") + ". الآن حدد المذيع تحت وابدأ التتبع، طبّق، وبعدين «اكسبورت».", "ok");
         await readClip();
     }
     async function netExport() {
@@ -628,18 +628,18 @@
         if (!S.clip) return log("اقرأ الكليب أولاً.", "w");
         if (!engineOk) return log("ثبّت أداة التتبع أولاً.", "w");
         if (!S.box || S.boxT == null) return log("ارسم مربع حوالين المذيع على الفريم أولاً.", "w");
-        if (fromHere && Math.abs(S.boxT - S.frameT) > 1e-3) return log("ارسم مربع جديد على الفريم اللي فاتح هلق، وبعدين اضغط «صحّح هاللقطة».", "w");
+        if (fromHere && Math.abs(S.boxT - S.frameT) > 1e-3) return log("ارسم مربعاً جديداً على الإطار المعروض حالياً، ثم اضغط «صحّح هذه اللقطة».", "w");
         var c = S.clip, t1 = c.outPoint - 1 / c.fps, t0 = c.inPoint;
         var out = path.join(tmpDir(), "track_" + Date.now() + ".json");
         var cfg = { video: c.path, t0: t0, t1: t1, tInit: S.boxT, box: S.box, analysis: Number($("sn-q").value), thumbs: path.join(tmpDir(), "th_" + Date.now()), thumbEvery: 0.2, out: out };
         var bar0 = $("sn-bar"), fill0 = $("sn-bar-fill"), bmsg = $("sn-barmsg");
         var fm = null;
         try {
-            fm = await faceModels(function (i, p) { bar0.hidden = false; bmsg.hidden = false; bmsg.textContent = "بنزّل نموذج الوجه (مرة وحدة، حوالي 10 ميغا)…"; fill0.style.width = Math.round(((i + p) / FACE_FILES.length) * 100) + "%"; });
+            fm = await faceModels(function (i, p) { bar0.hidden = false; bmsg.hidden = false; bmsg.textContent = "جارٍ تنزيل نموذج الوجه (مرة واحدة، نحو 10 ميغابايت)…"; fill0.style.width = Math.round(((i + p) / FACE_FILES.length) * 100) + "%"; });
         } catch (e) { fm = null; }
         bmsg.hidden = true;
         if (fm && fm.det) cfg.faceModels = fm;
-        else if (!faceWarned) { faceWarned = true; log("ما قدرت أنزّل نموذج الوجه، رح أتتبع بالطريقة العادية (أضعف). تأكد من النت وجرّب كمان مرة.", "w"); }
+        else if (!faceWarned) { faceWarned = true; log("تعذّر تنزيل نموذج الوجه، لذا استُخدم التتبّع العادي (أقل دقة). تحقّق من الاتصال بالإنترنت وأعد المحاولة.", "w"); }
         if (fromHere && S.track && S.track.shots) {
             // تصحيح: منعيد تتبع اللقطة اللي فيها هالفريم بس، بالمربع الجديد
             var fpsV = S.track.fps;
@@ -668,9 +668,9 @@
                 if (data.engine === "face") S.track.engine = "face";
             } else S.track = data;
             S.thumbImgs = {};
-            log("✓ خلص التتبع: " + j.count + " فريم في " + Math.round((Date.now() - t) / 1000) + " ث — " + (j.shots || 1) + " لقطة" + (j.skipped ? " (" + j.skipped + " منها بدون المذيع)" : "") + (j.lost ? " — ضاع بـ " + j.lost + " فريم (شوف الشريط تحت الصورة)." : "."), j.lost ? "w" : "ok");
-            j.face === "nobox" && log("ما لقيت وجه جوّا المربع، فتتبعت بالطريقة العادية (أضعف). لو وجه المذيع باين، ارسم المربع على وجهه وكتافه وأعد التتبع.", "w");
-            j.face === "cv" && log("نسخة OpenCV عندك قديمة على تتبع الوجه، فتتبعت بالطريقة العادية. من «الأدوات والنماذج» أعد تثبيت أداة التتبع.", "w");
+            log("✓ اكتمل التتبّع: " + j.count + " إطار في " + Math.round((Date.now() - t) / 1000) + " ث — " + (j.shots || 1) + " لقطة" + (j.skipped ? " (" + j.skipped + " منها دون المذيع)" : "") + (j.lost ? " — فُقد في " + j.lost + " إطار (راجع الشريط أسفل الصورة)." : "."), j.lost ? "w" : "ok");
+            j.face === "nobox" && log("لم يُعثر على وجه داخل المربع، لذا استُخدم التتبّع العادي (أقل دقة). إن كان وجه المذيع ظاهراً، ارسم المربع حول وجهه وكتفيه وأعد التتبّع.", "w");
+            j.face === "cv" && log("نسخة OpenCV لديك لا تدعم تتبّع الوجه، لذا استُخدم التتبّع العادي. أعد تثبيت أداة التتبّع من «الأدوات والنماذج».", "w");
             engTag();
             listLost();
             var fixedAt = S.frameT;
@@ -693,7 +693,7 @@
         if (!S.track) { e.hidden = true; return; }
         var face = S.track.engine === "face";
         e.hidden = false; e.className = "sn-engine" + (face ? " face" : "");
-        e.textContent = face ? "تتبع بالوجه" : "تتبع عادي";
+        e.textContent = face ? "تتبّع بالوجه" : "تتبّع عادي";
     }
     function issueList() {
         var out = [];
@@ -732,11 +732,11 @@
         nav.hidden = false;
         nav.classList.toggle("ok", !L.length);
         $("sn-prev").hidden = $("sn-next").hidden = L.length < 1;
-        if (!L.length) { $("sn-navt").textContent = "✓ ما ضاع التتبع بأي مكان"; return; }
+        if (!L.length) { $("sn-navt").textContent = "✓ لم يُفقد التتبّع في أي موضع"; return; }
         var i = S.issueI == null ? -1 : S.issueI, r = L[Math.max(0, i)];
-        var cnt = L.length === 1 ? "مكان واحد" : L.length === 2 ? "مكانين" : L.length + (L.length <= 10 ? " أماكن" : " مكان");
-        $("sn-navt").textContent = (i < 0 ? "ضاع التتبع بـ" + cnt + " — أولها " : "مكان " + (i + 1) + " من " + L.length + ": ") +
-            fmt(r.a - S.clip.inPoint) + " ← " + fmt(r.b - S.clip.inPoint) + (i < 0 ? "" : " — ارسم مربع جديد واضغط «صحّح هاللقطة»");
+        var cnt = L.length === 1 ? "موضع واحد" : L.length === 2 ? "موضعين" : L.length + (L.length <= 10 ? " مواضع" : " موضعاً");
+        $("sn-navt").textContent = (i < 0 ? "فُقد التتبّع في " + cnt + " — أوّلها " : "الموضع " + (i + 1) + " من " + L.length + ": ") +
+            fmt(r.a - S.clip.inPoint) + " ← " + fmt(r.b - S.clip.inPoint) + (i < 0 ? "" : " — ارسم مربعاً جديداً واضغط «صحّح هذه اللقطة»");
     }
     function drawStrip() {
         var cv = $("sn-strip"); if (!cv || !S.clip) return;
@@ -774,20 +774,20 @@
         det.open = ls("shotsOpen", "0") === "1";
         det.addEventListener("toggle", function () { lsSet("shotsOpen", det.open ? "1" : "0"); });
         var sm = document.createElement("summary");
-        sm.textContent = "اللقطات (" + shots.length + ")" + (nSkip ? " — " + nSkip + " بدون مذيع" : "") + " — الكليب بينقص بين المذيع والفيديوهات";
+        sm.textContent = "اللقطات (" + shots.length + ")" + (nSkip ? " — " + nSkip + " دون مذيع" : "") + " — يُقصّ المقطع عند الانتقال بين المذيع والفيديوهات";
         det.appendChild(sm);
         var list = document.createElement("div"); list.className = "sn-list";
         shots.forEach(function (sh, k) {
             var row = document.createElement("div"); row.className = "sn-lr";
-            row.innerHTML = '<b></b><span></span><select><option value="track">المذيع</option><option value="skip">بدون مذيع (بالنص)</option></select><button class="link">افتح</button>';
+            row.innerHTML = '<b></b><span></span><select><option value="track">المذيع</option><option value="skip">دون مذيع (في الوسط)</option></select><button class="link">اعرض</button>';
             row.children[0].textContent = "لقطة " + (k + 1);
-            row.children[1].textContent = fmt(sh.t0 - S.clip.inPoint) + " ← " + fmt(sh.t1 - S.clip.inPoint) + (sh.dis ? " · ديزولف" : "");
+            row.children[1].textContent = fmt(sh.t0 - S.clip.inPoint) + " ← " + fmt(sh.t1 - S.clip.inPoint) + (sh.dis ? " · انتقال" : "");
             var sel = row.children[2];
             sel.value = sh.user || sh.mode;
             sel.onchange = function () {
                 if (this.value === "track" && sh.mode === "skip") {
                     this.value = "skip";
-                    log("هاللقطة ما انتتبعت. ارسم مربع حوالين المذيع عليها فوق واضغط «صحّح هاللقطة».", "w");
+                    log("لم تُتتبَّع هذه اللقطة. ارسم مربعاً حول المذيع عليها في الصورة أعلاه، ثم اضغط «صحّح هذه اللقطة».", "w");
                     showAt(sh.t0 + Math.min(0.5, (sh.t1 - sh.t0) / 2));
                     return;
                 }
@@ -1079,7 +1079,7 @@
         if (!r || !r.ok) return log("فشل التطبيق: " + (r && r.error || ""), "e");
         log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + (r.pieces ? " — حدّثت كل القطع (" + r.pieces + ")" : "") + (r.dis ? " — شلت " + r.dis + " ديزولف وبطّأت الفيديو المعروض" : "") + ". شغّل السيكونس وتأكد.", "ok");
         r.razorErr && log("القص: " + r.razorErr, "w");
-        r.disNote && log(/^pieces/.test(r.disNote) ? "ما شلت الديزولف: عدد القطع على التايم لاين ما طابق اللقطات (" + r.disNote.replace(/^pieces\s*/, "") + "). رجّع الكليب لأصله وطبّق من جديد." : "الديزولف: " + r.disNote, "w");
+        r.disNote && log(/^pieces/.test(r.disNote) ? "لم يُحذف الانتقال (الديزولف): عدد القطع على الخط الزمني لا يطابق اللقطات (" + r.disNote.replace(/^pieces\s*/, "") + "). أعِد المقطع إلى أصله ثم طبّق من جديد." : "الديزولف: " + r.disNote, "w");
         r.errors && r.errors.length && log("بعض الكيفريمات ما انحطت: " + r.errors.join(" | "), "w");
     }
     async function reset() {
@@ -1390,8 +1390,8 @@
             }
             PT.box = r.box; PT.mask = r.mask; PT.poly = r.poly; PT.data = null;
             ptDraw();
-            if (PT.place === "spot") { PT.spot = null; PT.pick = true; return ptMsg("✓ تحدد الشي (البرتقالي). هلق 📍 اكبس على المكان اللي بدك العنصر يكون فيه.", "ok"); }
-            ptMsg("✓ تحدد (البرتقالي). إذا مش هو، اكبس بمكان تاني. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "هلق حدد العنصر بالتايملاين واضغط «②»."), "ok");
+            if (PT.place === "spot") { PT.spot = null; PT.pick = true; return ptMsg("✓ تحدد الشي (البرتقالي). الآن 📍 اكبس على المكان اللي بدك العنصر يكون فيه.", "ok"); }
+            ptMsg("✓ تحدد (البرتقالي). إذا مش هو، اكبس بمكان تاني. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "الآن حدد العنصر بالتايملاين واضغط «②»."), "ok");
         } finally { segBusy = false; }
     }
     async function ptElem() {
@@ -1899,9 +1899,9 @@
         var up = function () {
             if (!ptDrag) return;
             if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && !ptVisible(ptDrag.a)) { ptDrag = null; ptDraw(); return ptMsg("⚠️ هاد المكان برّا الشاشة بالسيكونس — اكبس على شي باين بالصورة.", "w"); }
-            if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && PT.pick && PT.box) { PT.spot = ptDrag.a; PT.pick = false; ptDrag = null; ptDraw(); ptMsg("✓ العنصر رح ينحط عند الدبوس 📍. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "هلق حدد العنصر واضغط «②»."), "ok"); return; }
+            if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && PT.pick && PT.box) { PT.spot = ptDrag.a; PT.pick = false; ptDrag = null; ptDraw(); ptMsg("✓ العنصر رح ينحط عند الدبوس 📍. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "الآن حدد العنصر واضغط «②»."), "ok"); return; }
             if (!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) { var a0 = ptDrag.a; ptDrag = null; ptDraw(); ptSeg(a0).catch(function (e) { ptMsg("خطأ: " + (e && e.message || e), "e"); }); return; }
-            if (ptDrag.box && ptDrag.box[2] > 0.008 && ptDrag.box[3] > 0.008) { PT.box = ptDrag.box; PT.mask = null; PT.poly = null; PT.data = null; if (PT.place === "spot") { PT.spot = null; PT.pick = true; ptDrag = null; ptDraw(); return ptMsg("✓ تمام. هلق 📍 اكبس على المكان اللي بدك العنصر يكون فيه.", "ok"); } ptMsg(PT.elem ? "✓ تمام — اضغط «🎯 تتبّع وطبّق»." : "✓ تمام — هلق حدد العنصر بالتايملاين واضغط «②».", "ok"); }
+            if (ptDrag.box && ptDrag.box[2] > 0.008 && ptDrag.box[3] > 0.008) { PT.box = ptDrag.box; PT.mask = null; PT.poly = null; PT.data = null; if (PT.place === "spot") { PT.spot = null; PT.pick = true; ptDrag = null; ptDraw(); return ptMsg("✓ تمام. الآن 📍 اكبس على المكان اللي بدك العنصر يكون فيه.", "ok"); } ptMsg(PT.elem ? "✓ تمام — اضغط «🎯 تتبّع وطبّق»." : "✓ تمام — الآن حدد العنصر بالتايملاين واضغط «②».", "ok"); }
             ptDrag = null; ptDraw();
         };
         window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
