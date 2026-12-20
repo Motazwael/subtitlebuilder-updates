@@ -1531,6 +1531,8 @@
         var r = await jsx("sbn_rigid", spec);
         if (!r || !r.ok) return ptMsg("فشل وضع الكيفريمات: " + (r && r.error || ""), "e");
         try { spec.target === "transform" ? localStorage.setItem(tfKey, "1") : localStorage.removeItem(tfKey); } catch (x1) {}
+        // منتذكّر شو انحطّ عليه فعلاً، حتى «إعادة الضبط» ترجّع بس هدول (مش الدوران أو الحجم اللي ما لمسناهم)
+        try { localStorage.setItem("sb.pt.applied." + (e.nodeId || e.startAbs), JSON.stringify({ scale: !!o.scale, rot: !!o.rot })); } catch (x2) {}
         $("pt-redo").disabled = false;
         var parts = [];
         if (o.scale && sMax - sMin > 0.02) parts.push("الحجم بين " + Math.round(sMin * 100) + "٪ و" + Math.round(sMax * 100) + "٪");
@@ -1629,8 +1631,9 @@
             : "العنصر صار لازق عالسطح ويلف ويميل معه") + " (" + r.keys + " كيفريم). شغّل وشوف.", "ok");
     }
     async function ptReset() {
-        var f = PT.foot;
-        if (PT.stab && f) { // رجّع كليب الفيديو متل ما كان قبل التثبيت
+        var f = PT.foot, wasStab = !1;
+        if (PT.stab && f) {
+            wasStab = !0; // رجّع كليب الفيديو متل ما كان قبل التثبيت
             var oK = "sb.pt.stab." + (f.nodeId || f.startAbs), so = null; try { so = JSON.parse(localStorage.getItem(oK) || "null"); } catch (x0) {}
             var rs = await jsx("sbn_rigid", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, reset: { pos: so ? so.pos : f.pos, scale: so ? so.scale : f.scale, rot: so ? so.rot : (f.rot || 0) } });
             try { localStorage.removeItem(oK); } catch (x1) {}
@@ -1638,11 +1641,15 @@
             if (!PT.elem) return rs && rs.ok ? ptMsg("✓ رجع الفيديو متل ما كان (بدون تثبيت).", "ok") : ptMsg("تعذّر الإرجاع: " + (rs && rs.error || ""), "e");
         }
         var e = PT.elem; if (!e) return;
+        var apK = "sb.pt.applied." + (e.nodeId || e.startAbs), ap = null; try { ap = JSON.parse(localStorage.getItem(apK) || "null"); } catch (xa) {}
+        // بعد تثبيت بس، والعنصر ما انعمله تتبع: ما منلمسه
+        if (wasStab && !ap) return ptMsg("✓ رجع الفيديو متل ما كان (بدون تثبيت).", "ok");
+        ap = ap || { scale: !0, rot: !0 }; // تتبع من نسخة أقدم (ما منعرف شو انحط): متل قبل
         var o = null; try { o = JSON.parse(localStorage.getItem("sb.pt.orig." + (e.nodeId || e.startAbs)) || "null"); } catch (x) {}
         await jsx("sbn_cornerPin", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, reset: true });
         var tfK = "sb.pt.tf." + (e.nodeId || e.startAbs);
-        var r = await jsx("sbn_rigid", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, reset: { pos: o ? o.pos : e.pos, scale: o ? o.scale : e.scale, rot: o && o.rot != null ? o.rot : (e.rot || 0) }, clearTf: localStorage.getItem(tfK) === "1" });
-        try { localStorage.removeItem(tfK); } catch (x2) {}
+        var r = await jsx("sbn_rigid", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, reset: { pos: o ? o.pos : e.pos, scale: ap.scale ? (o ? o.scale : e.scale) : null, rot: ap.rot ? (o && o.rot != null ? o.rot : (e.rot || 0)) : null }, clearTf: localStorage.getItem(tfK) === "1" });
+        try { localStorage.removeItem(tfK), localStorage.removeItem(apK); } catch (x2) {}
         r && r.ok ? ptMsg("✓ رجع العنصر متل ما كان (بدون تتبع).", "ok") : ptMsg("تعذّر الإرجاع: " + (r && r.error || ""), "e");
     }
     function ptOpen() {
