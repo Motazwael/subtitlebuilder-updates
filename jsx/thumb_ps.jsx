@@ -5,25 +5,39 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=29
+// SB_THUMB_V=30
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
   var P = null, log = [], resFile = null, doc = null, GUIDES = null;
   var BOARD = 'Thumbnail story 01'; // اللوحة: الستوري (طولي) أو HD (يوتيوب عرضي) حسب P.board
   var SQ_RESTORE = null, TPL_TMP = null; // TPL_TMP: نسخة مؤقتة من القالب (لما الفتح المباشر فشل) — بتنمسح بالآخر
+  var TPL_HIST = '', WORK = null, MARKS = null; // TPL_HIST: بصمة القالب المفتوح (للسرعة) · WORK: ملف الشغل اللي ضل مفتوح · MARKS: مكان المقاييس الفسفورية
   function done(o) {
     try { if (SQ_RESTORE) SQ_RESTORE(); } catch (eR) {}
     try { if (TPL_TMP && TPL_TMP.exists) TPL_TMP.remove(); } catch (eT) {}
     o.log = log;
     if (GUIDES) o.guides = GUIDES;
-    if (resFile) { resFile.encoding = 'UTF-8'; resFile.open('w'); resFile.write(json(o)); resFile.close(); }
+    if (TPL_HIST) o.tplHist = TPL_HIST;
+    if (WORK) o.work = WORK;
+    if (MARKS) o.marks = MARKS;
+    if (!resFile) return;
+    // كتابة على ملف جانبي وبعدين إعادة تسمية: اللوحة ما بتقرا نتيجة نصها مكتوب
+    var txt = json(o), part = new File(resFile.fsName + '.part'), nm = resFile.name;
+    try {
+      part.encoding = 'UTF-8'; part.open('w'); part.write(txt); part.close();
+      if (resFile.exists) resFile.remove();
+      if (part.rename(nm)) return;
+    } catch (eW) {}
+    resFile.encoding = 'UTF-8'; resFile.open('w'); resFile.write(txt); resFile.close();
   }
+  // بصمة سجل الخطوات بالملف: لو تغيّرت، حدا اشتغل عليه (المستخدم) فما منعيد استخدامه
+  function histSig(d) { try { return d.historyStates.length + '|' + String(d.activeHistoryState.name); } catch (e) { return ''; } }
   function json(v) {
     if (v === null || v === undefined) return 'null';
     if (typeof v === 'number') return isFinite(v) ? String(v) : 'null';
     if (typeof v === 'boolean') return v ? 'true' : 'false';
-    if (typeof v === 'string') return '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r') + '"';
+    if (typeof v === 'string') return '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/[\u0000-\u001f\u2028\u2029]/g, function (ch) { var h = ch.charCodeAt(0).toString(16); return '\\u' + '0000'.substr(h.length) + h; }) + '"';
     if (v instanceof Array) { var a = []; for (var i = 0; i < v.length; i++) a.push(json(v[i])); return '[' + a.join(',') + ']'; }
     var o = []; for (var k in v) if (v.hasOwnProperty(k)) o.push(json(k) + ':' + json(v[k])); return '{' + o.join(',') + '}';
   }
@@ -214,6 +228,109 @@
     nd.close(SaveOptions.DONOTSAVECHANGES);
     app.activeDocument = doc;
   }
+  // سبب فشل Generative Fill بكلام مفهوم
+  function gfReason(e) {
+    var m = String(e && e.message || e);
+    var why = /sign|log ?in|account|entitle|تسجيل/i.test(m) ? 'سجّل الدخول بحساب Adobe في الفوتوشوب' :
+      /credit|quota|limit|رصيد/i.test(m) ? 'نفد رصيد Generative Fill في حساب Adobe' :
+      /guideline|policy|violat|إرشاد/i.test(m) ? 'رفضت Adobe النتيجة حسب إرشادات المحتوى (يحدث مع بعض الصور)' :
+      /network|internet|connect|offline|server|timeout|اتصال/i.test(m) ? 'مشكلة اتصال بخوادم Adobe' : '';
+    return 'لم ينجح Generative Fill' + (why ? ' (' + why + ')' : '') + ': ' + m;
+  }
+  // الصورة بالمكان والحجم اللي حدّده المستخدم بالظبط (بكسل الأرتبورد)
+  function fitRect(ph, SL, R) {
+    var rb = bnd(ph), rsc = R.w / Math.max(1, rb.r - rb.l) * 100;
+    if (Math.abs(rsc - 100) > 0.01) ph.resize(rsc, rsc, AnchorPosition.MIDDLECENTER);
+    for (var ri = 0; ri < 4; ri++) {
+      rb = bnd(ph);
+      var rdx = Math.round(SL.l + R.l - rb.l), rdy = Math.round(SL.t + R.t - rb.t);
+      if (!rdx && !rdy) break;
+      ph.translate(rdx, rdy);
+    }
+    log.push('photo rect ' + Math.round(R.l) + ',' + Math.round(R.t) + ' ' + Math.round(R.w) + 'x' + Math.round(R.h));
+  }
+  // نسخة PSD من الشغل (بطبقاتها) — بس الأرتبورد المطلوب، و«as copy» حتى ملف الشغل نفسه ما يتغيّر
+  function savePsd(doc, AB, out) {
+    var sd = null;
+    try {
+      sd = doc.duplicate('sb_story_psd', false);
+      app.activeDocument = sd;
+      for (var q = sd.layers.length - 1; q >= 0; q--) {
+        var lq = sd.layers[q];
+        if (lq.name === BOARD) continue;
+        (function unl(L) { try { L.allLocked = false; } catch (e1) {} try { L.positionLocked = false; L.transparentPixelsLocked = false; L.pixelsLocked = false; } catch (e2) {} if (L.layers) for (var z = 0; z < L.layers.length; z++) unl(L.layers[z]); })(lq);
+        try { lq.remove(); } catch (eRm) {
+          // Artboard ما بينشال بـ remove() — منحدّده ومنمسحه بأمر Delete
+          try {
+            select(sd, lq);
+            var dd = new ActionDescriptor(), rf = new ActionReference();
+            rf.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum')); dd.putReference(sTID('null'), rf);
+            executeAction(sTID('delete'), dd, DialogModes.NO);
+          } catch (eRm2) { log.push('psd: could not remove ' + lq.name + ': ' + eRm2); }
+        }
+      }
+      var sab = find(sd, BOARD), SR = sab ? artboardRect(sd, sab) : AB;
+      try { sd.crop([UnitValue(SR.l, 'px'), UnitValue(SR.t, 'px'), UnitValue(SR.r, 'px'), UnitValue(SR.b, 'px')]); } catch (eCr) { log.push('psd crop: ' + eCr); }
+      var so = new PhotoshopSaveOptions(); so.layers = true; so.embedColorProfile = true; so.maximizeCompatibility = true;
+      sd.saveAs(new File(out), so, true);
+    } catch (eP) { log.push('psd save failed: ' + eP); }
+    try { if (sd) sd.close(SaveOptions.DONOTSAVECHANGES); } catch (eSc) {}
+    app.activeDocument = doc;
+  }
+  // ملف الشغل بيضل مفتوح بعد كل معاينة (معلّم بـ File Info)، فالتحريك/التكبير و«حفظ» الـ PSD ما بيعيدوا بناء الثمبنيل من الأول
+  function workTag(d) { try { return String(d.info.instructions || ''); } catch (e) { return ''; } }
+  function findWork(id) {
+    if (!id) return null;
+    for (var i = 0; i < app.documents.length; i++) if (workTag(app.documents[i]) === 'sbthumb:' + id) return app.documents[i];
+    return null;
+  }
+  function closeWorks(prefix) {
+    for (var i = app.documents.length - 1; i >= 0; i--) {
+      var d = app.documents[i];
+      if (workTag(d).indexOf('sbthumb:' + (prefix || '')) === 0) { try { d.close(SaveOptions.DONOTSAVECHANGES); } catch (e) {} }
+    }
+  }
+  function photoOf(ab) {
+    for (var i = 0; i < ab.layers.length; i++) { var L = ab.layers[i]; if (L.name === 'photo' && L.visible) return L; }
+    return null;
+  }
+  // فتح القالب (نسخة الكاش المحلية من اللوحة). لو مفتوح من قبل وما حدا عدّل عليه منستخدمه فوراً بدل ما نفتحه من الديسك
+  function openTpl() {
+    var tf = new File(P.template), orig = null, wasOpen = false, low = function (x) { return String(x || '').toLowerCase(); };
+    if (!tf.exists) throw new Error('ملف القالب غير موجود: ' + tf.fsName + ' — اختره من «تغيير القالب».');
+    for (var di = app.documents.length - 1; di >= 0; di--) {
+      var D = app.documents[di], fp = '';
+      try { fp = D.fullName.fsName; } catch (eD) { continue; }
+      if (fp === tf.fsName) { orig = D; wasOpen = true; continue; }
+      // نسخة قديمة من كاش القالب (القالب تغيّر من وقتها) — منسكّرها إذا ما حدا عدّل عليها
+      if (P.tplDir && low(fp).indexOf(low(P.tplDir)) === 0) { try { if (D.saved) D.close(SaveOptions.DONOTSAVECHANGES); } catch (eC) {} }
+    }
+    // نسخة الكاش مفتوحة بس في تعديلات عليها مش منّا ← منسكّرها بدون حفظ ومنفتحها نضيفة
+    if (orig && P.keepTpl && !orig.saved && histSig(orig) !== P.tplHist) {
+      try { orig.close(SaveOptions.DONOTSAVECHANGES); orig = null; wasOpen = false; log.push('tpl reopened (edited)'); } catch (eRc) {}
+    }
+    if (orig) { log.push('tpl reused'); return { doc: orig, wasOpen: wasOpen }; }
+    // «Cannot open the file because the open options are incorrect»: غالباً القالب على درايف/OneDrive ومش منزّل عالجهاز
+    // (ملف «أونلاين بس») أو اسمه/امتداده مش مفهوم — منفتح نسخة محلية منه، وإذا فشلت كمان منحكي السبب بوضوح
+    try { orig = app.open(tf); }
+    catch (eOpen) {
+      var lc = new File(Folder.temp.fsName + '/sb_thumb_tpl_' + new Date().getTime() + '.psd');
+      var copied = false; try { copied = tf.copy(lc.fsName) && lc.exists && lc.length > 1000; } catch (eCp) {}
+      if (copied) { try { orig = app.open(lc); } catch (eOpen2) { orig = null; } }
+      if (!orig) { try { lc.exists && lc.remove(); } catch (eRm) {} lc = null; }
+      if (orig && lc) TPL_TMP = lc;
+      if (!orig) {
+        // الاسم بسكربت الفوتوشوب بيجي مرمّز (%20 بدل المسافة) — منفكّه، ومنعطي الحجم بالكيلو حتى ملف صغير/فاضي ما يطلع «0 ميغا»
+        var src = new File(P.tplSrc || P.template), tlen = Number(tf.length) || 0, tnm = src.name; try { tnm = decodeURI(src.name); } catch (eDn) {}
+        var tsz = tlen < 1024 ? tlen + ' بايت' : tlen < 1048576 ? Math.round(tlen / 1024) + ' كيلوبايت' : (Math.round(tlen / 104857.6) / 10) + ' ميغابايت';
+        throw new Error('تعذّر على الفوتوشوب فتح قالب الثمبنيل «' + tnm + '» (حجمه ' + tsz + ').' +
+          (tlen < 1024 ? ' الملف فارغ أو تالف — ضع نسخة سليمة منه واخترها من «تغيير القالب».' :
+            ' قد يكون الملف تالفًا أو محفوظًا بإصدار أحدث من الفوتوشوب. جرّب فتحه يدويًا في الفوتوشوب، أو اختر نسخة أخرى من «تغيير القالب».') +
+          ' المسار: ' + src.fsName + ' — الخطأ: ' + eOpen);
+      }
+    }
+    return { doc: orig, wasOpen: false };
+  }
 
   try {
     var pf = new File((typeof SB_THUMB_PARAMS !== 'undefined' && SB_THUMB_PARAMS) || (File($.fileName).path + '/thumb_params.json'));
@@ -226,6 +343,52 @@
     // «Smart Quotes» بالفوتوشوب بيقلب " لـ « » مع النص العربي — منطفيها وقت الكتابة ومنرجّعها زي ما كانت بالآخر
     var prevSQ = null; try { prevSQ = app.preferences.smartQuotes; app.preferences.smartQuotes = false; } catch (eSQ) {}
     SQ_RESTORE = function () { try { if (prevSQ !== null) app.preferences.smartQuotes = prevSQ; } catch (eSQ2) {} };
+    // تسكير ملفات الشغل (لما تنسكّر نافذة الثمبنيل) — حتى ما يسأل الفوتوشوب «تحفظ؟» وقت الإغلاق
+    if (P.cleanup) {
+      closeWorks('');
+      app.preferences.rulerUnits = prevUnits;
+      done({ ok: true });
+      return;
+    }
+    // تسخين: نفتح القالب وهو اللوحة عم تاخد اللقطة من البريمير (بنفس الوقت)، فلما تيجي المعاينة بيكون جاهز
+    if (P.warm) {
+      var w0 = openTpl();
+      TPL_HIST = histSig(w0.doc);
+      if (TPL_TMP) { try { w0.doc.close(SaveOptions.DONOTSAVECHANGES); } catch (eW0) {} TPL_HIST = ''; }
+      app.preferences.rulerUnits = prevUnits;
+      done({ ok: true, warm: true });
+      return;
+    }
+    // «حفظ» بعد المعاينة: الـ PSD من ملف الشغل المفتوح (نفس المعاينة بالزبط) بدل ما نعيد البناء
+    if (P.psdFrom) {
+      var pw0 = findWork(P.psdFrom.id);
+      if (!pw0 || histSig(pw0) !== P.psdFrom.sig) { app.preferences.rulerUnits = prevUnits; done({ ok: false, stale: true, error: 'ملف الشغل تغيّر' }); return; }
+      app.activeDocument = pw0;
+      var pab = find(pw0, BOARD);
+      if (!pab) { app.preferences.rulerUnits = prevUnits; done({ ok: false, stale: true, error: 'no board' }); return; }
+      savePsd(pw0, artboardRect(pw0, pab), P.outPsd);
+      WORK = { id: P.psdFrom.id, sig: histSig(pw0) };
+      app.preferences.rulerUnits = prevUnits;
+      done({ ok: true, psd: P.outPsd });
+      return;
+    }
+    // تحريك/تكبير الصورة بس (العنوان واللون والقالب نفسهم): منعدّل طبقة الصورة بملف الشغل المفتوح ومنصدّر — بدون فتح القالب
+    if (P.fast) {
+      var fw = findWork(P.fast.id);
+      if (!fw || histSig(fw) !== P.fast.sig) { app.preferences.rulerUnits = prevUnits; done({ ok: false, stale: true, error: 'ملف الشغل تغيّر' }); return; }
+      app.activeDocument = fw; doc = fw;
+      var fab = find(fw, BOARD), fph = fab ? photoOf(fab) : null;
+      if (!fab || !fph || !P.rect || !(P.rect.w > 0)) { doc = null; app.preferences.rulerUnits = prevUnits; done({ ok: false, stale: true, error: 'no photo' }); return; }
+      var FAB = artboardRect(fw, fab);
+      fitRect(fph, FAB, P.rect);
+      var ffb = bnd(fph);
+      if (P.outJpg) exportJpg(fw, FAB, P.outJpg);
+      if (P.outPsd) savePsd(fw, FAB, P.outPsd);
+      WORK = { id: P.fast.id, sig: histSig(fw) };
+      app.preferences.rulerUnits = prevUnits;
+      done({ ok: true, fast: true, jpg: P.outJpg, split: P.lines, lines: (P.lines || []).length, place: { l: ffb.l - FAB.l, t: ffb.t - FAB.t, w: ffb.r - ffb.l, h: ffb.b - ffb.t, aw: FAB.r - FAB.l, ah: FAB.b - FAB.t } });
+      return;
+    }
     // توسيع الصورة (Generative Fill): الصورة بحجمها ومكانها اللي اختاره المستخدم على قد الأرتبورد،
     // والفراغ حواليها بيعبّيه الفوتوشوب بالذكاء الاصطناعي — بملف جديد لحاله (ما منلمس ولا ملف مفتوح)
     if (P.expand) {
@@ -251,7 +414,7 @@
       executeAction(cTID('setd'), xsd, DialogModes.NO);
       doc.selection.invert();
       var hasGap = true; try { doc.selection.bounds; } catch (eNoSel) { hasGap = false; }
-      if (!hasGap) throw new Error('الصورة مغطية الثمبنيل كامل — ما في فراغ أوسّعه');
+      if (!hasGap) throw new Error('الصورة تغطي الثمبنيل بالكامل، فلا يوجد فراغ لتوسيعه.');
       // شوي تداخل مع حافة الصورة عشان الوصلة تطلع ناعمة
       try { doc.selection.expand(UnitValue(8, 'px')); } catch (eEx) {}
       var g = new ActionDescriptor(), gr = new ActionReference();
@@ -263,24 +426,47 @@
       cl.putInteger(sTID('gi_CONTENT_PRESERVE'), 0); cl.putBoolean(sTID('gi_ENABLE_PROMPT_FILTER'), true); cl.putBoolean(sTID('dualCrop'), true);
       cl.putString(sTID('gi_ADVANCED'), '{"enable_mts":true}');
       so.putObject(sTID('clio'), sTID('clio'), cl); g.putObject(sTID('serviceOptionsList'), sTID('serviceOptionsList'), so);
-      try { executeAction(sTID('syntheticFill'), g, DialogModes.NO); }
-      catch (eGF) { throw new Error('الفوتوشوب ما قدر يعمل Generative Fill (لازم تكون مسجّل دخول بحساب Adobe ومعك إنترنت ورصيد): ' + eGF.message); }
+      // Generative Fill بيفشل أحياناً بشكل عابر (سيرفر Adobe بطيء، أو رفض النتيجة حسب الإرشادات) ← منجرّب مرتين.
+      // وإذا ما زبط: Content-Aware Fill (محلي، بدون إنترنت ولا رصيد) حتى ما يضل المستخدم بدون نتيجة
+      var gfErr = null, how = 'gf', selSave = null;
+      // نسخة من التحديد بقناة جانبية (المحاولة الفاشلة ممكن تشيله). القنوات الفعّالة بترجع RGB حتى التعبئة ما تروح عالقناة الجديدة
+      try { selSave = doc.channels.add(); doc.selection.store(selSave); } catch (eSS) { selSave = null; }
+      try { doc.activeChannels = doc.componentChannels; } catch (eAC) {}
+      for (var ga = 0; ga < (X.noRetry ? 1 : 2); ga++) {
+        try { executeAction(sTID('syntheticFill'), g, DialogModes.NO); gfErr = null; break; }
+        catch (eGF) { gfErr = eGF; log.push('gf try ' + (ga + 1) + ': ' + eGF.message); try { if (selSave) doc.selection.load(selSave); } catch (eSL) {} }
+      }
+      if (gfErr) {
+        if (X.noFallback) throw new Error(gfReason(gfErr));
+        try {
+          if (selSave) doc.selection.load(selSave);
+          try { xl.rasterize(RasterizeType.ENTIRELAYER); } catch (eRa) { doc.flatten(); }
+          var cf = new ActionDescriptor();
+          cf.putEnumerated(cTID('Usng'), cTID('FlCn'), sTID('contentAware'));
+          cf.putUnitDouble(cTID('Opct'), cTID('#Prc'), 100);
+          cf.putEnumerated(cTID('Md  '), cTID('BlnM'), cTID('Nrml'));
+          executeAction(cTID('Fl  '), cf, DialogModes.NO);
+          how = 'caf';
+        } catch (eCAF) { throw new Error(gfReason(gfErr) + ' — وفشل البديل المحلي (Content-Aware) أيضًا: ' + eCAF.message); }
+      }
+      try { if (selSave) selSave.remove(); } catch (eSR) {}
+      try { doc.selection.deselect(); } catch (eDs) {}
       doc.flatten();
       var xo = new JPEGSaveOptions(); xo.quality = 11;
       doc.saveAs(new File(X.out), xo, true);
       doc.close(SaveOptions.DONOTSAVECHANGES); doc = null;
       app.preferences.rulerUnits = prevUnits;
-      done({ ok: true, jpg: X.out });
+      done({ ok: true, jpg: X.out, how: how, gfError: gfErr ? gfReason(gfErr) : '' });
       return;
     }
     // حفظ JPG من ملف التعديل اليدوي المفتوح بالفوتوشوب (بدون ما نسكّره)
     if (P.exportOpen) {
       var ed = null, en;
       for (var ei = 0; ei < app.documents.length; ei++) { en = String(app.documents[ei].name); if (en === P.exportOpen || en.replace(/\.[^.]+$/, '') === P.exportOpen) { ed = app.documents[ei]; break; } }
-      if (!ed) throw new Error('ما لقيت ملف التعديل «' + P.exportOpen + '» مفتوح بالفوتوشوب — اعمل «تعديل يدوي» من جديد');
+      if (!ed) throw new Error('لم أجد ملف التعديل «' + P.exportOpen + '» مفتوحًا في الفوتوشوب — افتحه من جديد عبر «التعديل اليدوي».');
       app.activeDocument = ed;
       var eab = find(ed, BOARD);
-      if (!eab) throw new Error('ما لقيت Artboard اسمه «' + BOARD + '» بملف التعديل');
+      if (!eab) throw new Error('لم أجد لوحة (Artboard) باسم «' + BOARD + '» في ملف التعديل.');
       exportJpg(ed, artboardRect(ed, eab), P.outJpg);
       app.preferences.rulerUnits = prevUnits;
       done({ ok: true, jpg: P.outJpg, fromOpen: true });
@@ -289,30 +475,9 @@
     // القالب ما بينحفظ أبداً. لو كان مفتوح أصلاً عند المستخدم (شغّال عليه) منشتغل على نسخة منه وما منسكّره
     // دايماً منشتغل على نسخة بلا اسم ملف (sb_thumb_work) ومنسكّر القالب الأصلي فوراً لو احنا فتحناه:
     // لو صار أي خطأ بالنص، ما بيضل القالب مفتوح معدّل — وحتى لو حدا داس Cmd+S ما بينكتب فوق القالب.
-    var tf = new File(P.template), orig = null, wasOpen = false;
-    if (!tf.exists) throw new Error('ملف القالب مش موجود: ' + tf.fsName + ' — اختاره من «تغيير القالب»');
-    for (var di = 0; di < app.documents.length; di++) { try { if (app.documents[di].fullName.fsName === tf.fsName) { orig = app.documents[di]; wasOpen = true; break; } } catch (eD) {} }
-    if (!orig) {
-      // «Cannot open the file because the open options are incorrect»: غالباً القالب على درايف/OneDrive ومش منزّل عالجهاز
-      // (ملف «أونلاين بس») أو اسمه/امتداده مش مفهوم — منفتح نسخة محلية منه، وإذا فشلت كمان منحكي السبب بوضوح
-      try { orig = app.open(tf); }
-      catch (eOpen) {
-        var lc = new File(Folder.temp.fsName + '/sb_thumb_tpl_' + new Date().getTime() + '.psd');
-        var copied = false; try { copied = tf.copy(lc.fsName) && lc.exists && lc.length > 1000; } catch (eCp) {}
-        if (copied) { try { orig = app.open(lc); } catch (eOpen2) { orig = null; } }
-        if (!orig) { try { lc.exists && lc.remove(); } catch (eRm) {} lc = null; }
-        if (orig && lc) TPL_TMP = lc;
-        if (!orig) {
-          // الاسم بسكربت الفوتوشوب بيجي مرمّز (%20 بدل المسافة) — منفكّه، ومنعطي الحجم بالكيلو حتى ملف صغير/فاضي ما يطلع «0 ميغا»
-          var tlen = Number(tf.length) || 0, tnm = tf.name; try { tnm = decodeURI(tf.name); } catch (eDn) {}
-          var tsz = tlen < 1024 ? tlen + ' بايت' : tlen < 1048576 ? Math.round(tlen / 1024) + ' كيلو' : (Math.round(tlen / 104857.6) / 10) + ' ميغا';
-          throw new Error('الفوتوشوب ما قدر يفتح قالب الثمبنيل «' + tnm + '» (حجمه ' + tsz + ').' +
-            (tlen < 1024 ? ' الملف فاضي أو خربان على هالمسار — حط نسخة سليمة منه واختارها من «تغيير القالب».' :
-              ' إذا القالب على Google Drive أو OneDrive أو هارد خارجي تأكد إنه منزّل عالجهاز (Available offline)، أو انسخه لمجلد عالجهاز واختاره من «تغيير القالب».') +
-            ' المسار: ' + tf.fsName + ' — الخطأ: ' + eOpen);
-        }
-      }
-    }
+    // ملفات شغل قديمة لنفس اللوحة (من معاينات سابقة) — منسكّرها قبل ما نبني جديد
+    if (P.keepWork) closeWorks(BOARD + ':');
+    var OT = openTpl(), orig = OT.doc, wasOpen = OT.wasOpen;
     app.activeDocument = orig;
     // خطوط الإرشاد (Guides) بالقالب = حدود الأمان — منرجّعها كنسبة من الأرتبورد عشان تنرسم فوق المعاينة باللوحة
     try {
@@ -328,10 +493,13 @@
       }
     } catch (eG) { GUIDES = null; }
     doc = orig.duplicate('sb_thumb_work', false);
-    if (!wasOpen) { try { orig.close(SaveOptions.DONOTSAVECHANGES); } catch (eC0) {} }
+    // القالب (نسخة الكاش) بيضل مفتوح بالفوتوشوب للمرة الجاية — أسرع بكتير من فتحه من الديسك كل مرة
+    if (!wasOpen && !(P.keepTpl && !TPL_TMP)) { try { orig.close(SaveOptions.DONOTSAVECHANGES); } catch (eC0) {} }
+    else if (P.keepTpl && !TPL_TMP) TPL_HIST = histSig(orig);
     app.activeDocument = doc;
+    if (P.keepWork) { try { var wid = BOARD + ':' + new Date().getTime(); doc.info.instructions = 'sbthumb:' + wid; WORK = { id: wid }; } catch (eWk) { WORK = null; log.push('work tag: ' + eWk); } }
     var ab = find(doc, BOARD);
-    if (!ab) throw new Error('ما لقيت Artboard اسمه «' + BOARD + '» بالقالب');
+    if (!ab) throw new Error('لم أجد لوحة (Artboard) باسم «' + BOARD + '» في القالب.');
     var AB = artboardRect(doc, ab);
     // ===== الصورة =====
     var mine = null, place = null;
@@ -352,7 +520,8 @@
       aw = SL.r - SL.l; ah = SL.b - SL.t;
       // ممنوع نغيّر حجم الصورة: بترجع لحجمها الأصلي بالبكسل (فوتوشوب ممكن يصغّرها لحاله وقت الـ Place)
       // إلا إذا أصغر من الأرتبورد (لقطة بريمير 720p مثلاً): منكبّرها لأقل حجم بيعبّي الأرتبورد بدون فراغ أبيض
-      var nat = imgSize(P.frame), sc = nat ? nat.W / pw * 100 : 100;
+      // حجم الصورة الأصلي: اللوحة بتقراه من ملف الصورة (أسرع من فتحها بالفوتوشوب مرة تانية)
+      var nat = P.frameW > 0 && P.frameH > 0 ? { W: +P.frameW, H: +P.frameH } : imgSize(P.frame), sc = nat ? nat.W / pw * 100 : 100;
       if (nat && (nat.W < aw || nat.H < ah)) sc = Math.max(aw / nat.W, ah / nat.H) * nat.W / pw * 100;
       if (Math.abs(sc - 100) > 0.01) ph.resize(sc, sc, AnchorPosition.MIDDLECENTER);
       // آخر شي: نضمن إنها بنفس مكان صورة القالب بالترتيب (مش فوق العناوين)
@@ -371,35 +540,26 @@
       }
       log.push('photo placed, scale ' + Math.round(sc) + '%');
       // شاشة المعاينة باللوحة: المستخدم حدّد مكان الصورة وحجمها بالظبط (بكسل الأرتبورد) — بدل السنتر التلقائي
-      if (P.rect && P.rect.w > 0) {
-        var rb = bnd(ph), rsc = P.rect.w / Math.max(1, rb.r - rb.l) * 100;
-        if (Math.abs(rsc - 100) > 0.01) ph.resize(rsc, rsc, AnchorPosition.MIDDLECENTER);
-        for (var ri = 0; ri < 4; ri++) {
-          rb = bnd(ph);
-          var rdx = Math.round(SL.l + P.rect.l - rb.l), rdy = Math.round(SL.t + P.rect.t - rb.t);
-          if (!rdx && !rdy) break;
-          ph.translate(rdx, rdy);
-        }
-        log.push('photo rect ' + Math.round(P.rect.l) + ',' + Math.round(P.rect.t) + ' ' + Math.round(P.rect.w) + 'x' + Math.round(P.rect.h));
-      } else if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
+      if (P.rect && P.rect.w > 0) fitRect(ph, SL, P.rect);
+      else if (P.center !== false) { try { log.push(centerSubject(doc, ph, SL, P.frame, P.subject)); } catch (eS) { log.push('subject err ' + eS); } }
       var fb = bnd(ph);
       place = { l: fb.l - SL.l, t: fb.t - SL.t, w: fb.r - fb.l, h: fb.b - fb.t, aw: aw, ah: ah };
     }
     // ===== المنصة: أزرق (الرئيسية) أو أحمر (الآن) =====
     var gBlue = findRe(ab, /ازرق|BLUE/i), gRed = findRe(ab, /احمر|RED/i);
     var grp = P.now ? gRed : gBlue;
-    if (!grp) throw new Error('ما لقيت مجموعة ' + (P.now ? 'الآن (احمر)' : 'الرئيسية (ازرق)'));
+    if (!grp) throw new Error('لم أجد مجموعة ' + (P.now ? '«الآن» (احمر)' : '«الرئيسية» (ازرق)') + ' في القالب.');
     if (gBlue) gBlue.visible = !P.now;
     if (gRed) gRed.visible = !!P.now;
     var lines = P.lines || [], n = lines.length;
     // علامات التنصيص دايماً "…" (« » “ ” „ ‟ ‘ ’ ← ")
     for (var qi = 0; qi < n; qi++) lines[qi] = String(lines[qi]).replace(/[\u00AB\u00BB\u201C\u201D\u201E\u201F\u2033\uFF02\u301D\u301E]/g, '"').replace(/\u2018([^\u2018\u2019\n]+)\u2019/g, '"$1"');
-    if (!n) throw new Error('العنوان فاضي');
-    if (n > 3) throw new Error('العنوان طويل (' + n + ' أسطر) — القالب بيستوعب لحد ٣');
+    if (!n) throw new Error('العنوان فارغ.');
+    if (n > 3) throw new Error('العنوان طويل (' + n + ' أسطر)، والقالب يتسع لثلاثة أسطر فقط.');
     // القالب فيه مجموعتين بس (2 LINE و 3 LINE): سطر واحد بينقسم لسطرين متوازنين
     if (n === 1) {
       var w1 = String(lines[0]).replace(/^\s+|\s+$/g, '').split(/\s+/);
-      if (w1.length < 2) throw new Error('العنوان كلمة وحدة — القالب بدّه سطرين على الأقل، زيد كلمة');
+      if (w1.length < 2) throw new Error('العنوان كلمة واحدة، والقالب يحتاج سطرين على الأقل — أضف كلمة.');
       var bc = 1, bm = 1e9;
       for (var c1 = 1; c1 < w1.length; c1++) { var m1 = Math.max(w1.slice(0, c1).join(' ').length, w1.slice(c1).join(' ').length); if (m1 < bm) { bm = m1; bc = c1; } }
       lines = [w1.slice(0, bc).join(' '), w1.slice(bc).join(' ')]; n = 2;
@@ -470,7 +630,7 @@
       if (got) { log.push('resplit ' + n + '->' + got.length + ': ' + got.join(' / ')); lines = got; n = lines.length; }
     }
     var lg = n >= 3 ? g3 : g2;
-    if (!lg) throw new Error('ما لقيت مجموعة ' + (n >= 3 ? '3' : '2') + ' LINE');
+    if (!lg) throw new Error('لم أجد مجموعة ' + (n >= 3 ? '3' : '2') + ' LINE في القالب.');
     if (g2) g2.visible = lg === g2;
     if (g3) g3.visible = lg === g3;
     // ===== النص =====
@@ -482,7 +642,7 @@
       else if (/مقياس|فسفوري|green/i.test(L.name)) greens.push(L);
       else if (/rectangle|strip|شريط/i.test(L.name)) strips.push(L);
     }
-    if (!tl) throw new Error('ما لقيت طبقة نص العنوان');
+    if (!tl) throw new Error('لم أجد طبقة نص العنوان في القالب.');
     // بالقالب مجموعة السطرين مخفية وكل طبقاتها مخفية جوّاها (النص والـ Invert): لما نظهر المجموعة لازم نظهرهم كمان
     tl.visible = true;
     for (var vi = 0; vi < lg.layers.length; vi++) {
@@ -496,10 +656,10 @@
     // لو سطر أطول من البوكس (فوتوشوب بيكسره لسطرين) منوقف وما منحفظ شي — المستخدم بيقصّره.
     var tooLong = tooLongIn(tl, lines);
     if (tooLong.length) {
-      doc.close(SaveOptions.DONOTSAVECHANGES);
+      doc.close(SaveOptions.DONOTSAVECHANGES); doc = null; WORK = null;
       app.preferences.rulerUnits = prevUnits;
-      done({ ok: false, tooLong: tooLong, error: P.keepLines ? 'السطر ' + tooLong.join(' و ') + ' أطول من بوكس النص بالقالب — قصّره أو انقل كلمة للسطر اللي بعده (ما غيّرت شي بالقالب).'
-        : 'العنوان أطول من اللي بيوسعه بوكس القالب حتى على ٣ أسطر (جرّبت كل التقسيمات) — قصّره كلمة أو كلمتين (مثلاً شيل علامات التنصيص أو النقط). ما غيّرت شي بالقالب.' });
+      done({ ok: false, tooLong: tooLong, error: P.keepLines ? 'السطر ' + tooLong.join(' و ') + ' أطول من مربع النص في القالب — اختصره أو انقل كلمة إلى السطر التالي. (لم يتغير شيء في القالب)'
+        : 'العنوان أطول مما يتسع له مربع النص حتى على ثلاثة أسطر (جرّبت كل التقسيمات) — اختصره كلمة أو كلمتين (مثلًا احذف علامات التنصيص أو النقاط). لم يتغير شيء في القالب.' });
       return;
     }
     tl.textItem.contents = lines.join('\r');
@@ -652,56 +812,29 @@
       return;
     }
     if (P.outJpg) exportJpg(doc, AB, P.outJpg);
-    // المعاينة بس: نسخة تانية فيها المقاييس الفسفورية بمكانها (لاصقة بأول حرف) — الـ JPG الأصلي بيضل نضيف
+    // المعاينة: مكان المقاييس الفسفورية (لاصقة بأول حرف) — اللوحة بترسمها فوق المعاينة، بدل تصدير صورة تانية
     if (P.outJpg && P.draft) {
       try {
-        var gs = greens.slice(0).sort(function (a, b) { return bnd(a).t - bnd(b).t; }), mk = 0;
-        for (i = 0; i < gs.length; i++) {
-          if (i >= n || !gPos[i]) { gs[i].visible = false; continue; }
+        var gs = greens.slice(0).sort(function (a, b) { return bnd(a).t - bnd(b).t; });
+        MARKS = [];
+        for (i = 0; i < gs.length && i < n; i++) {
+          if (!gPos[i]) continue;
           var gb2 = bnd(gs[i]);
-          gs[i].translate(gPos[i].x - gb2.l, 0);
-          gs[i].visible = true; mk++;
+          MARKS.push({ l: gPos[i].x - AB.l, t: gb2.t - AB.t, w: gb2.r - gb2.l, h: gb2.b - gb2.t });
         }
-        exportJpg(doc, AB, String(P.outJpg).replace(/\.jpe?g$/i, '') + '_marks.jpg');
-        for (i = 0; i < gs.length; i++) gs[i].visible = false;
-        log.push('marks ' + mk);
-      } catch (eMk) { log.push('marks err ' + eMk); }
+        log.push('marks ' + MARKS.length);
+      } catch (eMk) { MARKS = null; log.push('marks err ' + eMk); }
     }
     // نسخة PSD من الشغل (بطبقاتها) جنب الـ JPG — «as copy» حتى القالب نفسه ما يتغيّر
-    if (P.outPsd) {
-      // الستوري بس: نسخة من الملف، منشيل منها كل شي غير Artboard الستوري (لوحة الـ HD ومربعات الألوان)
-      var sd = null;
-      try {
-        sd = doc.duplicate('sb_story_psd', false);
-        app.activeDocument = sd;
-        for (var q = sd.layers.length - 1; q >= 0; q--) {
-          var lq = sd.layers[q];
-          if (lq.name === BOARD) continue;
-          (function unl(L) { try { L.allLocked = false; } catch (e1) {} try { L.positionLocked = false; L.transparentPixelsLocked = false; L.pixelsLocked = false; } catch (e2) {} if (L.layers) for (var z = 0; z < L.layers.length; z++) unl(L.layers[z]); })(lq);
-          try { lq.remove(); } catch (eRm) {
-            // Artboard ما بينشال بـ remove() — منحدّده ومنمسحه بأمر Delete
-            try {
-              select(sd, lq);
-              var dd = new ActionDescriptor(), rf = new ActionReference();
-              rf.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum')); dd.putReference(sTID('null'), rf);
-              executeAction(sTID('delete'), dd, DialogModes.NO);
-            } catch (eRm2) { log.push('psd: could not remove ' + lq.name + ': ' + eRm2); }
-          }
-        }
-        var sab = find(sd, BOARD), SR = sab ? artboardRect(sd, sab) : AB;
-        try { sd.crop([UnitValue(SR.l, 'px'), UnitValue(SR.t, 'px'), UnitValue(SR.r, 'px'), UnitValue(SR.b, 'px')]); } catch (eCr) { log.push('psd crop: ' + eCr); }
-        var so = new PhotoshopSaveOptions(); so.layers = true; so.embedColorProfile = true; so.maximizeCompatibility = true;
-        sd.saveAs(new File(P.outPsd), so, true);
-      } catch (eP) { log.push('psd save failed: ' + eP); }
-      try { if (sd) sd.close(SaveOptions.DONOTSAVECHANGES); } catch (eSc) {}
-      app.activeDocument = doc;
-    }
-    if (!P.keepOpen) doc.close(SaveOptions.DONOTSAVECHANGES);
+    if (P.outPsd) savePsd(doc, AB, P.outPsd);
+    if (P.keepWork && WORK) WORK.sig = histSig(doc);
+    else if (!P.keepOpen) doc.close(SaveOptions.DONOTSAVECHANGES);
     app.preferences.rulerUnits = prevUnits;
     done({ ok: true, lines: n, strips: used, jpg: P.outJpg, split: lines, place: place });
   } catch (e) {
     // الشغل اللي ما خلص بيتسكّر بدون حفظ (ما بيضل شي معدّل مفتوح بالفوتوشوب)
     try { if (doc) doc.close(SaveOptions.DONOTSAVECHANGES); } catch (eX) {}
+    WORK = null; MARKS = null;
     try { done({ ok: false, error: String(e && e.message || e) + (e && e.line ? ' (line ' + e.line + ')' : '') }); } catch (e2) {}
   }
 })();
