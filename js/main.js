@@ -8783,10 +8783,10 @@
             }, q(".rc-date").oninput = function() {
                 setTitles("date", this.value)
             }, q(".rc-rep").checked = ne.clips.some(function(x) { return x && x.rep }), q(".rc-rep").onchange = function() {
-                // خيار وحيد تحت آخر فيديو، وبيمشي على كل الفيديوهات
+                // (علي: الصندوق انشال من الواجهة؛ «الصوت من المصدر الأصلي» صار من ملاحظات السكربت بس)
                 var v = this.checked;
                 ne.clips.forEach(function(x) { x && (x.rep = v) }), re()
-            }, gi === groups.length - 1 ? (q(".rc-rep-row").style.marginTop = "10px", a.appendChild(q(".rc-rep-row"))) : q(".rc-rep-row").remove(), q(".rc-url").oninput = function() {
+            }, q(".rc-rep-row").remove(), q(".rc-url").oninput = function() {
                 setAll("url", this.value.trim())
             }, q(".rc-del").onclick = function() {
                 for (var k = idx.length - 1; k >= 0; k--) ne.clips.splice(idx[k], 1);
