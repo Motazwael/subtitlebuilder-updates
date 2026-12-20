@@ -775,3 +775,33 @@ select option:disabled { color:#7d8496; }
 /* علي: «فحص الجهاز» انشال من الواجهة (التقرير للوحة المسؤول بيضل يروح لحاله)، واسم MOTAZ WAEL تحت العنوان انشال */
 #sb-health { display:none !important; }
 header .author { display:none !important; }
+
+/* ===== حالة الشغل تحت التابات (sbBrandTabs ← status()): كرت آخر مرحلة + شريط تقدّم متل «نقاش الساعة»، والرسائل مطويّة تحت «السجل» ===== */
+.sbh-st { margin-top:12px; padding:10px 12px; border-radius:14px; background:rgba(26,30,38,.92); border:1px solid var(--line); }
+.sbh-st-row { display:flex; align-items:center; gap:8px; font-size:12.5px; line-height:1.6; color:var(--text); }
+.sbh-st-tx { flex:1; min-width:0; word-break:break-word; }
+.sbh-st-pct { flex:none; font-size:11.5px; font-weight:800; color:var(--accent-t); }
+.sbh-st-pct:empty { display:none; }
+.sbh-st.is-run { border-color:rgba(58,108,255,.5); box-shadow:0 0 0 3px rgba(16,70,229,.12); }
+.sbh-st.is-ok { border-color:rgba(61,214,140,.45); } .sbh-st.is-ok .sbh-st-row { color:var(--ok); }
+.sbh-st.is-warn { border-color:rgba(245,196,81,.45); } .sbh-st.is-warn .sbh-st-row { color:var(--warn); }
+.sbh-st.is-err { border-color:rgba(255,107,107,.45); } .sbh-st.is-err .sbh-st-row { color:var(--err); }
+.sbh-st-bar { position:relative; height:5px; margin-top:7px; border-radius:999px; overflow:hidden; background:rgba(255,255,255,.08); }
+.sbh-st-fill { position:absolute; top:0; right:0; bottom:0; width:0; border-radius:999px; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .3s; }
+.sbh-st-bar.is-ind .sbh-st-fill { width:35%; animation:sbhInd 1.2s ease-in-out infinite; }
+@keyframes sbhInd { 0% { right:-35%; } 100% { right:100%; } }
+.sbh-logw { margin-top:8px; }
+.sbh-logw > summary { cursor:pointer; font-size:12px; color:var(--muted); user-select:none; padding:2px; }
+.sbh-logn { font-size:11px; opacity:.8; }
+.sbh-logw #log { height:auto; max-height:220px; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; background:transparent; border:0; border-radius:0; font:11.5px/1.6 "SB AJ","Al Jazeera New","Segoe UI","Geeza Pro",system-ui,sans-serif; }
+.sbh-logw #log[style*="none"] { display:none !important; }
+.sbh-logw #log > div { padding:6px 10px; border-radius:10px; color:var(--muted); background:rgba(255,255,255,.03); border:1px solid var(--line); }
+.sbh-logw #log > div.ok { color:var(--text); border-color:rgba(61,214,140,.3); }
+.sbh-logw #log > div.w { color:var(--warn); border-color:rgba(245,196,81,.3); }
+.sbh-logw #log > div.e { color:var(--err); border-color:rgba(255,107,107,.3); }
+#sbh-stw { margin-top:12px; }
+#sbh-stw .sbh-st { margin-top:0; }
+#view-vg.vg-simple #st4 #sbh-stw, #view-vg.vg-simple #st4 #sbh-stw * { display:revert !important; }
+#view-vg.vg-simple #st4 #sbh-stw[hidden], #view-vg.vg-simple #st4 #sbh-stw [hidden] { display:none !important; }
+/* علي: صندوق «السجل» انشال من كل التابات (الرسائل بتضل بالكود، وآخر وحدة بتبيّن بكرت الحالة) */
+#sbh-logw, #view-deb #sdb-logw { display:none !important; }

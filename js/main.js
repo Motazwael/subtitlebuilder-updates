@@ -13470,6 +13470,8 @@
         "مجلد فيديوهات الوكالات": "Agency videos folder",
         "المراجعة": "Review",
         "البناء": "Build",
+        "السجل": "Log",
+        "الفيديو والقالب": "Video and template",
     };
 
     var ORIG_LANG = (function () {
@@ -13957,8 +13959,95 @@
             tr.classList.toggle("sbh-empty", !vis);
         }
     }
+    // مراحل العمل متل «نقاش الساعة»: خطوة «القوالب والبناء» بتنقسم لخطوتين مرقّمتين (القالب، البناء)
+    // منحرّك نفس صفوف الأزرار لخطوة جديدة (مش نسخ)، فكل شي بيضل شغّال. منستنّى الكود اللي بيرتّب الأزرار يخلص أول.
+    var T0 = Date.now();
+    function retitle(h, txt) {
+        if (!h) return;
+        for (var nd = h.firstChild; nd; nd = nd.nextSibling) if (3 === nd.nodeType && nd.nodeValue.trim()) { nd.__sbOrig = txt, nd.nodeValue = txt; return }
+        h.insertBefore(document.createTextNode(txt), h.firstChild);
+    }
+    function split(src, id, num, title, rows) {
+        if (!src || document.getElementById(id) || !rows.length) return null;
+        var sec = document.createElement("section");
+        sec.className = "step", sec.id = id;
+        sec.innerHTML = '<div class="num">' + num + '</div><div class="body"><h2></h2><div class="step-content"></div></div>';
+        sec.querySelector("h2").textContent = title;
+        var box = sec.querySelector(".step-content");
+        rows.forEach(function (r) { r && box.appendChild(r) });
+        src.parentNode.insertBefore(sec, src.nextSibling);
+        return sec;
+    }
+    function stages() {
+        // الخام: ٣ القالب، ٤ البناء (البناء + «بعد البناء»)
+        var r3 = document.getElementById("raw-st3"), rb = document.getElementById("raw-build"), sp = r3 && r3.querySelector(".actions-special");
+        if (r3 && rb && sp && !document.getElementById("raw-st4") && r3.contains(rb)) {
+            var row = rb.closest(".actions");
+            split(r3, "raw-st4", "٤", "البناء", [row, sp]) && retitle(r3.querySelector(".body > h2"), "القالب");
+        }
+        // اقتباس: ٣ الفيديو والقالب، ٤ البناء (بيبيّن ويختفي مع الخطوة ٣)
+        var q3 = document.getElementById("q-st3"), qb = document.getElementById("q-build"), qa = qb && qb.closest(".actions");
+        var ready = qa && qa.querySelector(".q-after") && (qb.closest(".step-content") && qb.closest(".step-content").__sbIcons || Date.now() - T0 > 14e3);
+        if (q3 && ready && !document.getElementById("q-st4") && q3.contains(qb)) {
+            var q4 = split(q3, "q-st4", "٤", "البناء", [qa]);
+            if (q4) {
+                retitle(q3.querySelector(".body > h2"), "الفيديو والقالب");
+                q4.hidden = q3.hidden;
+                new MutationObserver(function () { q4.hidden = q3.hidden }).observe(q3, { attributes: !0, attributeFilter: ["hidden"] });
+            }
+        }
+    }
+    // مربع الرسائل تحت التابات (الخام، اقتباس، الفيديوغراف…) متل «نقاش الساعة»: كرت صغير فيه آخر مرحلة وشريط تقدّم،
+    // والرسائل كلها مطويّة تحت «السجل». #log نفسه بيضل متل ما هو (الكود بيكتب فيه)، منقرا منه بس.
+    function status() {
+        var L = document.getElementById("log");
+        if (!L || document.getElementById("sbh-st")) return;
+        var st = document.createElement("div");
+        st.id = "sbh-st", st.className = "sbh-st", st.hidden = !0;
+        st.innerHTML = '<div class="sbh-st-row"><span class="sbh-st-tx"></span><span class="sbh-st-pct"></span></div><div class="sbh-st-bar" hidden><div class="sbh-st-fill"></div></div>';
+        var w = document.createElement("details");
+        w.id = "sbh-logw", w.className = "sbh-logw", w.innerHTML = "<summary>السجل <span class=\"sbh-logn\"></span></summary>";
+        try { w.open = "1" === localStorage.getItem("sb.logopen") } catch (e) {}
+        w.addEventListener("toggle", function () { try { localStorage.setItem("sb.logopen", w.open ? "1" : "0") } catch (e) {} });
+        // الكرت والسجل جوّا التاب نفسه (آخر خطوة فيه)، مش صندوق مشترك تحت كل التابات. «تحميل» و«شبكات» و«نقاش الساعة» إلهم حالتهم.
+        var box = document.createElement("div"), home = L.parentNode, homeNext = L;
+        box.id = "sbh-stw", box.appendChild(st), box.appendChild(w), home.insertBefore(box, L), w.appendChild(L);
+        var SPOT = { vg: ["st4"], raw: ["raw-st4", "raw-st3"], quote: ["q-st4", "q-st3", "q-st1"], reel: ["st-s4"] };
+        function place() {
+            var at = null;
+            Object.keys(SPOT).some(function (k) {
+                var v = document.getElementById("view-" + k);
+                if (!v || v.hidden) return !1;
+                SPOT[k].some(function (id) { var x = document.getElementById(id); return x && !x.hidden && v.contains(x) && (at = x.querySelector(".body > .step-content") || x.querySelector(".body")) });
+                return !0;
+            });
+            at ? box.parentNode !== at && at.appendChild(box) : box.parentNode !== home && home.insertBefore(box, homeNext.parentNode === home ? homeNext : null);
+            box.hidden = !at;
+        }
+        var tx = st.querySelector(".sbh-st-tx"), pc = st.querySelector(".sbh-st-pct"), br = st.querySelector(".sbh-st-bar"), fl = st.querySelector(".sbh-st-fill"), cnt = w.querySelector(".sbh-logn");
+        var pend = 0;
+        function render() {
+            pend = 0;
+            try { place() } catch (e) {}
+            var deb = document.getElementById("view-deb"), off = "none" === L.style.display || !!(deb && !deb.hidden), last = L.lastElementChild, t = last ? last.textContent.trim() : "", k = last ? last.className || "" : "";
+            w.hidden = off || !L.children.length, st.hidden = off || !t;
+            cnt.textContent = L.children.length ? "(" + L.children.length + ")" : "";
+            if (st.hidden) return;
+            var pm = /(\d+(?:\.\d+)?)\s*%(?!.*\d\s*%)/.exec(t), kind = /\be\b/.test(k) ? "err" : /\bw\b/.test(k) ? "warn" : /\bok\b/.test(k) ? "ok" : "";
+            var run = !kind && (pm || /(…|\.\.\.)\s*$/.test(t));
+            st.className = "sbh-st" + (kind ? " is-" + kind : run ? " is-run" : "");
+            tx.textContent = t, pc.textContent = pm ? Math.round(+pm[1]) + "%" : "";
+            br.hidden = !(pm || run) || !!kind, br.classList.toggle("is-ind", !pm), fl.style.width = pm ? Math.min(100, +pm[1]) + "%" : "";
+        }
+        new MutationObserver(function () { pend || (pend = setTimeout(render, 60)) }).observe(L, { childList: !0, subtree: !0, characterData: !0, attributes: !0, attributeFilter: ["style", "class"] });
+        // «نقاش الساعة» إله حالته وسجلّه، فما منعرض رسائل التاب التاني تحته
+        document.addEventListener("click", function (ev) { ev.target && ev.target.closest && ev.target.closest("#modes") && setTimeout(render, 30) }, !0);
+        render();
+    }
     function ensure() {
         try { bar() } catch (e) {}
+        try { status() } catch (e) {}
+        try { stages() } catch (e) {}
         try {
             var modes = document.getElementById("modes");
             modes && Array.prototype.forEach.call(modes.querySelectorAll("button[data-mode]"), function (b) {
@@ -13975,5 +14064,16 @@
     }
     ensure();
     var n = 0, t = setInterval(function () { ensure(), ++n >= 75 && clearInterval(t) }, 400);
-    document.addEventListener("click", function (ev) { ev.target && ev.target.closest && ev.target.closest("#modes") && setTimeout(ensure, 0) }, !0);
+    // كل تبويب بيبيّن محتواه بس: التابات اللي بتنضاف متأخرة («شبكات»، «نقاش الساعة»، «تحميل») كل وحدة كانت بتخبّي
+    // اللي بتعرفه بس، فمثلاً «شبكات» كانت تفتح و«نقاش الساعة» لسا ظاهر تحتها. بعد ما يخلص كود التبويب منخبّي أي تاب تاني.
+    function only(btn) {
+        var k = btn && btn.getAttribute("data-mode"), v = k && document.getElementById("view-" + k);
+        if (!v || v.hidden || !v.parentNode) return;
+        Array.prototype.forEach.call(v.parentNode.children, function (x) { x !== v && /^view-/.test(x.id || "") && !x.hidden && (x.hidden = !0) });
+        Array.prototype.forEach.call(btn.parentNode.querySelectorAll("button[data-mode]"), function (b) { b.classList.toggle("on", b === btn) });
+    }
+    document.addEventListener("click", function (ev) {
+        var b = ev.target && ev.target.closest && ev.target.closest("#modes button[data-mode]");
+        ev.target && ev.target.closest && ev.target.closest("#modes") && setTimeout(function () { ensure(), b && only(b) }, 0);
+    }, !0);
 }();
