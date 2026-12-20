@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=19
+// SB_DEB_V=20
 (function (root) {
     "use strict";
 
@@ -498,7 +498,9 @@
         '<div id="sdb-pplw" hidden><p class="sdb-ppl-h">من هذا الشخص؟ اختر اسم كل ضيف، والمذيع «تجاهل».</p><div id="sdb-ppl"></div></div></div></section>' +
         '<section class="step" id="sdb-s4"><div class="num">٤</div><div class="body"><h2>بناء السيكونس</h2>' +
         '<button id="sdb-build" type="button" class="pill primary sdb-go" disabled>ابنِ السيكونس</button>' +
-        '<p class="sdb-hint">أنسخ سيكونس القالب لكل هوية في السكربت، وأضع المقاطع والهوك والعنوان واسم كل ضيف.</p></div></section>' +
+        '<p class="sdb-hint">أنسخ سيكونس القالب، وأضع المقاطع والهوك والعنوان واسم كل ضيف.</p>' +
+        '<button id="sdb-now" type="button" class="pill danger sdb-go">حوّل إلى نسخة «الآن»</button>' +
+        '<p class="sdb-hint">على السيكونس المفتوح: أنسخه باسم «الآن»، وأبدّل الشعار إلى «الآن»، وأجعل اسم الضيف والسؤال بالأحمر.</p></div></section>' +
         '<details id="sdb-logw" class="sdb-logw" hidden open><summary>السجل</summary><div id="sdb-log"></div></details>';
     function summary() {
         var x = D.parse($("sdb-script").value); S.script = x;
@@ -588,7 +590,7 @@
     }
     // موقرتات نقاش الساعة من مكتبة الموظف (لما ما تكون بالقالب أو بتطلع أوفلاين): بالاسم بفولدر القالب،
     // ومكتبة الإضافة، وفولدرات Motion Graphics Templates تبع أدوبي
-    var MG_NAMES = ["AJ _Highlight 05", "AJ - Question", "AJ - Name", "AJ - Split Screen"];
+    var MG_NAMES = ["AJ _Highlight 05", "AJ - Question", "AJ - Name", "AJ - Split Screen", "Logo AJA"];
     // اسم الموقرت للمطابقة: بلا الامتداد، وبلا رقم الوقت اللي بتحطه مكتبة الإضافة قدّام النسخة («1734…_AJ - Question»)
     function mgKey(n) { return String(n || "").replace(/\.mogrt$/i, "").replace(/^\d{9,}_/, "").replace(/[\s_\-–—.]+/g, "").toLowerCase(); }
     var RED_RE = /red|now|[اأ]حمر|الان|الآن/i, BLUE_RE = /blue|[اأآ]زرق/i;
@@ -636,13 +638,32 @@
         });
     }
     function strOf(t) { try { return t.strDB[0].str; } catch (e) { return typeof t === "string" ? t : ""; } }
-    async function blueIdx(hit) {
+    async function menuIdx(hit, labelRe, optRe) {
         var menus = hit && hit.lib && hit.lib.menus;
         if (!menus && hit) { var d = await readDef(hit.f); menus = d ? (d.clientControls || []).filter(function (c) { return c.type === 13; }).map(function (c) { return { label: strOf(c.uiName), options: (c.menucontent || []).map(strOf) }; }) : null; }
-        var m = (menus || []).filter(function (x) { return /^\s*اللون|colou?r/i.test(String(x.label || "")); })[0];
+        var m = (menus || []).filter(function (x) { return !labelRe || labelRe.test(String(x.label || "")); })[0];
         if (!m) return -1;
-        for (var i = 0; i < m.options.length; i++) if (BLUE_RE.test(m.options[i])) return i;
+        for (var i = 0; i < m.options.length; i++) if (optRe.test(m.options[i])) return i;
         return -1;
+    }
+    function blueIdx(hit) { return menuIdx(hit, /^\s*اللون|colou?r/i, BLUE_RE); }
+    function lsNum(k, d) { try { var v = parseInt(localStorage.getItem(k), 10); return isFinite(v) ? v : d; } catch (e) { return d; } }
+    // نسخة «الآن» من السيكونس المفتوح (متل زر الخام والاقتباس): نسخة باسم «الآن»، الشعار AJA Now، والاسم والسؤال بالأحمر
+    async function toNow() {
+        var b = $("sdb-now");
+        try {
+            b.disabled = true; st("جارٍ تحويل السيكونس إلى نسخة «الآن»…", "run");
+            var mf = findMogrts(), inf = mf.__info || {}, red = {};
+            for (var n of ["AJ - Name", "AJ - Question"]) { var ri = inf[n] ? await menuIdx(inf[n], /^\s*اللون|colou?r/i, /red|[اأ]حمر/i) : -1; red[n] = ri >= 0 ? ri : lsNum("sb.raw-red", 0); }
+            var li = inf["Logo AJA"] ? await menuIdx(inf["Logo AJA"], null, /now|الآن|الان/i) : -1;
+            var r = await jsx("sbd_toNow", JSON.stringify({ red: red, logo: li >= 0 ? li : lsNum("sb.raw-logoidx", 1) }), 180000);
+            if (!r.ok) throw new Error(r.error);
+            log("نسخة «" + r.name + "»: " + r.red + " قالب بالأحمر" + (r.logo ? "، والشعار «الآن»" : "") + (r.nest ? "، ونهاية السؤال المعكوسة" : ""), "ok");
+            r.logo || log("لم أجد «Logo AJA» على السيكونس لأبدّل الشعار.", "e");
+            (r.log || []).forEach(function (l) { log(l, "e"); });
+            st("اكتملت نسخة «الآن»، راجعها في بريمير.", "ok");
+        } catch (e) { st(String(e.message || e), "err"); log(String(e.message || e), "e"); }
+        b.disabled = false;
     }
     async function analyze() {
         try {
@@ -652,15 +673,17 @@
             // سيكونسات القالب: بالاسم بالظبط، وإلا بأسماء قريبة («نقاش الساعة - الآن»، «نقاش الساعة الان»…).
             // الهوية اللي ما إلها قالب بالمشروع بنتخطاها بتنبيه، بدل ما يوقف كل شي
             var nz = function (t) { return String(t || "").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/[\s\-–—_|]+/g, "").toLowerCase(); };
+            // بنبني الرئيسية بس؛ نسخة «الآن» بزر «حوّل إلى نسخة الآن» بعد البناء
+            var IDS = ["main"];
             S.tpl = {};
-            x.ids.forEach(function (i) {
+            IDS.forEach(function (i) {
                 if (pd.seqs.indexOf(TPL[i]) >= 0) { S.tpl[i] = TPL[i]; return; }
                 var c = pd.seqs.filter(function (n) { var k = nz(n); return k.indexOf("نقاشالساعه") >= 0 && k.length <= 26 && (i === "now" ? /الان|now/.test(k) : !/الان|now/.test(k)); });
                 c.length && (S.tpl[i] = c.sort(function (a, b) { return a.length - b.length; })[0]);
             });
-            var miss = x.ids.filter(function (i) { return !S.tpl[i]; });
+            var miss = IDS.filter(function (i) { return !S.tpl[i]; });
             // ما في قالب بالمشروع؟ منستورده من القالب اللي مع الأداة
-            if (miss.length === x.ids.length || (miss.indexOf("main") >= 0)) {
+            if (miss.length === IDS.length || (miss.indexOf("main") >= 0)) {
                 var tp = await ensureTemplate();
                 if (tp) {
                     st("جارٍ استيراد قالب نقاش الساعة إلى المشروع…", "run");
@@ -669,20 +692,19 @@
                     log("استوردت القالب: " + (im.seqs || []).join("، ") + (im.relinked ? "، وربطت " + im.relinked + " ملفًا" : ""), "ok");
                     (im.missing || []).length && log("ملفات ناقصة بالقالب: " + im.missing.join("، "), "e");
                     pd = await jsx("sbd_projDir");
-                    x.ids.forEach(function (i) {
+                    IDS.forEach(function (i) {
                         if (S.tpl[i]) return;
                         if (pd.seqs.indexOf(TPL[i]) >= 0) { S.tpl[i] = TPL[i]; return; }
                         var c = pd.seqs.filter(function (n) { var k = nz(n); return k.indexOf("نقاشالساعه") >= 0 && k.length <= 26 && (i === "now" ? /الان|now/.test(k) : !/الان|now/.test(k)); });
                         c.length && (S.tpl[i] = c.sort(function (a, b) { return a.length - b.length; })[0]);
                     });
-                    miss = x.ids.filter(function (i) { return !S.tpl[i]; });
+                    miss = IDS.filter(function (i) { return !S.tpl[i]; });
                 }
             }
-            if (miss.length === x.ids.length) {
+            if (miss.length === IDS.length) {
                 var near = pd.seqs.filter(function (n) { return nz(n).indexOf("نقاش") >= 0; }).slice(0, 6);
-                throw new Error("لم أجد سيكونس القالب «" + TPL[x.ids[0]] + "» في المشروع المفتوح" + (near.length ? ". السيكونسات القريبة: " + near.join("، ") : "") + ".");
+                throw new Error("لم أجد سيكونس القالب «" + TPL[IDS[0]] + "» في المشروع المفتوح" + (near.length ? ". السيكونسات القريبة: " + near.join("، ") : "") + ".");
             }
-            miss.forEach(function (i) { log("لم أجد سيكونس «" + TPL[i] + "» في المشروع، فلن أبني نسخة " + IDN[i] + ".", "e"); });
             var dir = path.join(pd.dir, "نقاش الساعة - ملفات"); fs.mkdirSync(dir, { recursive: true });
             $("sdb-go").disabled = true; $("sdb-build").disabled = true; $("sdb-ppl").innerHTML = ""; $("sdb-pplw").hidden = true;
             setStep(3, "run"); setStep(4, "");
@@ -778,8 +800,9 @@
         try {
             $("sdb-build").disabled = true; setStep(4, "run");
             var who = {}; Array.prototype.forEach.call(document.querySelectorAll("#sdb-ppl select"), function (s) { who[+s.getAttribute("data-p")] = +s.value; });
-            for (var i = 0; i < S.script.ids.length; i++) {
-                var idn = S.script.ids[i];
+            var BIDS = ["main"];
+            for (var i = 0; i < BIDS.length; i++) {
+                var idn = BIDS[i];
                 if (!S.tpl || !S.tpl[idn]) continue;
                 st("جارٍ بناء سيكونس " + IDN[idn] + "…", "run");
                 var spec = D.plan(S.script, S.L, S.R, who, { tpl: S.tpl[idn], video: S.video, videos: S.videos, name: S.script.title + " - " + IDN[idn] });
@@ -792,7 +815,8 @@
                 r.split && log("وضعت قالب تقسيم الشاشة في آخر السيكونس بعد نهاية الفيديو، اسحبه إلى مكانه.", "ok");
                 (r.log || []).forEach(function (l) { log(l, "e"); });
             }
-            st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done");
+            st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done"); $("sdb-now").disabled = false;
+            S.script.ids.indexOf("now") >= 0 && log("السكربت لنسخة «الآن»: اضغط «حوّل إلى نسخة الآن» والسيكونس مفتوح.", "ok");
         } catch (e) { setStep(4, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); }
         $("sdb-build").disabled = false;
     }
@@ -818,6 +842,7 @@
         $("sdb-url").addEventListener("input", function () { S.localFiles = null; vidReady(); });
         $("sdb-go").addEventListener("click", analyze);
         $("sdb-build").addEventListener("click", build);
+        $("sdb-now").addEventListener("click", toNow);
         return true;
     }
     var n = 0; (function tryMount() { if (!mount() && n++ < 40) setTimeout(tryMount, 500); })();
