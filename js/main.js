@@ -10279,7 +10279,7 @@
             var kind = md.Photo ? "photo" : doc ? /^video\//.test(mime) || dur ? "video" : /^audio\//.test(mime) ? "audio" : "file" : "";
             kind && items.push({ kind: kind, dur: dur, title: x.file || "", url: base + x.id, size: doc && doc.Size || 0 })
         });
-        return { items: items, note: items.length ? "" : "هالمنشور ما فيه فيديو أو صورة بتنزل — تيليغرام بيعرضه بس جوّا تطبيقه (غالباً بث مباشر أو نوع جديد). افتحه بالتطبيق واحفظ الفيديو بإيدك." }
+        return { items: items, note: items.length ? "" : "لا يحتوي هذا المنشور على فيديو أو صورة قابلة للتحميل — يعرضه تيليغرام داخل تطبيقه فقط (غالبًا بث مباشر أو نوع جديد). افتحه في التطبيق واحفظ الفيديو يدويًا." }
     }
     // ===== مواقع أخبار عادية (DHA، يونيسيف…) اللي yt-dlp ما بيعرفها: منقرا الصفحة ومنطلّع رابط الفيديو منها =====
     // m3u8/mp4 جوا الكود (حتى «//…» بدون https أو «\/» من JSON)، og:video، أو مشغّل يوتيوب/فيميو/… مضمّن
@@ -10440,7 +10440,7 @@
                 if (/Unsupported URL/i.test(x.message)) {
                     var sn = await sbSniff(url).catch(function() { return null });
                     if (sn && sn.cands.length) return { items: [{ kind: "video", dur: 0, title: sn.title, url: url, pi: 1 }], note: "" };
-                    throw new Error(sbBr.chrome() ? "هالموقع مش مدعوم، وفتحت الصفحة بمتصفح مخفي وشغّلتها — وما طلع فيها فيديو بينزل (يمكن محمي أو بدو تسجيل دخول)" : "هالموقع مش مدعوم، وما لقيت رابط فيديو جوا الصفحة. نزّل Google Chrome عشان أقدر أفتح الصفحة وألقط الفيديو منها")
+                    throw new Error(sbBr.chrome() ? "هذا الموقع غير مدعوم، وقد فتحت الصفحة في متصفح مخفي وشغّلتها، لكن لم أجد فيها فيديو قابلًا للتحميل (ربما محمي أو يتطلب تسجيل الدخول)" : "هذا الموقع غير مدعوم، ولم أجد رابط فيديو داخل الصفحة. ثبّت Google Chrome لأتمكن من فتح الصفحة والتقاط الفيديو منها")
                 }
                 last = last || x
             }
@@ -10452,7 +10452,7 @@
             try {
                 var its = await sbtgScan(url);
                 its.length || (sbTgNoMedia[url] = 1);
-                return { items: its, note: its.length ? "" : "هالمنشور ما فيه فيديو أو صورة بتنزل (يمكن بث مباشر أو نص بس)." }
+                return { items: its, note: its.length ? "" : "لا يحتوي هذا المنشور على فيديو أو صورة قابلة للتحميل (ربما بث مباشر أو نص فقط)." }
             } catch (x) { if (/ما لقيت المنشور|مش لقناة/.test(x.message)) throw x }
             try { return await sbTgScan(url) } catch (x) { if (/ما لقيت المنشور/.test(x.message)) throw x }
         }
@@ -10475,16 +10475,22 @@
         modes.appendChild(btn);
         var view = document.createElement("div");
         view.id = "view-dl", view.hidden = !0;
-        view.innerHTML = '<section class="step"><div class="body"><h2>' + SB_DL_ICON.replace('width="15" height="15"', 'width="18" height="18"') + 'تحميل فيديوهات وصور</h2>' +
-            '<p class="muted" style="font-size:12px;margin:4px 0 8px">الصق رابط أو أكتر (كل رابط بسطر، أو الصق السكربت كله وأنا بطلّع الروابط منه): يوتيوب، رويترز، شترستوك، جوجل درايف، فيسبوك، إكس، تيك توك، إنستغرام، وروابط الصور والفيديو المباشرة.</p>' +
-            '<textarea id="dl-urls" dir="ltr" rows="6" style="width:100%" placeholder="https://…"></textarea>' +
-            '<div class="actions" style="flex-wrap:wrap;align-items:center;margin-top:8px"><button id="dl-tg" type="button" class="pill"></button>' +
-            '<span id="dl-tgst" class="muted" style="font-size:12px"></span></div>' +
-            '<label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="dl-hq"> 🎞️ أعلى جودة متوفرة (حتى 4K — أبطأ وملفات أكبر)</label>' +
-            '<p class="muted" style="font-size:12px;margin:6px 0 0">📁 بعد ما يخلص التنزيل بسألك وين تحفظ (آخر مكان: <span id="dl-dir" dir="ltr" style="word-break:break-all"></span>)</p>' +
-            '<div class="actions" style="flex-wrap:wrap;margin-top:8px"><button id="dl-go" type="button" class="pill sb-ic-btn">' + SB_DL_ICON + 'نزّل كل الروابط مباشرة</button>' +
-            '<button id="dl-open" type="button" class="pill">📂 افتح المجلد</button><span id="dl-sum" class="muted" style="font-size:12px"></span></div>' +
-            '<div id="dl-list" style="margin-top:8px"></div></div></section>';
+        // الشكل بهوية الإضافة (الستايل .sbd-* بـ style.css): شريط أزرق فوق، وتلات خطوات مرقّمة متل باقي التابات
+        view.innerHTML = '<div class="sbd-hero"><div class="sbd-hero-ic">' + SB_DL_ICON.replace('width="15" height="15"', 'width="22" height="22"') + '</div>' +
+            '<div class="sbd-hero-tx"><h2>تحميل الفيديوهات والصور</h2><p>الصق رابطًا أو أكثر، وسأعرض لك ما يحتويه كل رابط مع زر تحميل بجانب كل عنصر.</p></div></div>' +
+            '<section class="step sbd-step"><div class="num">١</div><div class="body"><h2>الروابط <span id="dl-count" class="sbd-badge" hidden></span></h2>' +
+            '<textarea id="dl-urls" dir="ltr" rows="5" placeholder="https://…"></textarea>' +
+            '<p class="sbd-hint">رابط في كل سطر، أو الصق النص كاملًا وسأستخرج الروابط منه.</p>' +
+            '<div class="sbd-sites"><span>يوتيوب</span><span>رويترز</span><span>شترستوك</span><span>جوجل درايف</span><span>فيسبوك</span><span>إكس</span><span>تيك توك</span><span>إنستغرام</span><span>تيليغرام</span><span>روابط مباشرة للصور والفيديو</span></div></div></section>' +
+            '<section class="step sbd-step"><div class="num">٢</div><div class="body"><h2>الخيارات</h2>' +
+            '<div class="sbd-opt"><div class="sbd-opt-tx"><b>أعلى جودة متوفرة</b><span>حتى 4K، والتحميل أبطأ والملفات أكبر</span></div><label class="sbd-sw" title="أعلى جودة متوفرة"><input type="checkbox" id="dl-hq"><i></i></label></div>' +
+            '<div class="sbd-opt"><div class="sbd-opt-tx"><b>تيليغرام</b><span id="dl-tgst"></span></div><button id="dl-tg" type="button" class="sbe-btn sbe-line"></button></div>' +
+            '<div class="sbd-opt"><div class="sbd-opt-tx"><b>مكان الحفظ</b><span>أسألك أين تحفظ الملفات بعد انتهاء التحميل. آخر مكان: <bdi id="dl-dir" dir="ltr"></bdi></span></div><button id="dl-open" type="button" class="sbe-btn sbe-line">فتح المجلد</button></div>' +
+            '</div></section>' +
+            '<section class="step sbd-step"><div class="num">٣</div><div class="body"><h2>التحميل</h2>' +
+            '<button id="dl-go" type="button" class="pill primary sb-ic-btn sbd-go">' + SB_DL_ICON + '<span>تحميل كل الروابط</span></button>' +
+            '<div id="dl-sum" class="sbd-sum" hidden></div>' +
+            '<div id="dl-list" class="sbd-list"></div></div></section>';
         var ref = i("view-vg");
         ref && ref.parentNode ? ref.parentNode.insertBefore(view, ref) : document.body.appendChild(view);
         var dirOf = function() {
@@ -10495,10 +10501,10 @@
         showDir();
         // ===== تيلجرام: زر ربط/حالة بالتاب نفسه =====
         var tgUi = function() {
-            var ok = tgReady(), b = i("dl-tg");
-            b.textContent = ok ? "🔄 أعد ربط تيلجرام" : "🔗 اربط تيلجرام بحسابك";
-            i("dl-tgst").textContent = ok ? "✓ تيلجرام مربوط — بينزل كل فيديوهات المنشورات حتى الكبيرة" : "مش مربوط: فيديوهات تيلجرام الكبيرة ومنشورات القنوات بدها ربط بحسابك (مرة وحدة)";
-            i("dl-tgst").style.color = ok ? "#81c784" : "#ffb74d"
+            var ok = tgReady(), b = i("dl-tg"), s0 = i("dl-tgst");
+            b.textContent = ok ? "إعادة الربط" : "ربط الحساب";
+            s0.textContent = ok ? "✓ مرتبط بحسابك، وتُحمَّل فيديوهات المنشورات كلها حتى الكبيرة" : "غير مرتبط: الفيديوهات الكبيرة ومنشورات القنوات تحتاج ربطًا بحسابك (مرة واحدة)";
+            s0.className = ok ? "is-ok" : "is-warn"
         };
         tgUi();
         i("dl-hq").checked = "1" === p("sb.dl.hq", "0");
@@ -10531,7 +10537,7 @@
             if (active || !pend.length) return;
             var items = pend.splice(0), dir = "";
             try {
-                var rr = window.cep.fs.showOpenDialog(!1, !0, "نزل " + items.length + " ملف — وين بدك تحفظهم؟", dirOf());
+                var rr = window.cep.fs.showOpenDialog(!1, !0, "اكتمل تحميل " + cnt(items.length, "file") + " — أين تريد حفظها؟", dirOf());
                 rr && rr.data && rr.data[0] && (dir = sbStoryDir(rr.data[0]))
             } catch (x) {}
             var chosen = !!dir && e.existsSync(dir);
@@ -10549,13 +10555,13 @@
                     })();
                     // بقايا المجلد المؤقت (مثلاً الـ webm الأصلي بعد التحويل لـ H.264)
                     if (0 === it.file.indexOf(STAGE + r.sep)) try { e.rmSync(r.dirname(it.file), { recursive: !0, force: !0 }) } catch (x) {}
-                    moved++, it.st.textContent = "✓ " + r.basename(fin) + (it.tag || ""), it.st.className = "rc-st ok", it.st.title = fin
-                } catch (x) { it.st.textContent = "⚠ نزل بس ما قدرت أنقله: " + String(x.message || x).slice(0, 120), it.st.className = "rc-st" }
+                    moved++, it.st.textContent = "✓ حُفظ: " + r.basename(fin) + (it.tag || ""), it.st.className = "rc-st ok", it.st.title = fin
+                } catch (x) { it.st.textContent = "⚠ اكتمل التحميل لكن تعذّر نقل الملف: " + String(x.message || x).slice(0, 120), it.st.className = "rc-st w" }
             });
             // المجلدات المؤقتة اللي فضيت
             try { e.readdirSync(STAGE).forEach(function(d0) { var pd = r.join(STAGE, d0); try { e.statSync(pd).isDirectory() && !e.readdirSync(pd).length && e.rmdirSync(pd) } catch (x) {} }) } catch (x) {}
             h("sb.dl.dir", dir), showDir();
-            f("📁 " + moved + " ملف انحفظ بـ " + dir + (chosen ? "" : " (ما اخترت مكان، فحطيتهم بآخر مجلد)"), chosen ? "ok" : "w")
+            f("📁 حُفظ " + cnt(moved, "file") + " في " + dir + (chosen ? "" : " (لم تختر مكانًا، فحفظتها في آخر مجلد)"), chosen ? "ok" : "w")
         };
         // 3 تنزيلات بنفس الوقت (بدل واحد ورا التاني)
         var pool = async function(jobs, n0) {
@@ -10575,7 +10581,7 @@
             // كل تنزيل بمجلد مؤقت لحاله (تنزيلين بنفس الوقت ما بيتلخبطوا)
             var dir = r.join(STAGE, Date.now() + "-" + Math.random().toString(36).slice(2, 7));
             try { e.mkdirSync(dir, { recursive: !0 }) } catch (x) {}
-            st.textContent = "⬇️ بنزّل…", st.className = "rc-st", active++;
+            st.textContent = "جارٍ التحميل…", st.className = "rc-st", active++;
             var ok = !1;
             try {
                 var res = await Se({ url: it.url, from: null, to: null, pi: it.pi || 1, tgi: it.tgi, _st: st, outDir: dir, lane: !0, hq: i("dl-hq").checked, onPicked: function(fp) { try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {} } }, !0);
@@ -10583,89 +10589,169 @@
                     var inStage = r.join(dir, r.basename(res.file)), fp0 = e.existsSync(inStage) ? inStage : res.file, vi = await vInfo(fp0);
                     // التحويل لـ H.264 (VP9/AV1) بيصير جوا محرك التنزيل وبيطلع «….h264.mp4» — منرجّع الاسم نظيف
                     if (/\.h264\.mp4$/i.test(fp0) && 0 === fp0.indexOf(STAGE)) { var cl = fp0.replace(/\.h264\.mp4$/i, ".mp4"); try { e.existsSync(cl) || (e.renameSync(fp0, cl), fp0 = cl) } catch (x) {} }
-                    pend.push({ file: fp0, st: st, tag: resTag(vi) }), st.textContent = "✓ نزل: " + r.basename(fp0) + resTag(vi), st.className = "rc-st ok", ok = !0
+                    pend.push({ file: fp0, st: st, tag: resTag(vi) }), st.textContent = "✓ اكتمل التحميل: " + r.basename(fp0) + resTag(vi), st.className = "rc-st ok", ok = !0
                 }
             } catch (x) {}
             active--, batch || setTimeout(askSave, 300);
             return ok
         };
+
+        // ===== القائمة: بطاقة لكل رابط، وجوّاها سطر لكل فيديو/صورة بزر تحميل لحاله وحالته وشريط تقدّمه =====
+        // البطاقات بتنحفظ حسب الرابط: تعديل النص ما بيمسح سطر شغّال (التنزيل بيكمّل وتقدّمه بيضل ظاهر)
+        var list = i("dl-list"), cards = {};
+        var IC = function(d) { return '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>" };
+        var KIND = {
+            video: ["فيديو", IC('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor"/>')],
+            photo: ["صورة", IC('<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 8"/>')],
+            audio: ["صوت", IC('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>')],
+            file: ["ملف", IC('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>')],
+            any: ["عنصر", IC('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')]
+        };
+        var platOf = function(u) {
+            var p0 = sbPlatformName(u);
+            if ("الفيديو" !== p0) return p0;
+            if (/drive\.google|docs\.google/i.test(u)) return "جوجل درايف";
+            if (/reuters\./i.test(u)) return "رويترز";
+            if (/shutterstock\./i.test(u)) return "شترستوك";
+            try { return new URL(u).hostname.replace(/^www\./i, "") } catch (x) { return "رابط" }
+        };
+        // العدد بالفصحى: «فيديو واحد، فيديوهان، 3 فيديوهات، 11 فيديو»
+        var CNT = { video: ["فيديو واحد", "فيديوهان", "فيديوهات", "فيديو"], photo: ["صورة واحدة", "صورتان", "صور", "صورة"], audio: ["ملف صوتي واحد", "ملفان صوتيان", "ملفات صوتية", "ملفًا صوتيًا"], file: ["ملف واحد", "ملفان", "ملفات", "ملفًا"], link: ["رابط واحد", "رابطان", "روابط", "رابطًا"] };
+        var cnt = function(nn, k) { var w = CNT[k]; return 1 === nn ? w[0] : 2 === nn ? w[1] : nn + " " + (nn <= 10 ? w[2] : w[3]) };
+        var emptyUi = function() {
+            var em = list.querySelector(".sbd-empty"), has = !!list.querySelector(".sbd-post");
+            if (has) return void(em && em.remove());
+            em || (em = document.createElement("div"), em.className = "sbd-empty", em.textContent = "ستظهر هنا الروابط بعد لصقها، وما في كل رابط من فيديوهات وصور مع زر تحميل لكل عنصر.", list.appendChild(em))
+        };
+        var setRow = function(row, s) {
+            ["run", "wait", "ok", "err"].forEach(function(k) { row.el.classList.toggle("is-" + k, k === s) });
+            var b = row.b;
+            b.disabled = "run" === s || "wait" === s;
+            b.className = "sbe-btn" + ("ok" === s ? " sbe-line" : "err" === s ? " sbe-warn" : "wait" === s ? " sbe-wait" : "");
+            b.innerHTML = "run" === s ? "جارٍ التحميل" : "wait" === s ? "في الانتظار" : "ok" === s ? "تحميل مجددًا" : "err" === s ? "إعادة المحاولة" : SB_DL_ICON + "<span>تحميل</span>"
+        };
+        var rowLabel = function(row, q) {
+            var it = row.it, k = KIND[it.kind] || KIND.any, nm = row.el.querySelector(".sbd-name"), tt = row.el.querySelector(".sbd-ttl");
+            row.el.querySelector(".sbd-ic").innerHTML = k[1];
+            nm.textContent = "";
+            var b0 = document.createElement("b");
+            b0.textContent = it.direct ? "الرابط" : k[0] + " " + (q + 1), nm.appendChild(b0);
+            var meta = [it.dur ? sbFmtDur(it.dur) : "", it.size ? sbFmtSize(it.size) : ""].filter(Boolean);
+            meta.length && nm.appendChild(document.createTextNode(" · " + meta.join(" · ")));
+            tt.textContent = "", tt.hidden = !it.title;
+            if (it.title) { var bd = document.createElement("bdi"); bd.textContent = String(it.title).slice(0, 90), tt.appendChild(bd), tt.title = String(it.title) }
+        };
+        var mkRow = function(c, it) {
+            var row = { card: c, it: it, el: document.createElement("div") };
+            row.el.className = "sbd-row";
+            row.el.innerHTML = '<div class="sbd-ic"></div><div class="sbd-main"><div class="sbd-name"></div><div class="sbd-ttl" hidden></div><div class="rc-st"></div></div><div class="sbd-act"><button type="button" class="sbe-btn"></button></div>';
+            // الحالة وشريط التقدّم وأزرار «حاول مرة تانية/ارفع من جهازك» كلها بتنحط جوّا .sbd-main (sbDlBar/sbDlFallback بيستخدموا أهل الحالة)
+            row.main = row.el.querySelector(".sbd-main"), row.st = row.el.querySelector(".rc-st"), row.b = row.el.querySelector(".sbe-btn");
+            row.b.onclick = function() { runRow(row) };
+            c.rows.push(row), c.rowsEl.appendChild(row.el), rowLabel(row, c.rows.length - 1), setRow(row, "");
+            return row
+        };
+        var runRow = async function(row, batch) {
+            if (row.running) return !1;
+            row.running = !0, setRow(row, "run");
+            Array.prototype.forEach.call(row.main.querySelectorAll(".dlfallback,.dlerr"), function(x) { x.remove() });
+            var ok = !1;
+            try { ok = await dlOne(row.it, row.st, batch) } catch (x) {}
+            row.running = !1, setRow(row, ok ? "ok" : "err");
+            // البطاقة انشالت من النص وهو شغّال: هلق منشيلها
+            var c0 = row.card;
+            c0.gone && !c0.rows.some(function(x) { return x.running }) && (c0.el.remove(), cards[c0.url] === c0 && delete cards[c0.url], emptyUi());
+            return ok
+        };
+        // كذا سطر سوا (زر «تحميل الكل» بالبطاقة، أو «تحميل كل الروابط»): 3 بنفس الوقت والباقي بالدور
+        var runAll = async function(rows, onEach) {
+            rows = rows.filter(function(x) { return !x.running });
+            rows.forEach(function(x) { setRow(x, "wait"), x.st.textContent = "في الانتظار…", x.st.className = "rc-st" });
+            await pool(rows.map(function(x) { return function() { return runRow(x, !0).then(function(ok) { onEach && onEach(ok) }) } }), 3);
+            askSave();
+            return rows.length
+        };
+        var mkCard = function(u) {
+            var c = { url: u, rows: [], el: document.createElement("div") };
+            c.el.className = "sbd-post";
+            c.el.innerHTML = '<div class="sbd-ph"><span class="sbd-plat"></span><span class="sbd-url" dir="ltr"></span><button type="button" class="sbe-btn sbd-all" hidden></button></div><div class="sbd-pst is-busy">جارٍ قراءة الرابط…</div><div class="sbd-rows"></div>';
+            c.el.querySelector(".sbd-plat").textContent = platOf(u);
+            var ue = c.el.querySelector(".sbd-url");
+            ue.textContent = u, ue.title = u;
+            c.pst = c.el.querySelector(".sbd-pst"), c.rowsEl = c.el.querySelector(".sbd-rows"), c.all = c.el.querySelector(".sbd-all");
+            c.all.onclick = async function() { c.all.disabled = !0, await runAll(c.rows), c.all.disabled = !1 };
+            return c
+        };
+        var showScan = function(c, sc) {
+            c.scanned = !0;
+            var its = sc.items || [], by = {};
+            its.forEach(function(x) { by[x.kind] = (by[x.kind] || 0) + 1 });
+            var parts = ["video", "photo", "audio", "file"].filter(function(k) { return by[k] }).map(function(k) { return cnt(by[k], k) });
+            c.pst.className = "sbd-pst" + (its.length ? "" : " is-warn");
+            c.pst.textContent = its.length ? "يحتوي على " + parts.join(" و") : "⚠ " + (sc.note || "لا يوجد في هذا الرابط فيديو أو صورة قابلة للتحميل.");
+            its.forEach(function(it, q) {
+                var row = c.rows[q];
+                // سطر «الرابط» اللي انعمل من زر «تحميل كل الروابط» قبل ما تخلص القراءة: بيصير هو العنصر الأول
+                if (row) { row.running || (row.it = it), row.it === it || (row.it.kind = it.kind, row.it.dur = it.dur, row.it.title = it.title, row.it.size = it.size, row.it.direct = 0), rowLabel(row, q) }
+                else mkRow(c, it)
+            });
+            c.all.hidden = c.rows.length < 2, c.all.innerHTML = SB_DL_ICON + "<span>تحميل الكل (" + c.rows.length + ")</span>"
+        };
+        var scanFail = function(c, x) {
+            c.scanned = !0, c.pst.className = "sbd-pst is-err";
+            c.pst.textContent = "⚠ تعذّرت قراءة الرابط: " + String(x && x.message || x).slice(0, 200) + " — يمكنك تجربة التحميل مباشرة.";
+            // حتى لو القراءة فشلت: زر تحميل للرابط نفسه (متل «تحميل كل الروابط»)
+            c.rows.length || mkRow(c, { url: c.url, pi: 1, kind: "", direct: 1 })
+        };
+        var syncCards = function(urls) {
+            var keep = {};
+            urls.forEach(function(u) { keep[u] = 1; var c = cards[u] || (cards[u] = mkCard(u)); c.gone = !1, c.el.classList.remove("is-gone"), list.appendChild(c.el) });
+            Object.keys(cards).forEach(function(u) {
+                if (keep[u]) return;
+                var c = cards[u];
+                c.gone = !0;
+                // فيها تنزيل شغّال: بتضل (باهتة) لحد ما يخلص، وإذا رجع الرابط بترجع هي نفسها
+                c.rows.some(function(x) { return x.running }) ? (c.el.classList.add("is-gone"), list.appendChild(c.el)) : (c.el.remove(), delete cards[u])
+            });
+            var bd = i("dl-count");
+            bd.hidden = !urls.length, bd.textContent = urls.length ? cnt(urls.length, "link") : "";
+            emptyUi()
+        };
         // أول ما تلصق/تكتب روابط: بنقرا كل منشور لحاله وبنعرض شو فيه (اللي انقرا قبل ما بينعاد)
-        var scCache = {}, scBusy = !1, scAgain = !1, scLast = "";
+        var scCache = {}, scBusy = !1, scAgain = !1;
         var doScan = async function() {
-            var urls = dlUrls(), list = i("dl-list");
-            if (urls.join("\n") === scLast) return;
-            if (scBusy) return void (scAgain = !0);
-            scBusy = !0, scLast = urls.join("\n"), list.innerHTML = "", i("dl-sum").textContent = "";
+            var urls = dlUrls();
+            syncCards(urls);
+            if (scBusy) return void(scAgain = !0);
+            scBusy = !0;
             for (var k = 0; k < urls.length; k++) {
-                var box = document.createElement("div");
-                box.style.cssText = "padding:8px 0;border-bottom:1px solid rgba(255,255,255,.08)";
-                var hd = document.createElement("div");
-                hd.dir = "ltr", hd.style.cssText = "font-size:11px;opacity:.75;word-break:break-all", hd.textContent = urls[k];
-                var st0 = document.createElement("div");
-                st0.className = "muted", st0.style.fontSize = "12px", st0.textContent = "🔍 بقرا المنشور…";
-                box.appendChild(hd), box.appendChild(st0), list.appendChild(box);
-                try {
-                    var sc = scCache[urls[k]] || (scCache[urls[k]] = await sbDlScan(urls[k])), nv = sc.items.filter(function(x) { return "video" === x.kind }).length, np = sc.items.filter(function(x) { return "photo" === x.kind }).length;
-                    st0.textContent = sc.items.length ? "فيه " + [nv ? nv + " فيديو" : "", np ? np + " صورة" : "", sc.items.length - nv - np ? sc.items.length - nv - np + " ملف" : ""].filter(Boolean).join(" و") : "⚠ " + sc.note;
-                    sc.items.length || (st0.style.color = "#ffb74d");
-                    var rows = sc.items.map(function(it, q) {
-                        var row = document.createElement("div");
-                        row.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0";
-                        var lb = document.createElement("span");
-                        lb.style.cssText = "flex:1;min-width:160px;font-size:12px", lb.textContent = ("photo" === it.kind ? "🖼 صورة " : "audio" === it.kind ? "🎵 صوت " : "file" === it.kind ? "📄 ملف " : "🎬 فيديو ") + (q + 1) + (it.dur ? " · " + sbFmtDur(it.dur) : "") + (it.size ? " · " + (it.size >= 1048576 ? (it.size / 1048576).toFixed(1) + " ميغا" : Math.max(1, Math.round(it.size / 1024)) + " كيلو") : "") + (it.title ? " · " : "");
-                        if (it.title) { var bd = document.createElement("bdi"); bd.textContent = String(it.title).slice(0, 60), lb.appendChild(bd) }
-                        var b1 = document.createElement("button");
-                        b1.type = "button", b1.className = "pill sb-ic-btn", b1.innerHTML = SB_DL_ICON + "تحميل";
-                        var st = document.createElement("span");
-                        st.className = "rc-st", st.style.fontSize = "11px";
-                        b1.onclick = async function() { b1.disabled = !0, await dlOne(it, st), b1.disabled = !1 };
-                        row.appendChild(lb), row.appendChild(b1), row.appendChild(st), box.appendChild(row);
-                        return { it: it, st: st, b: b1 }
-                    });
-                    if (rows.length > 1) {
-                        var ba = document.createElement("button");
-                        ba.type = "button", ba.className = "pill sb-ic-btn", ba.innerHTML = SB_DL_ICON + "نزّل الكل (" + rows.length + ")";
-                        ba.onclick = async function() {
-                            ba.disabled = !0, rows.forEach(function(x) { x.b.disabled = !0, x.st.textContent = "⏳ بالدور…" });
-                            await pool(rows.map(function(x) { return function() { return dlOne(x.it, x.st, !0).then(function() { x.b.disabled = !1 }) } }), 3);
-                            ba.disabled = !1, askSave()
-                        };
-                        box.appendChild(ba)
-                    }
-                } catch (x) {
-                    st0.textContent = "⚠ ما قدرت أقرا المنشور: " + String(x.message || x).slice(0, 200), st0.style.color = "#ff8a80"
-                }
+                var c = cards[urls[k]];
+                if (!c || c.scanned) continue;
+                try { showScan(c, scCache[c.url] || (scCache[c.url] = await sbDlScan(c.url))) } catch (x) { scanFail(c, x) }
                 if (scAgain) break
             }
             scBusy = !1;
-            scAgain && (scAgain = !1, scLast = "", doScan())
+            scAgain && (scAgain = !1, doScan())
         };
         var scT = null;
         i("dl-urls").addEventListener("input", function() { clearTimeout(scT), scT = setTimeout(doScan, 600) });
+        emptyUi();
+        // «تحميل كل الروابط»: متل قبل — عنصر واحد من كل رابط (الأول)، بدون ما يستنى القراءة. سطره هو نفس سطر البطاقة
         i("dl-go").onclick = async function() {
-            var txt = i("dl-urls").value || "", seen = {}, urls = [];
-            (txt.match(/https?:\/\/[^\s"'<>«»]+/g) || []).forEach(function(u) { u = u.replace(/[),.،؛]+$/, ""), seen[u] || (seen[u] = 1, urls.push(u)) });
-            if (!urls.length) return void f("ما لقيت ولا رابط — الصق رابط يبلّش بـ https://", "w");
-            var list = i("dl-list"), go = i("dl-go"), ok = 0, bad = 0;
-            list.innerHTML = "", go.disabled = !0, i("dl-sum").textContent = "", scLast = urls.join("\n");
-            var rows = urls.map(function(u) {
-                var row = document.createElement("div");
-                row.style.cssText = "display:flex;flex-direction:column;gap:2px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)";
-                var a0 = document.createElement("span");
-                a0.dir = "ltr", a0.style.cssText = "font-size:11px;opacity:.75;word-break:break-all", a0.textContent = u;
-                var st = document.createElement("span");
-                st.className = "rc-st", st.textContent = "⏳ بالدور…";
-                row.appendChild(a0), row.appendChild(st), list.appendChild(row);
-                return st
-            });
-            await pool(urls.map(function(u, k) {
-                return function() {
-                    return dlOne({ url: u, pi: 1 }, rows[k], !0).then(function(r0) { r0 ? ok++ : bad++, i("dl-sum").textContent = "نزل " + ok + " من " + urls.length + (bad ? " · فشل " + bad : "") })
-                }
-            }), 3);
+            var urls = dlUrls();
+            if (!urls.length) return void f("لم أجد أي رابط — الصق رابطًا يبدأ بـ https://", "w");
+            clearTimeout(scT), syncCards(urls);
+            var rows = urls.map(function(u) { var c = cards[u]; return c.rows[0] || mkRow(c, { url: u, pi: 1, kind: "", direct: 1 }) }).filter(function(x) { return !x.running });
+            if (!rows.length) return void f("كل الروابط قيد التحميل الآن.", "w");
+            var go = i("dl-go"), sum = i("dl-sum"), ok = 0, bad = 0, tot = rows.length;
+            var upd = function() { sum.textContent = "اكتمل " + ok + " من " + tot + (bad ? " · تعذّر " + bad : "") };
+            go.disabled = !0, sum.hidden = !1, upd();
+            doScan();
+            await runAll(rows, function(r0) { r0 ? ok++ : bad++, upd() });
             go.disabled = !1;
-            bad && f("⬇️ فشل " + bad + " من " + urls.length + " — اللي فشل جنبه زر «ارفع من جهازك» أو «جرّب كمان مرة».", "w");
-            askSave()
+            var multi = urls.some(function(u) { return cards[u] && cards[u].rows.length > 1 });
+            multi && (sum.textContent += " — بعض الروابط فيها أكثر من عنصر: حُمّل الأول منها، واستخدم «تحميل الكل» داخل بطاقتها لتحميل الباقي.");
+            bad && f("⬇️ تعذّر تحميل " + bad + " من " + tot + " — بجانب كل عنصر لم يكتمل زر «إعادة المحاولة».", "w")
         };
         var others = Array.prototype.filter.call(modes.querySelectorAll("button"), function(b) { return b !== btn });
         btn.addEventListener("click", function() {
