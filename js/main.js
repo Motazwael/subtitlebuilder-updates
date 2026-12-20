@@ -13093,7 +13093,7 @@
     var keysStart = function () {
         if (keysProc || keysNoPerm) return;
         keysEnsure().then(function (bin) {
-            if (keysProc || !isText(document.activeElement)) return;
+            if (keysProc || !isText(document.activeElement) || !document.hasFocus()) return;
             var cp = require("child_process").spawn(bin, [], { stdio: ["pipe", "pipe", "ignore"] });
             keysProc = cp, keysReady = !1;
             cp.stdout.on("data", function (dd) {
@@ -13108,6 +13108,9 @@
     var keysStop = function () { var cp = keysProc; keysProc = null, keysReady = !1; if (cp) try { cp.stdin.end(), cp.kill() } catch (x) {} };
     document.addEventListener("focusin", function (ev) { isText(ev.target) && keysStart() }, !0);
     document.addEventListener("focusout", function () { setTimeout(function () { isText(document.activeElement) || keysStop() }, 0) }, !0);
+    // كبسة عالتايملاين: اللوحة بتخسر التركيز بس الخانة بتضل «نشطة» جوّاها — لازم يوقف، وإلا الأسهم و⌘Z بيتغيّروا ببريمير كله
+    window.addEventListener("blur", keysStop);
+    window.addEventListener("focus", function () { isText(document.activeElement) && keysStart() });
     window.addEventListener("beforeunload", keysStop);
     var natural = {}, ph = null, es = function (code, cb) { try { cep.evalScript(code, cb || function () {}) } catch (x) {} };
     // مكان مؤشر التايم لاين لما تدخل الخانة — بريمير بيمشّيه فريم مع كل سهم، فمنرجّعه لمكانه
