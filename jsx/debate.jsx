@@ -373,7 +373,9 @@ function sbd_sceneStart(fp) {
     app.project.openSequence(made.sequenceID);
     var sq = app.project.activeSequence; sq.videoTracks[0].clips[0].setSelected(true, true);
     var r = sq.performSceneEditDetectionOnSelection('ApplyCuts', false, 'MediumSensitivity');
-    return _sbJson({ ok: !!r, id: String(made.sequenceID), orig: orig });
+    // فريمات الفيديو حسب بريمير (OpenCV أحيانًا بيقول 24 لفيديو 23.976، فبتنزاح القطعات فريم بكل كم ثانية)
+    var vfps = 0; try { vfps = Number(it.getFootageInterpretation().frameRate) || 0; } catch (efr) {}
+    return _sbJson({ ok: !!r, id: String(made.sequenceID), orig: orig, fps: vfps });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 function sbd_sceneRead(id) {

@@ -2221,8 +2221,12 @@ def refine_cut(cap, c, fps, lo, hi):
 def cmd_debate(cfg_path):
     cfg = json.load(open(cfg_path, encoding="utf-8"))
     cap = open_video(cfg["video"]); info = video_info(cap); fps = info["fps"]
+    # فريمات الفيديو حسب بريمير أصح: OpenCV أحيانًا بيقرأ 24 لفيديو 23.976 (أو 30 لـ 29.97)، فرقم الفريم ÷ fps
+    # بيطلع وقت أبكر شوي، وبعد كم ثانية بتصير القطعة قبل القص الحقيقي بفريم
+    pf = float(cfg.get("fps") or 0)
+    if pf > 1 and abs(pf - fps) > 1e-3: fps = pf
     view = float(cfg.get("seqW", 1080)) / (info["w"] * float(cfg.get("seqH", 1920)) / info["h"])  # الجزء الظاهر من عرض الفيديو
-    res = []; R = cfg["ranges"]; tot = sum(max(.1, b - a) for a, b in R); done = 0.0
+    res = []; R = cfg["ranges"]; tot = sum(max(.1, b - a) for a, b in R); done = 0.0; cutfix = 0
     sigs = []  # بصمات الناس (لون الوجه واللبس) عشان نعرف مين مين بين اللقطات
     thumbs = cfg.get("thumbs")
     if thumbs: os.makedirs(thumbs, exist_ok=True)
@@ -2240,8 +2244,8 @@ def cmd_debate(cfg_path):
         if cfg.get("cuts"):  # قطعات بريمير (Scene Edit Detection) — أدق من كشفنا
             C = sorted(set([f0] + [int(round(c * fps)) for c in cfg["cuts"] if f0 < int(round(c * fps)) <= f1] + [f1 + 1]))
             if len(C) > 2:
-                C = [C[0]] + [refine_cut(cap, C[j], fps, C[j - 1], C[j + 1] - 1) for j in range(1, len(C) - 1)] + [C[-1]]
-                C = sorted(set(C))
+                C2 = [C[0]] + [refine_cut(cap, C[j], fps, C[j - 1], C[j + 1] - 1) for j in range(1, len(C) - 1)] + [C[-1]]
+                cutfix += sum(1 for p, q in zip(C, C2) if p != q); C = sorted(set(C2))
             shots = [(C[j], C[j + 1] - 1) for j in range(len(C) - 1) if C[j + 1] - 1 >= C[j]]
         else:
             shots = scan_shots(cap, f0, f1, fps, lambda i, fr: None, lambda p: progress(.95 * (base + .4 * p * (t1 - t0)) / tot, "بقرأ اللقطات"))
@@ -2339,7 +2343,7 @@ def cmd_debate(cfg_path):
         for r in res:
             for sh in r["shots"]:
                 if sh["spk"] is not None: sh["spk"] = lab[sh["spk"]]
-    json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "view": view, "ranges": res, "people": min(N, want), "engine": "face" if fid is not None else "classic"}, open(cfg["out"], "w", encoding="utf-8"), ensure_ascii=False)
+    json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "view": view, "ranges": res, "people": min(N, want), "engine": "face" if fid is not None else "classic", "cutfix": cutfix}, open(cfg["out"], "w", encoding="utf-8"), ensure_ascii=False)
     out({"ok": True, "out": cfg["out"], "people": min(len(sigs), want), "engine": "face" if fid is not None else "classic"})
 
 if __name__ == "__main__":

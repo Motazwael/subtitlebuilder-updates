@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=23
+// SB_DEB_V=24
 (function (root) {
     "use strict";
 
@@ -756,9 +756,10 @@
                 var ranges = Lv.hooks.map(function (q) { return [q.a, q.b]; }).concat(Lv.ranges.map(function (r) { return [r.a, r.b]; }));
                 var thumbs = path.join(dir, "people_" + Date.now() + "_" + vi), cfgP = base + ".deb.json", outP = base + ".deb.out.json";
                 if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
-                fs.writeFileSync(cfgP, JSON.stringify({ video: vid, ranges: ranges, cuts: cuts, people: nv > 1 ? 1 : x.guests.length + 1, out: outP, thumbs: thumbs }));
+                fs.writeFileSync(cfgP, JSON.stringify({ video: vid, ranges: ranges, cuts: cuts, fps: sc && sc.fps > 1 ? sc.fps : 0, people: nv > 1 ? 1 : x.guests.length + 1, out: outP, thumbs: thumbs }));
                 await run(PY, [TRK, "debate", cfgP], function (l) { var m = /^PROGRESS ([\d.]+)/.exec(l); m && st("جارٍ تحديد المتحدّث في كل لقطة" + S.vtag + "… " + Math.round(100 * +m[1]) + "%", "run"); });
                 var Rv = JSON.parse(fs.readFileSync(outP, "utf8")), off = people.length;
+                Rv.cutfix && log("صحّحت مكان " + Rv.cutfix + " من القطعات على أول فريم من اللقطة الجديدة" + S.vtag, "ok");
                 var np = typeof Rv.people === "number" ? Rv.people : (Rv.people || []).length;
                 for (var pp = 0; pp < np; pp++) people.push({ img: path.join(thumbs, "p" + pp + ".jpg"), v: vi });
                 Rv.ranges.forEach(function (rg) { rg.shots.forEach(function (sh) { sh.spk != null && (sh.spk += off); }); });
