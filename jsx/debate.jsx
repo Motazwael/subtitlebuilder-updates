@@ -234,7 +234,35 @@ function sbd_build(specJson) {
       if (H.row === 2) { var mo2 = _sdMotion(c1), p2 = mo2 && _sdParam(mo2, ['Position', 'الموضع'], 0); try { p2.setValue([0.5, 0.5526], true); } catch (x) {} }
       _sdMgSet(c1, { 'Text': H.text, 'النص': H.text }) && mgN++;
     }
-    if (spec.q && spec.q.text) { var qc = place('AJ - Question', hlTrackA, spec.q.at, spec.q.end); if (qc) { _sdMgSet(qc, { 'السؤال': spec.q.text }) && mgN++; if (spec.q.text.length > 40) { try { qc.getMGTComponent().properties[2].setValue(spec.q.text.length > 55 ? 58 : 66, true); } catch (eqs) {} } } }
+    // السؤال: حركة الدخول بأوله، وبآخره نفس الحركة بالعكس (نسخة تانية من الموقرت = أول qIntro ثانية منه، معكوسة)
+    function qFill(c) {
+      if (!c) return;
+      _sdMgSet(c, { 'السؤال': spec.q.text }) && mgN++;
+      if (spec.q.text.length > 40) { try { c.getMGTComponent().properties[2].setValue(spec.q.text.length > 55 ? 58 : 66, true); } catch (eqs) {} }
+    }
+    if (spec.q && spec.q.text) {
+      var qIn = Number(spec.q.intro) || 0, qEnd = Number(spec.q.end), qOut = qEnd - qIn;
+      var useRev = qIn > 0 && qOut - Number(spec.q.at) > qIn + 0.5;
+      var qc = place('AJ - Question', hlTrackA, spec.q.at, useRev ? qOut : qEnd); qFill(qc);
+      if (useRev && qc) {
+        var qr = place('AJ - Question', hlTrackA, qOut, qEnd); qFill(qr);
+        var revOk = false;
+        if (qr) {
+          try {
+            app.enableQE();
+            var qsq = qe.project.getActiveSequence(), qtr = qsq.getVideoTrackAt(hlTrackA);
+            for (var qi2 = 0; qi2 < qtr.numItems && !revOk; qi2++) {
+              var qit = qtr.getItemAt(qi2);
+              if (String(qit.type) !== 'Clip' || Math.abs(qit.start.secs - qOut) > 0.05) continue;
+              try { qit.setReverse(true); revOk = true; } catch (er1) {}
+              if (!revOk) { try { qit.setSpeed(100, '', true, false, false); revOk = true; } catch (er2) { log.push('عكس السؤال: ' + er2); } }
+            }
+          } catch (eqe) { log.push('عكس السؤال: ' + eqe); }
+          // ما زبط العكس؟ منرجّع السؤال قطعة وحدة متل قبل
+          if (!revOk) { try { qr.remove(false, false); } catch (erm2) {} try { qc.end = _sdTk(qEnd, seqTpf); } catch (ee2) {} log.push('ما قدرت أعكس حركة السؤال، فخليته متل القالب'); }
+        }
+      }
+    }
     for (var nn = 0; nn < (spec.names || []).length; nn++) {
       var N = spec.names[nn], nc = place('AJ - Name', hlTrackA, N.at, N.end);
       nc && _sdMgSet(nc, { 'الإسم': N.name, 'الاسم': N.name, 'الصفة': N.title || '' }) && mgN++;
