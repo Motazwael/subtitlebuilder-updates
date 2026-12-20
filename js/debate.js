@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=2
+// SB_DEB_V=3
 (function (root) {
     "use strict";
 
@@ -199,6 +199,8 @@
 })(typeof window !== "undefined" ? window : this);
 
 // ================================================================ تاب «نقاش الساعة» باللوحة
+// الشكل بهوية الإضافة (متل تاب «تحميل» و«شبكات»): شريط أزرق فوق، وأربع خطوات مرقّمة، وأزرار حبوب.
+// الستايل كله هون (.sdb-*) عشان التاب يطلع صح حتى لو style.css عند حدا أقدم.
 (function () {
     "use strict";
     if (typeof window === "undefined" || typeof CSInterface === "undefined" || window.__sbDeb) return;
@@ -215,16 +217,42 @@
     var TPL = { now: "نقاش الساعة الآن", main: "نقاش الساعة" }, IDN = { now: "الآن", main: "الرئيسية" };
     var S = {};
     function $(id) { return document.getElementById(id); }
+    function h(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
     function esc(v) { return JSON.stringify(v).replace(/[\u007f-\uffff]/g, function (c) { return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4); }); }
     function jsx(fn, arg, ms) {
         return new Promise(function (res) {
             var done = 0, call = JSXF.map(function (f) { return "$.evalFile(new File(" + esc(f) + "));"; }).join("") + fn + "(" + (arg === undefined ? "" : esc(arg)) + ")";
-            var to = setTimeout(function () { done || (done = 1, res({ ok: false, error: "بريمير ما رد" })); }, ms || 30000);
+            var to = setTimeout(function () { done || (done = 1, res({ ok: false, error: "لم يستجب بريمير" })); }, ms || 30000);
             csi.evalScript(call, function (r) { if (done) return; done = 1; clearTimeout(to); try { res(JSON.parse(r)); } catch (e) { res({ ok: false, error: String(r).slice(0, 300) }); } });
         });
     }
-    function log(m, c) { var b = $("sd-log"); if (!b) return; var d = document.createElement("div"); d.className = c === "e" ? "sd-e" : c === "ok" ? "sd-ok" : "muted"; d.textContent = m; b.insertBefore(d, b.firstChild); }
-    function st(m) { $("sd-st").textContent = m || ""; }
+    // ------------------------------------------------------------ أيقونات
+    var IC = {
+        mic: '<svg viewBox="0 0 24 24" width="WW" height="WW" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>',
+        ok: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+        err: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 7v6"/><path d="M12 17h.01"/></svg>',
+        dot: '<svg viewBox="0 0 24 24" width="9" height="9" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="currentColor"/></svg>'
+    };
+    function icon(k, w) { return IC[k].replace(/WW/g, w || 15); }
+    // ------------------------------------------------------------ الحالة والسجل
+    function setStep(n, state) { var s = $("sdb-s" + n); s && (s.classList.toggle("done", state === "done"), s.classList.toggle("sdb-run", state === "run")); }
+    function st(m, kind) {
+        var box = $("sdb-st"), tx = $("sdb-st-tx"), bar = $("sdb-bar"), fill = $("sdb-fill");
+        if (!box) return;
+        if (!m) { box.hidden = true; return; }
+        box.hidden = false; box.className = "sdb-st" + (kind ? " is-" + kind : "");
+        var pm = /(\d+(?:\.\d+)?)%\s*$/.exec(m);
+        tx.textContent = pm ? m.replace(/\s*\d+(?:\.\d+)?%\s*$/, "") : m;
+        $("sdb-pct").textContent = pm ? Math.round(+pm[1]) + "%" : "";
+        bar.hidden = !pm && kind !== "run"; bar.classList.toggle("is-ind", !pm);
+        fill.style.width = pm ? Math.min(100, +pm[1]) + "%" : "35%";
+    }
+    function log(m, c) {
+        var b = $("sdb-log"); if (!b) return;
+        var d = document.createElement("div"); d.className = "sdb-li " + (c === "e" ? "is-err" : c === "ok" ? "is-ok" : "");
+        d.innerHTML = '<span class="sdb-li-ic">' + (c === "e" ? IC.err : c === "ok" ? IC.ok : IC.dot) + "</span><span></span>";
+        d.lastChild.textContent = m; b.insertBefore(d, b.firstChild); $("sdb-logw").hidden = false;
+    }
     function run(bin, args, onLine) {
         return new Promise(function (res, rej) {
             // ffmpeg تبع الأداة لازم يكون بالـ PATH (stable-ts بيقرا الصوت فيه)، والفاصل على ويندوز «;»
@@ -237,57 +265,121 @@
             p.on("close", function (c) { c === 0 ? res(out) : rej(new Error((err || out).slice(-400) || ("exit " + c))); });
         });
     }
-    var CSS = "#view-deb textarea{width:100%;min-height:150px;box-sizing:border-box;direction:rtl}#view-deb .sd-row{display:flex;gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap}" +
-        "#view-deb input[type=text]{flex:1;min-width:0}#sd-ppl{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}#sd-ppl .sd-p{width:110px;text-align:center}#sd-ppl img{width:110px;height:130px;object-fit:cover;border-radius:6px;display:block;margin-bottom:4px}" +
-        "#sd-ppl select{width:100%}#view-deb .sd-e{color:#ff8a80}#view-deb .sd-ok{color:#3dd68c}#sd-log{max-height:180px;overflow:auto;font-size:11px;margin-top:6px}#sd-st{margin:6px 0;font-weight:600}#sd-sum{font-size:12px;line-height:1.6}";
-    var HTML = '<div class="card"><h3>🎙️ نقاش الساعة</h3>' +
-        '<div class="muted">الصق السكربت كامل (الهوية، العنوان، الضيوف، الهوك، التايم كود). لازم يكون مشروع قالب «نقاش الساعة» مفتوح ببريمير.</div>' +
-        '<textarea id="sd-script" placeholder="الصق السكربت هون"></textarea>' +
-        '<div class="sd-row"><input type="text" id="sd-url" placeholder="رابط الفيديو (درايف) — بيتعبّى لحاله من السكربت"><button id="sd-file">📁 من الجهاز</button></div>' +
-        '<div id="sd-sum"></div>' +
-        '<div class="sd-row"><button class="primary" id="sd-go">١) حلّل الفيديو</button></div>' +
-        '<div id="sd-st"></div><div id="sd-ppl"></div>' +
-        '<div class="sd-row"><button class="primary" id="sd-build" disabled>٢) ابني السيكونس</button></div>' +
-        '<div id="sd-log"></div></div>';
+    // ------------------------------------------------------------ الشكل
+    var CSS = [
+        "#view-deb .sdb-hero{display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:16px;border-radius:18px;color:#fff;background:linear-gradient(135deg,rgba(255,255,255,.08),rgba(0,0,0,.38)),var(--accent,#1046e5);box-shadow:0 8px 24px rgba(16,70,229,.25)}",
+        "#view-deb .sdb-hero-ic{flex:none;width:44px;height:44px;border-radius:14px;background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;color:#fff}",
+        "#view-deb .sdb-hero h2{margin:0 0 2px;font-size:16px;font-weight:800;color:#fff}",
+        "#view-deb .sdb-hero p{margin:0;font-size:12px;line-height:1.6;color:rgba(255,255,255,.86)}",
+        "#view-deb .step .body>h2{display:flex;align-items:center;gap:8px;margin-top:2px}",
+        "#view-deb .step.sdb-run .num{animation:sdbPulse 1.4s ease-in-out infinite}",
+        "@keyframes sdbPulse{0%,100%{box-shadow:0 0 0 4px rgba(16,70,229,.18)}50%{box-shadow:0 0 0 8px rgba(16,70,229,.06)}}",
+        "#view-deb textarea#sdb-script{display:block;width:100%;box-sizing:border-box;min-height:150px;padding:10px 12px;font:inherit;font-size:12.5px;line-height:1.7;border-radius:12px;resize:vertical;direction:rtl}",
+        "#view-deb .sdb-hint{margin:6px 2px 0;font-size:11.5px;line-height:1.6;color:var(--muted,#8c94a4)}",
+        "#view-deb .sdb-sum{margin-top:8px;padding:10px 12px;border-radius:14px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542)}",
+        "#view-deb .sdb-sum-t{font-size:13px;color:#fff;line-height:1.6;margin-bottom:6px}",
+        "#view-deb .sdb-chips{display:flex;flex-wrap:wrap;gap:5px}",
+        "#view-deb .sdb-chip{padding:1px 10px;border-radius:999px;font-size:11px;font-weight:700;color:var(--accent-t,#7fa2ff);border:1px solid rgba(127,162,255,.35)}",
+        "#view-deb .sdb-chip.is-miss{color:var(--warn,#f5c451);border-color:rgba(245,196,81,.45)}",
+        "#view-deb .sdb-chip.is-g{color:var(--text,#f4f5f7);background:rgba(255,255,255,.05);border-color:var(--line,#2f3542)}",
+        "#view-deb .sdb-vid{display:flex;align-items:center;gap:8px}",
+        "#view-deb .sdb-vid input{flex:1;min-width:0;box-sizing:border-box;height:34px;padding:6px 12px;font:inherit;font-size:12.5px;border-radius:999px}",
+        "#view-deb .sdb-vid .sbe-btn{flex:none;flex-direction:row;gap:6px}",
+        "#view-deb .sdb-req{display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 12px;border-radius:12px;font-size:11.5px;line-height:1.6;color:var(--muted,#8c94a4);background:rgba(16,70,229,.08);border:1px solid rgba(58,108,255,.3)}",
+        "#view-deb .sdb-req b{color:var(--text,#f4f5f7)}",
+        "#view-deb .sdb-go{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:44px;font-size:14px}",
+        "#view-deb .sdb-go:disabled{opacity:.45;cursor:default}",
+        "#view-deb .sdb-st{margin-top:8px;padding:9px 12px;border-radius:12px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542)}",
+        "#view-deb .sdb-st-row{display:flex;align-items:center;gap:8px;font-size:12.5px;line-height:1.6;color:var(--text,#f4f5f7)}",
+        "#view-deb .sdb-st-row span:first-child{flex:1;min-width:0}",
+        "#view-deb #sdb-pct{flex:none;font-size:11.5px;font-weight:800;color:var(--accent-t,#7fa2ff)}",
+        "#view-deb .sdb-st.is-ok{border-color:rgba(61,214,140,.45)}#view-deb .sdb-st.is-ok .sdb-st-row{color:var(--ok,#3dd68c)}",
+        "#view-deb .sdb-st.is-err{border-color:rgba(255,107,107,.45)}#view-deb .sdb-st.is-err .sdb-st-row{color:var(--err,#ff6b6b)}",
+        "#view-deb .sdb-bar{position:relative;height:5px;margin-top:7px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.08)}",
+        "#view-deb .sdb-fill{position:absolute;top:0;right:0;bottom:0;width:0;border-radius:999px;background:var(--accent2,#3a6cff);transition:width .3s}",
+        "#view-deb .sdb-bar.is-ind .sdb-fill{animation:sdbInd 1.2s ease-in-out infinite}",
+        "@keyframes sdbInd{0%{right:-35%}100%{right:100%}}",
+        "#view-deb .sdb-ppl-h{margin:12px 2px 6px;font-size:12px;color:var(--muted,#8c94a4)}",
+        "#view-deb #sdb-ppl{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}",
+        "#view-deb .sdb-p{padding:6px;border-radius:14px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542);transition:border-color .15s}",
+        "#view-deb .sdb-p.is-guest{border-color:rgba(58,108,255,.6);box-shadow:0 0 0 3px rgba(16,70,229,.12)}",
+        "#view-deb .sdb-p img{display:block;width:100%;aspect-ratio:5/6;object-fit:cover;border-radius:10px;margin-bottom:6px;background:rgba(255,255,255,.04)}",
+        "#view-deb .sdb-p select{width:100%;box-sizing:border-box;height:30px;padding:2px 8px;font:inherit;font-size:12px;border-radius:999px}",
+        "#view-deb .sdb-logw{margin-top:10px}",
+        "#view-deb .sdb-logw summary{cursor:pointer;font-size:12px;color:var(--muted,#8c94a4);user-select:none;padding:2px}",
+        "#view-deb #sdb-log{display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto;margin-top:6px}",
+        "#view-deb .sdb-li{display:flex;align-items:flex-start;gap:8px;padding:6px 10px;border-radius:10px;font-size:11.5px;line-height:1.6;color:var(--muted,#8c94a4);background:rgba(255,255,255,.03);border:1px solid var(--line,#2f3542)}",
+        "#view-deb .sdb-li-ic{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.06)}",
+        "#view-deb .sdb-li.is-ok{color:var(--text,#f4f5f7)}#view-deb .sdb-li.is-ok .sdb-li-ic{background:var(--ok,#3dd68c);color:#0b1f14}",
+        "#view-deb .sdb-li.is-err{color:var(--err,#ff6b6b);border-color:rgba(255,107,107,.3)}#view-deb .sdb-li.is-err .sdb-li-ic{background:var(--err,#ff6b6b);color:#2a0b0b}",
+        "#modes button.sdb-tab{display:inline-flex;align-items:center;justify-content:center;gap:5px}"
+    ].join("");
+    var HTML = '<div class="sdb-hero"><div class="sdb-hero-ic">' + icon("mic", 22) + '</div>' +
+        '<div class="sdb-hero-tx"><h2>نقاش الساعة</h2><p>الصق السكربت واختر الفيديو، وسأقصّ المقاطع على اللقطات وأُبقي من يتحدّث في منتصف الشاشة، ثم أبني السيكونس من القالب.</p></div></div>' +
+        '<section class="step" id="sdb-s1"><div class="num">١</div><div class="body"><h2>السكربت</h2>' +
+        '<textarea id="sdb-script" rows="7" placeholder="الصق السكربت كاملًا هنا"></textarea>' +
+        '<p class="sdb-hint">الهوية، والعنوان، والضيوف، والهوك، والتايم كود. أقرأ منه كل شيء تلقائيًا.</p>' +
+        '<div id="sdb-sum" class="sdb-sum" hidden></div></div></section>' +
+        '<section class="step" id="sdb-s2"><div class="num">٢</div><div class="body"><h2>الفيديو</h2>' +
+        '<div class="sdb-vid"><input type="text" id="sdb-url" dir="auto" placeholder="رابط الفيديو على درايف"><button id="sdb-file" type="button" class="sbe-btn sbe-line">من الجهاز</button></div>' +
+        '<p class="sdb-hint">يُملأ الرابط تلقائيًا إذا كان في السكربت، ويمكن أن يكون رابط ملف أو مجلد على درايف.</p>' +
+        '<div class="sdb-req">' + IC.dot + '<span>افتح مشروع قالب <b>«نقاش الساعة»</b> في بريمير قبل البدء.</span></div></div></section>' +
+        '<section class="step" id="sdb-s3"><div class="num">٣</div><div class="body"><h2>التحليل</h2>' +
+        '<button id="sdb-go" type="button" class="pill primary sdb-go">حلّل الفيديو</button>' +
+        '<div id="sdb-st" class="sdb-st" hidden><div class="sdb-st-row"><span id="sdb-st-tx"></span><span id="sdb-pct"></span></div><div id="sdb-bar" class="sdb-bar" hidden><div id="sdb-fill" class="sdb-fill"></div></div></div>' +
+        '<div id="sdb-pplw" hidden><p class="sdb-ppl-h">من هذا الشخص؟ اختر اسم كل ضيف، والمذيع «تجاهل».</p><div id="sdb-ppl"></div></div></div></section>' +
+        '<section class="step" id="sdb-s4"><div class="num">٤</div><div class="body"><h2>بناء السيكونس</h2>' +
+        '<button id="sdb-build" type="button" class="pill primary sdb-go" disabled>ابنِ السيكونس</button>' +
+        '<p class="sdb-hint">أنسخ سيكونس القالب لكل هوية في السكربت، وأضع المقاطع والهوك والعنوان واسم كل ضيف.</p></div></section>' +
+        '<details id="sdb-logw" class="sdb-logw" hidden open><summary>السجل</summary><div id="sdb-log"></div></details>';
     function summary() {
-        var x = D.parse($("sd-script").value); S.script = x;
-        x.url && !$("sd-url").value && ($("sd-url").value = x.url);
-        $("sd-sum").innerHTML = x.title ? ("<b>" + x.title.replace(/</g, "&lt;") + "</b><br>الهوية: " + x.ids.map(function (i) { return IDN[i]; }).join(" + ") +
-            " · الضيوف: " + x.guests.map(function (g) { return g.name; }).join("، ") + " · هوكات: " + x.hooks.length + " · مقاطع: " + x.ranges.length) : "";
+        var x = D.parse($("sdb-script").value); S.script = x;
+        x.url && !$("sdb-url").value && ($("sdb-url").value = x.url);
+        var box = $("sdb-sum"), t = $("sdb-script").value.trim();
+        if (!t) { box.hidden = true; setStep(1, ""); return; }
+        var chip = function (txt, miss, cls) { return '<span class="sdb-chip' + (miss ? " is-miss" : "") + (cls ? " " + cls : "") + '">' + h(txt) + "</span>"; };
+        box.innerHTML = '<div class="sdb-sum-t">' + (x.title ? h(x.title) : '<span style="color:var(--warn,#f5c451)">لم أجد العنوان الرئيسي</span>') + "</div>" +
+            '<div class="sdb-chips">' + chip("الهوية: " + x.ids.map(function (i) { return IDN[i]; }).join(" + ")) +
+            chip("هوك: " + x.hooks.length, !x.hooks.length) + chip("مقاطع: " + x.ranges.length, !x.ranges.length) +
+            (x.guests.length ? x.guests.map(function (g) { return chip(g.name, false, "is-g"); }).join("") : chip("لا ضيوف", true)) + "</div>";
+        box.hidden = false;
+        setStep(1, x.title && x.hooks.length && x.ranges.length ? "done" : "");
     }
+    function vidReady() { setStep(2, S.localFile || $("sdb-url").value.trim() ? "done" : ""); }
     async function getVideo(dir) {
         if (S.localFile) return S.localFile;
-        var u = $("sd-url").value.trim(); if (!u) throw new Error("حط رابط الفيديو أو اختار ملف من جهازك.");
+        var u = $("sdb-url").value.trim(); if (!u) throw new Error("أضف رابط الفيديو أو اختر ملفًا من جهازك.");
         var fid = (/folders\/([\w-]{10,})/.exec(u) || [])[1], id = (/\/file\/d\/([\w-]{10,})/.exec(u) || /[?&]id=([\w-]{10,})/.exec(u) || [])[1];
         if (fid) {
             var r = await fetch("https://drive.google.com/embeddedfolderview?id=" + fid), b = await r.text();
             var parts = b.split('class="flip-entry"').slice(1).map(function (bl) { return { id: (/id="entry-([\w-]+)"/.exec(bl) || [])[1], name: (/flip-entry-title">([^<]*)/.exec(bl) || [])[1] || "" }; }).filter(function (q) { return q.id && /\.(mp4|mov|mxf|mkv|m4v)$/i.test(q.name); });
-            if (!parts.length) throw new Error("ما لقيت فيديو بفولدر الدرايف — تأكد إنه مشارك «أي شخص لديه الرابط».");
-            id = parts[0].id; log("بالفولدر: " + parts[0].name);
+            if (!parts.length) throw new Error("لم أجد فيديو في مجلد درايف، تأكّد أنه مشارك مع «أي شخص لديه الرابط».");
+            id = parts[0].id; log("في المجلد: " + parts[0].name);
         }
-        if (!id) throw new Error("الرابط مش رابط درايف مفهوم.");
+        if (!id) throw new Error("الرابط ليس رابط درايف معروفًا.");
         var out = path.join(dir, "drive_" + id + ".mp4");
         if (fs.existsSync(out) && fs.statSync(out).size > 1e6) return out;
-        st("⬇️ بنزّل الفيديو…");
-        await run(YT, ["--ffmpeg-location", path.dirname(FF), "--newline", "-o", out, "https://drive.google.com/file/d/" + id + "/view"], function (l) { var m = /(\d+(?:\.\d+)?)%/.exec(l); m && st("⬇️ بنزّل الفيديو… " + m[1] + "%"); });
+        st("جارٍ تنزيل الفيديو…", "run");
+        await run(YT, ["--ffmpeg-location", path.dirname(FF), "--newline", "-o", out, "https://drive.google.com/file/d/" + id + "/view"], function (l) { var m = /(\d+(?:\.\d+)?)%/.exec(l); m && st("جارٍ تنزيل الفيديو… " + m[1] + "%", "run"); });
         return out;
     }
     async function analyze() {
         try {
             summary(); var x = S.script;
-            if (!x.title || !x.hooks.length || !x.ranges.length) throw new Error("السكربت ناقص: لازم عنوان وهوك وتايم كود.");
-            var pd = await jsx("sbd_projDir"); if (!pd.ok) throw new Error("افتح مشروع قالب نقاش الساعة ببريمير.");
-            x.ids.forEach(function (i) { if (pd.seqs.indexOf(TPL[i]) < 0) throw new Error("ما لقيت سيكونس «" + TPL[i] + "» بالمشروع المفتوح."); });
+            if (!x.title || !x.hooks.length || !x.ranges.length) throw new Error("السكربت ناقص: يلزم عنوان وهوك وتايم كود.");
+            var pd = await jsx("sbd_projDir"); if (!pd.ok) throw new Error("افتح مشروع قالب «نقاش الساعة» في بريمير.");
+            x.ids.forEach(function (i) { if (pd.seqs.indexOf(TPL[i]) < 0) throw new Error("لم أجد سيكونس «" + TPL[i] + "» في المشروع المفتوح."); });
             var dir = path.join(pd.dir, "نقاش الساعة - ملفات"); fs.mkdirSync(dir, { recursive: true });
-            $("sd-go").disabled = true; $("sd-build").disabled = true; $("sd-ppl").innerHTML = "";
-            var vid = await getVideo(dir); S.video = vid; log("الفيديو: " + path.basename(vid), "ok");
+            $("sdb-go").disabled = true; $("sdb-build").disabled = true; $("sdb-ppl").innerHTML = ""; $("sdb-pplw").hidden = true;
+            setStep(3, "run"); setStep(4, "");
+            var vid = await getVideo(dir); S.video = vid; log("الفيديو: " + path.basename(vid), "ok"); setStep(2, "done");
             // التفريغ بتوقيت الكلمات
             var base = path.join(dir, path.basename(vid).replace(/\.[^.]+$/, "")), wav = base + ".wav", js = base + ".words.json";
             if (!fs.existsSync(js)) {
-                st("🎧 بجهّز الصوت…"); await run(FF, ["-v", "error", "-y", "-i", vid, "-ac", "1", "-ar", "16000", wav]);
-                st("📝 بفرّغ الكلام (دقيقتين تقريباً)…");
+                st("جارٍ تجهيز الصوت…", "run"); await run(FF, ["-v", "error", "-y", "-i", vid, "-ac", "1", "-ar", "16000", wav]);
+                st("جارٍ تفريغ الكلام (نحو دقيقتين)…", "run");
                 if (!fs.existsSync(STS)) throw new Error("محرك التفريغ غير مثبّت، ثبّته من «🧰 الأدوات والنماذج».");
-                var stsP = function (l) { var m = /(\d+)%\|/.exec(l); m && st("📝 بفرّغ الكلام… " + m[1] + "%"); };
+                var stsP = function (l) { var m = /(\d+)%\|/.exec(l); m && st("جارٍ تفريغ الكلام… " + m[1] + "%", "run"); };
                 // MLX بس على ماك Apple Silicon؛ إذا فشل (نسخة stable-ts بدون MLX) منعيد بالعادي
                 var mlx = !IS_WIN && "arm64" === os.arch();
                 try { await run(STS, [wav, "--language", "ar", "--model", "large-v3"].concat(mlx ? ["--mlx_whisper"] : []).concat(["-o", js]), stsP); }
@@ -295,72 +387,76 @@
             }
             var W = window.SubAlign.flatten(JSON.parse(fs.readFileSync(js, "utf8")));
             var L = D.locate(x, W); S.L = L;
-            L.warn.forEach(function (w) { log("⚠ " + w, "e"); });
+            L.warn.forEach(function (w) { log(w, "e"); });
             // قطعات بريمير
-            st("✂️ بريمير بيلاقي القطعات…");
+            st("جارٍ كشف القطعات في بريمير…", "run");
             var sc = await jsx("sbd_sceneStart", vid, 120000); if (!sc.ok) throw new Error("كشف القطعات: " + sc.error);
             var last = -1, same = 0, cuts = [];
             for (var k = 0; k < 120 && same < 2; k++) { await new Promise(function (r) { setTimeout(r, 3000); }); var rr = await jsx("sbd_sceneRead", sc.id); if (!rr.ok) break; cuts = rr.cuts; same = cuts.length === last && cuts.length > 2 ? same + 1 : 0; last = cuts.length; }
             await jsx("sbd_sceneEnd", sc.id + "|" + (sc.orig || ""), 20000);
-            log("بريمير لقى " + Math.max(0, cuts.length - 2) + " قطع", "ok");
+            log("وجد بريمير " + Math.max(0, cuts.length - 2) + " قطعًا", "ok");
             // المحرك: مين بيحكي ووين وجهه
-            st("🧑 بلاقي مين بيحكي بكل لقطة…");
-            var ranges = L.hooks.map(function (h) { return [h.a, h.b]; }).concat(L.ranges.map(function (r) { return [r.a, r.b]; }));
+            st("جارٍ تحديد المتحدّث في كل لقطة…", "run");
+            var ranges = L.hooks.map(function (q) { return [q.a, q.b]; }).concat(L.ranges.map(function (r) { return [r.a, r.b]; }));
             var thumbs = path.join(dir, "people_" + Date.now()), cfgP = base + ".deb.json", outP = base + ".deb.out.json";
             if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
             fs.writeFileSync(cfgP, JSON.stringify({ video: vid, ranges: ranges, cuts: cuts, people: x.guests.length + 1, out: outP, thumbs: thumbs }));
-            await run(PY, [TRK, "debate", cfgP], function (l) { var m = /^PROGRESS ([\d.]+)/.exec(l); m && st("🧑 بلاقي مين بيحكي… " + Math.round(100 * +m[1]) + "%"); });
+            await run(PY, [TRK, "debate", cfgP], function (l) { var m = /^PROGRESS ([\d.]+)/.exec(l); m && st("جارٍ تحديد المتحدّث في كل لقطة… " + Math.round(100 * +m[1]) + "%", "run"); });
             S.R = JSON.parse(fs.readFileSync(outP, "utf8"));
             log(S.R.engine === "face" ? "التتبّع بالوجه (مثل شبكات)" : "التتبّع بالمحرك القديم (تعذّر تنزيل نموذج الوجه)", S.R.engine === "face" ? "ok" : "e");
             // صور الناس واختيار الأسماء
-            var box = $("sd-ppl"), opts = x.guests.map(function (g, gi) { return '<option value="' + gi + '">' + g.name.replace(/</g, "&lt;") + "</option>"; }).join("") + '<option value="-1">المذيع / تجاهل</option>';
+            var box = $("sdb-ppl"), opts = x.guests.map(function (g, gi) { return '<option value="' + gi + '">' + h(g.name) + "</option>"; }).join("") + '<option value="-1">المذيع / تجاهل</option>';
             var nP = typeof S.R.people === "number" ? S.R.people : (S.R.people || []).length;
             Array.from({ length: nP }).forEach(function (p, pi) {
-                var d = document.createElement("div"); d.className = "sd-p";
-                d.innerHTML = '<img src="file://' + encodeURI(path.join(thumbs, "p" + pi + ".jpg").replace(/\\/g, "/")) + '"><select data-p="' + pi + '">' + opts + "</select>";
-                box.appendChild(d); d.querySelector("select").value = String(pi < x.guests.length ? pi : -1);
+                var d = document.createElement("div"); d.className = "sdb-p";
+                d.innerHTML = '<img alt="" src="file://' + encodeURI(path.join(thumbs, "p" + pi + ".jpg").replace(/\\/g, "/")) + '"><select data-p="' + pi + '">' + opts + "</select>";
+                box.appendChild(d);
+                var sel = d.querySelector("select"), mark = function () { d.classList.toggle("is-guest", +sel.value >= 0); };
+                sel.value = String(pi < x.guests.length ? pi : -1); sel.addEventListener("change", mark); mark();
             });
-            st("✓ تأكد من اسم كل شخص، وبعدين ابني."); $("sd-build").disabled = false;
-        } catch (e) { st(""); log(String(e.message || e), "e"); }
-        $("sd-go").disabled = false;
+            $("sdb-pplw").hidden = !nP;
+            st("اكتمل التحليل. تأكّد من اسم كل شخص، ثم ابنِ السيكونس.", "ok"); setStep(3, "done"); $("sdb-build").disabled = false;
+        } catch (e) { setStep(3, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); }
+        $("sdb-go").disabled = false;
     }
     async function build() {
         try {
-            $("sd-build").disabled = true;
-            var who = {}; Array.prototype.forEach.call(document.querySelectorAll("#sd-ppl select"), function (s) { who[+s.getAttribute("data-p")] = +s.value; });
+            $("sdb-build").disabled = true; setStep(4, "run");
+            var who = {}; Array.prototype.forEach.call(document.querySelectorAll("#sdb-ppl select"), function (s) { who[+s.getAttribute("data-p")] = +s.value; });
             for (var i = 0; i < S.script.ids.length; i++) {
                 var idn = S.script.ids[i];
-                st("🎬 ببني سيكونس " + IDN[idn] + "…");
+                st("جارٍ بناء سيكونس " + IDN[idn] + "…", "run");
                 var spec = D.plan(S.script, S.L, S.R, who, { tpl: TPL[idn], video: S.video, name: S.script.title + " - " + IDN[idn] });
                 var r = await jsx("sbd_build", JSON.stringify(spec), 600000);
                 if (!r.ok) throw new Error(r.error);
-                log("✓ «" + r.name + "»: " + r.placed + " قطعة، " + r.mg + " موقرت", "ok");
+                log("«" + r.name + "»: " + r.placed + " مقطعًا، و" + r.mg + " قالب نص", "ok");
                 (r.log || []).forEach(function (l) { log(l, "e"); });
             }
-            st("✓ خلصت — راجع السيكونس.");
-        } catch (e) { st(""); log(String(e.message || e), "e"); }
-        $("sd-build").disabled = false;
+            st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done");
+        } catch (e) { setStep(4, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); }
+        $("sdb-build").disabled = false;
     }
     function mount() {
         var modes = $("modes"); if (!modes) return false;
         var sty = document.createElement("style"); sty.textContent = CSS; document.head.appendChild(sty);
-        var btn = document.createElement("button"); btn.setAttribute("data-mode", "deb"); btn.textContent = "نقاش الساعة"; modes.appendChild(btn);
+        var btn = document.createElement("button"); btn.type = "button"; btn.setAttribute("data-mode", "deb"); btn.className = "sdb-tab";
+        btn.innerHTML = icon("mic", 15) + "<span>نقاش الساعة</span>"; modes.appendChild(btn);
         var ref = $("view-net") || $("view-quote") || $("view-raw");
         var view = document.createElement("section"); view.id = "view-deb"; view.hidden = true; view.innerHTML = HTML;
         ref && ref.parentNode ? ref.parentNode.insertBefore(view, ref.nextSibling) : document.body.appendChild(view);
         btn.addEventListener("click", function () {
-            Array.prototype.forEach.call(document.querySelectorAll('section[id^="view-"]'), function (v) { v.hidden = v !== view; });
+            Array.prototype.forEach.call(document.querySelectorAll('[id^="view-"]'), function (v) { v.parentNode === view.parentNode && (v.hidden = v !== view); });
             Array.prototype.forEach.call(modes.querySelectorAll("button"), function (b) { b.classList.toggle("on", b === btn); });
         });
         Array.prototype.forEach.call(modes.querySelectorAll("button"), function (b) { b !== btn && b.addEventListener("click", function () { view.hidden = true; btn.classList.remove("on"); }); });
-        $("sd-script").addEventListener("input", summary);
-        $("sd-file").addEventListener("click", function () {
-            var r = window.cep.fs.showOpenDialog(false, false, "اختار فيديو النقاش", "", ["mp4", "mov", "mxf", "mkv", "m4v"]);
-            r && r.data && r.data[0] && (S.localFile = r.data[0], $("sd-url").value = "📁 " + path.basename(r.data[0]));
+        $("sdb-script").addEventListener("input", function () { summary(); vidReady(); });
+        $("sdb-file").addEventListener("click", function () {
+            var r = window.cep.fs.showOpenDialog(false, false, "اختر فيديو النقاش", "", ["mp4", "mov", "mxf", "mkv", "m4v"]);
+            r && r.data && r.data[0] && (S.localFile = r.data[0], $("sdb-url").value = path.basename(r.data[0]), vidReady());
         });
-        $("sd-url").addEventListener("input", function () { S.localFile = null; });
-        $("sd-go").addEventListener("click", analyze);
-        $("sd-build").addEventListener("click", build);
+        $("sdb-url").addEventListener("input", function () { S.localFile = null; vidReady(); });
+        $("sdb-go").addEventListener("click", analyze);
+        $("sdb-build").addEventListener("click", build);
         return true;
     }
     var n = 0; (function tryMount() { if (!mount() && n++ < 40) setTimeout(tryMount, 500); })();
