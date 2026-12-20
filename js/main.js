@@ -13928,7 +13928,37 @@
         d.querySelector("h2").textContent = HERO[k][0], d.querySelector("p").textContent = HERO[k][1];
         v.insertBefore(d, v.firstChild);
     }
+    // شريط الأدوات تحت الهيدر (بدل ما كانوا مبعثرين): «مجلد اليوم» بجهة، و«فحص الجهاز» و«تحقق من تحديث» و«نسخة عرضي» بالجهة التانية،
+    // كلهم حبوب صغيرة بسطر واحد. منحرّك نفس الأزرار (مش نسخ عنها) فكل كودها بيضل شغّال؛ سطر ألوان الإضافة (لون واحد مخفي) بيختفي إذا فضي.
+    function bar() {
+        var modes = document.getElementById("modes");
+        if (!modes || !modes.parentNode) return;
+        var b = document.getElementById("sbh-bar");
+        if (!b) {
+            b = document.createElement("div");
+            b.id = "sbh-bar", b.innerHTML = '<div class="sbh-bar-s"></div><div class="sbh-bar-e"></div>';
+            var yr = document.getElementById("yt-row");
+            modes.parentNode.insertBefore(b, yr && yr.parentNode === modes.parentNode ? yr : modes);
+        }
+        var S = b.firstChild, E = b.lastChild;
+        var day = document.getElementById("day-open");
+        day && day.parentNode !== S && S.appendChild(day);
+        var up = document.querySelector(".upd-inline") || document.getElementById("upd-row");
+        up && up.parentNode !== E && E.insertBefore(up, E.firstChild);
+        var yt = document.getElementById("yt-open");
+        if (yt && yt.parentNode !== E) {
+            var yr2 = yt.parentNode;
+            E.appendChild(yt);
+            yr2 && "yt-row" === yr2.id && !yr2.children.length && yr2.remove();
+        }
+        var tr = document.getElementById("theme-row");
+        if (tr) {
+            var vis = Array.prototype.some.call(tr.querySelectorAll(".swatch"), function (c) { return c.getBoundingClientRect().width > 0 });
+            tr.classList.toggle("sbh-empty", !vis);
+        }
+    }
     function ensure() {
+        try { bar() } catch (e) {}
         try {
             var modes = document.getElementById("modes");
             modes && Array.prototype.forEach.call(modes.querySelectorAll("button[data-mode]"), function (b) {
