@@ -132,6 +132,23 @@ function sbd_build(specJson) {
     app.project.openSequence(seqId);
     seq = app.project.activeSequence;
     if (String(seq.sequenceID) !== seqId) return _sbJson({ ok: false, error: 'ما قدرت أفتح النسخة.' });
+    // فريمات السيكونس = فريمات الفيديو (القالب 23.976 والفيديو 25 مثلًا): لما يختلفوا، بداية كل قطعة بتنزل
+    // بين فريمين وبيطلع فريم من اللقطة اللي قبل بكادر اللقطة الجديدة. منغيّر فريمات النسخة لفريمات الفيديو
+    var fpsFix = '';
+    if (spec.fps > 1) {
+      var wantTpf = Math.round(254016000000 / Number(spec.fps)), curTpf = 0;
+      try { curTpf = Number(seq.timebase) || 0; } catch (et0) {}
+      if (curTpf && Math.abs(curTpf - wantTpf) > curTpf * 0.0005) {
+        try {
+          var ss = seq.getSettings(), fr = new Time(); fr.ticks = String(wantTpf);
+          ss.videoFrameRate = fr; seq.setSettings(ss);
+          seq = app.project.activeSequence;
+          var nowTpf = Number(seq.timebase) || 0;
+          fpsFix = Math.abs(nowTpf - wantTpf) <= wantTpf * 0.0005 ? 'ok' : 'fail';
+        } catch (efr) { fpsFix = 'fail'; log.push('فريمات السيكونس: ' + efr); }
+        fpsFix === 'fail' && log.push('السيكونس ' + (254016000000 / curTpf).toFixed(3) + ' فريم والفيديو ' + Number(spec.fps).toFixed(3) + '، وما قدرت أغيّرها؛ ممكن يطلع فريم من اللقطة السابقة عند القطع. خلّي سيكونس القالب بنفس فريمات الفيديو.');
+      }
+    }
     // 2) نشيل محتوى القالب: الفيديو والصوت الأصلي، والموقرتات (هايلايت/سؤال/اسم/سبليت)
     var removed = 0;
     for (var vt = seq.videoTracks.numTracks - 1; vt >= 0; vt--) {
@@ -351,7 +368,7 @@ function sbd_build(specJson) {
       place('AJ - Split Screen', hlTrackA, end, end + sd) && (spl = 1);
     }
     try { seq.setInPoint(0); seq.setOutPoint(end); } catch (eio) {}
-    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, mg: mgN, mgLib: mgLib, blue: blueN, split: spl, log: log });
+    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, mg: mgN, mgLib: mgLib, blue: blueN, split: spl, fpsFix: fpsFix, log: log });
   } catch (e) { return _sbJson({ ok: false, error: String(e) + ' @' + (e.line || ''), log: log }); }
 }
 
