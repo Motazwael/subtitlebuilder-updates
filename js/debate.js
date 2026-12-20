@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=17
+// SB_DEB_V=18
 (function (root) {
     "use strict";
 
@@ -381,7 +381,7 @@
     var TPL = { now: "نقاش الساعة الآن", main: "نقاش الساعة" }, IDN = { now: "الآن", main: "الرئيسية" };
     // قالب «نقاش الساعة» (بروجكت + ملفاته) على درايف: بينزل مرة وحدة لهون، وبينستورد لأي مشروع مفتوح ما فيه القالب.
     // لو حدا حط القالب بهالفولدر بإيده (ملف .prproj وملفاته) منستعمله بلا تنزيل.
-    var DEB_TPL_URL = "https://drive.google.com/file/d/18Ase3OOJIX6bUwvUyan2yj_30AiqiJQM/view";
+    var DEB_TPL_URL = "https://drive.google.com/file/d/1MY35N_oX4QCvd3G3Ppg0E_g6cMRs7el4/view";
     var TPL_DIR = path.join(os.homedir(), ".subtitlebuilder", "templates", "debate");
     var S = {};
     function $(id) { return document.getElementById(id); }
