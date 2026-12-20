@@ -5645,9 +5645,10 @@
             cp.on("error", function(x) { clearTimeout(kt), bad(x) });
             cp.on("close", function(code) {
                 clearTimeout(kt);
-                var best = "", bt = 0;
-                try { e.readdirSync(dir).forEach(function(fn) { if (!/^tg-/.test(fn) || /\.tmp$/i.test(fn)) return; var fp = r.join(dir, fn), st = e.statSync(fp); st.mtimeMs >= t0 - 2e3 && st.mtimeMs > bt && (bt = st.mtimeMs, best = fp) }) } catch (x) {}
-                if (!best) { var m2 = /-(\d+)$/.exec(u); m2 && e.readdirSync(dir).some(function(fn) { return new RegExp("^tg-[-\\d]+-" + m2[1] + "-").test(fn) && (best = r.join(dir, fn)) }) }
+                var best = "", bt = 0, mid0 = (/(\d+)$/.exec(u) || [])[1];
+                // أول شي: الملف اللي اسمه فيه رقم هالمنشور (تنزيلين Telegram سوا بنفس المجلد ما بيتبادلوا الملفات)
+                try { mid0 && e.readdirSync(dir).some(function(fn) { return !/\.tmp$/i.test(fn) && new RegExp("^tg-[-\\d]+-" + mid0 + "-").test(fn) && (best = r.join(dir, fn)) }) } catch (x) {}
+                if (!best) try { e.readdirSync(dir).forEach(function(fn) { if (!/^tg-/.test(fn) || /\.tmp$/i.test(fn)) return; var fp = r.join(dir, fn), st = e.statSync(fp); st.mtimeMs >= t0 - 2e3 && st.mtimeMs > bt && (bt = st.mtimeMs, best = fp) }) } catch (x) {}
                 if (best) return ok(best);
                 // tdl ما بيطبع السبب — بيكتبه بسجلّه: «Message has no media» = المنشور نوعه ما بينزل بأي أداة
                 try {
