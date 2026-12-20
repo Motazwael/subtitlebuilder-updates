@@ -5137,6 +5137,9 @@
             "win32" !== process.platform && e.chmodSync(exe, 493);
             // أول تشغيل بياخد وقت (النظام بيفحص البرنامج الجديد) — منعمله هلقيت بدل ما يصير وقت أول تنزيل
             await jt(exe, ["--version"]).catch(function() {});
+            // ننطر التنزيلات الشغّالة تخلص قبل ما نمسح المجلد القديم (لحد ١٠ دقايق، وإلا منأجّل)
+            for (var wt = 0; sbYtRun > 0 && wt < 600; wt++) await new Promise(function(ok) { setTimeout(ok, 1e3) });
+            if (sbYtRun > 0) throw new Error("busy");
             try { e.rmSync(YTF_DIR, { recursive: !0, force: !0 }) } catch (x) {}
             e.renameSync(xd, YTF_DIR), h("sb.ytfSha", want);
             console.log("[yt-dlp] fast build ready")
@@ -5215,7 +5218,13 @@
             }).on("error", i).setTimeout(9e4, function() { this.destroy(new Error("انتهت مهلة التنزيل")) })
         })
     }
-    async function Lt(t) {
+    // التنزيلات صارت تشتغل سوا: تجهيز yt-dlp (تنزيله أو تحديثه) لازم يصير مرة وحدة ويتشاركوه، وإلا كل واحد بيكتب على نفس الملف
+    var LtP = {};
+    function Lt(t) {
+        var k = t ? "1" : "0";
+        return LtP[k] || (LtP[k] = Lt0(t).finally(function() { LtP[k] = null }))
+    }
+    async function Lt0(t) {
         // نسختنا الخاصة أولاً: بتتحدّث لحالها (-U). نسخة brew/pip ما بتقبل -U فبتضل قديمة
         // (مثلاً 2025.07 ← يوتيوب «content is not available on this app»)، فما منستعملها إلا إذا تعذّر تنزيل نسختنا.
         var a = !t && (ytFast() || Q([_t]));
@@ -5271,7 +5280,15 @@
     setTimeout(sbYtAutoUpdate, 8e3);
     try { global.__sbYtUpd && clearInterval(global.__sbYtUpd), global.__sbYtUpd = setInterval(sbYtAutoUpdate, 36e5), window.addEventListener("unload", function() { try { clearInterval(global.__sbYtUpd), global.__sbYtUpd = null } catch (x) {} }) } catch (x) {}
 
+    // عدّاد عمليات yt-dlp الشغّالة — تبديل النسخة السريعة ما بيمسح مجلدها وهي شغّالة
+    var sbYtRun = 0;
     function jt(t, e, k) {
+        var isYt = /yt-dlp/i.test(String(t || ""));
+        isYt && sbYtRun++;
+        var pr = jt0(t, e, k), dec = function() { isYt && (sbYtRun = Math.max(0, sbYtRun - 1)) };
+        return pr.then(dec, dec), pr
+    }
+    function jt0(t, e, k) {
         // لو مرّرنا دالة تقدّم (k)، نستخدم spawn بدل execFile عشان نقرأ خرج yt-dlp
         // سطر سطر وهو شغّال (بدل ما ننتظر لين يخلص بالكامل) ونطلع نسبة التنزيل الحيّة
         // من سطور زي "[download]  42.3% of ..." ونبعتها لمستدعي الدالة ليحدّث شريط التقدّم.
