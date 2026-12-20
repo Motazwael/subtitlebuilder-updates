@@ -4852,6 +4852,8 @@
     function vgDirect(t) { return !!t.social || /(^|\.)(drive\.google\.com|youtube\.com|youtu\.be|t\.me|telegram\.me|vimeo\.com)$/i.test(t.host || "") }
     function vgKeys(u) { try { return (window.SubStory ? SubStory.urlKeys(u) : []).filter(function(k) { return String(k).length >= 6 }) } catch (x) { return [] } }
     function vgMap() { try { return JSON.parse(p("sb.dlmap", "{}")) || {} } catch (x) { return {} } }
+    // سجل الملفات النازلة: منقرا آخر نسخة قبل الكتابة ومنغيّر رابط واحد بس — التنزيلات المتوازية كانت تمسح مدخلات بعض
+    function sbDlMapSet(u, fp) { var cur = vgMap(); cur[u] = fp, h("sb.dlmap", JSON.stringify(cur)) }
     function vgFiles(d) {
         var out = [];
         try {
@@ -4887,7 +4889,7 @@
             sbStoryMove(fp, fin)
         }
         var mp = vgMap();
-        mp[t.url] = fin, h("sb.dlmap", JSON.stringify(mp)), c.dl = c.dl || {}, c.dl[t.url] = !0;
+        mp[t.url] = fin, sbDlMapSet(t.url, mp[t.url]), c.dl = c.dl || {}, c.dl[t.url] = !0;
         var S2 = null;
         try { S2 = await m("sb_importFile", fin, dest.bin) } catch (x) {}
         var b = VG.btn[t.url];
@@ -5962,7 +5964,7 @@
                     if (!filePath || !e.existsSync(filePath)) return void f("الملف غير موجود.", "e");
                     o("جاري المعالجة…");
                     var fp = await Ft(filePath, ffp, o);
-                    dlmap[t.url] = fp, h("sb.dlmap", JSON.stringify(dlmap));
+                    dlmap[t.url] = fp, sbDlMapSet(t.url, dlmap[t.url]);
                     var S2 = await m("sb_importFile", fp, u ? "01_Video" : "");
                     c.dl[t.url] = !0, sbDlBar(a, 0, !0), o(S2 && S2.ok ? "✓ نُزّل واستُورد" : "✓ تمّ"), f("استُخدم الملف اللي اخترته" + (S2 && S2.ok ? " واستُورد للمشروع." : "."), "ok");
                     if (a && a.parentNode) {
@@ -6058,7 +6060,7 @@
                     E = scanned
                 }
                 if (!E || !e.existsSync(E)) throw new Error("لم يظهر الملف بعد التنزيل.");
-                E = await Ft(E, ffp, o), dlmap[t.url] = E, h("sb.dlmap", JSON.stringify(dlmap));
+                E = await Ft(E, ffp, o), dlmap[t.url] = E, sbDlMapSet(t.url, dlmap[t.url]);
                 var S = await m("sb_importFile", E, u ? "01_Video" : "");
                 c.dl[t.url] = !0, sbDlBar(a, 0, !0), o(S && S.ok ? "✓ نُزّل واستُورد" : "✓ نُزّل"), f("نُزّل " + r.basename(E) + (S && S.ok ? " واستُورد للمشروع." : " (في " + dlDir + ")."), "ok")
             } catch (e) {
@@ -8615,7 +8617,7 @@
                     if (!filePath || !e.existsSync(filePath)) return void f("الملف غير موجود.", "e");
                     a("جاري المعالجة…");
                     var fp = await Ft(filePath, x, a);
-                    o[u] = fp, h("sb.dlmap", JSON.stringify(o));
+                    o[u] = fp, sbDlMapSet(u, o[u]);
                     // الملف يلي رفعه المستخدم كامل وغير مقصوص — لو هذا العنصر إله تايم كود (from/to)
                     // سجّل إنه "غير مقصوص" حتى يُطبَّق التايم كود كنقطتي دخول/خروج بالتايم لاين بدل
                     // ما يُفترض غلط إنه متقصوص مسبقاً زي ملف نزل عادي وقصّه ffmpeg.
@@ -8697,7 +8699,7 @@
                         var gNice = r.join(gb, r.basename(gFile, ".mp4").replace(/^gdrive-/, "") + "-" + gPickName.replace(/[\/\\:*?"<>|]/g, "_").replace(/\.[^.]+$/, "") + ((/\.[^.]+$/.exec(gPickName) || [".mp4"])[0]).toLowerCase());
                         e.renameSync(gFile, gNice), gFile = gNice
                     } catch (t) {}
-                    gFile = await Ft(gFile, x, a), o[u] = gFile, h("sb.dlmap", JSON.stringify(o));
+                    gFile = await Ft(gFile, x, a), o[u] = gFile, sbDlMapSet(u, o[u]);
                     try {
                         var gm = JSON.parse(p("sb.dlmap.manual", "{}")) || {};
                         gm[u] = !0, h("sb.dlmap.manual", JSON.stringify(gm))
@@ -8846,7 +8848,7 @@
                 var umF = JSON.parse(p("sb.dlmap.manual", "{}")) || {};
                 umF[u] = !0, h("sb.dlmap.manual", JSON.stringify(umF))
             } catch (t) {}
-            return I > 1 && f("الرابط أنزل " + I + " ملفات؛ اخترت الأخير. حدّد «رقم الفيديو داخل الرابط» إن أردت غيره.", "w"), L = await Ft(L, x, a), o[u] = L, h("sb.dlmap", JSON.stringify(o)), sbDlBar(t._st, 0, !0), a("✓ نُزّل", "ok"), {
+            return I > 1 && f("الرابط أنزل " + I + " ملفات؛ اخترت الأخير. حدّد «رقم الفيديو داخل الرابط» إن أردت غيره.", "w"), L = await Ft(L, x, a), o[u] = L, sbDlMapSet(u, o[u]), sbDlBar(t._st, 0, !0), a("✓ نُزّل", "ok"), {
                 file: L,
                 trimmed: l,
                 bin: w ? "01_Video" : ""
