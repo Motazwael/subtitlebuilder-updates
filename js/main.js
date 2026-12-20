@@ -5622,10 +5622,10 @@
     // ===== sbtg: أداتنا لتيليغرام (tools/sbtg، مبنية على gotd الجديد) — بتشوف المنشورات الجديدة (rich_message) اللي فيها كذا
     // فيديو وصورة برسالة وحدة، والألبومات. بتستعمل تسجيل دخول tdl نفسه (قراءة بس). بتنزل من bin/ بالريبو مع فحص البصمة.
     var SBTG_SHA = {
-        "sbtg-darwin-arm64": "8fd7351cbde171442674f84c7e6ea2364119aad78257f1c2e736ac469647dea8",
-        "sbtg-darwin-amd64": "ed86dd370a6cab760a9ef69f63be3917b71fef9961cddd0b127ec1f6db94c12e",
-        "sbtg-windows-amd64.exe": "f08767d0a3f78e58bdd8d8e3c0549a704e7d49d01f352baf62f881e0425a64f5",
-        "sbtg-windows-arm64.exe": "a507c05508523cb8af101fa360afee8201694ccf5bf03e56185931bff93461b1"
+        "sbtg-darwin-arm64": "ff5e1075d83fc7c7e5838b330f33576b122a56c78d7ab519ca1efc88f69729c9",
+        "sbtg-darwin-amd64": "9a41a662f0a659bd4667fc37186294d4dbab799db6d2d2713ec046cb87e54d30",
+        "sbtg-windows-amd64.exe": "bf10f016a3d112c3fc00910ba16f497ccfb44713aeacda9670aa3c65faa7a85f",
+        "sbtg-windows-arm64.exe": "069f27d85340f06eb96c7c2e0ab2428b855e1d3b83bbe4e891765de3a7caad90"
     };
     function sbtgAsset() { return "win32" === process.platform ? "arm64" === process.arch ? "sbtg-windows-arm64.exe" : "sbtg-windows-amd64.exe" : "darwin" === process.platform ? "arm64" === process.arch ? "sbtg-darwin-arm64" : "sbtg-darwin-amd64" : "" }
     function sbtgBin() { return r.join(n.homedir(), ".subtitlebuilder", "bin", "win32" === process.platform ? "sbtg.exe" : "sbtg") }
