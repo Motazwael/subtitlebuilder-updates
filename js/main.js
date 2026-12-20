@@ -4852,6 +4852,8 @@
             if (!best) throw new Error("ما لقيت فيديو جوّا الـ zip");
             var out = r.join(dir, r.basename(best.p));
             e.existsSync(out) && (out = r.join(dir, r.basename(fp, ".zip") + r.extname(best.p)));
+            // الاسمين موجودين: منزيد رقم بدل ما نكتب فوق ملف قديم
+            for (var uq = 2, o0 = out; e.existsSync(out); uq++) out = o0.replace(/(\.[^.\/\\]+)?$/, " " + uq + "$1");
             return e.renameSync(best.p, out), out
         } finally { try { e.rmSync(tmp, { recursive: !0, force: !0 }) } catch (x) {} }
     }
@@ -10394,7 +10396,13 @@
             var moved = 0;
             items.forEach(function(it) {
                 try {
-                    var fin = 0 === it.file.indexOf(STAGE) ? moveFile(it.file, dir) : (e.copyFileSync(it.file, r.join(dir, r.basename(it.file))), r.join(dir, r.basename(it.file)));
+                    var fin = 0 === it.file.indexOf(STAGE) ? moveFile(it.file, dir) : (function() {
+                        // ملف بنفس الاسم موجود بالمكان: منزيد رقم بدل ما نكتب فوقه
+                        var dst = r.join(dir, r.basename(it.file)), d0 = dst;
+                        if (r.resolve(dst) === r.resolve(it.file)) return dst;
+                        for (var uq = 2; e.existsSync(dst); uq++) dst = d0.replace(/(\.[^.\/\\]+)?$/, " " + uq + "$1");
+                        return e.copyFileSync(it.file, dst), dst
+                    })();
                     // بقايا المجلد المؤقت (مثلاً الـ webm الأصلي بعد التحويل لـ H.264)
                     if (0 === it.file.indexOf(STAGE + r.sep)) try { e.rmSync(r.dirname(it.file), { recursive: !0, force: !0 }) } catch (x) {}
                     moved++, it.st.textContent = "✓ " + r.basename(fin) + (it.tag || ""), it.st.className = "rc-st ok", it.st.title = fin
