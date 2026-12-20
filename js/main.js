@@ -4104,7 +4104,7 @@
             '<textarea id="th-lines" hidden></textarea><div id="th-rows" class="sbt-rows"></div>' +
             '<div class="th-ver" role="group" aria-label="الهوية"><button id="th-vb" type="button" title="الهوية الرئيسية (أزرق)"><i class="dot"></i>الرئيسية</button><button id="th-vr" type="button" title="هوية «الآن» (أحمر)"><i class="dot"></i>الآن</button><input type="checkbox" id="th-now" hidden></div></div>' +
             '<div id="th-ed" class="sbt-stage">' +
-            '<div id="th-pv" class="sbt-pv" tabindex="0" title="اسحب لتحريك الصورة، والعجلة للتكبير، والأسهم للتحريك الدقيق"><img id="th-res" draggable="false" alt=""><img id="th-fr" draggable="false" alt=""><div id="th-mk"></div><div id="th-pvn"></div></div>' +
+            '<div id="th-pv" class="sbt-pv" tabindex="0" title="اسحب لتحريك الصورة، والعجلة للتكبير، والأسهم للتحريك الدقيق"><img id="th-res" draggable="false" alt="" style="left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fr" draggable="false" alt="" style="display:none;max-width:none"><div id="th-mk"></div><div id="th-pvn"></div></div>' +
             '<div class="sbt-tools"><div class="sbt-tool-h"><b>الصورة</b><span id="th-edn" class="muted"></span></div>' +
             '<div class="sbt-zoom"><button class="pill sbt-ib" id="th-zm" type="button" title="تصغير" aria-label="تصغير">−</button><input type="range" id="th-z" dir="ltr" min="100" max="300" step="1" value="100" aria-label="التكبير"><button class="pill sbt-ib" id="th-zp" type="button" title="تكبير" aria-label="تكبير">+</button><span id="th-zv">100%</span></div>' +
             '<div class="sbt-pad" dir="ltr"><span></span><button class="pill sbt-ib" id="th-up" type="button" title="إلى الأعلى" aria-label="إلى الأعلى">↑</button><span></span><button class="pill sbt-ib" id="th-lt" type="button" title="إلى اليسار" aria-label="إلى اليسار">←</button><button class="pill sbt-ib" id="th-ctr" type="button" title="إرجاع آخر موضع محفوظ" aria-label="إرجاع">↺</button><button class="pill sbt-ib" id="th-rt" type="button" title="إلى اليمين" aria-label="إلى اليمين">→</button><span></span><button class="pill sbt-ib" id="th-dn" type="button" title="إلى الأسفل" aria-label="إلى الأسفل">↓</button><span></span></div>' +
@@ -4278,7 +4278,7 @@
             var k = ED.bw / ED.aw, R = ED.r, fr = $("th-fr");
             fr.style.left = R.l * k + "px", fr.style.top = R.t * k + "px", fr.style.width = R.w * k + "px", fr.style.height = R.h * k + "px";
             var dirty = JSON.stringify(R) !== JSON.stringify(ED.saved), unsaved = dirty || ED.draft, gap = edGap();
-            fr.style.display = dirty ? "" : "none", $("th-res").style.display = dirty ? "none" : "", $("th-mk").style.display = dirty ? "none" : "";
+            fr.style.display = dirty ? "block" : "none", $("th-res").style.display = dirty ? "none" : "block", $("th-mk").style.display = dirty ? "none" : "";
             $("th-pvn").textContent = ED.busy ? ("prev" === ED.busy ? "جارٍ تحديث المعاينة…" : "جارٍ الحفظ…") : gap ? "يوجد فراغ — اضغط «🪄 توسيع الصورة» أو كبّر الصورة" : dirty ? "ستتحدّث المعاينة بعد لحظة…" : ED.draft ? "معاينة — لم تُحفظ بعد" : "✔ محفوظ";
             $("th-pvn").className = ED.busy ? "" : unsaved || gap ? "is-warn" : "is-ok";
             $("th-apply").disabled = $("th-prev").disabled = !!ED.busy || BUSY;
