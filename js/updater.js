@@ -26,7 +26,7 @@
     // لو ملف مش موجود أصلاً بهذا البناء (مثلاً النسخة الرسمية ما فيها شعار) بنتجاهله بصمت.
     var ASSETS = ["assets/logo.png"];
 
-    var csi, extRoot = null, stateFile = null, localVer = "0.0.0", busy = false;
+    var csi, extRoot = null, stateFile = null, localVer = "0.0.0", busy = false, busyAt = 0;
     try { csi = new CSInterface(); } catch (e) { return; }
 
     function el(id) { return document.getElementById(id); }
@@ -344,15 +344,20 @@
             .catch(function () { cb(BASE); });
     }
 
+    // كل طلب إله مهلة دقيقة: طلب علّق (شبكة) كان يخلي التحديث «شغّال» للأبد لحد ما تنسكّر اللوحة
+    function fetchT(url) {
+        var ac = typeof AbortController !== "undefined" ? new AbortController() : null, t = ac && setTimeout(function () { ac.abort(); }, 60000);
+        return fetch(url, ac ? { cache: "no-store", signal: ac.signal } : { cache: "no-store" }).then(function (r) { t && clearTimeout(t); return r; }, function (e) { t && clearTimeout(t); throw e; });
+    }
     function fetchText(url, cb) {
-        fetch(url, { cache: "no-store" }).then(function (r) {
+        fetchT(url).then(function (r) {
             if (!r.ok) throw new Error("HTTP " + r.status);
             return r.text();
         }).then(function (t) { cb(null, t); }).catch(function (e) { cb(e); });
     }
 
     function fetchBinary(url, cb) {
-        fetch(url, { cache: "no-store" }).then(function (r) {
+        fetchT(url).then(function (r) {
             if (!r.ok) throw new Error("HTTP " + r.status);
             return r.arrayBuffer();
         }).then(function (buf) { cb(null, buf); }).catch(function (e) { cb(e); });
@@ -458,20 +463,23 @@
                     say("يوجد إصدار جديد: " + data.version, "ok");
                     // عملية التحديث نفسها (زر «حدّث» والنافذة بيستعملوها هي بالظبط)
                     var runUpdate = function (onDone) {
-                        if (busy) return onDone && onDone(new Error("في تحديث شغّال"));
-                        busy = true; if (goBtn) goBtn.disabled = true;
+                        // تحديث شغّال من أقل من ٣ دقايق (ضغطة تانية)؟ منستنّاه. أقدم من هيك = علّق، فمنبلّش من جديد
+                        if (busy && Date.now() - busyAt < 180000) return onDone && onDone(new Error("التحديث شغّال الآن، انتظر ثوانيَ"));
+                        busy = true; busyAt = Date.now(); if (goBtn) goBtn.disabled = true;
                         say("جارِ تنزيل التحديث…", "muted");
                         // نفس الـ fetchBase (مثبّت على الـ commit SHA) المستخدم بقراءة
                         // version.json، حتى نضمن إن الملفات المنزّلة من نفس اللحظة
                         // بالضبط ومتوافقة مع الإصدار المعلن، مش نسخة أقدم أو أحدث.
-                        applyUpdate(data.version, fetchBase, function (err2) {
+                        var fin = false, after = function (err2) {
+                            if (fin) return; fin = true;
                             busy = false; if (goBtn) goBtn.disabled = false;
                             if (err2) { say("فشل التحديث: " + (err2.message || err2), "w"); onDone && onDone(err2); return; }
                             localVer = data.version;
                             say("تم التحديث لإصدار " + data.version + " — جارِ إعادة التحميل…", "ok");
                             onDone && onDone(null);
                             setTimeout(function () { location.reload(); }, 700);
-                        }, data.sha256);
+                        };
+                        try { applyUpdate(data.version, fetchBase, after, data.sha256); } catch (eA) { after(eA); }
                     };
                     if (goBtn) {
                         goBtn.hidden = false;
