@@ -454,7 +454,8 @@
                 var goBtn = el("upd-go"), dot = ensureDot();
                 if (cmpVer(data.version, localVer) > 0) {
                     dot.hidden = false;
-                    say("يوجد إصدار جديد: " + data.version + (data.notes ? " — " + data.notes : ""), "ok");
+                    // شرح التحديث بالنافذة المنبثقة بس، مش بالواجهة الرئيسية
+                    say("يوجد إصدار جديد: " + data.version, "ok");
                     // عملية التحديث نفسها (زر «حدّث» والنافذة بيستعملوها هي بالظبط)
                     var runUpdate = function (onDone) {
                         if (busy) return onDone && onDone(new Error("في تحديث شغّال"));
