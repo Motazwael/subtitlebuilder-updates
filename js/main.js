@@ -3786,7 +3786,7 @@
         }
         if (!e.existsSync(tmpB) && "arm64" === process.arch) {
             msg && msg("بنزّل كاشف الأشخاص…");
-            try { await At(SB_FACES_URL + "?t=" + Date.now(), tmpB); if (require("crypto").createHash("sha256").update(e.readFileSync(tmpB)).digest("hex") !== SB_FACES_SHA) throw new Error("sha256 mismatch"); e.chmodSync(tmpB, 493) } catch (x) { console.log("[faces] download", x); try { e.unlinkSync(tmpB) } catch (y) {} }
+            try { await sbBinFetch("sb_faces_mac", tmpB, SB_FACES_SHA); e.chmodSync(tmpB, 493) } catch (x) { console.log("[faces] download", x); try { e.unlinkSync(tmpB) } catch (y) {} }
             // نتأكد إنه بيشتغل قبل ما نعتمده
             if (e.existsSync(tmpB)) { var tr = await sbRunErr(tmpB, [], 3e4); tr.err && (console.log("[faces] prebuilt fails", tr.err), e.unlinkSync(tmpB)) }
         }
@@ -5562,6 +5562,27 @@
     };
     function sbtgAsset() { return "win32" === process.platform ? "arm64" === process.arch ? "sbtg-windows-arm64.exe" : "sbtg-windows-amd64.exe" : "darwin" === process.platform ? "arm64" === process.arch ? "sbtg-darwin-arm64" : "sbtg-darwin-amd64" : "" }
     function sbtgBin() { return r.join(n.homedir(), ".subtitlebuilder", "bin", "win32" === process.platform ? "sbtg.exe" : "sbtg") }
+    // البرامج المساعدة: من نفس الـ commit اللي اتحدّثت منه الإضافة (بصماتها مكتوبة بـ main.js هاد)، وإذا ما انعرف أو فشل ← من main
+    // قبل: دايماً من main، فبعد أي إصدار جديد (أو كاش GitHub لـ ٥ دقايق) كانت تطلع «checksum» وتوقف تيليغرام/الكيبورد
+    function sbBinUrls(name) {
+        var RAW = "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/", out = [];
+        try { var st = JSON.parse(e.readFileSync(r.join(extRoot, "update-state.json"), "utf8")); /^[0-9a-f]{40}$/.test(st && st.commit || "") && out.push(RAW + st.commit + "/bin/" + name) } catch (x) {}
+        return out.concat([RAW + "main/bin/" + name])
+    }
+    window.__sbBinUrls = sbBinUrls;
+    // بينزّل البرنامج ويتأكد من بصمته؛ بيجرّب الروابط بالترتيب
+    async function sbBinFetch(name, dst, sha, prog) {
+        var us = sbBinUrls(name), last = null;
+        for (var q = 0; q < us.length; q++) {
+            try {
+                await At(us[q] + "?t=" + Date.now(), dst, 0, prog);
+                if (require("crypto").createHash("sha256").update(e.readFileSync(dst)).digest("hex") === sha) return dst;
+                last = new Error("checksum");
+            } catch (x) { last = x }
+            try { e.unlinkSync(dst) } catch (x) {}
+        }
+        throw last || new Error("download")
+    }
     var _sbtgInst = null;
     function sbtgSha(fp) { try { return require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex") } catch (x) { return "" } }
     function sbtgEnsure() {
@@ -5573,8 +5594,8 @@
             var tmp = r.join(n.tmpdir(), "sb_" + as + "_" + Date.now());
             e.mkdirSync(r.dirname(sbtgBin()), { recursive: !0 });
             f("بنزّل أداة تيليغرام الجديدة (حوالي 16 ميغا، مرة وحدة)…", "w");
-            await At("https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/" + as, tmp, 0, sbAtP("⬇️ أداة تيليغرام", function(m) { fLive("dl-sbtg", m, "w") }));
-            if (sbtgSha(tmp) !== SBTG_SHA[as]) { try { e.unlinkSync(tmp) } catch (x) {} throw new Error("ملف أداة تيليغرام مش مطابق (checksum) — ما رح أشغّله") }
+            try { await sbBinFetch(as, tmp, SBTG_SHA[as], sbAtP("⬇️ أداة تيليغرام", function(m) { fLive("dl-sbtg", m, "w") })) }
+            catch (xd) { throw /checksum/.test(xd && xd.message || "") ? new Error("ملف أداة تيليغرام مش مطابق (checksum) — ما رح أشغّله. حدّث الإضافة وجرّب كمان مرة") : xd }
             e.copyFileSync(tmp, sbtgBin()), "win32" !== process.platform && e.chmodSync(sbtgBin(), 493);
             try { e.unlinkSync(tmp) } catch (x) {}
             return sbtgBin()
@@ -13099,7 +13120,9 @@
         return keysBusy = new Promise(function (ok, bad) {
             var tmp = keysBin + ".dl" + Date.now();
             fsx.mkdirSync(require("path").dirname(keysBin), { recursive: !0 });
-            require("https").get("https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/sbkeys-darwin", function (res) {
+            // نفس commit الإضافة أول (بصمة KEYS_SHA من هالنسخة)، وإلا main
+            var kU = (window.__sbBinUrls ? window.__sbBinUrls("sbkeys-darwin") : [])[0] || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/sbkeys-darwin";
+            require("https").get(kU, function (res) {
                 if (200 !== res.statusCode) return res.resume(), bad(new Error("HTTP " + res.statusCode));
                 var w = fsx.createWriteStream(tmp);
                 res.pipe(w), w.on("finish", function () {

@@ -73,8 +73,11 @@
         return "0.0.0";
     }
 
-    function writeState(v) {
-        try { fs.writeFileSync(stateFile, JSON.stringify({ version: v }), "utf8"); } catch (e) {}
+    // commit: الـ SHA اللي انجابت منه الملفات — main.js بينزّل منه البرامج المساعدة (sbtg/sbkeys/…) حتى بصمتها تطابق نسخته
+    function writeState(v, commit) {
+        var o = { version: v };
+        commit && (o.commit = commit);
+        try { fs.writeFileSync(stateFile, JSON.stringify(o), "utf8"); } catch (e) {}
     }
 
     var lastErr = ""; // آخر سبب فشل لتحديد مجلد الإضافة، لعرضه بالرسالة لو فشل كل شي
@@ -200,7 +203,7 @@
                 try { writeFileAt(got[w].rel, got[w].data, got[w].bin); }
                 catch (e3) { if (got[w].must) return done(new Error(got[w].rel + ": " + (e3.message || e3))); }
             }
-            writeState(remoteVer);
+            writeState(remoteVer, (/\/([0-9a-f]{40})\/$/.exec(base) || [])[1] || "");
             done(null);
         }
     }
