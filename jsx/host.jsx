@@ -550,7 +550,7 @@ function sb_placeAll(items, trackNum, opts) {
           if (!sdn) { try { for (var mc = 0; mc < ti.components.numItems; mc++) { var cm = ti.components[mc]; if (String(cm.matchName) !== 'AE.ADBE Motion') continue; for (var mp = 0; mp < cm.properties.numItems; mp++) if (String(cm.properties[mp].displayName) === 'Scale') { cm.properties[mp].setValue(Number(it.scaleAbs), true); break; } } } catch (e6b) {} }
         }
         if (it.scale && it.scale < 99.5) { var sdone = false; try { sdone = _sbMgtScale(ti.getMGTComponent(), it.scale / 100); } catch (e4) {} if (!sdone) { try { var me = _sbMotion(ti, it.scale, it.ref); if (me) r.error = me; } catch (e3) { r.error = 'scale: ' + e3; } } }
-        if (isNew && it.mot) { try { var mn = _sbMotionNudge(ti, it.mot); if (mn) r.log.push({ name: 'motion', ok: true, got: mn }); } catch (e8) {} }
+        if (isNew && it.mot) { try { var mn = _sbMotionNudge(ti, it.mot); if (mn) r.log.push({ name: 'motion', ok: true, warn: true, got: '\u0645\u0627 \u0632\u0628\u0637 \u062a\u062d\u0631\u064a\u0643 Motion: ' + mn }); /* _sbMotionNudge بيرجّع '' لما ينجح — النص = سبب الفشل (الكليب نفسه ما بيفشل) */ } catch (e8) {} }
         r.ok = true;
         for (var k = 0; k < r.log.length; k++) if (!r.log[k].ok) r.ok = false;
       } catch (e) { r.error = String(e); }
@@ -2280,7 +2280,12 @@ function sb_youtube(arg) {
     if (!seq) return _sbJson({ ok: false, error: 'النسخة ما انعملت' });
     var st = seq.getSettings(); st.videoFrameWidth = 1920; st.videoFrameHeight = 1080; seq.setSettings(st);
     var W = Number(seq.frameSizeHorizontal), H = Number(seq.frameSizeVertical);
-    if (W !== 1920 || H !== 1080) return _sbJson({ ok: false, error: 'ما قدرت أغيّر حجم السيكونس (' + W + '×' + H + ')', id: c0.id });
+    if (W !== 1920 || H !== 1080) {
+      // ما منترك نسخة طولية اسمها «يوتيوب» بالمشروع: منمسحها ومنرجع للأصل
+      var delOk = false; try { delOk = !!app.project.deleteSequence(seq); } catch (eDel) {}
+      try { app.project.openSequence(String(src.sequenceID)); } catch (eOp) {}
+      return _sbJson({ ok: false, error: 'ما قدرت أغيّر حجم السيكونس (' + W + '×' + H + ')' + (delOk ? '، وشلت النسخة' : ''), id: delOk ? '' : c0.id });
+    }
     var log = [], n = { layout: 0, fill: 0, keep: 0, keyed: 0 };
     // الإحالة (فيديو + صوت) ما بتنحط بنسخة اليوتيوب
     var refGroups = [seq.videoTracks, seq.audioTracks];
