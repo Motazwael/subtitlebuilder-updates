@@ -501,14 +501,57 @@
           how = 'caf';
         } catch (eCAF) { throw new Error(gfReason(gfErr) + ' — وفشل البديل المحلي (Content-Aware) أيضًا: ' + eCAF.message); }
       }
-      // تشخيص طبقة النتيجة (مرة لكل توسيع) — منه منعرف إذا النتائج التلاتة متاحة للسكربت
-      if (how === 'gf') {
+      // النتائج التلاتة: طبقة Generative Fill هي Smart Object (generative.psb). منفتح محتواها، ومنصدّر الثمبنيل مع كل نتيجة لحالها
+      // حتى المستخدم يختار باللوحة. أي فشل هون ما بيوقف التوسيع: بتضل النتيجة الأولى بس
+      var VARS = [];
+      if (how === 'gf' && X.variants !== false) {
+        var sd0 = null;
         try {
-          var gr0 = new ActionReference(); gr0.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
-          var gdump = dumpDesc(executeActionGet(gr0), 0, '', []);
-          log.push('gf layer kind ' + doc.activeLayer.kind + ' name ' + doc.activeLayer.name);
-          for (var gq = 0; gq < gdump.length; gq++) if (!/^(bounds|boundsNoEffects|boundsNoMask|layerEffects|textKey)\b/.test(gdump[gq])) log.push('gfdump ' + gdump[gq]);
-        } catch (eGD) { log.push('gfdump err ' + eGD); }
+          select(doc, doc.activeLayer);
+          executeAction(sTID('placedLayerEditContents'), new ActionDescriptor(), DialogModes.NO);
+          sd0 = app.activeDocument;
+          if (sd0 === doc) { sd0 = null; throw new Error('contents did not open'); }
+          var cands = [];
+          var walkV = function (P0, dep) {
+            for (var wi = 0; wi < P0.layers.length; wi++) {
+              var WL = P0.layers[wi], wb = null;
+              try { wb = bnd(WL); } catch (eWb) {}
+              log.push('gfpsb ' + dep + ' ' + WL.typename + ' "' + WL.name + '" vis=' + WL.visible + (wb ? ' b=' + [wb.l, wb.t, wb.r, wb.b].join(',') : ''));
+              if (WL.typename === 'ArtLayer' && !WL.isBackgroundLayer) cands.push(WL);
+              else if (WL.typename === 'LayerSet' && dep < 2) walkV(WL, dep + 1);
+            }
+          };
+          walkV(sd0, 0);
+          log.push('gfpsb size ' + px(sd0.width) + 'x' + px(sd0.height) + ' candidates ' + cands.length);
+          if (cands.length >= 2 && cands.length <= 6) {
+            var vis0 = [], vi0, vu;
+            for (vi0 = 0; vi0 < cands.length; vi0++) vis0.push(cands[vi0].visible);
+            for (vi0 = 0; vi0 < cands.length; vi0++) {
+              for (vu = 0; vu < cands.length; vu++) cands[vu].visible = vu === vi0;
+              sd0.save();
+              app.activeDocument = doc;
+              var vd = doc.duplicate('sb_var', false);
+              app.activeDocument = vd;
+              vd.flatten();
+              var vout = String(X.out).replace(/\.jpe?g$/i, '') + '_v' + (vi0 + 1) + '.jpg', vo = new JPEGSaveOptions(); vo.quality = 11;
+              vd.saveAs(new File(vout), vo, true);
+              vd.close(SaveOptions.DONOTSAVECHANGES);
+              VARS.push(vout);
+              app.activeDocument = sd0;
+            }
+            // رجّع الحالة الأصلية (النتيجة اللي اختارها الفوتوشوب) — هي الملف الأساسي
+            for (vu = 0; vu < cands.length; vu++) cands[vu].visible = vis0[vu];
+            sd0.save();
+          }
+          sd0.close(SaveOptions.DONOTSAVECHANGES); sd0 = null;
+          app.activeDocument = doc;
+          log.push('variants ' + VARS.length);
+        } catch (eVar) {
+          log.push('variants err ' + eVar);
+          try { if (sd0) sd0.close(SaveOptions.DONOTSAVECHANGES); } catch (eVc) {}
+          try { app.activeDocument = doc; } catch (eVa) {}
+          VARS = [];
+        }
       }
       try { if (selSave) selSave.remove(); } catch (eSR) {}
       try { doc.selection.deselect(); } catch (eDs) {}
@@ -517,7 +560,7 @@
       doc.saveAs(new File(X.out), xo, true);
       doc.close(SaveOptions.DONOTSAVECHANGES); doc = null;
       app.preferences.rulerUnits = prevUnits;
-      done({ ok: true, jpg: X.out, how: how, gfError: gfErr ? gfReason(gfErr) : '' });
+      done({ ok: true, jpg: X.out, how: how, gfError: gfErr ? gfReason(gfErr) : '', variants: VARS });
       return;
     }
     // حفظ JPG من ملف التعديل اليدوي المفتوح بالفوتوشوب (بدون ما نسكّره)

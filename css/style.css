@@ -473,6 +473,18 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 .sbt-gx .pill { flex:1 1 auto; padding:6px 12px; font-size:12px; }
 .sbt-gx #th-gx.is-hot { border-color:var(--accent); color:#fff; box-shadow:0 0 0 3px rgba(16,70,229,.25); }
 /* يوتيوب: المعاينة العرضية فوق والأدوات بسطر تحتها */
+/* نتائج التوسيع التلاتة */
+.sbt-vars { display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid var(--line); border-radius:16px; background:var(--card2); }
+.sbt-vars[hidden] { display:none; }
+.sbt-vars-h { font-size:12px; font-weight:700; color:#fff; }
+.sbt-vars-list { display:flex; gap:8px; flex-wrap:wrap; }
+.sbt-var { position:relative; padding:0; border:2px solid var(--line); border-radius:10px; overflow:hidden; background:#000; cursor:pointer; line-height:0; transition:border-color .15s, box-shadow .15s; }
+.sbt-var img { height:96px; width:auto; display:block; }
+.sbt-var b { position:absolute; top:4px; right:4px; min-width:18px; height:18px; padding:0 5px; border-radius:999px; background:rgba(0,0,0,.65); color:#fff; font-size:11px; line-height:18px; text-align:center; }
+.sbt-var:hover { border-color:var(--accent-t); }
+.sbt-var.on { border-color:var(--accent); box-shadow:0 0 0 3px rgba(16,70,229,.35); }
+.sbt-var.on b { background:var(--accent); }
+.sbt-hd .sbt-var img { height:72px; }
 .sbt-hd .sbt-stage { flex-direction:column; align-items:center; }
 .sbt-hd .sbt-tools { width:100%; flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:center; }
 .sbt-hd .sbt-tool-h { width:100%; }
