@@ -479,7 +479,8 @@
                 dctx.restore();
             }
         }
-        var b = drag ? drag.box : S.box;
+        // مربع المستخدم بيبيّن بس على الفريم اللي انرسم عليه (قبل كان يضل على كل الفريمات ويلخبط)
+        var b = drag ? drag.box : (S.box && S.boxT != null && Math.abs(S.boxT - S.frameT) < 1e-3 ? S.box : null);
         if (b) {
             var W = drawCv.width, H = drawCv.height, lw = Math.max(2, W / 300);
             dctx.fillStyle = "rgba(0,0,0,.45)";
@@ -509,7 +510,7 @@
         });
         window.addEventListener("mouseup", function () {
             if (!drag) return;
-            if (drag.box && drag.box[2] > 0.01 && drag.box[3] > 0.01) S.box = drag.box;
+            if (drag.box && drag.box[2] > 0.01 && drag.box[3] > 0.01) { S.box = drag.box; S.boxT = S.frameT; }
             drag = null; drawFrame();
         });
     }
@@ -600,7 +601,7 @@
         var c = await jsx("sbn_clipInfo");
         if (!c || !c.ok) return clipMsg(c && c.error || "تعذّر قراءة الكليب", "e");
         if (Math.abs(c.speed - 1) > 0.001 || c.reversed) return clipMsg("الكليب عليه تغيير سرعة (" + Math.round(c.speed * 100) + "%). التتبع حالياً بيشتغل على كليبات بسرعة 100% بس.", "e");
-        S.clip = c; S.track = null; S.calc = null; S.box = null; S.thumbImgs = {};
+        S.clip = c; S.track = null; S.calc = null; S.box = null; S.boxT = null; S.thumbImgs = {};
         // الأصل بينحفظ بس إذا الكليب لسا ما عليه تتبع (ما عليه كيفريمات) أو ما في أصل محفوظ — وإلا كنا نكتب قيم التتبع فوق الأصل
         var oldO = null; try { oldO = JSON.parse(ls("orig." + (c.nodeId || c.path), "null")); } catch (e0) {}
         S.orig = c.keyed && oldO ? oldO : { pos: c.pos, scale: c.scale };
@@ -626,10 +627,11 @@
     async function doTrack(fromHere) {
         if (!S.clip) return log("اقرأ الكليب أولاً.", "w");
         if (!engineOk) return log("ثبّت أداة التتبع أولاً.", "w");
-        if (!S.box) return log("ارسم مربع حوالين المذيع على الفريم أولاً.", "w");
+        if (!S.box || S.boxT == null) return log("ارسم مربع حوالين المذيع على الفريم أولاً.", "w");
+        if (fromHere && Math.abs(S.boxT - S.frameT) > 1e-3) return log("ارسم مربع جديد على الفريم اللي فاتح هلق، وبعدين اضغط «صحّح هاللقطة».", "w");
         var c = S.clip, t1 = c.outPoint - 1 / c.fps, t0 = c.inPoint;
         var out = path.join(tmpDir(), "track_" + Date.now() + ".json");
-        var cfg = { video: c.path, t0: t0, t1: t1, tInit: S.frameT, box: S.box, analysis: Number($("sn-q").value), thumbs: path.join(tmpDir(), "th_" + Date.now()), thumbEvery: 0.2, out: out };
+        var cfg = { video: c.path, t0: t0, t1: t1, tInit: S.boxT, box: S.box, analysis: Number($("sn-q").value), thumbs: path.join(tmpDir(), "th_" + Date.now()), thumbEvery: 0.2, out: out };
         var bar0 = $("sn-bar"), fill0 = $("sn-bar-fill"), bmsg = $("sn-barmsg");
         var fm = null;
         try {
@@ -696,8 +698,11 @@
     function issueList() {
         var out = [];
         if (!S.track) return out;
-        var fr = S.track.frames, cur = null;
+        var fr = S.track.frames, cur = null, dz = [];
+        // فريمات الديزولف بأول اللقطة مخلوطة (والمذيع فيها باهت) وبتنشال عند التطبيق — مش أماكن ضايعة
+        (S.track.shots || []).forEach(function (sh) { sh.dis && dz.push([sh.t0 - 1e-4, sh.t0 + sh.dis + 1e-4]); });
         fr.forEach(function (f) {
+            for (var q = 0; q < dz.length; q++) if (f.t >= dz[q][0] && f.t < dz[q][1]) return;
             if (f.st === "skip") { if (cur) { cur.n >= 3 && out.push(cur); cur = null; } return; }
             if (f.st === "lost") { if (!cur) cur = { a: f.t, b: f.t, n: 0, kind: "lost" }; cur.b = f.t; cur.n++; }
             else if (cur) { cur.n >= 3 && out.push(cur); cur = null; }

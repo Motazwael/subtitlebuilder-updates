@@ -165,11 +165,14 @@ class FaceID(object):
         out.sort(key=lambda r: -r[2])
         return out
 
-    def embed(self, img, row):
+    def embed(self, img, row, full=None):
+        """بصمة الوجه. full = نفس الفريم بدقته الأصلية (أدق بكتير لما الوجه صغير بالكادر)."""
         if self.rec is None: return None
         im, r = img, row
         c = self._cache
-        if c is not None and c[0] == id(img) and c[1] is not img:
+        if full is not None and full.shape[1] > img.shape[1]:
+            im = full; r = row.copy(); r[:14] *= full.shape[1] / float(img.shape[1])
+        elif c is not None and c[0] == id(img) and c[1] is not img and c[1].shape[1] > img.shape[1]:
             im = c[1]; r = row.copy(); r[:14] *= c[1].shape[1] / float(img.shape[1])
         try: return _l2(self.rec.feature(self.rec.alignCrop(im, r)))
         except Exception: return None
@@ -223,6 +226,9 @@ class FaceFollower(object):
     def step(self, frame):
         self.jumped = False; self.n += 1
         fid = self.fid
+        # لقطة واسعة والمذيع صغير: منكبّر الفريم قبل الكشف بقدر ما الوجه صغير (وجه ~٣٦ بكسل عند الكاشف)
+        dsc = min(1.0, 640.0 / max(frame.shape[:2]))
+        fid.up = min(3.0 / dsc, max(1.0, 36.0 / max(6.0, self.f[2] * dsc)))
         faces = fid.detect(frame)[:8]
         fx, fy, fw, fh = self.f
         px, py = fx + self.v[0], fy + self.v[1]
@@ -428,7 +434,7 @@ def _tiny_run(cap, a0, b0, size=(64, 36)):
 
 DIS_MAX = 50   # أطول ديزولف منقبله (فريمات) — ٢ ث على ٢٥
 
-def blend_at(cap, c, lo, hi):
+def blend_at(cap, c, lo, hi, known_cut=False):
     """هل حوالين الفريم c في ديزولف؟ الديزولف = خلط خطي بالوقت بين آخر فريم من اللقطة الأولى وأول فريم نظيف
     من التانية. منجرّب كل بداية/نهاية ممكنة حوالين c ومنختار اللي الفريمات اللي بينهن أقرب ما يكون لهالخلط
     (لو الكاميرا أو المذيع بيتحركوا، المقارنة مع الفريم اللي جنب الديزولف مباشرة مش مع فريم بعيد).
@@ -463,8 +469,45 @@ def blend_at(cap, c, lo, hi):
     hc = cv2.compareHist(cv2.calcHist([A], [0], None, [32], [0, 256]), cv2.calcHist([B], [0], None, [32], [0, 256]), cv2.HISTCMP_CORREL)
     sa = cv2.resize(A, (16, 9), interpolation=cv2.INTER_AREA).ravel(); sb = cv2.resize(B, (16, 9), interpolation=cv2.INTER_AREA).ravel()
     st_c = float(np.corrcoef(sa, sb)[0, 1]) if sa.std() > 1e-3 and sb.std() > 1e-3 else 0.0
-    if hc >= 0.85 and st_c >= 0.3: return None   # نفس اللقطة (ألوان وشكل متشابهين) — حركة مش ديزولف
+    # نفس اللقطة (ألوان وشكل متشابهين) = حركة مش ديزولف. بس لو القطع مأكّد (الكاشف لقاه)، الغرافيك والاستوديو
+    # ممكن يكونوا بنفس الألوان (أبيض وأزرق) — هون ما منرفض
+    if not known_cut and hc >= 0.85 and st_c >= 0.3: return None
     return a0 + s0, e0 - s0
+
+def motion_extent(cap, c, lo, hi):
+    """طول الانتقال من «الحركة»: أثناء أي انتقال (ديزولف عادي، أو مسحة غرافيك بخطوط فوق ديزولف) الصورة بتتغيّر
+    من فريم لفريم أكتر بكتير من الحركة العادية جوّا كل لقطة. منقيس هالتغيّر حوالين القطع، ومنعتبر الانتقال من أول
+    فريم بلّش يتغيّر فيه أكتر من العادي، لأول فريم رجع هادي متل باقي اللقطة الجديدة. بترجع (أول فريم، الطول) أو None."""
+    a0, b0 = max(lo, c - 70), min(hi, c + 100)
+    if b0 - a0 < 12: return None
+    R = _tiny_run(cap, a0, b0)
+    if R is None or len(R) < 12: return None
+    n = len(R); ci = min(max(c - a0, 1), n - 2)
+    g = np.zeros(n, np.float32)
+    g[1:] = np.abs(np.diff(R, axis=0)).mean(axis=(1, 2))
+    pre = g[1:max(2, ci - 20)]; post = g[min(n - 1, ci + 45):]
+    if len(pre) < 6: pre = g[1:max(2, ci - 6)]
+    if len(post) < 6: post = g[min(n - 1, ci + 25):]
+    if len(pre) < 3 or len(post) < 3: return None
+    bpre, bpost = float(np.median(pre)), float(np.median(post))
+    hp, hq = max(2.2 * bpre, bpre + 2.5), max(2.2 * bpost, bpost + 2.5)
+    if g[ci] <= min(hp, hq) and g[min(n - 1, ci + 1)] <= min(hp, hq): return None   # ولا قفزة هون أصلاً
+    s0 = ci
+    i = ci
+    while i - 1 >= 1 and (g[i - 1] > hp or (i - 2 >= 1 and g[i - 2] > hp and g[i - 1] > 0.6 * hp)):
+        i -= 1
+    s0 = i
+    e0 = None
+    for i in range(ci + 1, n - 2):
+        if g[i] <= hq and g[i + 1] <= hq and g[i + 2] <= hq: e0 = i - 1; break
+    if e0 is None: return None
+    L = e0 - s0
+    if L < 2 or L > 60: return None
+    A, B, M = R[max(0, s0 - 1)], R[e0], R[(s0 + e0) // 2]
+    dAB = float(np.abs(B - A).mean())
+    if dAB < 8: return None
+    if float(np.abs(M - A).mean()) < 0.2 * dAB or float(np.abs(M - B).mean()) < 0.2 * dAB: return None
+    return a0 + s0, L
 
 def find_dissolves(cap, cuts, f1):
     """الانتقال بين لقطتين كتير مرات ديزولف (فريمات مخلوطين). منلاقي أوله وآخره، ومنشيل أي قطع انكشف بالغلط
@@ -477,7 +520,13 @@ def find_dissolves(cap, cuts, f1):
         nxt = f1
         for q in cuts[j + 1:]:
             if q > c + DIS_MAX + 2: nxt = q - 1; break
-        r = blend_at(cap, c, prev + 1, nxt)
+        r = blend_at(cap, c, prev + 1, nxt, True)
+        r2 = motion_extent(cap, c, prev + 1, nxt)
+        # الانتقال بالغرافيك (خطوط مايلة + ديزولف) ما بيمشي على نموذج الخلط الخطي — منآخد أعرض واحد من الاتنين لو متداخلين
+        if r2 is not None:
+            if r is None: r = r2
+            elif r2[0] <= r[0] + r[1] and r[0] <= r2[0] + r2[1]:
+                st0 = min(r[0], r2[0]); en0 = max(r[0] + r[1], r2[0] + r2[1]); r = (st0, en0 - st0)
         if r is not None and r[0] > prev:
             out.append(r[0]); dis[r[0]] = r[1]
         else: out.append(c)
@@ -592,11 +641,19 @@ def cmd_track(cfg_path):
         res[idx] = d
         tick()
 
+    full_of = {}   # آخر فريمات بالدقة الأصلية (للبصمة) — مفتاحها id الفريم الصغير
     def read_small(idx):
         seek(cap, idx)
         ok, fr = cap.read()
         if not ok: return None
-        return resize_max(fr, max_side)[0]
+        sm = resize_max(fr, max_side)[0]
+        if len(full_of) > 6: full_of.clear()
+        full_of[id(sm)] = (sm, fr)
+        return sm
+
+    def emb(sm, r):
+        q = full_of.get(id(sm))
+        return fid.embed(sm, r, q[1] if q is not None and q[0] is sm else None)
 
     def mk_fol(frame, box, face):
         if fid is not None and face is not None:
@@ -667,11 +724,16 @@ def cmd_track(cfg_path):
     if fid is not None:
         face0 = face_in_box(fid, small, box0)
         dsc = min(1.0, 640.0 / max(small.shape[:2]))
-        if face0 is not None and face0[2] * dsc < 28:
-            fid.up = min(2.5 / dsc, 40.0 / max(8.0, float(face0[2]) * dsc))   # وجه صغير: منكبّر الفريم قبل الكشف
+        if face0 is None and box0[3] * dsc < 110:
+            # المذيع صغير بالكادر (لقطة واسعة): منكبّر قبل الكشف ومنجرّب كمان مرة
+            fid.up = min(3.0 / dsc, max(1.0, 110.0 / max(8.0, box0[3] * dsc)))
+            face0 = face_in_box(fid, small, box0)
+            if face0 is None: fid.up = 1.0
+        if face0 is not None and face0[2] * dsc * fid.up < 28:
+            fid.up = min(3.0 / dsc, 40.0 / max(8.0, float(face0[2]) * dsc))   # وجه صغير: منكبّر الفريم قبل الكشف
             face0 = face_in_box(fid, small, box0)
         if face0 is None: fid = None; face_state = "nobox"
-        else: gal.add(fid.embed(small, face0))
+        else: gal.add(emb(small, face0))
     use_face_find = fid is not None and fid.rec is not None and bool(gal.e)
     shot_info = []
     for k in order:
@@ -691,13 +753,18 @@ def cmd_track(cfg_path):
         if use_face_find:
             # المذيع بلقطة تانية: منعرفه من بصمة وجهه (منجرّب ٥ فريمات موزّعة على اللقطة)
             fbest = (-1.0, None, None, None)
-            for idx in sorted(set([min(b, a + int(fps * 0.2)), a + (b - a) // 4, (a + b) // 2, a + 3 * (b - a) // 4, max(a, b - int(fps * 0.2))])):
+            pl = sorted(set([min(b, a + int(fps * 0.2)), a + (b - a) // 4, (a + b) // 2, a + 3 * (b - a) // 4, max(a, b - int(fps * 0.2))]))
+            nhit = 0
+            for idx in pl:
                 sm = read_small(idx)
                 if sm is None: continue
+                hb = -1.0
                 for r in fid.detect(sm)[:6]:
-                    sv = gal.sim(fid.embed(sm, r))
+                    sv = gal.sim(emb(sm, r)); hb = max(hb, sv)
                     if sv > fbest[0]: fbest = (sv, r, idx, sm)
-            if fbest[1] is not None and fbest[0] >= FACE_SIM_FAR:
+                if hb >= FACE_SIM: nhit += 1
+            # لازم يبيّن بأكتر من فريم (مش لمحة بفريم مخلوط أو شبه صدفة)
+            if fbest[1] is not None and fbest[0] >= FACE_SIM_FAR and nhit >= min(2, len(pl)):
                 fprobe = fbest
             probes = []   # بصمة الوجه بتقرر: يا موجود يا لأ
             if fprobe is not None:
@@ -752,14 +819,27 @@ def cmd_track(cfg_path):
                     # فريم جوّا اللقطة بشوي (مش على الحد، ولا جوّا الديزولف) — حتى ما نشوف المذيع من اللقطة الجارة مخلوط
                     gap = max(3, int(fps * 0.4))
                     pf = min(sh["b"], sh["a"] + int(dmap.get(sh["a"], 0)) + gap) if edge == "end" else max(sh["a"], sh["b"] - gap)
-                    sm = read_small(pf)
-                    if sm is None: continue
-                    hit = None
-                    for r in fid.detect(sm)[:8]:
-                        cx, cy = _fc(r)
-                        if math.hypot(cx - ex, cy - ey) / fw < 1.0 and 0.6 < r[2] / fw < 1.6:
-                            sv = gal.sim(fid.embed(sm, r)) if fid.rec is not None else 1.0
-                            if sv >= 0.25 and (hit is None or sv > hit[0]): hit = (sv, r)
+                    dsc2 = min(1.0, 640.0 / max(H, W))
+                    fid.up = min(3.0 / dsc2, max(1.0, 36.0 / max(6.0, fw * dsc2)))
+                    # منفحص فريمين جوّا اللقطة: لازم بالاتنين يكون في وجه بنفس مكان وحجم وجه المذيع تقريباً
+                    pf2 = (sh["a"] + sh["b"]) // 2
+                    hit = None; ok2 = 0; best_sv = -1.0; sm = None
+                    for q, tol in ((pf, 1.0), (pf2, 1.6)):
+                        smq = read_small(q)
+                        if smq is None: continue
+                        cand = []
+                        for r in fid.detect(smq)[:8]:
+                            cx, cy = _fc(r)
+                            if math.hypot(cx - ex, cy - ey) / fw < tol and 0.6 < r[2] / fw < 1.6: cand.append(r)
+                        if not cand: continue
+                        ok2 += 1
+                        for r in cand:
+                            sv = gal.sim(emb(smq, r)) if fid.rec is not None else 1.0
+                            if sv > best_sv: best_sv = sv
+                            if q == pf and (hit is None or sv > hit[0]): hit = (sv, r)
+                        if q == pf: sm = smq
+                    # وجه بنفس المكان بالفريمين، وبصمته مش بعيدة (الوجه الصغير بصمته مش دقيقة، فالمكان هو الأساس)
+                    if hit is None or ok2 < 2 or best_sv < 0.1: hit = None
                     if hit is None: continue
                     r = hit[1]; fx, fy = _fc(r); bw2, bh2 = rel[2] * r[2], rel[3] * r[3]
                     track_shot(sh["i"], pf, sm, clamp_box((fx + rel[0] * r[2] - bw2 / 2.0, fy + rel[1] * r[3] - bh2 / 2.0, bw2, bh2), W, H), r)
