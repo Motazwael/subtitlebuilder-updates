@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=28
+// SB_DEB_V=29
 (function (root) {
     "use strict";
 
@@ -481,6 +481,9 @@
         "#view-deb .sdb-p{padding:6px;border-radius:14px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542);transition:border-color .15s}",
         "#view-deb .sdb-p.is-guest{border-color:rgba(58,108,255,.6);box-shadow:0 0 0 3px rgba(16,70,229,.12)}",
         "#view-deb .sdb-p img{display:block;width:100%;aspect-ratio:5/6;object-fit:cover;border-radius:10px;margin-bottom:6px;background:rgba(255,255,255,.04)}",
+        "#view-deb .sdb-pick{display:flex;flex-direction:column;gap:4px}",
+        "#view-deb .sdb-pick button{width:100%;box-sizing:border-box;padding:4px 8px;font:inherit;font-size:11.5px;border-radius:999px;border:1px solid var(--line,#2f3542);background:rgba(255,255,255,.04);color:var(--text,#f4f5f7);cursor:pointer}",
+        "#view-deb .sdb-pick button.on{background:var(--accent,#2f6bff);border-color:var(--accent,#2f6bff);color:#fff;font-weight:700}",
         "#view-deb .sdb-p select{width:100%;box-sizing:border-box;height:30px;padding:2px 8px;font:inherit;font-size:12px;border-radius:999px}",
         "#view-deb .sdb-logw{margin-top:10px}",
         "#view-deb .sdb-logw summary{cursor:pointer;font-size:12px;color:var(--muted,#8c94a4);user-select:none;padding:2px}",
@@ -504,7 +507,7 @@
         '<section class="step" id="sdb-s3"><div class="num">٣</div><div class="body"><h2>التحليل</h2>' +
         '<button id="sdb-go" type="button" class="pill primary sdb-go">حلّل الفيديو</button>' +
         '<div id="sdb-st" class="sdb-st" hidden><div class="sdb-st-row"><span id="sdb-st-tx"></span><span id="sdb-pct"></span></div><div id="sdb-bar" class="sdb-bar" hidden><div id="sdb-fill" class="sdb-fill"></div></div></div>' +
-        '<div id="sdb-pplw" hidden><p class="sdb-ppl-h">من هذا الشخص؟ اختر اسم كل ضيف، والمذيع «تجاهل».</p><div id="sdb-ppl"></div></div></div></section>' +
+        '<div id="sdb-pplw" hidden><p class="sdb-ppl-h">من هذا الشخص؟ اضغط على اسم كل ضيف، والمذيع «المذيع / تجاهل».</p><div id="sdb-ppl"></div></div></div></section>' +
         '<section class="step" id="sdb-s4"><div class="num">٤</div><div class="body"><h2>بناء السيكونس</h2>' +
         '<button id="sdb-build" type="button" class="pill primary sdb-go" disabled>ابنِ السيكونس</button>' +
         '<p class="sdb-hint">أنسخ سيكونس القالب، وأضع المقاطع والهوك والعنوان واسم كل ضيف.</p>' +
@@ -743,9 +746,27 @@
                 var sub = { hooks: x.hooks.filter(function (h) { return (nv > 1 ? h.v : 0) === vi; }), ranges: x.ranges.filter(function (r) { return (nv > 1 ? r.v : 0) === vi; }) };
                 if (!sub.hooks.length && !sub.ranges.length) continue;
                 var base = path.join(dir, path.basename(vid).replace(/\.[^.]+$/, ""));
-                // بلا تفريغ: الهوك بيعبّيه المونتير، فالهوك والمقاطع بأوقات السكربت، والأداة بتتبّع بس
-                var Lv = { hooks: sub.hooks.map(function (h) { return { a: h.t, b: h.t1 || h.t + 8, lines: [], v: vi }; }), ranges: [], warn: [] };
-                sub.hooks.forEach(function (h) { h.t1 || Lv.warn.push("الهوك " + (h.n + 1) + ": ما في وقت نهاية بالسكربت، فأخذت 8 ثوانٍ من بدايته"); });
+                // التفريغ للهوك بس: السكربت فيه وقت بدايته بس، فمنسمع من بدايته لآخر كلمة منه عشان نعرف وين بيخلص.
+                // باقي الفيديو بلا تفريغ: المقاطع بأوقات السكربت، وتتبّع بس
+                var W = [];
+                for (var hk = 0; hk < sub.hooks.length; hk++) {
+                    var H0 = sub.hooks[hk], nW = String(H0.text || "").split(/\s+/).filter(Boolean).length;
+                    var w0 = Math.max(0, H0.t - 3), w1 = (H0.t1 || H0.t + Math.max(15, nW * 0.7 + 6)) + 6;
+                    var tag = ".hook_" + Math.round(w0 * 10) + "_" + Math.round(w1 * 10), wav = base + tag + ".wav", js = base + tag + ".words.json";
+                    if (!fs.existsSync(js)) {
+                        st("جارٍ سماع الهوك " + (H0.n + 1) + S.vtag + " لمعرفة نهايته…", "run");
+                        await run(FF, ["-v", "error", "-y", "-ss", String(w0), "-t", String(w1 - w0), "-i", vid, "-ac", "1", "-ar", "16000", wav]);
+                        if (!fs.existsSync(STS)) throw new Error("محرك التفريغ غير مثبّت، ثبّته من «🧰 الأدوات والنماذج».");
+                        var stsP = function (l) { var m = /(\d+)%\|/.exec(l); m && st("جارٍ سماع الهوك " + (H0.n + 1) + S.vtag + "… " + m[1] + "%", "run"); };
+                        // MLX بس على ماك Apple Silicon؛ إذا فشل (نسخة stable-ts بدون MLX) منعيد بالعادي
+                        var mlx = !IS_WIN && "arm64" === os.arch();
+                        try { await run(STS, [wav, "--language", "ar", "--model", "large-v3"].concat(mlx ? ["--mlx_whisper"] : []).concat(["-o", js]), stsP); }
+                        catch (e1) { if (!mlx) throw e1; await run(STS, [wav, "--language", "ar", "--model", "large-v3", "-o", js], stsP); }
+                        try { fs.unlinkSync(wav); } catch (e2) {}
+                    }
+                    window.SubAlign.flatten(JSON.parse(fs.readFileSync(js, "utf8"))).forEach(function (wd) { W.push({ t: wd.t, s: wd.s + w0, e: wd.e + w0 }); });
+                }
+                var Lv = D.locate({ hooks: sub.hooks, ranges: [] }, W);
                 Lv.ranges = sub.ranges.map(function (r) { return { a: r.t0, b: r.t1, v: vi }; });
                 Lv.hooks.forEach(function (h, j) { h.v = vi; L.hooks[sub.hooks[j].n] = h; });
                 Lv.ranges.forEach(function (r, j) { L.ranges[sub.ranges[j].n] = r; });
@@ -792,9 +813,15 @@
             var box = $("sdb-ppl"), opts = x.guests.map(function (g, gi) { return '<option value="' + gi + '">' + h(g.name) + "</option>"; }).join("") + '<option value="-1">المذيع / تجاهل</option>';
             people.forEach(function (p, pi) {
                 var d = document.createElement("div"); d.className = "sdb-p";
-                d.innerHTML = '<img alt="" src="file://' + encodeURI(p.img.replace(/\\/g, "/")) + '"><select data-p="' + pi + '">' + opts + "</select>";
+                // أزرار بدل القائمة المنسدلة (القائمة كانت تنقص من تحت اللوحة فيختفي «المذيع / تجاهل»)
+                d.innerHTML = '<img alt="" src="file://' + encodeURI(p.img.replace(/\\/g, "/")) + '"><select data-p="' + pi + '" hidden>' + opts + "</select>" +
+                    '<div class="sdb-pick">' + x.guests.map(function (g, gi) { return '<button type="button" data-v="' + gi + '">' + h(g.name) + "</button>"; }).join("") + '<button type="button" data-v="-1">المذيع / تجاهل</button></div>';
                 box.appendChild(d);
-                var sel = d.querySelector("select"), mark = function () { d.classList.toggle("is-guest", +sel.value >= 0); };
+                var sel = d.querySelector("select"), mark = function () {
+                    d.classList.toggle("is-guest", +sel.value >= 0);
+                    Array.prototype.forEach.call(d.querySelectorAll(".sdb-pick button"), function (b) { b.classList.toggle("on", b.getAttribute("data-v") === String(sel.value)); });
+                };
+                Array.prototype.forEach.call(d.querySelectorAll(".sdb-pick button"), function (b) { b.onclick = function () { sel.value = b.getAttribute("data-v"); mark(); }; });
                 var best = -1, bw = 0; Object.keys(vote[pi]).forEach(function (g) { vote[pi][g] > bw && (bw = vote[pi][g], best = +g); });
                 sel.value = String(best >= 0 && best < x.guests.length ? best : (nv > 1 ? -1 : (pi < x.guests.length ? pi : -1)));
                 sel.addEventListener("change", mark); mark();
