@@ -2200,6 +2200,24 @@ def shot_speaker_face(cap, f0, f1, fps, fid, AW=640):
         t["pts"] = {q: [int(round(v * k640)) for v in t["pts"][q]] for q in ks}   # بمقياس 640 متل المحرك القديم
     return keys, tracks
 
+def refine_cut(cap, c, fps, lo, hi):
+    """قطعة بريمير ممكن تيجي قبل أو بعد القص الحقيقي بفريم، فالقطعة الجديدة بتبلّش بفريم من اللقطة القديمة
+    (أو العكس). منقرأ الفريمات حوالين القطعة ورا بعض، ومنحط القطعة عند أكبر تغيّر بين فريمين."""
+    s0 = max(lo + 1, c - 3); s1 = min(hi, c + 3)
+    if s1 - s0 < 1: return c
+    seek(cap, s0 - 1); prev = None; best = []
+    for f in range(s0 - 1, s1 + 1):
+        ok, fr = cap.read()
+        if not ok: break
+        g = cv2.cvtColor(cv2.resize(fr, (96, 54), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        if prev is not None: best.append((float(np.abs(g - prev).mean()), f))
+        prev = g
+    if len(best) < 2: return c
+    best.sort(reverse=True)
+    (d1, f1), (d2, _) = best[0], best[1]
+    # التغيّر الأكبر لازم يكون واضح (مش حركة عادية)، وإلا منخلي قطعة بريمير
+    return f1 if d1 > 12 and d1 > 2.0 * d2 else c
+
 def cmd_debate(cfg_path):
     cfg = json.load(open(cfg_path, encoding="utf-8"))
     cap = open_video(cfg["video"]); info = video_info(cap); fps = info["fps"]
@@ -2221,6 +2239,9 @@ def cmd_debate(cfg_path):
         base = done
         if cfg.get("cuts"):  # قطعات بريمير (Scene Edit Detection) — أدق من كشفنا
             C = sorted(set([f0] + [int(round(c * fps)) for c in cfg["cuts"] if f0 < int(round(c * fps)) <= f1] + [f1 + 1]))
+            if len(C) > 2:
+                C = [C[0]] + [refine_cut(cap, C[j], fps, C[j - 1], C[j + 1] - 1) for j in range(1, len(C) - 1)] + [C[-1]]
+                C = sorted(set(C))
             shots = [(C[j], C[j + 1] - 1) for j in range(len(C) - 1) if C[j + 1] - 1 >= C[j]]
         else:
             shots = scan_shots(cap, f0, f1, fps, lambda i, fr: None, lambda p: progress(.95 * (base + .4 * p * (t1 - t0)) / tot, "بقرأ اللقطات"))
