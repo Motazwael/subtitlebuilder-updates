@@ -594,6 +594,8 @@ select option:disabled { color:#7d8496; }
 #view-dl .sbd-main .pbar { margin-top:5px; background:rgba(255,255,255,.08); }
 #view-dl .sbd-main .dlfallback { margin-top:6px; }
 #view-dl .sbd-main .dlfallback .pill { padding:4px 12px; font-size:11.5px; }
-#view-dl .sbd-act { flex:none; }
+#view-dl .sbd-act { flex:none; display:flex; flex-direction:column; align-items:stretch; gap:5px; }
 #view-dl .sbd-act .sbe-btn { min-width:104px; }
-@media (max-width:420px) { #view-dl .sbd-row { flex-wrap:wrap; } #view-dl .sbd-act { width:100%; display:flex; justify-content:flex-end; } }
+#view-dl .sbd-act .sbd-show { background:var(--accent); color:#fff; }
+#view-dl .sbd-row.is-ok .sbd-act .sbd-dl { padding:4px 12px; font-size:11px; }
+@media (max-width:420px) { #view-dl .sbd-row { flex-wrap:wrap; } #view-dl .sbd-act { width:100%; flex-direction:row; justify-content:flex-end; } }

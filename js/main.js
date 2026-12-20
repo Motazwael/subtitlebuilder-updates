@@ -10461,6 +10461,7 @@
     }
     // أيقونة التحميل: سهم بخط ناعم فوق صينية مدوّرة (بتاخد لون النص — بتصير بيضا لما التاب مختار)
     var SB_DL_ICON = '<svg class="sb-dl-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 15.5v2a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3v-2"/></svg>';
+    var SB_FOLDER_ICON = '<svg class="sb-dl-ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
     !function() {
         var st0 = document.createElement("style");
         st0.textContent = "#modes button.sb-dl-tab{display:inline-flex;align-items:center;justify-content:center;gap:6px}#modes button.sb-dl-tab .sb-dl-ic{flex:none;transition:transform .2s}#modes button.sb-dl-tab:hover .sb-dl-ic{transform:translateY(1px)}#modes button.sb-dl-tab.on .sb-dl-ic{animation:sbDlBob 1.6s ease-in-out 1}@keyframes sbDlBob{0%,100%{transform:none}40%{transform:translateY(2px)}}#view-dl .sb-ic-btn{display:inline-flex;align-items:center;gap:6px}#view-dl .sb-ic-btn .sb-dl-ic{flex:none}#view-dl h2 .sb-dl-ic{vertical-align:-2px;margin-inline-end:6px;color:var(--accent,#3b6cff)}";
@@ -10555,7 +10556,8 @@
                     })();
                     // بقايا المجلد المؤقت (مثلاً الـ webm الأصلي بعد التحويل لـ H.264)
                     if (0 === it.file.indexOf(STAGE + r.sep)) try { e.rmSync(r.dirname(it.file), { recursive: !0, force: !0 }) } catch (x) {}
-                    moved++, it.st.textContent = "✓ حُفظ: " + r.basename(fin) + (it.tag || ""), it.st.className = "rc-st ok", it.st.title = fin
+                    moved++, it.st.textContent = "✓ حُفظ: " + r.basename(fin) + (it.tag || ""), it.st.className = "rc-st ok", it.st.title = fin;
+                    try { it.onSaved && it.onSaved(fin) } catch (x) {}
                 } catch (x) { it.st.textContent = "⚠ اكتمل التحميل لكن تعذّر نقل الملف: " + String(x.message || x).slice(0, 120), it.st.className = "rc-st w" }
             });
             // المجلدات المؤقتة اللي فضيت
@@ -10571,13 +10573,26 @@
             await Promise.all(ws)
         };
         i("dl-open").onclick = function() { try { a.execFile("darwin" === process.platform ? "open" : "explorer", [dirOf()], function() {}) } catch (x) {} };
+        // يفتح Finder/Explorer على الملف نفسه (محدّد). المسار بيروح كوسيط مباشر للبرنامج، مش عبر shell.
+        // الملف انحذف أو انتقل: منفتح المجلد اللي كان فيه (أو مجلد الحفظ)
+        var reveal = function(fp) {
+            var has = !1;
+            try { has = !!fp && e.existsSync(fp) } catch (x) {}
+            var dir = fp && e.existsSync(r.dirname(fp)) ? r.dirname(fp) : dirOf(), cb = function() {};
+            try {
+                "darwin" === process.platform ? a.execFile("open", has ? ["-R", fp] : [dir], cb)
+                    : "win32" === process.platform ? a.execFile("explorer.exe", has ? ["/select,", fp] : [dir], cb)
+                    : a.execFile("xdg-open", [dir], cb)
+            } catch (x) { f("تعذّر فتح المجلد: " + String(x.message || x).slice(0, 120), "w") }
+            has || f("لم أجد الملف في مكانه (ربما نُقل أو حُذف)، ففتحت المجلد.", "w")
+        };
         var dlUrls = function() {
             var seen = {}, urls = [];
             (String(i("dl-urls").value || "").match(/https?:\/\/[^\s"'<>«»]+/g) || []).forEach(function(u) { u = u.replace(/[),.،؛]+$/, ""), seen[u] || (seen[u] = 1, urls.push(u)) });
             return urls
         };
         // عنصر واحد: تنزيل لمجلد الحفظ، والحالة جنبه
-        var dlOne = async function(it, st, batch) {
+        var dlOne = async function(it, st, batch, onSaved) {
             // كل تنزيل بمجلد مؤقت لحاله (تنزيلين بنفس الوقت ما بيتلخبطوا)
             var dir = r.join(STAGE, Date.now() + "-" + Math.random().toString(36).slice(2, 7));
             try { e.mkdirSync(dir, { recursive: !0 }) } catch (x) {}
@@ -10589,7 +10604,7 @@
                     var inStage = r.join(dir, r.basename(res.file)), fp0 = e.existsSync(inStage) ? inStage : res.file, vi = await vInfo(fp0);
                     // التحويل لـ H.264 (VP9/AV1) بيصير جوا محرك التنزيل وبيطلع «….h264.mp4» — منرجّع الاسم نظيف
                     if (/\.h264\.mp4$/i.test(fp0) && 0 === fp0.indexOf(STAGE)) { var cl = fp0.replace(/\.h264\.mp4$/i, ".mp4"); try { e.existsSync(cl) || (e.renameSync(fp0, cl), fp0 = cl) } catch (x) {} }
-                    pend.push({ file: fp0, st: st, tag: resTag(vi) }), st.textContent = "✓ اكتمل التحميل: " + r.basename(fp0) + resTag(vi), st.className = "rc-st ok", ok = !0
+                    pend.push({ file: fp0, st: st, tag: resTag(vi), onSaved: onSaved }), st.textContent = "✓ اكتمل التحميل: " + r.basename(fp0) + resTag(vi), st.className = "rc-st ok", ok = !0
                 }
             } catch (x) {}
             active--, batch || setTimeout(askSave, 300);
@@ -10626,7 +10641,7 @@
             ["run", "wait", "ok", "err"].forEach(function(k) { row.el.classList.toggle("is-" + k, k === s) });
             var b = row.b;
             b.disabled = "run" === s || "wait" === s;
-            b.className = "sbe-btn" + ("ok" === s ? " sbe-line" : "err" === s ? " sbe-warn" : "wait" === s ? " sbe-wait" : "");
+            b.className = "sbe-btn sbd-dl" + ("ok" === s ? " sbe-line" : "err" === s ? " sbe-warn" : "wait" === s ? " sbe-wait" : "");
             b.innerHTML = "run" === s ? "جارٍ التحميل" : "wait" === s ? "في الانتظار" : "ok" === s ? "تحميل مجددًا" : "err" === s ? "إعادة المحاولة" : SB_DL_ICON + "<span>تحميل</span>"
         };
         var rowLabel = function(row, q) {
@@ -10643,19 +10658,21 @@
         var mkRow = function(c, it) {
             var row = { card: c, it: it, el: document.createElement("div") };
             row.el.className = "sbd-row";
-            row.el.innerHTML = '<div class="sbd-ic"></div><div class="sbd-main"><div class="sbd-name"></div><div class="sbd-ttl" hidden></div><div class="rc-st"></div></div><div class="sbd-act"><button type="button" class="sbe-btn"></button></div>';
+            row.el.innerHTML = '<div class="sbd-ic"></div><div class="sbd-main"><div class="sbd-name"></div><div class="sbd-ttl" hidden></div><div class="rc-st"></div></div><div class="sbd-act"><button type="button" class="sbe-btn sbd-show" hidden></button><button type="button" class="sbe-btn sbd-dl"></button></div>';
             // الحالة وشريط التقدّم وأزرار «حاول مرة تانية/ارفع من جهازك» كلها بتنحط جوّا .sbd-main (sbDlBar/sbDlFallback بيستخدموا أهل الحالة)
-            row.main = row.el.querySelector(".sbd-main"), row.st = row.el.querySelector(".rc-st"), row.b = row.el.querySelector(".sbe-btn");
+            row.main = row.el.querySelector(".sbd-main"), row.st = row.el.querySelector(".rc-st"), row.b = row.el.querySelector(".sbd-dl"), row.show = row.el.querySelector(".sbd-show");
             row.b.onclick = function() { runRow(row) };
+            row.show.innerHTML = SB_FOLDER_ICON + "<span>إظهار في المجلد</span>", row.show.title = "يفتح المجلد ويحدّد الملف";
+            row.show.onclick = function() { reveal(row.file) };
             c.rows.push(row), c.rowsEl.appendChild(row.el), rowLabel(row, c.rows.length - 1), setRow(row, "");
             return row
         };
         var runRow = async function(row, batch) {
             if (row.running) return !1;
-            row.running = !0, setRow(row, "run");
+            row.running = !0, setRow(row, "run"), row.show.hidden = !0, row.file = "";
             Array.prototype.forEach.call(row.main.querySelectorAll(".dlfallback,.dlerr"), function(x) { x.remove() });
             var ok = !1;
-            try { ok = await dlOne(row.it, row.st, batch) } catch (x) {}
+            try { ok = await dlOne(row.it, row.st, batch, function(fp) { row.file = fp, row.show.hidden = !1 }) } catch (x) {}
             row.running = !1, setRow(row, ok ? "ok" : "err");
             // البطاقة انشالت من النص وهو شغّال: هلق منشيلها
             var c0 = row.card;
