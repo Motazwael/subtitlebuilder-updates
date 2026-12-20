@@ -7994,6 +7994,37 @@
     function oe(t) {
         return null == t ? null : (t = String(t).trim()) ? window.SubRaw ? SubRaw.toSec(t) : parseFloat(t) : null
     }
+
+    // خانات «من / إلى» بكرت الفيديو: وقت ما انقرى ما بيتمسح بصمت (وكان الفيديو ينزل كامل) — بيضل
+    // مكتوب بالأحمر مع رسالة، و«ابنِ» بيوقف لحد ما ينصلّح. مدى كامل بخانة وحدة («1:20 - 1:45») بيتقسم عالخانتين.
+    function sbTimeEdit(c, which, el, rf, rt, idx) {
+        var txt = String(el.value || "").trim(), rg = window.SubRaw && SubRaw.range ? SubRaw.range(txt) : null;
+        if (rg) c.from = rg[0], c.to = rg[1], c.badFrom = c.badTo = null;
+        else if (!txt) c[which] = null, c["from" === which ? "badFrom" : "badTo"] = null;
+        else {
+            var v = oe(txt);
+            null == v ? (c["from" === which ? "badFrom" : "badTo"] = txt, f("⚠ ما قدرت أقرأ التوقيت «" + txt + "». اكتبه متل 1:20 أو 01:20 أو 00:01:20:00 أو 80 (بالثواني).", "e")) : (c[which] = v, c["from" === which ? "badFrom" : "badTo"] = null)
+        }
+        // أي تعديل يدوي على توقيت هالفيديو بيلغي تحذير «وقت بالسكربت ما انقرى»
+        (idx || []).forEach(function(n0) { ne.clips[n0] && (ne.clips[n0].badTimes = null) }), c.badTimes = null;
+        // نعيد كتابة الخانة اللي انعدلت بشكل موحّد (والتانية بس إذا انكتب مدى كامل وانقسم)
+        ("from" === which || rg) && null == c.badFrom && (rf.value = ie(c.from)), ("to" === which || rg) && null == c.badTo && (rt.value = ie(c.to)), sbTimeMark(c, rf, rt), re()
+    }
+
+    function sbTimeErr(c) {
+        if (!c) return "";
+        if (null != c.badFrom) return "ما قدرت أقرأ وقت البداية «" + c.badFrom + "»";
+        if (null != c.badTo) return "ما قدرت أقرأ وقت النهاية «" + c.badTo + "»";
+        if (null != c.from && null != c.to && c.to <= c.from) return "وقت النهاية (" + ie(c.to) + ") لازم يكون بعد البداية (" + ie(c.from) + ")";
+        if (c.badTimes && c.badTimes.length) return "ما قدرت أقرأ التوقيت بالسكربت: «" + c.badTimes.join("»، «") + "»";
+        return ""
+    }
+
+    function sbTimeMark(c, rf, rt) {
+        var bf = null != c.badFrom, bt = null != c.badTo || !bf && null != c.from && null != c.to && c.to <= c.from;
+        rf.style.borderColor = bf ? "#ff6b6b" : "", rt.style.borderColor = bt ? "#ff6b6b" : "";
+        rf.title = bf ? "ما انقرى — اكتبه متل 1:20" : "", rt.title = bt ? (null != c.badTo ? "ما انقرى — اكتبه متل 1:45" : "النهاية لازم تكون بعد البداية") : ""
+    }
     var se = [
         ["raw-mg", "sb.rawmg", /raw\s*title\s*1/i],
         ["raw-mg2", "sb.rawmg2", /title\s*2\s*raw/i],
@@ -8426,11 +8457,11 @@
                 row.className = "rc-r rc-range", row.innerHTML = (isFold ? '<label>فيديو <input type="text" class="rc-pk" placeholder="رقم/اسم" style="width:5em"></label>' : "") + '<label>من <input type="text" class="rc-f" placeholder="0:00"></label><label>إلى <input type="text" class="rc-to" placeholder="النهاية"></label>' + (idx.length > 1 ? '<button class="link rc-rangedel" type="button">حذف هذا التوقيت</button>' : "");
                 var rf = row.querySelector(".rc-f"),
                     rt = row.querySelector(".rc-to");
-                rf.value = ie(c.from), rt.value = ie(c.to), rf.onchange = function() {
-                    c.from = oe(this.value), this.value = ie(c.from), re()
+                rf.value = null != c.badFrom ? c.badFrom : ie(c.from), rt.value = null != c.badTo ? c.badTo : ie(c.to), rf.onchange = function() {
+                    sbTimeEdit(c, "from", this, rf, rt, idx)
                 }, rt.onchange = function() {
-                    c.to = oe(this.value), this.value = ie(c.to), re()
-                };
+                    sbTimeEdit(c, "to", this, rf, rt, idx)
+                }, sbTimeMark(c, rf, rt);
                 if (isFold) {
                     var pk = row.querySelector(".rc-pk"),
                         pst = document.createElement("span");
@@ -8438,19 +8469,23 @@
                         c.pick = this.value.trim(), re()
                     }, pst.className = "rc-st", row.appendChild(pst), c._st = pst, ri || (e._st = pst)
                 }
-                // زووم لهالمقطع (من السكربت أو يدوي)
-                var zl = document.createElement("label");
-                zl.title = "بيكبّر الفيديو ١٢٥٪ فوق ملء الكادر", zl.innerHTML = '<input type="checkbox" class="rc-zoom"> 🔍 زووم', row.appendChild(zl);
-                zl.querySelector("input").checked = !!c.zoom, zl.querySelector("input").onchange = function() { c.zoom = this.checked, re() };
                 var delBtn = row.querySelector(".rc-rangedel");
                 delBtn && (delBtn.onclick = function() {
                     ne.clips.splice(n, 1), re(), ke()
                 }), timesEl.appendChild(row)
             }), q(".rc-rangeadd").onclick = function() {
+                // في سطر توقيت فاضي أصلاً (أول سطر بالكرت مثلاً): منكتب فيه بدل ما نزيد سطر تاني —
+                // السطر الفاضي معناه «الفيديو كامل»، وكان بينزل الفيديو كامل جنب التوقيت الجديد
+                var emptyRow = -1;
+                idx.forEach(function(n0, r0) { emptyRow < 0 && ne.clips[n0] && null == ne.clips[n0].from && null == ne.clips[n0].to && null == ne.clips[n0].badFrom && null == ne.clips[n0].badTo && (emptyRow = r0) });
+                if (emptyRow >= 0) {
+                    var ef = timesEl.querySelectorAll(".rc-f")[emptyRow];
+                    return void (ef && (ef.focus(), ef.style.outline = "2px solid #7aa7ff", setTimeout(function() { ef.style.outline = "" }, 1500), f("اكتب التوقيت بهالسطر الفاضي (من … إلى …) — سطر فاضي يعني الفيديو كامل.", "w")))
+                }
                 var last = idx[idx.length - 1],
                     clone = {};
                 for (var k2 in e) "_pv" !== k2 && "_st" !== k2 && (clone[k2] = e[k2]);
-                clone.from = null, clone.to = null, clone.pick = "", ne.clips.splice(last + 1, 0, clone), re(), ke()
+                clone.from = null, clone.to = null, clone.pick = "", clone.badFrom = clone.badTo = null, clone.badTimes = null, clone.zoom = !1, ne.clips.splice(last + 1, 0, clone), re(), ke()
             }, list.appendChild(a)
         }), i("raw-n") && (i("raw-n").textContent = ne.clips.length ? "(" + ne.clips.length + ")" : "")
     }
@@ -8477,11 +8512,15 @@
                 rep: /الصوت\s*من\s*المصدر\s*الأصلي/.test(t.notes || ""),
                 // «رجاء إبقاء المصدر طوال الفيديو» (تحت المصدر أو بالملاحظات) = موقرت المصدر بينشدّ لآخر الفيديو
                 srcFull: !!t.srcFull || /المصدر[^\n]{0,30}(?:طوال|طيلة|طول (?:مدة )?(?:ال)?فيديو|كامل (?:ال)?فيديو|(?:لآخر|لاخر|حتى (?:نهاية|آخر|اخر)) (?:ال)?فيديو)/.test(t.notes || ""),
-                // «(زووم أكثر على المشهد)» جنب مدى القص، و«احذف صوت الفيديو الأصلي» بالملاحظات
-                zoom: !!t.zoom,
+                // الزووم انشال من الأداة (ما بيلزم)، و«احذف صوت الفيديو الأصلي» بالملاحظات = كتم صوت الفيديو
+                zoom: !1,
+                badTimes: t.badTimes && t.badTimes.length ? t.badTimes.slice(0, 5) : null,
                 mute: /(احذف|حذف|شيل|اكتم|كتم|الغ|إلغاء|بدون)\s*(ال)?صوت|موسيقى\s*(فقط|بس)/.test(t.notes || "")
             }
         }), re(), ke(), i("raw-state") && (i("raw-state").textContent = ne.clips.length ? "وجدت " + ne.clips.length + " فيديو. راجع البطاقات وعدّلها." : "لم أجد فيديو. أضف بطاقة يدوياً.")) : f("وحدة الخام غير محمّلة.", "e");
+        var badT = [];
+        ne.clips.forEach(function(c0) { c0.badTimes && c0.badTimes.forEach(function(b0) { badT.indexOf(b0) < 0 && badT.push(b0) }) });
+        badT.length && f("⚠ ما قدرت أقرأ التوقيت المكتوب بالسكربت: «" + badT.join("»، «") + "». اكتبه بخانات «من / إلى» بكرت الفيديو (متل 1:20 أو 00:01:20:00) — ما رح نزّل هالفيديو كامل لحد ما ينصلّح.", "e");
         sbAutoPrefetchRaw()
     }
 
@@ -8492,7 +8531,7 @@
     // جاهز مباشرة من غير تنزيل ثاني.
     function sbAutoPrefetchRaw() {
         var items = ne.clips.filter(function(t) {
-            return t.url && !t.file
+            return t.url && !t.file && !sbTimeErr(t)
         });
         if (!items.length) return;
         var done = 0,
@@ -8664,10 +8703,11 @@
             try {
                 o = JSON.parse(p("sb.dlmap", "{}")) || {}
             } catch (t) {}
-            var s = t.from,
+            var s = null == t.from && null != t.to ? 0 : t.from,
                 toSec = t.to,
-                l = !(!i("raw-trim") || !i("raw-trim").checked) && null != s && null != toSec && toSec > s,
-                u = t.url + "#v" + Math.max(1, t.pi || 1) + (t.pick ? "#p" + t.pick : "") + (l ? "#" + s + "-" + toSec : "");
+                // بداية بلا نهاية = من البداية لآخر الفيديو («*20-inf» عند yt-dlp)
+                l = !(!i("raw-trim") || !i("raw-trim").checked) && null != s && (null != toSec ? toSec > s : s > 0),
+                u = t.url + "#v" + Math.max(1, t.pi || 1) + (t.pick ? "#p" + t.pick : "") + (l ? "#" + s + "-" + (null != toSec ? toSec : "end") : "");
             // ملفات رفعها المستخدم يدوياً (زر «ارفع الفيديو من جهازك») هي الفيديو الكامل
             // بدون أي قص — حتى لو هاد العنصر إله تايم كود (from/to)، لازم نرجّع trimmed:false
             // حتى Ce() يطبّق التايم كود كنقطتي دخول/خروج على الكليب لما يحطّه بالتايم لاين،
@@ -8811,14 +8851,14 @@
                     recursive: !0
                 })
             } catch (t) {}
-            var k = l ? "-" + Math.round(s) + "s-" + Math.round(toSec) + "s" : "",
+            var k = l ? "-" + Math.round(s) + "s-" + (null != toSec ? Math.round(toSec) + "s" : "end") : "",
                 y = Math.max(1, t.pi || 1),
                 E = ["--playlist-items", String(y), "--no-warnings", "-o", r.join(b, "%(title).50B-%(id)s" + (y > 1 ? "-" + y : "") + k + ".%(ext)s"), "--print", "after_move:filepath"];
             E = Bt(x, t.hq).concat(E);
             var wantCut = l, Efull = E.map(function(z) { return z.replace(k + ".%(ext)s", ".%(ext)s") });
-            l && (E = ["--download-sections", "*" + s + "-" + toSec, "--force-keyframes-at-cuts"].concat(E));
+            l && (E = ["--download-sections", "*" + s + "-" + (null != toSec ? toSec : "inf"), "--force-keyframes-at-cuts"].concat(E));
             var plat2 = sbPlatformName(t.url);
-            sbDlSecDur = l ? Math.max(0, toSec - s) : 0;
+            sbDlSecDur = l && null != toSec ? Math.max(0, toSec - s) : 0;
             var S = It(t.url),
                 C = null,
                 M = [],
@@ -8958,6 +8998,16 @@
         var t = ne.clips.filter(function(t) {
             return t.url || t.file
         });
+        // توقيت ما انقرى (بالسكربت أو بخانات من/إلى): منوقف برسالة واضحة بدل ما ينزل الفيديو كامل بصمت
+        var tErr = [];
+        t.forEach(function(c0, k0) { var m0 = sbTimeErr(c0); m0 && tErr.push("الفيديو " + (k0 + 1) + ": " + m0) });
+        if (tErr.length) return void f("⚠ صلّح التوقيت قبل البناء — " + tErr.join(" | ") + ". اكتبه بخانات «من / إلى» متل 1:20 أو 01:20 أو 00:01:20:00 أو 80، أو امسحه إذا بدك الفيديو كامل.", "e");
+        // سطر توقيت فاضي بكرت فيه توقيتات تانية لنفس الفيديو = مش مقصود (كان بينزّل الفيديو كامل زيادة)
+        var hasRange = {};
+        t.forEach(function(c0) { (null != c0.from || null != c0.to) && (hasRange[(c0.file || c0.url) + "#" + (c0.pick || "")] = 1) });
+        var t0n = t.length;
+        t = t.filter(function(c0) { return null != c0.from || null != c0.to || !hasRange[(c0.file || c0.url) + "#" + (c0.pick || "")] });
+        t.length < t0n && f("تجاهلت " + (t0n - t.length) + " سطر توقيت فاضي لفيديو إله توقيتات تانية (السطر الفاضي معناه الفيديو كامل).", "w");
         t.length && await matEnsure(t[0].mat || matCur("raw", t[0].url));
         if (t.length) {
             var e = "",
@@ -9078,7 +9128,7 @@
                     gap: t.gap,
                     fit: !0,
                     scale: d("raw-scale", 0) || 0,
-                    zoom: t.c && t.c.zoom ? 1.25 : 0,
+                    zoom: 0,
                     mute: !(!t.c || !t.c.mute)
                 }
             }), p, 0, {

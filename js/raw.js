@@ -1,10 +1,30 @@
 !function (e) {
     "use strict";
     var t = /https?:\/\/[^\s<>"'،)\]]+/gi,
-        i = "\\d{1,3}(?::\\d{2}){0,2}(?:[.,]\\d+)?",
-        r = "(?:\\s*(?:ثانية|ثواني|ثانيه|ث|sec|s)\\b)?",
-        l = new RegExp("(?:من\\s*(?:(?:ال)?ثاني[ةه]|(?:ال)?دقيق[ةه]|الوقت|الزمن)?\\s*)?(" + i + ")" + r + "\\s*(?:إلى|الى|حتى|لغاية|لـ|[-–—~]|to)\\s*(?:(?:ال)?ثاني[ةه]\\s*)?(" + i + ")" + r, "i"),
-        n = new RegExp("(?:^|\\s)من\\s*(?:الثانية|الثانيه|الدقيقة|الدقيقه)?\\s*(" + i + ")" + r + "(?=\\s|$)", "i"),
+        // ─── قراءة الأوقات ───
+        // رقم وقت: «1:20» «01:20» «1:02:03» «00:01:20:12» (تايم كود بريمير بالفريمات) «00;00;10;00»
+        // «01.35» (دقيقة.ثانية) «12.5» «90»، وبعده (اختياري) وحدة: «ث/ثانية/د/دقيقة/s/sec/m/min».
+        // الأرقام العربية (١٢٣) والفارسية والنقطتين العريضة «：» بتتحوّل قبل القراءة (norm).
+        NUMS = "\\d{1,3}(?:\\s?[:;]\\s?\\d{1,2}){0,3}(?:[.,]\\d{1,3}){0,2}",
+        UNITS = "(?:\\s*(?:ساعات|ساعة|ساعه|دقائق|دقايق|دقيقتين|دقيقة|دقيقه|د|ثواني|ثوان|ثانيتين|ثانية|ثانيه|ث|hours?|hrs?|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)(?![\\u0600-\\u06FFA-Za-z]))",
+        i = NUMS + UNITS + "?(?:\\s*(?:و\\s*)?" + NUMS + UNITS + ")*",
+        r = "",
+        // كلمات قبل وقت البداية: «من الدقيقة 1:20» «In 00:01:20» «البداية: 1:20» «من الثانية ٣»
+        PRE = "(?:(?:من|from|start(?:ing)?|in|(?:ال)?بداي[ةه])\\s*[:：]?\\s*)?(?:(?:عند|at)\\s+)?(?:(?:ال)?(?:ثاني[ةه]|دقيق[ةه]|ساع[ةه]|وقت|زمن)\\s*|(?:timecode|tc)\\s*)?[:：]?\\s*",
+        // الفاصل بين البداية والنهاية: «-» «–» «—» «~» «->» «→» «إلى» «حتى» «لغاية» «لحد» «لـ» «to» «Out» «النهاية»
+        SEP = "\\s*[,،]?\\s*(?:-+\\s*>|=>|[→⟶➡]|-+|[–—~]|إلى|الى|إلي|الي|حتى|حتا|لغاي[ةه]|لحد|للـ?|لـ|ل(?=\\s*\\d)|to|till|until|thru|through|out|end|(?:ال)?نهاي[ةه])\\s*[:：]?\\s*",
+        MID = "(?:(?:عند|at)\\s+)?(?:(?:ال)?(?:ثاني[ةه]|دقيق[ةه]|ساع[ةه])\\s*)?",
+        RANGE = PRE + "(" + i + ")" + SEP + MID + "(" + i + ")",
+        l = new RegExp(RANGE, "i"),
+        n = new RegExp("(?:^|\\s)من\\s*(?:(?:ال)?(?:ثاني[ةه]|دقيق[ةه]))?\\s*(" + i + ")(?=\\s|$|[.,،)\\]])", "i"),
+        // بداية لحالها بكلمة تانية («In: 1:20» «البداية 1:20» «Start 1:20») — بس بسطر قصير، مش بنص عادي
+        nStart = new RegExp("^\\s*(?:from|start(?:ing)?|in|(?:ال)?بداي[ةه]|(?:توقيت|وقت)\\s*(?:ال)?بداي[ةه])\\s*[:：]?\\s*(?:(?:ال)?(?:ثاني[ةه]|دقيق[ةه])\\s*)?(" + i + ")\\s*$", "i"),
+        // نهاية لحالها («إلى 1:45» «Out: 1:45» «النهاية 1:45») — بتكمّل آخر بداية انكتبت فوقها
+        nEnd = new RegExp("^\\s*(?:إلى|الى|إلي|الي|حتى|لغاي[ةه]|لحد|to|till|until|out|end|(?:ال)?نهاي[ةه]|(?:توقيت|وقت)\\s*(?:ال)?نهاي[ةه])\\s*[:：]?\\s*" + MID + "(" + i + ")\\s*$", "i"),
+        // سطر شكله محاولة كتابة وقت (فيه 1:20 أو «30 ثانية»…) — إذا ما انقرى بنطلع رسالة بدل ما نتجاهله
+        timeLikeRe = /\d\s*[:;]\s*\d{2}|\d\s*(?:ث|ثانية|ثانيه|ثواني|د|دقيقة|دقيقه|دقائق|sec|secs|seconds?|min|mins|minutes?)(?![\u0600-\u06FFA-Za-z])/i,
+        // سطر شكله مدى قص (رقمين بينهم فاصل) — بخانة اللينك ما منعتبر أي ساعة بجملة عادية غلط
+        rangeLikeRe = /\d[\d:;.,\s]*(?:-+>?|[–—~→]|إلى|الى|حتى|لغاي[ةه]|to)\s*\d|^\s*(?:من|in|out|start|end|(?:ال)?بداي[ةه]|(?:ال)?نهاي[ةه])\s*[:：]?\s*\d/i,
         // قائمة الحقول المعروفة بالسكربت. كل حقل له اسم مفتاح (key) ونمط للعنوان (regex) يتعرف عليه.
         // القاعدة الثابتة: كل حقل ياخذ قيمته فقط من تحت عنوانه هو، وبس — بدون أي تخمين أو دمج من حقول تانية.
         o = [
@@ -13,6 +33,9 @@
             ["loc", /^(?:الموقع|المكان|مكان|اللوكيشن|لوكيشن|المدينة|Location|Place)/i],
             ["src", /^(?:المصدر|Source)/i],
             ["link", /^(?:رابط\s*الفيديو|الرابط|رابط|اللينك|اللينكات|لينك|الخامة|Video\s*link|Video|Link|URL)/i],
+            // «توقيت البداية: 1:20» / «توقيت النهاية: 1:45» (أو In / Out، Start / End) كل واحد بسطر
+            ["tin", /^(?:(?:توقيت|وقت|تايم\s*كود)\s*(?:ال)?بداي[ةه]|(?:ال)?بداي[ةه](?:\s*(?:ال)?مقطع)?(?=\s*(?:[:：=]|$))|Start(?:\s*time)?(?![A-Za-z])|In(?:\s*point)?(?![A-Za-z])(?!\s*\/?\s*Out))/i],
+            ["tout", /^(?:(?:توقيت|وقت|تايم\s*كود)\s*(?:ال)?نهاي[ةه]|(?:ال)?نهاي[ةه](?:\s*(?:ال)?مقطع)?(?=\s*(?:[:：=]|$))|End(?:\s*time)?(?![A-Za-z])|Out(?:\s*point)?(?![A-Za-z]))/i],
             ["time", /^(?:تايم\s*كود|التوقيت|الوقت|الزمن|المقطع|المدة|Timecode|Time|TC|Range|In\s*\/?\s*Out)/i],
             ["caption", /^(?:الكابشن|كابشن|Caption)/i],
             // «التاريخ» كعنوان حقل لحاله (قيمته بالسطر اللي بعده)
@@ -93,16 +116,78 @@
         return null
     }
 
+    // أرقام عربية/فارسية ← لاتينية، «٫» ← «.»، «：» ← «:»، وشيل علامات الاتجاه المخفية
+    function norm(e) {
+        return latinDigits(e).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").replace(/\u00a0/g, " ").replace(/[٫]/g, ".").replace(/[：∶]/g, ":")
+    }
+
+    var unitSec = function (u) {
+        u = String(u || "").toLowerCase();
+        if (/^(?:ساعات|ساعة|ساعه|hours?|hrs?|h)$/.test(u)) return 3600;
+        if (/^(?:دقائق|دقايق|دقيقتين|دقيقة|دقيقه|د|minutes?|mins?|min|m)$/.test(u)) return 60;
+        if (/^(?:ثواني|ثوان|ثانيتين|ثانية|ثانيه|ث|seconds?|secs?|sec|s)$/.test(u)) return 1;
+        return 0
+    };
+
+    // نص وقت ← ثواني (رقم)، أو null إذا ما انقرى. بيقبل كل الصيغ المكتوبة فوق عند NUMS.
     function a(e) {
-        if (!(e = String(e).trim())) return null;
-        // "01.35" من غير ":" وبرقمين بعد الفاصلة هو أسلوب الفريق بكتابة دقيقة:ثانية بنقطة بدل نقطتين
-        // (مثلاً "00.00 - 01.35" يعني من 0:00 لـ 1:35) — نعتبرها دقيقة:ثانية مش كسر عشري من الثانية،
+        if (null == e) return null;
+        if ("number" == typeof e) return isFinite(e) && e >= 0 ? e : null;
+        e = norm(String(e)).trim()
+            .replace(/^(?:(?:من|from|start(?:ing)?|in|out|end|إلى|الى|حتى|(?:ال)?بداي[ةه]|(?:ال)?نهاي[ةه]|عند|at|(?:ال)?(?:ثاني[ةه]|دقيق[ةه]|ساع[ةه]|وقت|زمن)|timecode|tc)(?![A-Za-z])\s*[:：]?\s*)+/i, "")
+            .replace(/[\s.,،؛;:)\]]+$/, "").replace(/^[\s(\[]+/, "").trim();
+        if (!e) return null;
+        // «2 دقيقة و 30 ثانية» «1m30s» «1د30ث» «90 ثانية» «1.5 min» «1:20 دقيقة»
+        if (/[^\d\s:;.,]/.test(e)) {
+            var re = new RegExp("(" + NUMS + ")\\s*(ساعات|ساعة|ساعه|دقائق|دقايق|دقيقتين|دقيقة|دقيقه|د|ثواني|ثوان|ثانيتين|ثانية|ثانيه|ث|hours?|hrs?|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)?(?![\\u0600-\\u06FFA-Za-z])", "gi"),
+                mm, total = 0, lastU = 0, rest = e, n2 = 0;
+            while ((mm = re.exec(e))) {
+                if (!mm[0]) { re.lastIndex++; continue }
+                n2++;
+                var u0 = unitSec(mm[2]), v0;
+                if (/[:;]/.test(mm[1])) { v0 = a(mm[1]); if (null == v0) return null; total += v0; lastU = 1; continue }
+                v0 = Number(mm[1].replace(",", "."));
+                if (!isFinite(v0)) return null;
+                // جزء بدون وحدة بعد جزء إله وحدة: الوحدة الأصغر («2 دقيقة 30» = 2:30)
+                if (!u0) u0 = lastU === 3600 ? 60 : lastU === 60 ? 1 : lastU ? 0 : 1;
+                if (!u0) return null;
+                total += v0 * u0, lastU = u0
+            }
+            rest = e.replace(re, " ").replace(/\s+|و/g, "");
+            return n2 && !rest ? total : null
+        }
+        var x = e.replace(/\s*[:;]\s*/g, ":");
+        // «01.35» من غير «:» وبرقمين بعد الفاصلة هو أسلوب الفريق بكتابة دقيقة:ثانية بنقطة بدل نقطتين
+        // (مثلاً «00.00 - 01.35» يعني من 0:00 لـ 1:35) — نعتبرها دقيقة:ثانية مش كسر عشري من الثانية،
         // وإلا قصة لـ 1:35 بتصير غلط 1.35 ثانية بس.
-        var mmss = /^(\d{1,3})[.,](\d{2})$/.exec(e);
-        if (mmss && Number(mmss[2]) < 60) return 60 * Number(mmss[1]) + Number(mmss[2]);
-        e = e.replace(",", ".");
-        var t = e.split(":").map(Number);
-        return t.some(isNaN) ? null : 3 === t.length ? 3600 * t[0] + 60 * t[1] + t[2] : 2 === t.length ? 60 * t[0] + t[1] : t[0]
+        var mmss = /^(\d{1,3})[.,](\d{2})$/.exec(x);
+        if (mmss) return Number(mmss[2]) < 60 ? 60 * Number(mmss[1]) + Number(mmss[2]) : null;
+        // «1.02.03» = ساعة.دقيقة.ثانية
+        var hms = /^(\d{1,2})[.](\d{2})[.](\d{2})$/.exec(x);
+        if (hms) x = hms[1] + ":" + hms[2] + ":" + hms[3];
+        if (/^\d+(?:[.,]\d+)?$/.test(x)) return Number(x.replace(",", "."));
+        var pt = x.split(":");
+        if (pt.length < 2 || pt.length > 4) return null;
+        var last = pt[pt.length - 1].replace(",", ".");
+        if (!/^\d+$/.test(pt.slice(0, -1).join("")) || !/^\d+(?:\.\d+)?$/.test(last)) return null;
+        var nums = pt.slice(0, -1).map(Number).concat([Number(last)]);
+        if (4 === pt.length) {
+            // تايم كود بريمير HH:MM:SS:FF — الفريمات بالآخر (25 فريم بالثانية إذا أقل من 25)
+            var ff = nums[3], fps = ff < 25 ? 25 : ff < 30 ? 30 : ff < 60 ? 60 : 0;
+            if (!fps || nums[1] >= 60 || nums[2] >= 60) return null;
+            return 3600 * nums[0] + 60 * nums[1] + nums[2] + Math.round(ff / fps * 100) / 100
+        }
+        if (3 === pt.length) return nums[1] >= 60 || nums[2] >= 60 ? null : 3600 * nums[0] + 60 * nums[1] + nums[2];
+        return nums[1] >= 60 ? null : 60 * nums[0] + nums[1]
+    }
+
+    // مدى كامل بنص واحد («1:20 - 1:45»، «من 1:20 إلى 1:45») ← [من، إلى] أو null
+    function parseRange(e) {
+        var mr = new RegExp("^\\s*" + RANGE + "\\s*$", "i").exec(norm(String(e || "")));
+        if (!mr) return null;
+        var fr = a(mr[1]), to = a(mr[2]);
+        if (null == fr || null == to || fr === to) return null;
+        return fr < to ? [fr, to] : [to, fr]
     }
 
     function latinDigits(e) {
@@ -118,7 +203,7 @@
     }
 
     function blank() {
-        return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [], urlIdx: [], srcBy: null, urlSrc: [] }
+        return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [], urlIdx: [], srcBy: null, urlSrc: [], badTimes: [] }
     }
 
     function p(e) {
@@ -136,12 +221,46 @@
 
         // يحاول يلقط مدى وقت (من-لـ) بسطر؛ إذا لقى يرجع true. نفس منطق القديم، منستخدمه داخل خانة
         // اللينك (لو حطّ المحرر مدة القص تحت الرابط مباشرة) وداخل خانة "التوقيت/المدة" الصريحة لو موجودة.
+        // نهاية لحالها: بتكمّل آخر بداية بدون نهاية؛ إذا ما في بداية = من أول الفيديو
+        function setTo(to) {
+            for (var k = cur.ranges.length - 1; k >= 0; k--) {
+                var rr = cur.ranges[k];
+                if (null != rr[0] && null == rr[1]) {
+                    if (to <= rr[0]) return !1;
+                    rr[1] = to, 0 === k && cur.from === rr[0] && (cur.to = to);
+                    return !0
+                }
+            }
+            return pushRange(0, to), !0
+        }
+
+        function bad(e) {
+            var s0 = String(e || "").replace(/\s+/g, " ").trim().slice(0, 80);
+            s0 && cur.badTimes.indexOf(s0) < 0 && cur.badTimes.push(s0)
+        }
+
+        // يحاول يلقط مدى وقت (من-لـ) بسطر — وكل المديات إذا انكتب أكتر من واحد بنفس السطر
+        // («00:05 – 00:52 / 01:53 - 02:19»)؛ إذا لقى يرجع true. منستخدمه داخل خانة اللينك (لو حطّ
+        // المحرر مدة القص تحت الرابط مباشرة) وداخل خانة «التوقيت/المدة» و«توقيت البداية/النهاية».
+        // وقت مكتوب بس ما انقرى (مثلاً «1:75») بينحفظ بـ badTimes حتى يطلع للمستخدم رسالة بدل
+        // ما ينزل الفيديو كامل بصمت.
         function b(e) {
-            var t2, i2 = l.exec(e);
-            if (i2) return pushRange(a(i2[1]), a(i2[2])), !0;
-            if (t2 = n.exec(e)) return pushRange(a(t2[1]), null), !0;
-            var r2 = /^(\d{1,3}(?::\d{2}){0,2}(?:[.,]\d+)?)$/.exec(e.trim());
-            return !!r2 && (pushRange(a(r2[1]), null), !0)
+            var s0 = norm(e), found = 0, mm, rg = new RegExp(RANGE, "gi");
+            while ((mm = rg.exec(s0))) {
+                if (!mm[0]) { rg.lastIndex++; continue }
+                var fr = a(mm[1]), to = a(mm[2]);
+                found++;
+                if (null == fr || null == to || fr === to) { bad(e); continue }
+                to < fr ? pushRange(to, fr) : pushRange(fr, to)
+            }
+            if (found) return !0;
+            var t2 = n.exec(s0) || nStart.exec(s0);
+            if (t2) { var v = a(t2[1]); null == v ? bad(e) : pushRange(v, null); return !0 }
+            var t3 = nEnd.exec(s0);
+            if (t3) { var v2 = a(t3[1]); null != v2 && setTo(v2) || bad(e); return !0 }
+            var r2 = new RegExp("^\\s*(" + i + ")\\s*$", "i").exec(s0);
+            if (r2) { var v3 = a(r2[1]); null == v3 ? bad(e) : pushRange(v3, null); return !0 }
+            return !1
         }
 
         function flushRecord() {
@@ -242,6 +361,8 @@
                 pendZoom = /زو+م|zoom|تكبير|كبّ?ر|قرّ?ب/i.test(ln);
                 if (!dateLikeRe.test(ln) && b(ln)) return;
                 pendZoom = !1;
+                // شكله مدى قص بس ما انقرى («1:20 - 1:75») — رسالة للمستخدم بدل ما نعتبره ملاحظة
+                if (!dateLikeRe.test(ln) && rangeLikeRe.test(norm(ln)) && timeLikeRe.test(norm(ln))) { bad(ln); return }
                 // تعليمات مكتوبة تحت اللينك («موسيقى - احذف صوت الفيديو الأصلي») = ملاحظات، مش ضايعة.
                 // الفواصل («……»، «هـــوك»، «وبعدها ..») ما إلها معنى
                 var plainLn = ln.replace(/ـ/g, "").replace(/[.…\s:：\-–—_*•]+/g, " ").trim();
@@ -310,7 +431,24 @@
             } else if ("link" === key) {
                 parseLinkBlock(buf)
             } else if ("time" === key) {
-                buf.forEach(function (ln) { !dateLikeRe.test(ln) && b(ln) })
+                // «المدة: 30 ثانية» = طول المقطع، مش وقت بداية — تحت «المدة» منقرا بس مدى كامل (من-لـ)
+                var durHdr = /^(?:ال)?مد[ةه]/.test(fieldRaw);
+                buf.forEach(function (ln) { dateLikeRe.test(ln) || (durHdr && !new RegExp(RANGE, "i").test(norm(ln)) ? 0 : b(ln) || timeLikeRe.test(norm(ln)) && bad(ln)) })
+            } else if ("tin" === key || "tout" === key) {
+                // «توقيت البداية: 1:20» ← بداية؛ «توقيت النهاية: 1:45» ← نهاية آخر بداية. ولو انكتب مدى كامل جوّاه، منقراه كمدى.
+                var tDone = !1;
+                buf.forEach(function (ln) {
+                    if (!String(ln).trim()) return;
+                    var nl = norm(ln), tv = null;
+                    if (!tDone && !dateLikeRe.test(ln)) {
+                        if (new RegExp(RANGE, "i").test(nl) && b(ln)) return void (tDone = !0);
+                        tv = a(ln);
+                        if (null != tv) return tDone = !0, void ("tin" === key ? pushRange(tv, null) : setTo(tv) || bad(ln));
+                        if (timeLikeRe.test(nl) || /^\s*\d[\d\s:;.,]*$/.test(nl)) return tDone = !0, void bad(ln)
+                    }
+                    // مش وقت (نص كتبه المحرر تحت العنوان) = ملاحظات، مش ضايع
+                    cur.notes = (cur.notes ? cur.notes + "\n" : "") + String(ln).trim()
+                })
             } else if ("date" === key) {
                 v = buf.join(" ").trim();
                 v && !cur.date && (cur.date = formatDateLike(v))
@@ -327,10 +465,10 @@
             buf = []
         }
 
-        var titleThumb = !1;
-        function setField(key, val, thumbOnly) {
+        var titleThumb = !1, fieldRaw = "";
+        function setField(key, val, thumbOnly, rawLn) {
             commitField();
-            field = key, buf = val ? [val] : [], titleThumb = !!thumbOnly
+            fieldRaw = String(rawLn || ""), field = key, buf = val ? [val] : [], titleThumb = !!thumbOnly
         }
 
         var blankRun = 0;
@@ -378,7 +516,7 @@
                 // (زي «ثمبنيل والعنوان الرئيسي» + «العنوان الفرعي» بالقالب المعتاد)
                 var tOnly = "title" === hdr.key && /^(?:(?:ال)?[ثت][اأ]?مب?ـ?ني?ل|Thumb(?:nail)?)\s*(?:[:：=\-–—]|$)/i.test(raw);
                 if ("title" === hdr.key && !tOnly && /^(?:ال)?عنوان\s*(?:[:：=\-–—]|$)/.test(raw) && cur.thumbOnly && cur.title && !cur.subtitle) hdr.key = "sub";
-                setField(hdr.key, hdr.val, tOnly); continue
+                setField(hdr.key, hdr.val, tOnly, raw); continue
             }
 
             if (field) { buf.push(raw); continue }
@@ -409,6 +547,7 @@
             }), m(i) ? [i] : []
         },
         toSec: a,
+        range: parseRange,
         fmt: function (e) {
             if (null == e) return "";
             var t = Math.floor(e / 60),
