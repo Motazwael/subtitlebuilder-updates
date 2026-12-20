@@ -14044,8 +14044,21 @@
         document.addEventListener("click", function (ev) { ev.target && ev.target.closest && ev.target.closest("#modes") && setTimeout(render, 30) }, !0);
         render();
     }
+    // «شبكات»: علي ما بدّه شرح «بيعمل سيكونس جديد عمودي…» ولا زر «اكسبورت شبكات» (منخبّيهم بس، الكود ما بيتغيّر)
+    function netTidy() {
+        var x = document.getElementById("sn-nexp");
+        x && !x.hidden && (x.hidden = !0, x.style.setProperty("display", "none", "important"));
+        Array.prototype.forEach.call(document.querySelectorAll("#view-net .sn-hint"), function (h) { /^بيعمل سيكونس جديد عمودي/.test(h.textContent.trim()) && h.remove() });
+        // رسالة «اعمل السيكونس» كانت تقول «وبعدين اكسبورت»
+        var m = document.getElementById("sn-nmsg");
+        m && !m.__sbObs && (m.__sbObs = 1, new MutationObserver(function () {
+            var t = m.textContent, t2 = t.replace(/،\s*وبعدين «اكسبورت»\./, ".");
+            t2 !== t && (m.textContent = t2);
+        }).observe(m, { childList: !0, characterData: !0, subtree: !0 }));
+    }
     function ensure() {
         try { bar() } catch (e) {}
+        try { netTidy() } catch (e) {}
         try { status() } catch (e) {}
         try { stages() } catch (e) {}
         try {
