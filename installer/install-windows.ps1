@@ -2,8 +2,14 @@
 # بينسخ كل إضافة جنب هالملف (أي مجلد فيه CSXS\manifest.xml) لمجلد إضافات بريمير الخاص بالمستخدم،
 # وبيفعّل PlayerDebugMode عشان بريمير يقبل الإضافة. ما بيحتاج صلاحيات مدير.
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms
-$rtl = [System.Windows.Forms.MessageBoxOptions]::RtlReading -bor [System.Windows.Forms.MessageBoxOptions]::RightAlign
+try {
+  Add-Type -AssemblyName System.Windows.Forms
+  $rtl = [System.Windows.Forms.MessageBoxOptions]::RtlReading -bor [System.Windows.Forms.MessageBoxOptions]::RightAlign
+} catch {
+  # سياسة الشركة ممكن تمنع النوافذ (Constrained Language Mode): منكتب السبب بدل ما تتسكّر النافذة بدون رسالة
+  Write-Host "Subtitle Builder: Windows blocked the installer's dialogs: $($_.Exception.Message)"
+  exit 1
+}
 
 function Say([string]$text, [string]$buttons = 'OK', [string]$icon = 'Information') {
   return [System.Windows.Forms.MessageBox]::Show($text, 'Subtitle Builder', $buttons, $icon, 'Button1', $rtl)
