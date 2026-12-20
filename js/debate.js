@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=25
+// SB_DEB_V=26
 (function (root) {
     "use strict";
 
@@ -384,6 +384,9 @@
     // لو حدا حط القالب بهالفولدر بإيده (ملف .prproj وملفاته) منستعمله بلا تنزيل.
     var DEB_TPL_URL = "https://drive.google.com/file/d/1MY35N_oX4QCvd3G3Ppg0E_g6cMRs7el4/view";
     var TPL_DIR = path.join(os.homedir(), ".subtitlebuilder", "templates", "debate");
+    // نسخة القالب: لما يتغيّر الملف على درايف بنفس الرابط، منكبّر الرقم فكل جهاز بينزّل الجديد مرة وحدة
+    var DEB_TPL_REV = "25fps";
+    var DEB_TPL_KEY = DEB_TPL_URL + "#" + DEB_TPL_REV;
     var S = {};
     function $(id) { return document.getElementById(id); }
     function h(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -569,7 +572,7 @@
     async function ensureTemplate() {
         var have = findPrproj(TPL_DIR, 0), mark = path.join(TPL_DIR, "source.txt");
         var cur = ""; try { cur = fs.readFileSync(mark, "utf8").trim(); } catch (e) {}
-        if (have && (!DEB_TPL_URL || cur === DEB_TPL_URL || !cur)) return have;
+        if (have && (!DEB_TPL_URL || cur === DEB_TPL_KEY)) return have;
         if (!DEB_TPL_URL) return null;
         var id = (/\/file\/d\/([\w-]{10,})/.exec(DEB_TPL_URL) || /[?&]id=([\w-]{10,})/.exec(DEB_TPL_URL) || [])[1];
         if (!id) throw new Error("رابط القالب ليس رابط ملف على درايف.");
@@ -586,7 +589,7 @@
         } finally { try { fs.unlinkSync(zip); } catch (e4) {} }
         if (!findPrproj(tmpd, 0)) throw new Error("ملف القالب ما فيه بروجكت بريمير (.prproj).");
         try { fs.rmSync(TPL_DIR, { recursive: true, force: true }); } catch (e5) {}
-        fs.renameSync(tmpd, TPL_DIR); fs.writeFileSync(mark, DEB_TPL_URL);
+        fs.renameSync(tmpd, TPL_DIR); fs.writeFileSync(mark, DEB_TPL_KEY);
         return findPrproj(TPL_DIR, 0);
     }
     // موقرتات نقاش الساعة من مكتبة الموظف (لما ما تكون بالقالب أو بتطلع أوفلاين): بالاسم بفولدر القالب،
