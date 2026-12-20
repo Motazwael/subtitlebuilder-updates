@@ -3425,7 +3425,7 @@
                     var zw = r.join(tmpd, asset + ".zip");
                     await At(base + asset + ".zip", zw, 0, sbAtP("⬇️ ffmpeg", prog));
                     if (sha(zw) !== want) throw new Error("ffmpeg مش مطابق (checksum) — ما رح أشغّله");
-                    a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + zw + "' -DestinationPath '" + tmpd + "'"], { windowsHide: !0 });
+                    a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + zw.replace(/'/g, "''") + "' -DestinationPath '" + tmpd.replace(/'/g, "''") + "'"], { windowsHide: !0 });
                     ["ffmpeg.exe", "ffprobe.exe"].forEach(function(x) { e.copyFileSync(r.join(tmpd, asset, "bin", x), r.join(FF_OWN, x)) })
                 } else throw new Error("نظام مش مدعوم");
                 var got = ffFind();
@@ -5146,7 +5146,7 @@
             if (require("crypto").createHash("sha256").update(e.readFileSync(zip)).digest("hex") !== want) throw new Error("checksum");
             try { e.rmSync(xd, { recursive: !0, force: !0 }) } catch (x) {}
             e.mkdirSync(xd, { recursive: !0 });
-            "win32" === process.platform ? a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + zip + "' -DestinationPath '" + xd + "'"], { windowsHide: !0 }) : a.execFileSync("/usr/bin/ditto", ["-x", "-k", zip, xd]);
+            "win32" === process.platform ? a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + zip.replace(/'/g, "''") + "' -DestinationPath '" + xd.replace(/'/g, "''") + "'"], { windowsHide: !0 }) : a.execFileSync("/usr/bin/ditto", ["-x", "-k", zip, xd]);
             var exe = r.join(xd, r.basename(YTF_BIN));
             if (!e.existsSync(exe)) throw new Error("bad zip");
             "win32" !== process.platform && e.chmodSync(exe, 493);
@@ -5526,7 +5526,7 @@
             var sh = require("crypto").createHash("sha256").update(e.readFileSync(tmp)).digest("hex");
             if (sh !== TG_SHA[asset]) throw new Error("ملف أداة تيلجرام مش مطابق (checksum) — ما رح أشغّله");
             e.mkdirSync(xd, { recursive: !0 });
-            win ? a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + tmp + "' -DestinationPath '" + xd + "'"], { windowsHide: !0 }) : a.execFileSync("/usr/bin/tar", ["-xzf", tmp, "-C", xd]);
+            win ? a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + tmp.replace(/'/g, "''") + "' -DestinationPath '" + xd.replace(/'/g, "''") + "'"], { windowsHide: !0 }) : a.execFileSync("/usr/bin/tar", ["-xzf", tmp, "-C", xd]);
             e.copyFileSync(r.join(xd, win ? "tdl.exe" : "tdl"), tgBin()), win || e.chmodSync(tgBin(), 493);
             try { e.unlinkSync(tmp), e.rmSync(xd, { recursive: !0, force: !0 }) } catch (x) {}
             return tgBin()
@@ -5542,7 +5542,7 @@
             if ("win32" === process.platform) {
                 var bat = r.join(n.tmpdir(), "sb_tg_login.bat");
                 e.writeFileSync(bat, "@echo off\r\nchcp 65001 >nul\r\necho Telegram login - enter your phone number with country code (e.g. +962...), then the code Telegram sends you.\r\n\"" + bin + "\" login -T code && (type nul > \"" + mk + "\" & echo. & echo DONE - close this window and go back to the panel.)\r\npause\r\n");
-                a.spawn("cmd", ["/c", "start", "", bat], { detached: !0, windowsHide: !1 }).unref()
+                a.spawn("powershell", ["-NoProfile", "-Command", "Start-Process -FilePath '" + bat.replace(/'/g, "''") + "'"], { detached: !0, windowsHide: !0 }).unref()
             } else {
                 var shf = r.join(n.tmpdir(), "sb_tg_login.command");
                 e.writeFileSync(shf, "#!/bin/sh\nclear\necho '— تسجيل دخول تيلجرام للإضافة —'\necho 'اكتب رقمك مع مقدّمة الدولة (مثلاً +962…)، وبعدين الكود اللي بيوصلك على تيلجرام.'\necho\n'" + bin.replace(/'/g, "'\\''") + "' login -T code && touch '" + mk.replace(/'/g, "'\\''") + "' && echo && echo '✓ تم — سكّر هالنافذة وارجع للإضافة.'\n"), e.chmodSync(shf, 493);
