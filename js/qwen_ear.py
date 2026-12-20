@@ -36,12 +36,19 @@ def main():
     del asr
     gc.collect()
     if al_dir != "-" and text and lang in ALIGN_LANGS:
+        # التوقيت إضافة: إذا فشل (MPS/CUDA مثلاً) منجرّب عالمعالج، وإذا فشل كمان منكتب التفريغ بدون أوقات بدل ما يضيع
         from qwen_asr import Qwen3ForcedAligner
         t1 = time.time()
-        al = Qwen3ForcedAligner.from_pretrained(al_dir, dtype=dt, device_map=dev)
-        items = al.align(audio=wav, text=text, language=lang)[0]
-        res["words"] = [{"t": str(w.text), "s": float(w.start_time), "e": float(w.end_time)} for w in items]
-        res["align_sec"] = round(time.time() - t1, 1)
+        for adev, adt in ([(dev, dt), ("cpu", torch.float32)] if dev != "cpu" else [(dev, dt)]):
+            try:
+                al = Qwen3ForcedAligner.from_pretrained(al_dir, dtype=adt, device_map=adev)
+                items = al.align(audio=wav, text=text, language=lang)[0]
+                res["words"] = [{"t": str(w.text), "s": float(w.start_time), "e": float(w.end_time)} for w in items]
+                res["align_sec"] = round(time.time() - t1, 1)
+                break
+            except Exception as x:
+                print("align failed on %s: %s" % (adev, x), file=sys.stderr)
+                res["words"] = []
     json.dump(res, open(out, "w", encoding="utf8"), ensure_ascii=False)
 
 
