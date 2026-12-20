@@ -9951,6 +9951,71 @@
         sbQuoteTplPopulate()
     });
 
+    // ===== اقتباس: الأسطر اللي المحرر لوّنها أصفر بالسكربت (لون الخط أو التظليل) بتنعلّم أصفر لحالها =====
+    // اللون بيوصل بس مع النسخ من جوجل دوكس (لصق) أو زر «جلب»، لأنه النص العادي ما فيه ألوان.
+    function sbQYelColor(v) {
+        v = String(v || "").trim().toLowerCase();
+        var m = /^#([0-9a-f]{3}|[0-9a-f]{6})\b/.exec(v), r, g, b;
+        if (m) { var hx = m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1]; r = parseInt(hx.slice(0, 2), 16), g = parseInt(hx.slice(2, 4), 16), b = parseInt(hx.slice(4, 6), 16) }
+        else if ((m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(v))) r = +m[1], g = +m[2], b = +m[3];
+        else return "yellow" === v || "gold" === v;
+        return r >= 200 && g >= 170 && b <= 215 && r - b >= 40 && Math.abs(r - g) <= 80
+    }
+    function sbQYelCss(css) {
+        var re = /(?:^|;)\s*(color|background-color|background)\s*:\s*([^;]+)/gi, m;
+        while ((m = re.exec(String(css || "")))) if (sbQYelColor(m[2].split(/\s+(?![^(]*\))/)[0])) return !0;
+        return !1
+    }
+    function sbQNorm(t) { return String(t || "").replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[^\p{L}\p{N}]+/gu, "") }
+    // من HTML المستند: نص كل فقرة الملوّن أصفر (مقاطع)
+    function sbQYelFrags(html) {
+        var out = [];
+        try {
+            var doc = new DOMParser().parseFromString(String(html || ""), "text/html"), cls = {};
+            [].forEach.call(doc.querySelectorAll("style"), function(st) { var re = /\.([\w-]+)\s*\{([^}]*)\}/g, m; while ((m = re.exec(st.textContent))) sbQYelCss(m[2]) && (cls[m[1]] = 1) });
+            var isY = function(el) { return sbQYelCss(el.getAttribute("style")) || [].some.call(el.classList || [], function(c0) { return cls[c0] }) };
+            var blocks = new Map();
+            [].forEach.call(doc.body ? doc.body.querySelectorAll("*") : [], function(el) {
+                if (!isY(el) || /^(TABLE|TBODY|TR|BODY)$/.test(el.tagName)) return;
+                // عنصر جوّا عنصر أصفر: النص انحسب مع الأب
+                for (var up = el.parentElement; up; up = up.parentElement) if (isY(up)) return;
+                var blk = el.closest("p,li,td,th,h1,h2,h3,h4,div") || el;
+                blocks.set(blk, (blocks.get(blk) || "") + " " + el.textContent)
+            });
+            blocks.forEach(function(t) { var n = sbQNorm(t); n && out.push(n) })
+        } catch (x) {}
+        return out
+    }
+    // بعد التحليل: كل سطر ترجمة نصّه ملوّن أصفر بالمستند بيصير أصفر، والباقي أبيض (والمحرر بيقدر يبدّل بإيده بعدين)
+    function sbQuoteMarkYellow(q) {
+        var fr = (i("q-text") || {}).__sbYel || [];
+        if (!q || !q.lines || !fr.length) return 0;
+        var key = function(l) { var k = l.spk || ""; return q.guestName && "" === k ? q.guestName : k };
+        var yel = q.lines.map(function(l) {
+            var n = sbQNorm(l.text);
+            return !!n && fr.some(function(f0) { return f0.indexOf(n) > -1 || n.length > 3 && f0.length >= 4 && n.indexOf(f0) > -1 })
+        });
+        var nY = yel.filter(Boolean).length;
+        if (!nY) return 0;
+        var cnt = {};
+        q.lines.forEach(function(l, k) { yel[k] || (cnt[key(l)] = (cnt[key(l)] || 0) + 1) });
+        var white = Object.keys(cnt).sort(function(a, b) { return cnt[b] - cnt[a] })[0];
+        null == white && (white = q.guestName || "");
+        var other = Object.keys(cnt).concat(q.lines.map(key)).filter(function(k) { return k !== white })[0] || "المحاور";
+        q.whiteKey = white;
+        q.lines.forEach(function(l, k) {
+            if (yel[k]) key(l) === white && (l.spk = other);
+            else key(l) !== white && (l.spk = q.guestName && white === q.guestName ? "" : white)
+        });
+        return nY
+    }
+    // اللصق من جوجل دوكس: منحفظ النص الأصفر (ما منغيّر شي باللصق نفسه)
+    !function() {
+        var ta = i("q-text");
+        ta && !ta.__sbYelOn && (ta.__sbYelOn = 1, ta.addEventListener("paste", function(ev) {
+            try { var h = ev.clipboardData && ev.clipboardData.getData("text/html"); ta.__sbYel = h ? sbQYelFrags(h) : [] } catch (x) {}
+        }, !0), ta.addEventListener("input", function() { ta.value.trim() || (ta.__sbYel = []) }));
+    }();
     function sbQuoteRender(q) {
         i("q-title").value = q.title || "", i("q-source").value = q.source || "", i("q-location").value = q.location || "", i("q-gname").value = q.guestName || "", i("q-gtitle").value = q.guestTitle || "";
         i("q-n").textContent = q.lines.length;
@@ -10001,7 +10066,10 @@
             if (!txt.trim()) return void f("الصق سكربت الاقتباس أولاً.", "w");
             var q = SubQuote.parse(txt);
             q.hookNote && f("🪝 السكربت فيه هوك — تخطّيته هو ونصوصه (ما بيدخل بالترجمة ولا بالاسم)، ورح أذكّرك فيه بعد البناء.", "w");
-            c.quote = q, sbQuoteRender(q), i("q-state").textContent = "تم: " + q.lines.length + " سطر ترجمة.", f("حلّلت سكربت الاقتباس: العنوان، " + (q.guestName ? "الضيف (" + q.guestName + ")، " : "") + q.lines.length + " سطر ترجمة بتوقيت.", "ok");
+            // سطر ملاحظة متل «كلام المذيعة باللون الأصفر» (بلا توقيت) مش ترجمة
+            q.lines = (q.lines || []).filter(function(l) { return !(null == l.start && /باللون\s*(?:ال)?[أا]صفر/.test(l.text || "") && String(l.text || "").length < 70) });
+            var nYel = sbQuoteMarkYellow(q);
+            c.quote = q, sbQuoteRender(q), i("q-state").textContent = "تم: " + q.lines.length + " سطر ترجمة" + (nYel ? "، منها " + nYel + " بالأصفر من تلوين المحرر." : "."), nYel && f("🟡 علّمت " + nYel + " سطر أصفر متل ما لوّنهم المحرر بالسكربت.", "ok"), f("حلّلت سكربت الاقتباس: العنوان، " + (q.guestName ? "الضيف (" + q.guestName + ")، " : "") + q.lines.length + " سطر ترجمة بتوقيت.", "ok");
             // كتابة توقيت ما بنعرفها: منبيّنها للمستخدم، ومنبعتها لشيت الأخطاء حتى نضيفها للأداة
             if (q.warn && q.warn.length) {
                 i("q-state").textContent += " ⚠️ " + q.warn.length + " سطر ما فهمت توقيته";
@@ -10033,7 +10101,7 @@
             if (200 !== r.status || /accounts\.google\.com|ServiceLogin|signin/i.test(r.url + r.body.slice(0, 3e3))) throw new Error("المستند خاص. اجعله «أي شخص لديه الرابط يمكنه العرض» ثم أعد المحاولة. (HTTP " + r.status + ")");
             var a = SubGDoc.plain(r.body);
             if (!a || !a.trim()) throw new Error("المستند فارغ أو لم أستطع قراءته.");
-            sbRawTableHide("q-text"), i("q-text").value = a, st.textContent = "تم الجلب ✓", /<table/i.test(r.body) && sbRawTableView(r.body, "q-text")
+            sbRawTableHide("q-text"), i("q-text").value = a, i("q-text").__sbYel = sbQYelFrags(r.body), st.textContent = "تم الجلب ✓", /<table/i.test(r.body) && sbRawTableView(r.body, "q-text")
         } catch (e) {
             var msg = String(e.message || e).slice(0, 200);
             st.textContent = "تعذّر الجلب: " + msg, f("تعذّر جلب سكربت الاقتباس: " + msg, "e")
