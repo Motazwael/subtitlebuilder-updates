@@ -316,6 +316,10 @@
       if (P.tplDir && low(fp).indexOf(low(P.tplDir)) === 0) { try { if (D.saved) D.close(SaveOptions.DONOTSAVECHANGES); } catch (eC) {} }
     }
     // نسخة الكاش مفتوحة بس في تعديلات عليها مش منّا ← منسكّرها بدون حفظ ومنفتحها نضيفة
+    // بدون إبقاء القالب مفتوح: نسخة الكاش لو ضلّت مفتوحة من قبل منسكّرها ومنفتحها نضيفة (متل البناء القديم)
+    if (orig && P.tplDir && !P.keepTpl) {
+      try { orig.close(SaveOptions.DONOTSAVECHANGES); orig = null; wasOpen = false; log.push('tpl reopened (fresh)'); } catch (eRf) {}
+    }
     if (orig && P.keepTpl && !orig.saved && histSig(orig) !== P.tplHist) {
       try { orig.close(SaveOptions.DONOTSAVECHANGES); orig = null; wasOpen = false; log.push('tpl reopened (edited)'); } catch (eRc) {}
     }
@@ -507,7 +511,6 @@
     if (!wasOpen && !(P.keepTpl && !TPL_TMP)) { try { orig.close(SaveOptions.DONOTSAVECHANGES); } catch (eC0) {} }
     else if (P.keepTpl && !TPL_TMP) TPL_HIST = histSig(orig);
     app.activeDocument = doc;
-    if (P.keepWork) { try { var wid = BOARD + ':' + new Date().getTime(); doc.info.instructions = 'sbthumb:' + wid; WORK = { id: wid }; } catch (eWk) { WORK = null; log.push('work tag: ' + eWk); } }
     var ab = find(doc, BOARD);
     if (!ab) throw new Error('لم أجد لوحة (Artboard) باسم «' + BOARD + '» في القالب.');
     var AB = artboardRect(doc, ab);
@@ -861,6 +864,8 @@
     }
     // نسخة PSD من الشغل (بطبقاتها) جنب الـ JPG — «as copy» حتى القالب نفسه ما يتغيّر
     if (P.outPsd) savePsd(doc, AB, P.outPsd);
+    // ملف الشغل بيتعلّم بالآخر (بعد ما تخلص الصورة والنص والتصدير) — نفس خطوات البناء القديمة بالظبط لحد هون
+    if (P.keepWork) { try { var wid = BOARD + ':' + new Date().getTime(); doc.info.instructions = 'sbthumb:' + wid; WORK = { id: wid }; } catch (eWk) { WORK = null; log.push('work tag: ' + eWk); } }
     if (P.keepWork && WORK) WORK.sig = histSig(doc);
     else if (!P.keepOpen) doc.close(SaveOptions.DONOTSAVECHANGES);
     app.preferences.rulerUnits = prevUnits;

@@ -3642,6 +3642,9 @@
     // والفوتوشوب بيفتح النسخة المحلية وبيخلّيها مفتوحة — فكل معاينة بعدها ما بتفتح القالب من الديسك.
     // كمان بيكشف بكير القالب الفاضي/الخربان (رسالة واضحة قبل ما نفتح الفوتوشوب)، وبيكمّل لو الهارد مفصول ومعنا نسخة.
     var THUMB_TPL_DIR = r.join(n.homedir(), ".subtitlebuilder", "thumb", "tpl"), THUMB_TPL_P = {};
+    // إبقاء القالب مفتوح بالفوتوشوب بين المعاينات: موقّف حالياً — مع القالب مفتوح طلعت أول معاينة بالصورة على الطرف عند علي.
+    // القالب بينفتح من النسخة المحلية كل بناء كامل (متل قبل)، والتحريك/التكبير والحفظ لسا على ملف الشغل المفتوح (سريع)
+    var THUMB_KEEP_TPL = !1;
     function thumbHash(s0) { for (var hh = 5381, k = 0, s1 = String(s0 || ""); k < s1.length; k++) hh = (33 * hh ^ s1.charCodeAt(k)) >>> 0; return hh.toString(36) }
     function thumbTplMeta() { try { return JSON.parse(e.readFileSync(r.join(THUMB_TPL_DIR, "cache.json"), "utf8")) || {} } catch (x) { return {} } }
     function thumbSize(b0) { return b0 < 1024 ? b0 + " بايت" : b0 < 1048576 ? Math.round(b0 / 1024) + " كيلوبايت" : Math.round(b0 / 104857.6) / 10 + " ميغابايت" }
@@ -3761,7 +3764,7 @@
         var send = Object.assign({}, params), note = "";
         if (params.template) {
             var tc = await thumbTplCache(params.template);
-            send.tplSrc = params.template, send.template = tc.path, send.tplDir = tc.dir, send.keepTpl = !0, note = tc.note || "";
+            send.tplSrc = params.template, send.template = tc.path, send.tplDir = tc.dir, send.keepTpl = THUMB_KEEP_TPL, note = tc.note || "";
             note && msg(note)
         }
         return thumbSerial(async function() {
@@ -3794,6 +3797,8 @@
         try {
             var tpl = p("sb.thumbtpl", "") || THUMB_TPL_DEF;
             if (!tpl || !e.existsSync(tpl)) return;
+            // نسخة القالب المحلية بتنجهّز بالخلفية وهو البريمير عم يصدّر اللقطة. فتح القالب بالفوتوشوب مسبقاً موقّف مع THUMB_KEEP_TPL
+            if (!THUMB_KEEP_TPL) { thumbTplCache(tpl).catch(function(x) { console.log("[thumb] warm", x && x.message || x) }); return }
             thumbPSCall({ warm: !0, template: tpl }, r.join(n.tmpdir(), "sb_thumb_w" + Date.now()), function() {}).then(function(res) { res && !res.ok && console.log("[thumb] warm", res.error) }, function(x) { console.log("[thumb] warm", x && x.message || x) })
         } catch (x) {}
     }
