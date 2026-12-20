@@ -10256,7 +10256,7 @@
     }
     setTimeout(sbMgLearnUI, 0);
 
-    // ===== تاب «⬇️ تحميل»: نزّل أي رابط (يوتيوب، شترستوك، درايف، فيسبوك/إكس/تيك توك، صور…) لمجلد بتختاره =====
+    // ===== تاب «⬇️ تحميل»: نزّل أي رابط (يوتيوب، درايف، فيسبوك/إكس/تيك توك، صور…) لمجلد بتختاره =====
     // «🔍 شو بالمنشور؟»: قائمة باللي جوّا الرابط (كم فيديو/صورة، مدة كل واحد) — كل عنصر بزر تنزيل لحاله
     function sbFmtDur(d) { d = Math.round(+d || 0); return d ? Math.floor(d / 60) + ":" + ("0" + d % 60).slice(-2) : "" }
     async function sbTgScan(url) {
@@ -10482,7 +10482,7 @@
             '<section class="step sbd-step"><div class="num">١</div><div class="body"><h2>الروابط <span id="dl-count" class="sbd-badge" hidden></span></h2>' +
             '<textarea id="dl-urls" dir="ltr" rows="5" placeholder="https://…"></textarea>' +
             '<p class="sbd-hint">رابط في كل سطر، أو الصق النص كاملًا وسأستخرج الروابط منه.</p>' +
-            '<div class="sbd-sites"><span>يوتيوب</span><span>شترستوك</span><span>جوجل درايف</span><span>فيسبوك</span><span>إكس</span><span>تيك توك</span><span>إنستغرام</span><span>تيليغرام</span><span>روابط مباشرة للصور والفيديو</span></div></div></section>' +
+            '<div class="sbd-sites"><span>يوتيوب</span><span>جوجل درايف</span><span>فيسبوك</span><span>إكس</span><span>تيك توك</span><span>إنستغرام</span><span>تيليغرام</span><span>روابط مباشرة للصور والفيديو</span></div></div></section>' +
             '<section class="step sbd-step"><div class="num">٢</div><div class="body"><h2>الخيارات</h2>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>أعلى جودة متوفرة</b><span>حتى 4K، والتحميل أبطأ والملفات أكبر</span></div><label class="sbd-sw" title="أعلى جودة متوفرة"><input type="checkbox" id="dl-hq"><i></i></label></div>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>تيليغرام</b><span id="dl-tgst"></span></div><button id="dl-tg" type="button" class="sbe-btn sbe-line"></button></div>' +
@@ -10606,14 +10606,28 @@
         i("dl-open").onclick = function() { try { a.execFile("darwin" === process.platform ? "open" : "explorer", [dirOf()], function() {}) } catch (x) {} };
         // يفتح Finder/Explorer على الملف نفسه (محدّد). المسار بيروح كوسيط مباشر للبرنامج، مش عبر shell.
         // الملف انحذف أو انتقل: منفتح المجلد اللي كان فيه (أو مجلد الحفظ)
-        var reveal = function(fp) {
-            var has = !1;
-            try { has = !!fp && e.existsSync(fp) } catch (x) {}
-            var dir = fp && e.existsSync(r.dirname(fp)) ? r.dirname(fp) : dirOf(), cb = function() {};
+        // الملف موجود؟ (اسم عربي ممكن ينكتب بصيغة يونيكود تانية NFC/NFD): منرجّع المسار الموجود فعلاً
+        var realPath = function(fp) {
+            if (!fp) return "";
+            var c = [fp, fp.normalize("NFC"), fp.normalize("NFD")];
+            for (var k = 0; k < c.length; k++) try { if (e.existsSync(c[k])) return c[k] } catch (x) {}
+            // بالاسم جوّا مجلده (مقارنة بعد توحيد الصيغة)
             try {
-                "darwin" === process.platform ? a.execFile("open", has ? ["-R", fp] : [dir], cb)
-                    : "win32" === process.platform ? a.execFile("explorer.exe", has ? ["/select,", fp] : [dir], cb)
-                    : a.execFile("xdg-open", [dir], cb)
+                var d0 = r.dirname(fp), b0 = r.basename(fp).normalize("NFC"), hit = e.readdirSync(d0).filter(function(x) { return x.normalize("NFC") === b0 })[0];
+                if (hit) return r.join(d0, hit)
+            } catch (x) {}
+            return ""
+        };
+        // يفتح Finder/Explorer ومحدّد الملف نفسه. المسار بيروح وسيط مباشر للبرنامج، مش عبر shell.
+        // الماك: نفس طريقة «Show in Finder» بالنظام (NSWorkspace) — بتجيب Finder لقدّام والملف محدّد، وما بتحتاج إذن
+        // للتحكم بـ Finder. لو ما زبطت: open -R. الملف انحذف أو انتقل: منفتح المجلد اللي كان فيه
+        var REVEAL_JXA = 'function run(argv){ObjC.import("AppKit");var u=$.NSURL.fileURLWithPath(argv[0]);$.NSWorkspace.sharedWorkspace.activateFileViewerSelectingURLs($([u]));return "ok"}';
+        var reveal = function(fp0) {
+            var fp = realPath(fp0), has = !!fp, cb = function() {};
+            var dir = fp0 && e.existsSync(r.dirname(fp0)) ? r.dirname(fp0) : dirOf();
+            try {
+                if ("darwin" === process.platform) has ? a.execFile("osascript", ["-l", "JavaScript", "-e", REVEAL_JXA, fp], { timeout: 15e3 }, function(er, so) { (er || !/ok/.test(String(so || ""))) && a.execFile("open", ["-R", fp], cb) }) : a.execFile("open", [dir], cb);
+                else "win32" === process.platform ? a.execFile("explorer.exe", has ? ["/select,", fp] : [dir], cb) : a.execFile("xdg-open", [has ? r.dirname(fp) : dir], cb)
             } catch (x) { f("تعذّر فتح المجلد: " + String(x.message || x).slice(0, 120), "w") }
             has || f("لم أجد الملف في مكانه (ربما نُقل أو حُذف)، ففتحت المجلد.", "w")
         };
@@ -10657,7 +10671,6 @@
             var p0 = sbPlatformName(u);
             if ("الفيديو" !== p0) return p0;
             if (/drive\.google|docs\.google/i.test(u)) return "جوجل درايف";
-            if (/shutterstock\./i.test(u)) return "شترستوك";
             try { return new URL(u).hostname.replace(/^www\./i, "") } catch (x) { return "رابط" }
         };
         // العدد بالفصحى: «فيديو واحد، فيديوهان، 3 فيديوهات، 11 فيديو»
@@ -10751,9 +10764,10 @@
             c.rows.length || mkRow(c, { url: c.url, pi: 1, kind: "", direct: 1 })
         };
         // روابط الوكالات اللي بدها تسجيل دخول بحساب مشترك (رويترز كونكت، AFP، AP…): ما في تحميل تلقائي منها
+        var loginSite = function(u) { return sbAgencyName(u) || (/(^|[\/.])shutterstock\.com/i.test(u) ? "شترستوك" : "") };
         var agencyCard = function(c) {
             c.scanned = !0, c.agency = !0, c.pst.className = "sbd-pst is-warn";
-            c.pst.textContent = "⛔ " + sbAgencyName(c.url) + " يتطلب تسجيل الدخول بحساب مشترك، فلا يمكن التحميل منه تلقائيًا. حمّل الفيديو يدويًا من الموقع."
+            c.pst.textContent = "⛔ " + loginSite(c.url) + " يتطلب تسجيل الدخول بحساب مشترك، فلا يمكن التحميل منه تلقائيًا. حمّل الفيديو يدويًا من الموقع."
         };
         var syncCards = function(urls) {
             var keep = {};
@@ -10774,7 +10788,7 @@
         var doScan = async function() {
             var urls = dlUrls();
             syncCards(urls);
-            urls.forEach(function(u) { var c = cards[u]; c && !c.scanned && sbAgencyName(u) && agencyCard(c) });
+            urls.forEach(function(u) { var c = cards[u]; c && !c.scanned && loginSite(u) && agencyCard(c) });
             if (scBusy) return void(scAgain = !0);
             scBusy = !0;
             for (var k = 0; k < urls.length; k++) {
@@ -10794,10 +10808,10 @@
             var urls = dlUrls();
             if (!urls.length) return void f("لم أجد أي رابط — الصق رابطًا يبدأ بـ https://", "w");
             clearTimeout(scT), syncCards(urls);
-            urls.forEach(function(u) { var c = cards[u]; c && !c.scanned && sbAgencyName(u) && agencyCard(c) });
+            urls.forEach(function(u) { var c = cards[u]; c && !c.scanned && loginSite(u) && agencyCard(c) });
             var skip = urls.filter(function(u) { return cards[u].agency });
             var rows = urls.filter(function(u) { return !cards[u].agency }).map(function(u) { var c = cards[u]; return c.rows[0] || mkRow(c, { url: u, pi: 1, kind: "", direct: 1 }) }).filter(function(x) { return !x.running });
-            skip.length && f("⛔ تخطّيت " + cnt(skip.length, "link") + " من وكالات تتطلب تسجيل الدخول (مثل رويترز) — حمّلها يدويًا.", "w");
+            skip.length && f("⛔ تخطّيت " + cnt(skip.length, "link") + " من مواقع تتطلب تسجيل الدخول (مثل رويترز وشترستوك) — حمّلها يدويًا.", "w");
             if (!rows.length) return void(skip.length || f("كل الروابط قيد التحميل الآن.", "w"));
             var go = i("dl-go"), sum = i("dl-sum"), ok = 0, bad = 0, tot = rows.length;
             var upd = function() { sum.textContent = "اكتمل " + ok + " من " + tot + (bad ? " · تعذّر " + bad : "") };
