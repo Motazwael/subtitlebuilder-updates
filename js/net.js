@@ -1123,8 +1123,11 @@
             if (PZ.z === 1 || !(e.altKey || e.button === 1)) return;
             e.preventDefault(); e.stopPropagation(); PZ.pan = [e.clientX, e.clientY, PZ.x, PZ.y]; w.style.cursor = "grabbing";
         }, true);
-        window.addEventListener("mousemove", function (e) { if (!PZ.pan) return; PZ.x = PZ.pan[2] + e.clientX - PZ.pan[0]; PZ.y = PZ.pan[3] + e.clientY - PZ.pan[1]; ptZoomApply(); });
-        window.addEventListener("mouseup", function () { if (PZ.pan) { PZ.pan = null; w.style.cursor = ""; } });
+        // كل فتحة للنافذة كانت تزيد مستمعين على window وما بينشالوا — منشيل القديمين أول
+        PZ.mv && window.removeEventListener("mousemove", PZ.mv); PZ.up && window.removeEventListener("mouseup", PZ.up);
+        PZ.mv = function (e) { if (!PZ.pan) return; PZ.x = PZ.pan[2] + e.clientX - PZ.pan[0]; PZ.y = PZ.pan[3] + e.clientY - PZ.pan[1]; ptZoomApply(); };
+        PZ.up = function () { if (PZ.pan) { PZ.pan = null; w.style.cursor = ""; } };
+        window.addEventListener("mousemove", PZ.mv); window.addEventListener("mouseup", PZ.up);
         $("pt-zi").onclick = function () { var m = mid(); ptZoomAt(1.6, m[0], m[1]); };
         $("pt-zo").onclick = function () { var m = mid(); ptZoomAt(1 / 1.6, m[0], m[1]); };
         $("pt-z0").onclick = ptZoomReset;
@@ -1229,12 +1232,12 @@
         if (PT.place !== "keep" && !ptVisible(ptAnchor())) return ptMsg("⚠️ المكان اللي اخترته برّا الشاشة بالسيكونس — العنصر ما رح يبيّن. اختار شي باين بالصورة.", "e");
         var f = PT.foot, t0 = f.inPoint + (rg[0] - f.start), t1 = f.inPoint + (rg[1] - f.start);
         t0 = Math.min(t0, PT.t); t1 = Math.max(t1, PT.t);
-        var out = path.join(tmpDir(), "pt_" + Date.now() + ".json"), cfgF = path.join(tmpDir(), "pt_cfg.json");
+        var out = path.join(tmpDir(), "pt_" + Date.now() + ".json"), cfgF = path.join(tmpDir(), "pt_cfg_" + Date.now() + ".json");
         var plane = !!($("pt-3d") && $("pt-3d").checked); PT.stab = false;
         // «يمشي مع شي»: المحرك الأقوى (SAM 2 بيعرف شكل الشي بكل فريم + نقاط جوّاه بس) — بيطلع المكان والحجم (الزوم)،
         // وبيتجاهل اللي بيعدّي من قدّامه. إذا فشل لأي سبب منرجع للمحرك القديم (مكان بس).
         fs.writeFileSync(cfgF, JSON.stringify({ video: f.path, t0: t0, t1: t1, tInit: PT.t, box: PT.box, mask: PT.mask || null, analysis: plane ? 1280 : 960, sam2: true, out: out }), "utf8");
-        $("pt-bar").hidden = false; $("pt-fill").style.width = "0"; $("pt-go").disabled = true; $("pt-cancel").hidden = false;
+        $("pt-bar").hidden = false; $("pt-fill").style.width = "0"; ptBusyBtns(true); $("pt-cancel").hidden = false;
         ptMsg("جارِ التتبع (" + fmt(t1 - t0) + ")…"); PT.cancelled = false;
         var tm = Date.now();
         try {
@@ -1256,7 +1259,7 @@
             ptDraw();
             await ptApply("تتبّعت " + j.count + " فريم بـ " + Math.round((Date.now() - tm) / 1000) + " ث" + (j.lost ? " (" + j.lost + " فريم الشي فيهم ضاع أو تغيّر شكله — قدّرتهم من اللي حواليهم)" : ""));
         } catch (e) { ptMsg("فشل التتبع: " + (e.message || e), "e"); }
-        finally { $("pt-bar") && ($("pt-bar").hidden = true, $("pt-go").disabled = false, $("pt-cancel").hidden = true); }
+        finally { $("pt-bar") && ($("pt-bar").hidden = true, ptBusyBtns(false), $("pt-cancel").hidden = true); }
     }
     // ===== 📎 تتبع ماسك بريمير (Object Mask): بريمير بيحفظ نتيجة التتبع بملفات ‎.prmf‎ بمجلد «<المشروع> Masks» جنب المشروع.
     // كل ملف فيه جدول (FlatBuffers) فيه لكل فريم: الوقت + مربع الشي (مكانه وحجمه). منقرأ المربع بس (صورة الماسك نفسها مضغوطة بصيغة خاصة).
@@ -1545,16 +1548,16 @@
     async function ptStab() {
         if (!PT.foot) return ptMsg("حدد كليب الفيديو واضغط «①» أول.", "w");
         if (!PT.box) return ptMsg("ارسم مربع (أو اكبس) على الشي اللي بدك يضل ثابت.", "w");
-        var f = PT.foot, out = path.join(tmpDir(), "pt_" + Date.now() + ".json"), cfgF = path.join(tmpDir(), "pt_cfg.json");
+        var f = PT.foot, out = path.join(tmpDir(), "pt_" + Date.now() + ".json"), cfgF = path.join(tmpDir(), "pt_cfg_" + Date.now() + ".json");
         fs.writeFileSync(cfgF, JSON.stringify({ video: f.path, t0: f.inPoint, t1: f.outPoint, tInit: PT.t, box: PT.box, mask: PT.mask || null, analysis: 1280, out: out }), "utf8");
-        $("pt-bar").hidden = false; $("pt-fill").style.width = "0"; $("pt-go").disabled = $("pt-stab").disabled = true; $("pt-cancel").hidden = false;
+        $("pt-bar").hidden = false; $("pt-fill").style.width = "0"; ptBusyBtns(true); $("pt-cancel").hidden = false;
         ptMsg("🧷 جارِ التتبع للتثبيت (" + fmt(f.outPoint - f.inPoint) + ")…"); PT.cancelled = false;
         try {
             var j = await py(["rigid", cfgF], function (p) { $("pt-fill") && ($("pt-fill").style.width = Math.round(p * 100) + "%"); });
             PT.data = JSON.parse(fs.readFileSync(out, "utf8")); PT.stab = true; ptDraw();
             await ptApplyStab("تتبّعت " + j.count + " فريم" + (j.lost ? " (" + j.lost + " فريم الشي فيهم اختفى أو تغيّر شكله — ثبّتت آخر حركة صح)" : ""));
         } catch (e) { ptMsg("فشل التتبع: " + (e.message || e), "e"); }
-        finally { $("pt-bar") && ($("pt-bar").hidden = true, $("pt-go").disabled = $("pt-stab").disabled = false, $("pt-cancel").hidden = true); }
+        finally { $("pt-bar") && ($("pt-bar").hidden = true, ptBusyBtns(false), $("pt-cancel").hidden = true); }
     }
     async function ptApplyStab(head) {
         var d = PT.data, f = PT.foot, o = ptOpts(), S = ptRigidSeries(d), L = function (arr, t) { return ptLerp(S.ts, arr, t); };
@@ -1630,6 +1633,8 @@
             ? "اللقطة ما فيها ميلان منظور، فالعنصر بيمشي مع الشي (إزاحة + دوران + تكبير) بدون تشويه"
             : "العنصر صار لازق عالسطح ويلف ويميل معه") + " (" + r.keys + " كيفريم). شغّل وشوف.", "ok");
     }
+    // وقت التتبع أو التثبيت: كل أزرار التشغيل مطفية (ضغطة تانية كانت تشغّل محرك تاني على نفس الملف)
+    function ptBusyBtns(on) { ["pt-go", "pt-stab", "pt-pm"].forEach(function (id) { var b = $(id); b && (b.disabled = !!on); }); }
     async function ptReset() {
         var f = PT.foot, wasStab = !1;
         if (PT.stab && f) {
@@ -1719,7 +1724,7 @@
         $("pt-redo").onclick = wrap(function () { return PT.stab ? ptApplyStab("") : ptApply(""); }); $("pt-reset").onclick = wrap(ptReset);
         $("pt-stab").onclick = wrap(ptStab); $("pt-pm").onclick = wrap(ptPremMask);
         $("pt-cancel").onclick = function () { PT.cancelled = true; killAll(); };
-        $("pt-close").onclick = function () { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); box.remove(); };
+        $("pt-close").onclick = function () { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); PZ.mv && window.removeEventListener("mousemove", PZ.mv); PZ.up && window.removeEventListener("mouseup", PZ.up); box.remove(); };
         ptDraw();
         engineOk || checkEngine(true);
     }
@@ -1811,7 +1816,7 @@
         check: function () { return checkEngine(true); },
         install: async function () { await install(); return engineOk; },
     };
-    window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame, pt: function () { return { PT: PT, foot: ptFoot, elem: ptElem, track: ptTrack, open: ptOpen }; }, bl: function () { return { BL: BL, open: blOpen, scan: blScan, track: blScanTrack, apply: blApply, undo: blUndo }; } };
+    window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame, pt: function () { return { PT: PT, foot: ptFoot, elem: ptElem, track: ptTrack, open: ptOpen }; } };
 
     if (!mount()) {
         var tries = 0, iv = setInterval(function () {
