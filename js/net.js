@@ -1,6 +1,6 @@
 // تبويب «شبكات» — تتبع المذيع وإبقاؤه بنص الكادر (ريل 9:16 من فيديو FHD مثلاً).
 // بينزل مع التحديث التلقائي، والتبويب ظاهر للكل.
-// SB_NET_V=8 (لما يتغير هالرقم وعدّاد NEED بآخر main.js، main.js بيعيد تنزيل ملفات شبكات بنفسه)
+// SB_NET_V=9 (لما يتغير هالرقم وعدّاد NEED بآخر main.js، main.js بيعيد تنزيل ملفات شبكات بنفسه)
 (function () {
     "use strict";
     if (window.__sbNet) return;
@@ -196,37 +196,40 @@
         var s = $("sn-env"); if (s) { s.textContent = msg; s.className = cls === "ok" ? "sn-ok" : cls === "e" ? "sn-e" : "sn-w"; }
         var b = $("sn-install"); if (b) b.hidden = !showInstall;
     }
+    var installing = null;
     async function install() {
+        if (installing) return installing;
+        installing = install0().finally(function () { installing = null; });
+        return installing;
+    }
+    async function install0() {
         var btn = $("sn-install");
-        btn.disabled = true;
+        btn && (btn.disabled = true);
         var step = function (m) { setEnv("جارِ التثبيت: " + m, "w", true); };
         try {
-            step("البحث عن Python…");
-            var base = await findBasePython();
-            if (!base) {
-                if (IS_WIN) {
-                    step("تثبيت Python عبر winget (مرة واحدة)…");
-                    try { await run("winget", ["install", "-e", "--id", "Python.Python.3.12", "--silent", "--accept-package-agreements", "--accept-source-agreements"]); } catch (e) {}
-                } else {
-                    var brew = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].filter(exists)[0];
-                    if (brew) { step("تثبيت Python عبر Homebrew (مرة واحدة)…"); await run(brew, ["install", "python@3.12"]); }
+            var broken = exists(VPY) && !(await pyVersionOk(VPY));
+            if (!exists(VPY) || broken) {
+                step("البحث عن Python…");
+                // main.js بيلاقي/بينزّل Python متوافق (3.11/3.12) بلا Homebrew ولا winget — ونفس النسخة لكل المحركات
+                var base = null;
+                if (window.__sbPyGet) base = await window.__sbPyGet(step);
+                else {
+                    base = await findBasePython();
+                    if (!base) throw new Error(IS_WIN ? "ما لقيت Python 3.9 أو أحدث. نزّله من python.org (فعّل خيار Add to PATH) وأعد الضغط." : "ما لقيت Python 3.9 أو أحدث. نزّله من python.org وأعد الضغط.");
                 }
-                base = await findBasePython();
-            }
-            if (!base) throw new Error(IS_WIN ? "ما لقيت Python 3.9 أو أحدث. نزّله من python.org (فعّل خيار Add to PATH) وأعد الضغط." : "ما لقيت Python 3.9 أو أحدث. نزّله من python.org وأعد الضغط.");
-            if (!exists(VPY)) {
                 step("إنشاء بيئة خاصة بالتتبع…");
-                await run(base.cmd, (base.pre || []).concat(["-m", "venv", VENV]));
+                await run(base.cmd, (base.pre || []).concat(["-m", "venv", "--clear", VENV]));
             }
             step("تحضير pip…");
             await run(VPY, ["-m", "pip", "install", "--upgrade", "pip"]);
             step("تنزيل OpenCV (حوالي 50 ميغا)…");
-            await run(VPY, ["-m", "pip", "install", "--upgrade", "numpy", "opencv-contrib-python-headless"], function (ln) { step(/^⬇️/.test(ln) ? ln : "OpenCV — " + ln.slice(0, 70)); });
+            await run(VPY, ["-m", "pip", "install", "--upgrade", "--prefer-binary", "numpy", "opencv-contrib-python-headless"], function (ln) { step(/^⬇️/.test(ln) ? ln : "OpenCV — " + ln.slice(0, 70)); });
             await checkEngine();
             engineOk && log("✓ تم تثبيت أداة التتبع.", "ok");
         } catch (e) {
             setEnv("فشل التثبيت: " + String(e.message || e).slice(0, 300), "e", true);
-        } finally { btn.disabled = false; }
+            throw e;
+        } finally { btn && (btn.disabled = false); }
     }
 
     // ---------------------------------------------------------------- الحالة
@@ -940,7 +943,7 @@
         try { $("sn-ntitle").value = sessionStorage.getItem("sb.net.ntitle") || ""; } catch (x) {}
         $("sn-ntitle").oninput = function () { try { sessionStorage.setItem("sb.net.ntitle", this.value); } catch (x) {} };
         $("sn-read").onclick = function () { readClip().catch(function (e) { clipMsg("خطأ: " + (e && e.message || e), "e"); }); };
-        $("sn-install").onclick = install;
+        $("sn-install").onclick = function () { install().catch(function () {}); };
         var ftT = null;
         $("sn-ft").addEventListener("input", function () {
             var t = Number(this.value);

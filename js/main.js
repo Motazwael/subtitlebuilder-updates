@@ -1054,7 +1054,7 @@
         return new Promise(function(r, i) {
             // ويندوز: الفاصل «;» مش «:» — قبل كان أول مسار بالـ PATH (System32) يخرب، فالمثبّتات بتفتح نافذة وبتسكّر
             var o = Object.assign({}, process.env, {
-                    PATH: "win32" === process.platform ? wPyDirs().concat([process.env.PATH || ""]).join(";") : "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (process.env.PATH || ""),
+                    PATH: sbToolPath(),
                     HOMEBREW_NO_AUTO_UPDATE: "1",
                     HOMEBREW_NO_INSTALL_CLEANUP: "1",
                     PIP_DISABLE_PIP_VERSION_CHECK: "1",
@@ -1084,6 +1084,16 @@
         for (var n = 0; n < t.length; n++)
             if (e.existsSync(t[n])) return t[n];
         return ""
+    }
+    // الـ PATH لكل برنامج منشغّله (pip، Whisper، المثبّتات): مجلدات Python، وffmpeg تبع الأداة، وwinget/brew —
+    // بريمير المفتوح ما بيشوف تحديث الـ PATH بعد تثبيت شي جديد لحد ما يرجع يفتح، فمنحطهم بإيدنا
+    function sbToolPath() {
+        var home = n.homedir(), ff = r.join(home, ".subtitlebuilder", "bin", "ff");
+        if ("win32" === process.platform) {
+            var la = process.env.LOCALAPPDATA || r.join(home, "AppData", "Local");
+            return wPyDirs().concat([ff, r.join(la, "Microsoft", "WinGet", "Links"), process.env.PATH || ""]).join(";")
+        }
+        return ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", ff, process.env.PATH || ""].join(":")
     }
     // flattens a (possibly multi-line, box-drawn CLI) error message into one safe line,
     // so nothing downstream ever gets cut by a later split("\n")[0] / truncation step.
@@ -1160,70 +1170,120 @@
         }
         throw new Error("ما قدرت أثبّت Python" + (err1 ? ": " + String(err1.message || err1).split("\n").pop().slice(0, 160) : "") + " — نزّله يدوياً من python.org (فعّل «Add python.exe to PATH») وارجع اكبس «افحص من جديد».")
     }
-    "win32" === process.platform && i("setup-cmd") && (i("setup-cmd").textContent = "winget install -e --id Python.Python.3.11\nwinget install -e --id Gyan.FFmpeg\npy -3 -m venv %USERPROFILE%\\collectpro-env\n%USERPROFILE%\\collectpro-env\\Scripts\\pip install -U stable-ts", i("setup") && i("setup").querySelector("p.muted") && (i("setup").querySelector("p.muted").textContent = "أو يدوياً: افتح PowerShell والصق الأوامر التالية مرة واحدة:"));
-    async function tt() {
+    // ===== Python مشترك لكل المحركات (المطابقة، Qwen، MMS، التتبّع) =====
+    // المكتبات (torch, mlx, qwen-asr, opencv) مضمونة على 3.11/3.12 — أحدث إصدار من python.org غالباً ما إله مكتبات جاهزة،
+    // فمنلاقي/منزّل نسخة متوافقة بدل «آخر إصدار». الماك: بدون Homebrew وبدون كلمة سر (نسخة مستقلة بمجلد الأداة).
+    var SB_PY_OWN = r.join(n.homedir(), ".subtitlebuilder", "python"), _sbPyHit = {};
+    function sbPyVer(cmd, pre) {
+        try {
+            var o = String(a.execFileSync(cmd, (pre || []).concat(["-c", "import sys, venv, ensurepip; print('%d.%d.%d' % sys.version_info[:3])"]), { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2e4, windowsHide: !0 })).trim();
+            return /^3\.\d+\.\d+$/.test(o) ? o : ""
+        } catch (x) { return "" }
+    }
+    // minors: الإصدارات المقبولة بالترتيب المفضّل (افتراضياً 3.12 ← 3.11 ← 3.13 ← 3.10). بيرجّع { cmd, pre, ver } أو null
+    function sbPyFind(minors) {
+        minors = minors || [12, 11, 13, 10];
+        var key = minors.join(",");
+        if (_sbPyHit[key] && (wPyIsLauncher(_sbPyHit[key].cmd) || e.existsSync(_sbPyHit[key].cmd))) return _sbPyHit[key];
+        var C = [];
+        minors.forEach(function(m) {
+            if ("win32" === process.platform) {
+                wPyDirs().forEach(function(d) { !/Scripts$/i.test(d) && new RegExp("[\\\\/]Python3" + m + "(\\b|-)", "i").test(d) && C.push({ cmd: r.join(d, "python.exe"), pre: [] }) });
+                C.push({ cmd: "py", pre: ["-3." + m] })
+            } else ["darwin" === process.platform ? r.join(SB_PY_OWN, "bin") : "", "/opt/homebrew/bin", "/opt/homebrew/opt/python@3." + m + "/bin", "/usr/local/bin", "/usr/local/opt/python@3." + m + "/bin", "/Library/Frameworks/Python.framework/Versions/3." + m + "/bin"].forEach(function(d) { d && C.push({ cmd: r.join(d, "python3." + m), pre: [] }) })
+        });
+        for (var k = 0; k < C.length; k++) {
+            if (!wPyIsLauncher(C[k].cmd) && !e.existsSync(C[k].cmd)) continue;
+            var v = sbPyVer(C[k].cmd, C[k].pre), mm = +(/^3\.(\d+)/.exec(v) || [])[1];
+            if (v && minors.indexOf(mm) > -1) return _sbPyHit[key] = { cmd: C[k].cmd, pre: C[k].pre, ver: v }
+        }
+        return null
+    }
+    // ماك: Python 3.12 مستقل (python-build-standalone، نفس اللي بيستعمله uv) من آخر إصدار على GitHub، مع فحص البصمة
+    async function sbPyStandalone(msg) {
+        var tmpd = r.join(n.tmpdir(), "sb_py_" + Date.now()), arch = "arm64" === process.arch ? "aarch64" : "x86_64", sha = function(fp) { return require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex") };
+        e.mkdirSync(tmpd, { recursive: !0 });
+        try {
+            await At("https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest", r.join(tmpd, "rel.json"));
+            var rel = JSON.parse(e.readFileSync(r.join(tmpd, "rel.json"), "utf8")), re = new RegExp("^cpython-3\\.12\\.\\d+\\+\\d+-" + arch + "-apple-darwin-install_only\\.tar\\.gz$"),
+                as = (rel.assets || []).filter(function(x) { return re.test(x.name) })[0];
+            if (!as) throw new Error("ما لقيت نسخة Python لهالجهاز");
+            var want = (/^sha256:([0-9a-f]{64})$/.exec(as.digest || "") || [])[1];
+            if (!want) {
+                var sums = (rel.assets || []).filter(function(x) { return "SHA256SUMS" === x.name })[0];
+                if (!sums) throw new Error("ما لقيت بصمة Python");
+                await At(sums.browser_download_url, r.join(tmpd, "sums"));
+                want = ((new RegExp("^([0-9a-f]{64})\\s+\\*?" + as.name.replace(/[.+]/g, "\\$&") + "$", "m")).exec(e.readFileSync(r.join(tmpd, "sums"), "utf8")) || [])[1];
+                if (!want) throw new Error("ما لقيت بصمة Python")
+            }
+            var tgz = r.join(tmpd, "py.tar.gz");
+            await At(as.browser_download_url, tgz, 0, sbAtP("⬇️ Python " + (/3\.12\.\d+/.exec(as.name) || [""])[0], msg));
+            if (sha(tgz) !== want) throw new Error("Python مش مطابق (checksum) — ما رح أشغّله");
+            msg("بفك Python…");
+            await Z("/usr/bin/tar", ["-xzf", tgz, "-C", tmpd]);
+            var src = r.join(tmpd, "python");
+            if (!e.existsSync(r.join(src, "bin", "python3.12"))) throw new Error("ملف Python ناقص");
+            try { a.execFileSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", src], { stdio: "ignore" }) } catch (x) {}
+            try { e.rmSync(SB_PY_OWN, { recursive: !0, force: !0 }) } catch (x) {}
+            e.mkdirSync(r.dirname(SB_PY_OWN), { recursive: !0 }), e.renameSync(src, SB_PY_OWN)
+        } finally { try { e.rmSync(tmpd, { recursive: !0, force: !0 }) } catch (x) {} }
+    }
+    // بيلاقي Python متوافق، وإذا ما في بينزّله (ويندوز: python.org للمستخدم الحالي؛ ماك: النسخة المستقلة، وإلا Homebrew)
+    async function sbPyGet(msg, minors) {
+        msg = msg || function() {};
+        var hit = sbPyFind(minors);
+        if (hit) return hit;
+        var err = null;
         if ("win32" === process.platform) {
-            var pt = function(t) {
-                i("align-state").textContent = t
-            };
-            i("bar").hidden = !1, i("bar").classList.add("busy");
-            try {
-                var py = wPy();
-                if (py) f("الخطوة ١/٤: Python موجود.", "ok");
-                else {
-                    if (0) throw new Error('Python غير مثبت، ولا يوجد winget على هذا الجهاز لتثبيته تلقائياً.\nنزّل Python من python.org (فعّل خيار "Add python.exe to PATH" أثناء التثبيت)، ثم أعد الضغط على الزر.');
-                    f("الخطوة ١/٤: تثبيت Python (دقائق قليلة)…"), pt("تثبيت Python…"), py = await wPyInstall(pt);
-                }
-                wHas("ffmpeg") ? f("الخطوة ٢/٤: ffmpeg موجود.", "ok") : wHas("winget") ? (f("الخطوة ٢/٤: تثبيت ffmpeg عبر winget…"), pt("تثبيت ffmpeg…"), await Z("winget", ["install", "-e", "--id", "Gyan.FFmpeg", "--silent", "--accept-package-agreements", "--accept-source-agreements"], pt).catch(function() {
-                    f("تعذّر تثبيت ffmpeg تلقائياً؛ المطابقة قد تفشل بدونه. ثبّته يدوياً إذا احتجت.", "w")
-                })) : f("ffmpeg غير موجود و winget غير متاح؛ المطابقة قد تفشل بدونه.", "w");
-                var c = r.join(n.homedir(), "collectpro-env"),
-                    vpy = r.join(c, "Scripts", "python.exe"),
-                    vpip = r.join(c, "Scripts", "pip.exe");
-                e.existsSync(vpy) ? f("الخطوة ٣/٤: البيئة موجودة.", "ok") : (f("الخطوة ٣/٤: إنشاء البيئة…"), pt("إنشاء البيئة…"), await Z(py, wPyIsLauncher(py) ? ["-3", "-m", "venv", c] : ["-m", "venv", c], pt)), f("الخطوة ٤/٤: تثبيت أداة المطابقة (قد تأخذ دقائق، لا تغلق اللوحة)… (المحرك ~1.3 غيغا)"), pt("تثبيت المطابقة…"), await Z(vpip, ["install", "-U", "stable-ts"], pt);
-                if (!K()) throw new Error("انتهى التثبيت لكن الأداة لم تظهر. أرسل لي هذا السطر.");
-                et(), f("تم تثبيت المحرك. يمكنك الآن الضغط على «طابق النص مع الصوت». أول مطابقة تنزّل نموذج اللغة وقد تتأخر قليلاً.", "ok")
-            } catch (t) {
-                f("فشل التثبيت: " + t.message, "e")
-            } finally {
-                pt(""), i("bar").hidden = !0, i("bar").classList.remove("busy")
-            }
+            try { await wPyInstall(msg) } catch (x) { err = x }
         } else if ("darwin" === process.platform) {
-            var t = function(t) {
-                i("align-state").textContent = t
-            };
-            i("bar").hidden = !1, i("bar").classList.add("busy");
-            try {
-                var a = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]),
-                    o = ["/opt/homebrew/bin/python3.11", "/opt/homebrew/bin/python3.12", "/opt/homebrew/bin/python3.10", "/usr/local/bin/python3.11", "/usr/local/bin/python3.12"],
-                    s = Q(o);
-                if (s) f("الخطوة ١/٤: Python موجود.", "ok");
-                else {
-                    if (!a) throw new Error('لا يوجد Homebrew على هذا الجهاز، وتثبيته يحتاج كلمة سر المدير فلا أستطيع تنفيذه من هنا.\nافتح Terminal والصق:\n/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"\nثم اضغط الزر هنا مرة ثانية.');
-                    if (f("الخطوة ١/٤: تثبيت Python (دقائق قليلة)…"), t("تثبيت Python…"), await Z(a, ["install", "python@3.11"], t), !(s = Q(o))) throw new Error("تم تثبيت Python لكن لم أجده. أعد الضغط على الزر.")
-                }
-                if (Q(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"])) f("الخطوة ٢/٤: ffmpeg موجود.", "ok");
-                else {
-                    if (!a) throw new Error("ffmpeg غير مثبت ولا يوجد Homebrew. ثبّت Homebrew أولاً (الأمر في المربع الأصفر) ثم أعد الضغط.");
-                    f("الخطوة ٢/٤: تثبيت ffmpeg…"), t("تثبيت ffmpeg…"), await Z(a, ["install", "ffmpeg"], t)
-                }
-                var c = r.join(n.homedir(), "collectpro-env");
-                e.existsSync(r.join(c, "bin", "python")) ? f("الخطوة ٣/٤: البيئة موجودة.", "ok") : (f("الخطوة ٣/٤: إنشاء البيئة…"), t("إنشاء البيئة…"), await Z(s, ["-m", "venv", c], t)), f("الخطوة ٤/٤: تثبيت أداة المطابقة (قد تأخذ ٣–٨ دقائق، لا تغلق اللوحة)… (المحرك ~1.3 غيغا)"), t("تثبيت المطابقة…");
-                var l = "arm64" === n.arch() ? "stable-ts[mlx]" : "stable-ts";
-                try {
-                    await Z(r.join(c, "bin", "pip"), ["install", "-U", l], t)
-                } catch (e) {
-                    if ("stable-ts" === l) throw e;
-                    f("تعذّر نسخة MLX، أجرّب النسخة العادية…", "w"), await Z(r.join(c, "bin", "pip"), ["install", "-U", "stable-ts"], t)
-                }
-                if (!K()) throw new Error("انتهى التثبيت لكن الأداة لم تظهر. أرسل لي هذا السطر.");
-                et(), f("تم تثبيت المحرك. يمكنك الآن الضغط على «طابق النص مع الصوت». أول مطابقة تنزّل نموذج اللغة وقد تتأخر قليلاً.", "ok")
-            } catch (t) {
-                f("فشل التثبيت: " + t.message, "e")
-            } finally {
-                t(""), i("bar").hidden = !0, i("bar").classList.remove("busy")
+            try { msg("بنزّل Python 3.12 (مرة وحدة، ~20 ميغا، بلا كلمة سر)…"), await sbPyStandalone(msg) } catch (x) {
+                err = x;
+                var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
+                if (brew) { msg("التنزيل المباشر ما زبط (" + _sbFlat(x.message || x) + ") — بجرّب عبر Homebrew…"); try { await Z(brew, ["install", "python@3.12"], msg), err = null } catch (y) { err = y } }
             }
-        } else f("التثبيت التلقائي متاح على ماك وويندوز فقط. استعمل الأوامر الظاهرة في المربع الأصفر.", "w")
+        } else throw new Error("التنزيل التلقائي على ماك وويندوز بس");
+        _sbPyHit = {};
+        if (hit = sbPyFind(minors)) return hit;
+        throw new Error("ما قدرت أجهّز Python " + (minors && minors.length <= 2 ? "3.11 أو 3.12" : "3.10–3.13") + (err ? ": " + _sbFlat(err.message || err).slice(0, 160) : "") + " — نزّل Python 3.12 من python.org" + ("win32" === process.platform ? " (فعّل «Add python.exe to PATH»)" : "") + " وارجع اكبس «افحص من جديد».")
+    }
+    // بيئة venv: إذا موجودة بس Python تبعها انحذف أو خربان (انحدّث Homebrew، انقطع التثبيت) منعيد إنشاءها
+    function sbVenvOk(vpy) { try { return a.execFileSync(vpy, ["-c", "import sys"], { stdio: "ignore", timeout: 3e4, windowsHide: !0 }), !0 } catch (x) { return !1 } }
+    async function sbVenv(py, dir, vpy, msg) {
+        if (e.existsSync(vpy) && sbVenvOk(vpy)) return !1;
+        await Z(py.cmd, py.pre.concat(["-m", "venv", "--clear", dir]), msg);
+        if (!e.existsSync(vpy)) throw new Error("انعملت البيئة بس Python ما ظهر فيها");
+        return !0
+    }
+    window.__sbPyGet = sbPyGet;
+    "win32" === process.platform && i("setup-cmd") && (i("setup-cmd").textContent = "winget install -e --id Python.Python.3.11\nwinget install -e --id Gyan.FFmpeg\npy -3 -m venv %USERPROFILE%\\collectpro-env\n%USERPROFILE%\\collectpro-env\\Scripts\\pip install -U stable-ts", i("setup") && i("setup").querySelector("p.muted") && (i("setup").querySelector("p.muted").textContent = "أو يدوياً: افتح PowerShell والصق الأوامر التالية مرة واحدة:"));
+    // تثبيت محرك المطابقة (stable-ts) — نفس الخطوات على ماك وويندوز، وبيرمي الخطأ (نافذة الأدوات بتعرضه)
+    async function ttCore(say, force) {
+        var W = "win32" === process.platform;
+        if (!W && "darwin" !== process.platform) throw new Error("التثبيت التلقائي متاح على ماك وويندوز فقط. استعمل الأوامر الظاهرة في المربع الأصفر.");
+        f("الخطوة ١/٤: Python…");
+        var py = await sbPyGet(say);
+        f("الخطوة ١/٤: Python " + py.ver + " جاهز.", "ok");
+        // ffmpeg: أي نسخة بتكفي — نسخة الأداة نفسها (بدون Homebrew/winget) أو نسخة النظام
+        if (ffFind()) f("الخطوة ٢/٤: ffmpeg موجود.", "ok");
+        else {
+            f("الخطوة ٢/٤: تنزيل ffmpeg…"), say("تنزيل ffmpeg…");
+            try { await ffInstall(say) } catch (x) { f("تعذّر تنزيل ffmpeg تلقائياً (" + _sbFlat(x.message || x) + ")؛ المطابقة بتحتاجه — نزّله من «🧰 الأدوات والنماذج».", "w") }
+        }
+        var c = r.join(n.homedir(), "collectpro-env"), vpy = r.join(c, W ? "Scripts" : "bin", W ? "python.exe" : "python");
+        say("إنشاء البيئة…");
+        (await sbVenv(py, c, vpy, say)) ? f("الخطوة ٣/٤: انعملت البيئة.", "ok") : f("الخطوة ٣/٤: البيئة موجودة.", "ok");
+        f("الخطوة ٤/٤: تثبيت أداة المطابقة (قد تأخذ ٣–١٠ دقائق، لا تغلق اللوحة)… (المحرك ~" + (W ? "2.6" : "1.3") + " غيغا)"), say("تثبيت المطابقة…");
+        var pip = function(pkg) { return Z(vpy, ["-m", "pip", "install", "-U", "--prefer-binary"].concat(force ? ["--force-reinstall"] : [], [pkg]), say) };
+        if (!W && "arm64" === n.arch()) try { await pip("stable-ts[mlx]") } catch (x) { f("تعذّر نسخة MLX، أجرّب النسخة العادية…", "w"), await pip("stable-ts") }
+        else await pip("stable-ts");
+        if (!K()) throw new Error("انتهى التثبيت لكن الأداة لم تظهر. أرسل لي هذا السطر.");
+        window.__sbEngRan = !1, et(), f("تم تثبيت المحرك. يمكنك الآن الضغط على «طابق النص مع الصوت». أول مطابقة تنزّل نموذج اللغة وقد تتأخر قليلاً.", "ok")
+    }
+    async function tt() {
+        var st = i("align-state"), bar = i("bar"), say = function(t) { st && (st.textContent = t) };
+        bar && (bar.hidden = !1, bar.classList.add("busy"));
+        try { await ttCore(say) } catch (x) { f("فشل التثبيت: " + _sbFlat(x.message || x), "e") } finally { say(""), bar && (bar.hidden = !0, bar.classList.remove("busy")) }
     }
 
     function et() {
@@ -1347,33 +1407,12 @@
         try { return a.execFileSync(P.py, ["-c", "import qwen_asr"], { stdio: "ignore", timeout: 9e4 }), _qwOk = !0 } catch (x) { return _qwBad = !0, !1 }
     }
     function qwWanted() { return qwReady() && "0" !== p("sb.qwEar", "1") }
-    // ويندوز: بايثون 3.11/3.12 عن طريق الـ py launcher، وإذا مش موجود منزّله بـ winget
-    async function qwWinPy(msg) {
-        var ls = [wPy(), "py"].filter(function(x, k, A) { return x && wPyIsLauncher(x) && A.indexOf(x) === k });
-        for (var t = 0; t < 2; t++) {
-            for (var k = 0; k < ls.length; k++) for (var v of ["-3.12", "-3.11"]) if (await sbExecOk(ls[k], [v, "--version"])) return [ls[k], [v]];
-            if (t || !wHas("winget")) break;
-            msg("بنزّل Python 3.11 (مرة وحدة)…"), await Z("winget", ["install", "-e", "--id", "Python.Python.3.11", "--silent", "--accept-package-agreements", "--accept-source-agreements"], msg)
-        }
-        throw new Error("بده Python 3.11 أو 3.12 — نزّله من python.org وارجع اكبس")
-    }
     async function qwInstall(msg) {
         var P = qwPaths(), W = "win32" === process.platform;
-        if (!e.existsSync(P.py)) {
+        // Qwen بيحتاج بايثون 3.11/3.12 (الأحدث ما إله مكتبات جاهزة) — إذا مش موجود منزّله (بلا Homebrew ولا winget)
+        if (!e.existsSync(P.py) || !sbVenvOk(P.py)) {
             msg("بعمل بيئة بايثون للأذن التانية…");
-            if (W) { var wp = await qwWinPy(msg); await Z(wp[0], wp[1].concat(["-m", "venv", P.venv])) }
-            else {
-                // Qwen بيحتاج بايثون 3.11/3.12 (الأحدث ما إله مكتبات جاهزة) — إذا مش موجود منزّله من Homebrew
-                var py = Q(["/opt/homebrew/bin/python3.11", "/opt/homebrew/bin/python3.12", "/usr/local/bin/python3.11", "/usr/local/bin/python3.12"]);
-                if (!py) {
-                    var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
-                    if (!brew) throw new Error("بده Homebrew أول (من نفس القائمة)");
-                    msg("بنزّل Python 3.11 (مرة وحدة)…"), await Z(brew, ["install", "python@3.11"], msg);
-                    py = Q(["/opt/homebrew/bin/python3.11", "/usr/local/bin/python3.11"]);
-                    if (!py) throw new Error("ما انزل Python 3.11")
-                }
-                await Z(py, ["-m", "venv", P.venv])
-            }
+            await sbVenv(await sbPyGet(msg, [12, 11]), P.venv, P.py, msg)
         }
         msg("بثبّت Qwen3-ASR (المكتبات ~1.6 غيغا، ممكن ياخد كم دقيقة)…");
         await Z(P.py, ["-m", "pip", "install", "-U", "--prefer-binary", "--timeout", "60", "--retries", "8", "qwen-asr", "huggingface_hub"], msg);
@@ -1490,28 +1529,12 @@
             fill = i("mms-bar-fill");
         btn && (btn.disabled = !0), bar && (bar.hidden = !1, bar.classList.add("busy")), fill && (fill.style.width = "");
         try {
-            var paths = mmsPaths(),
-                python3 = findPython310Plus();
-            if (!python3) {
-                var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
-                if (!brew) throw new Error("ما لقيت Python 3.10 أو أحدث على جهازك (نسخة macOS المدمجة قديمة ولا تكفي)، ولا يوجد Homebrew لتثبيت نسخة أحدث تلقائياً. ثبّت Python من python.org (نسخة 3.10 فأعلى) وأعد الضغط على الزر.");
-                mmsProgress("تثبيت Python حديث (مرة واحدة)"), await Z(brew, ["install", "python@3.12"], function(m) {
-                    mmsProgress("تثبيت Python حديث", m)
-                }), python3 = findPython310Plus();
-                if (!python3) throw new Error("تم تثبيت Python لكن لم أجد نسخة 3.10 فأعلى بالمسار المتوقع. أعد الضغط على الزر.")
-            }
+            var paths = mmsPaths(), py = null, say = function(m) { mmsProgress("تجهيز Python", m) };
             if (e.existsSync(paths.venv) && !_sbPyOk(paths.python)) {
-                mmsProgress("البيئة القديمة بها Python قديم جداً — إعادة إنشائها");
-                try {
-                    e.rmSync(paths.venv, { recursive: !0, force: !0 })
-                } catch (rme) {}
+                mmsProgress("البيئة القديمة خربانة أو Python تبعها قديم — إعادة إنشائها");
+                try { e.rmSync(paths.venv, { recursive: !0, force: !0 }) } catch (rme) {}
             }
-            if (!e.existsSync(paths.venv)) {
-                mmsProgress("إنشاء بيئة Python خاصة بنموذج المحاذاة (مرة واحدة)");
-                await Z(python3, ["-m", "venv", paths.venv], function(m) {
-                    mmsProgress("إنشاء بيئة Python", m)
-                })
-            }
+            if (!e.existsSync(paths.python)) mmsProgress("تجهيز Python (مرة واحدة)"), py = await sbPyGet(say), mmsProgress("إنشاء بيئة Python خاصة بنموذج المحاذاة (مرة واحدة)"), await Z(py.cmd, py.pre.concat(["-m", "venv", "--clear", paths.venv]), function(m) { mmsProgress("إنشاء بيئة Python", m) });
             if (!e.existsSync(paths.python)) throw new Error("تم إنشاء البيئة لكن Python لم يظهر بالمسار المتوقع داخلها. أعد الضغط على الزر.");
             mmsProgress("تحضير pip");
             await Z(paths.python, ["-m", "pip", "install", "--upgrade", "pip"], function(m) {
@@ -1537,12 +1560,13 @@
             if (!mmsReady()) throw new Error("انتهى التثبيت لكن Python الخاص بنموذج المحاذاة لم يظهر بالمسار المتوقع. أرسل لي آخر سطر من السجل.");
             mmsState(), f("تم تثبيت نموذج المحاذاة (MMS) بنجاح.", "ok")
         } catch (t) {
-            f("فشل تثبيت نموذج المحاذاة: " + t.message, "e")
+            f("فشل تثبيت نموذج المحاذاة: " + t.message, "e");
+            throw t
         } finally {
             btn && (btn.disabled = !1), bar && (bar.hidden = !0)
         }
     }
-    i("mms-install") && (i("mms-install").onclick = installMMS);
+    i("mms-install") && (i("mms-install").onclick = function() { installMMS().catch(function() {}) });
     ! function() {
         var model = i("o-model");
         if (model) {
@@ -1556,9 +1580,9 @@
 
     function nt(t, e, n, r, i, o, s, c, l, lg) {
         return new Promise(function(u, f) {
-            var m = "win32" === process.platform ? "" : "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:",
-                d = Object.assign({}, process.env, {
-                    PATH: m + (process.env.PATH || ""),
+            // ffmpeg تبع الأداة لازم يكون بالـ PATH: Whisper بيقرا الصوت فيه — بدونه أول مطابقة وتنزيل النموذج بيفشلوا على جهاز جديد
+            var d = Object.assign({}, process.env, {
+                    PATH: sbToolPath(),
                     PYTHONIOENCODING: "utf-8",
                     LC_ALL: "en_US.UTF-8"
                 }),
@@ -3775,24 +3799,31 @@
             return SB_FACES_PS1
         } catch (x) { return "" }
     }
-    function sbFacesSwiftc() { return "darwin" === process.platform ? Q(["/usr/bin/swiftc", "/Library/Developer/CommandLineTools/usr/bin/swiftc"]) : "" }
+    // /usr/bin/swiftc موجود على كل ماك حتى بدون أدوات المطوّر، وتشغيله وقتها بيطلّع نافذة نظام «ثبّت الأدوات» — فمنتأكد إنها مثبّتة فعلاً
+    function sbFacesSwiftc() {
+        if ("darwin" !== process.platform) return "";
+        if (e.existsSync("/Library/Developer/CommandLineTools/usr/bin/swiftc")) return "/Library/Developer/CommandLineTools/usr/bin/swiftc";
+        try { var dev = String(a.execFileSync("/usr/bin/xcode-select", ["-p"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5e3 })).trim(); if (dev && e.existsSync(r.join(dev, "usr", "bin", "swiftc"))) return r.join(dev, "usr", "bin", "swiftc") } catch (x) {}
+        return ""
+    }
     function sbFacesCur() { try { return e.existsSync(SB_FACES_BIN) && e.readFileSync(SB_FACES_BIN + ".ver", "utf8").trim() === SB_FACES_VER } catch (x) { return !1 } }
     // بيبني الكاشف من المصدر لو في أدوات المطوّر، وإلا بينزّل نسخة جاهزة (ماك M1 وأحدث) — بدون ما يطلب شي من المستخدم
     async function sbFacesBuild(msg) {
         var sc = sbFacesSwiftc(), dir = r.dirname(SB_FACES_BIN), tmpB = SB_FACES_BIN + ".new";
         e.mkdirSync(dir, { recursive: !0 });
         try { e.unlinkSync(tmpB) } catch (x) {}
-        if (sc) {
-            msg && msg("بجهّز كاشف الأشخاص (مرة وحدة، حوالي دقيقة)…");
-            var sw = r.join(n.tmpdir(), "sb_faces_" + Date.now() + ".swift");
-            e.writeFileSync(sw, SB_FACES_SRC, "utf8");
-            try { await thumbExec(sc, ["-O", sw, "-o", tmpB], 6e5) } catch (x) { console.log("[faces] swiftc", x) } finally { try { e.unlinkSync(sw) } catch (x) {} }
-        }
-        if (!e.existsSync(tmpB) && "arm64" === process.arch) {
+        // ماك M1 وأحدث: النسخة الجاهزة (بصمتها مثبّتة) أسرع ومش بحاجة أدوات المطوّر — منجرّبها أول
+        if ("arm64" === process.arch) {
             msg && msg("بنزّل كاشف الأشخاص…");
             try { await sbBinFetch("sb_faces_mac", tmpB, SB_FACES_SHA); e.chmodSync(tmpB, 493) } catch (x) { console.log("[faces] download", x); try { e.unlinkSync(tmpB) } catch (y) {} }
             // نتأكد إنه بيشتغل قبل ما نعتمده
             if (e.existsSync(tmpB)) { var tr = await sbRunErr(tmpB, [], 3e4); tr.err && (console.log("[faces] prebuilt fails", tr.err), e.unlinkSync(tmpB)) }
+        }
+        if (!e.existsSync(tmpB) && sc) {
+            msg && msg("بجهّز كاشف الأشخاص (مرة وحدة، حوالي دقيقة)…");
+            var sw = r.join(n.tmpdir(), "sb_faces_" + Date.now() + ".swift");
+            e.writeFileSync(sw, SB_FACES_SRC, "utf8");
+            try { await thumbExec(sc, ["-O", sw, "-o", tmpB], 6e5) } catch (x) { console.log("[faces] swiftc", x) } finally { try { e.unlinkSync(sw) } catch (x) {} }
         }
         if (e.existsSync(tmpB)) { e.renameSync(tmpB, SB_FACES_BIN), e.writeFileSync(SB_FACES_BIN + ".ver", SB_FACES_VER); return }
         if (e.existsSync(SB_FACES_BIN)) return; // نسخة قديمة أحسن من ولا شي
@@ -12931,7 +12962,7 @@
 // ملفات جديدة زي js/net.js (نفس مشكلة سكربت الفوتوشوب، شوف thumbEnsure). فهون main.js بينزّل ملفات «شبكات»
 // بنفسه إذا ناقصة أو أقدم من المطلوب (SB_NET_V)، وبعدين بيشغّلها.
 ! function() {
-    var NEED = 8, FILES = ["js/net.js", "jsx/net.jsx", "js/sbtrack.py"];
+    var NEED = 9, FILES = ["js/net.js", "jsx/net.jsx", "js/sbtrack.py"];
     function run(text) {
         var s = document.createElement("script");
         text ? s.textContent = text : s.src = "js/net.js";
