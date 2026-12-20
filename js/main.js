@@ -13588,7 +13588,7 @@
 // تبويب «نقاش الساعة»: صار بالتحديث العام. متل «شبكات»: إذا المُحدِّث القديم ما نزّل ملفاته (أو نسخة أقدم من SB_DEB_V)،
 // main.js بينزّلها بنفسه من نفس مكان التحديثات وبعدين بيشغّل التبويب.
 ! function() {
-    var NEED = 3, FILES = ["js/debate.js", "jsx/debate.jsx", "js/sbtrack.py"];
+    var NEED = 4, FILES = ["js/debate.js", "jsx/debate.jsx", "js/sbtrack.py"];
     function run(text) {
         var s = document.createElement("script");
         text ? s.textContent = text : s.src = "js/debate.js";

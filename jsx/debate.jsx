@@ -80,20 +80,26 @@ function sbd_build(specJson) {
       var atr = seq.audioTracks[at];
       for (var ca = atr.clips.numItems - 1; ca >= 0; ca--) { var acl = atr.clips[ca], amp = ''; try { amp = String(acl.projectItem.getMediaPath()); } catch (e2) {} if (srcPath && amp === srcPath) { try { acl.remove(false, false); removed++; } catch (e3) {} } }
     }
-    // 3) الفيديو الجديد بالمشروع
-    var vf = new File(spec.video);
-    if (!vf.exists) return _sbJson({ ok: false, error: 'ملف الفيديو مش موجود: ' + spec.video, seqId: seqId });
-    var vid = _sdByPath(app.project.rootItem, vf.fsName);
-    if (!vid) {
-      var bin = _sbRootBin('نقاش الساعة', true) || app.project.rootItem;
-      app.project.importFiles([vf.fsName], true, bin, false);
-      vid = _sdByPath(app.project.rootItem, vf.fsName);
+    // 3) الفيديو الجديد بالمشروع (أو فيديو لكل ضيف: spec.videos، وكل قطعة P.v بتقول من أي واحد)
+    var vlist = (spec.videos && spec.videos.length) ? spec.videos : [spec.video], vids = [];
+    for (var vi = 0; vi < vlist.length; vi++) {
+      var vf = new File(vlist[vi]);
+      if (!vf.exists) return _sbJson({ ok: false, error: 'ملف الفيديو غير موجود: ' + vlist[vi], seqId: seqId });
+      var vit = _sdByPath(app.project.rootItem, vf.fsName);
+      if (!vit) {
+        var bin = _sbRootBin('نقاش الساعة', true) || app.project.rootItem;
+        app.project.importFiles([vf.fsName], true, bin, false);
+        vit = _sdByPath(app.project.rootItem, vf.fsName);
+      }
+      if (!vit) return _sbJson({ ok: false, error: 'تعذّر استيراد الفيديو: ' + vf.name, seqId: seqId });
+      vids.push(vit);
     }
-    if (!vid) return _sbJson({ ok: false, error: 'ما قدرت أستورد الفيديو.', seqId: seqId });
+    var vid = vids[0];
     // 4) القطع على V1 (صوتها على A1)، كل قطعة بالـ Scale تبع القالب وكيفريمات الموضع على اللي بيحكي
     var V1 = seq.videoTracks[0], placed = 0, keyN = 0;
     for (var pi = 0; pi < spec.pieces.length; pi++) {
       var P = spec.pieces[pi];
+      vid = vids[P.v && P.v < vids.length ? P.v : 0];
       try {
         try { vid.clearInPoint(4); vid.clearOutPoint(4); } catch (e4) {}
         vid.setOutPoint(_sdT(P.b), 4); vid.setInPoint(_sdT(P.a), 4); vid.setOutPoint(_sdT(P.b), 4);
@@ -116,7 +122,7 @@ function sbd_build(specJson) {
         }
       } catch (ep) { log.push('قطعة ' + pi + ': ' + ep); }
     }
-    try { vid.clearInPoint(4); vid.clearOutPoint(4); } catch (e8) {}
+    for (var vc = 0; vc < vids.length; vc++) { try { vids[vc].clearInPoint(4); vids[vc].clearOutPoint(4); } catch (e8) {} }
     // فراغ فريمات بين القطع (تقريب بريمير) ← منمد كل قطعة لأول اللي بعدها (فيديو وصوت)
     var gapN = 0;
     for (var gt = 0; gt < 2; gt++) {

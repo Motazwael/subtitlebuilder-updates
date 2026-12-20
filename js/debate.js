@@ -1,56 +1,203 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=3
+// SB_DEB_V=4
 (function (root) {
     "use strict";
 
     // ------------------------------------------------------------ قراءة السكربت
+    // السكربتات بتيجي من محرّرين مختلفين وبأشكال مختلفة، فالقراءة مرنة: أسماء الأقسام بأكتر من صيغة وبأي ترتيب،
+    // القيمة ممكن تكون بنفس سطر العنوان أو بالأسطر اللي بعده، الأوقات بأي فاصل أو كل وقت بسطر،
+    // والضيوف بـ «الضيف الأول/الثاني» أو بأسمائهم، وممكن فيديو منفصل لكل ضيف.
+    function digits(s) { return String(s == null ? "" : s).replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); }).replace(/[۰-۹]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); }).replace(/[：∶]/g, ":"); }
     function tsec(s) {
-        var m = String(s).trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d+))?$/);
+        var m = digits(s).trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[.,](\d+))?$/);
         if (!m) return null;
-        return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]) + (m[4] ? +("0." + m[4]) : 0);
+        // ٤ أجزاء = تايم كود بريمير (ساعة:دقيقة:ثانية:فريم) — الفريمات منهملها
+        if (m[4] != null) return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]);
+        return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]) + (m[5] ? +("0." + m[5]) : 0);
     }
-    var HEAD = /^(الثامبنيل|الثمبنيل|العنوان|المصدر|المكان|اللينك|الرابط|ملاحظات|الضيوف|الضيف|الكابشن|سابتيتل|تايم\s*كود|هوك\s*\d*|#)/;
+    var TM = "(\\d{1,2}:\\d{2}(?::\\d{2}){0,2}(?:[.,]\\d+)?)";
+    var RANGE = new RegExp(TM + "\\s*(.*?)\\s*(?:[-–—~]+|إلى|الى|to|>|→)\\s*" + TM + "\\s*(.*)$");   // «0:24 أول كلام - 1:34 آخر كلام»
+    var DASH = /^[-–—_.•*|]+$/;   // سطر فاضي بالسكربت («-») أو فاصل («—»)
+    var ORD = { "أول": 0, "اول": 0, "ثاني": 1, "ثانى": 1, "ثالث": 2, "رابع": 3, "خامس": 4, "سادس": 5 };
+    var GM = /^(?:ال)?ضيف\s*(?:ال)?(أول|اول|ثاني|ثانى|ثالث|رابع|خامس|سادس|\d+)\s*[|:\-–]?\s*(.*)$/;   // «الضيف الأول |»
+    // الأقسام: [اسم، نمط]. النمط بيتطابق مع أول السطر بعد ما نشيل الترقيم والرموز
+    var SECT = [
+        ["sub", /^(?:ال)?عنوان\s*(?:ال)?فرعي/],
+        ["title", /^(?:ال)?(?:ثا?مبنيل|ثمبنيل)\s*(?:و\s*)?(?:ال)?عنوان(?:\s*(?:ال)?رئيسي)?|^(?:ال)?عنوان(?:\s*(?:ال)?رئيسي)?|^(?:ال)?سؤال(?:\s*(?:ال)?رئيسي)?|^(?:ال)?ثا?مبنيل/],
+        ["src", /^(?:ال)?مصدر/], ["place", /^(?:ال)?مكان/],
+        ["link", /^(?:ال)?(?:لينك|رابط|روابط|فيديو(?:هات)?)/],
+        ["notes", /^(?:ال)?ملاحظات/],
+        ["guests", /^(?:ال)?ضيوف(?:\s*(?:ال)?حلقة)?|^(?:ال)?متحدثون|^(?:ال)?مشاركون|^(?:ال)?توصيف/],
+        ["caption", /^(?:ال)?كا?بشن/],
+        ["subs", /^(?:ال)?سا?بتا?يتل|^(?:ال)?ترجمة/],
+        ["hook", /^(?:ال)?هو+ك/],
+        ["ranges", /^(?:ال)?تا?يم\s*كود|^(?:ال)?كود\s*(?:ال)?زمني|^(?:ال)?توقيت(?:ات)?|^(?:ال)?مقاطع|^(?:ال)?تقطيع/],
+        ["id", /^(?:ب)?(?:ال)?هوي[ةه]/],
+        ["hash", /^#/]
+    ];
+    function clean(x) { return digits(x).replace(/[\u200f\u200e\u200b\u202a-\u202e\ufeff]/g, "").replace(/\u0640+/g, "").replace(/\s+/g, " ").trim(); }
+    function isTime(y) { return tsec(y.replace(/^[^\d]{0,3}/, "").replace(/[^\d]{0,3}$/, "")) != null && /^\D{0,3}\d{1,2}:\d{2}(?::\d{2}){0,2}(?:[.,]\d+)?\D{0,3}$/.test(y); }
+    function timeOf(y) { var m = /\d{1,2}:\d{2}(?::\d{2}){0,2}(?:[.,]\d+)?/.exec(y); return m ? tsec(m[0]) : null; }
+    function rangeOf(y) {
+        var m = RANGE.exec(String(y).replace(/^(?:من|from)\s*/, ""));
+        if (!m) return null;
+        var t0 = tsec(m[1]), t1 = tsec(m[3]);
+        if (t0 == null || t1 == null || t1 <= t0) return null;
+        var cw = function (w) { return w.replace(/^[:\s"«]+|[\s"»]+$/g, "").trim(); };
+        return { t0: t0, w0: cw(m[2]), t1: t1, w1: cw(m[4]) };
+    }
+    function headOf(x) {
+        if (GM.test(x)) return null;   // «الضيف الأول» = علامة ضيف جوّا القسم، مش قسم جديد
+        var y = x.replace(/^[\s•*·▪◦●○>]+/, "").replace(/^\d+\s*[-.)]\s*/, "");
+        for (var i = 0; i < SECT.length; i++) {
+            var m = SECT[i][1].exec(y);
+            if (!m) continue;
+            var k = SECT[i][0], rest = y.slice(m[0].length);
+            rest = rest.replace(/^\s*[:|｜\-–—(\[]+\s*/, "").replace(/[)\]]\s*$/, "").trim();
+            // سطر كلام طويل بيبلّش بكلمة متل «العنوان» مش عنوان قسم (إلا لو فيه «:» بعد الكلمة)
+            if (k !== "hook" && k !== "hash" && k !== "id" && rest && !/^[:|｜]/.test(y.slice(m[0].length).trim()) && rest.split(" ").length > 4) return null;
+            if (k === "hook") { rest = rest.replace(/^\s*(?:\d+|الأول|الاول|الثاني|الثالث|الرابع|الخامس)\b\s*/, "").replace(/^\s*[:|｜\-–—(\[]+\s*/, "").trim(); }
+            return { k: k, rest: rest };
+        }
+        return null;
+    }
+    function isName(n) { return !!n && n.split(/\s+/).length <= 5 && !/[\d:\/@?؟]/.test(n) && n.length <= 40; }
+    function nkey(n) { return String(n || "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim(); }
     function parse(txt) {
-        var L = String(txt || "").replace(/\r/g, "").split("\n").map(function (x) { return x.replace(/[\u200f\u200e]/g, "").trim(); });
-        var out = { title: "", ids: [], url: "", guests: [], hooks: [], ranges: [], caption: "" };
-        var first = L.slice(0, 4).join(" ");
-        /الآن/.test(first) && out.ids.push("now"); /الرئيسية/.test(first) && out.ids.push("main");
+        var raw = String(txt || "").replace(/\r/g, "");
+        var L = raw.split("\n").map(clean);
+        var out = { title: "", ids: [], url: "", videos: [], guests: [], hooks: [], ranges: [], caption: "" };
+        // نقسم السكربت لأقسام
+        var secs = [], cur = { k: "top", rest: "", lines: [] };
+        L.forEach(function (x) {
+            var hd = x && headOf(x);
+            if (hd) { secs.push(cur); cur = { k: hd.k, rest: hd.rest, lines: [] }; }
+            else cur.lines.push(x);
+        });
+        secs.push(cur);
+        // الهوية: من سطر «هوية …»، وإلا من الأسطر قبل أول قسم
+        var idT = secs.filter(function (s) { return s.k === "id"; }).map(function (s) { return s.rest + " " + s.lines.join(" "); }).join(" ");
+        idT || (idT = secs[0].k === "top" ? secs[0].lines.join(" ") : "");
+        /الآن|الان/.test(idT) && out.ids.push("now"); /الرئيسي/.test(idT) && out.ids.push("main");
         out.ids.length || out.ids.push("main");
-        var urlM = String(txt).match(/https?:\/\/\S+/); urlM && (out.url = urlM[0]);
-        function block(i) { // الأسطر بعد عنوان لحد العنوان الجاي
-            var r = [];
-            for (var j = i + 1; j < L.length; j++) { if (HEAD.test(L[j]) && !/^-$/.test(L[j])) break; r.push(L[j]); }
-            return r;
+        // ١) الضيوف: من «الضيوف»/«التوصيف»، وإلا من «ملاحظات»
+        function addG(nm, ti, gi) {
+            nm = nm.replace(/^\d+\s*[-.)]\s*/, "").replace(/[:：،,|]+$/, "").trim(); if (!isName(nm)) return;
+            var k = nkey(nm), ex = out.guests.filter(function (g) { return nkey(g.name) === k; })[0];
+            if (ex) { ex.title || (ex.title = ti); return; }
+            var g = { name: nm, title: ti || "" };
+            if (gi != null && gi >= out.guests.length) out.guests.push(g); else if (gi != null && !out.guests[gi]) out.guests[gi] = g; else out.guests.push(g);
         }
-        for (var i = 0; i < L.length; i++) {
-            var x = L[i];
-            if (/^(الثامبنيل|الثمبنيل).*العنوان|^العنوان\s*الرئيسي/.test(x) && !out.title) {
-                out.title = block(i).filter(function (y) { return y && y !== "-"; })[0] || "";
-            } else if (/^الضيوف|^الضيف\s*:/.test(x)) {
-                block(i).forEach(function (y) {
-                    var m = y.match(/^(.+?)\s*[-–:،]\s*(.+)$/);
-                    y && y !== "-" && out.guests.push(m ? { name: m[1].trim(), title: m[2].trim() } : { name: y, title: "" });
-                });
-            } else if (/^هوك\s*\d*\s*:?$/.test(x)) {
-                var b = block(i), t = null, words = [];
-                for (var k = 0; k < b.length; k++) {
-                    var y = b[k];
-                    if (y === "-") break;
-                    if (t == null && tsec(y) != null) { t = tsec(y); continue; }
-                    y && words.push(y);
+        function guestsFrom(lines, strict) {
+            var grp = [], gi = null, any = false;
+            var flush = function () {
+                if (!grp.length) return;
+                var g = grp; grp = [];
+                var one = function (y) { return y.match(/^(.+?)\s+[-–—|،,:]\s*(.+)$/) || y.match(/^(.+?)[:،]\s*(.+)$/); };
+                if (g.length > 1 && g.every(function (y) { var q = one(y); return q && isName(q[1]); })) { g.forEach(function (y) { var q = one(y); addG(q[1], q[2].trim()); any = true; }); return; }
+                var q = g.length === 1 ? one(g[0]) : null;
+                if (q && isName(q[1])) { addG(q[1], q[2].trim(), gi); any = true; gi = null; return; }
+                if (isName(g[0].replace(/[:：،,|]+$/, "")) && (!strict || g.length >= 2 || gi != null) && g.length <= 4) { addG(g[0], g.slice(1).join(" ").trim(), gi); any = true; }
+                gi = null;
+            };
+            lines.concat([""]).forEach(function (y) {
+                if (/^https?:/.test(y)) return;
+                var m = GM.exec(y);
+                if (m) { flush(); gi = ORD[m[1]] != null ? ORD[m[1]] : Math.max(0, +m[1] - 1); m[2] && !DASH.test(m[2]) && grp.push(m[2]); return; }
+                if (!y || DASH.test(y)) return flush();
+                if (isTime(y) || rangeOf(y)) return flush();
+                grp.push(y);
+            });
+            flush();
+            return any;
+        }
+        secs.forEach(function (s) { if (s.k === "guests") guestsFrom(s.rest ? [s.rest].concat(s.lines) : s.lines, false); });
+        out.guests.length || secs.forEach(function (s) { if (s.k === "notes") guestsFrom(s.rest ? [s.rest].concat(s.lines) : s.lines, true); });
+        out.guests = out.guests.filter(Boolean);
+        function gIdx(label) {   // «الضيف الأول» أو اسم الضيف ← رقمه
+            if (!label) return null;
+            var m = GM.exec(label); if (m) return ORD[m[1]] != null ? ORD[m[1]] : Math.max(0, +m[1] - 1);
+            var k = nkey(label);
+            for (var i = 0; i < out.guests.length; i++) if (nkey(out.guests[i].name) === k) return i;
+            return null;
+        }
+        // ٢) الفيديو: كل رابط، ولو قبله «الضيف الأول» فهو فيديو هالضيف
+        secs.forEach(function (s) {
+            var g = null;
+            (s.rest ? [s.rest] : []).concat(s.lines).forEach(function (y) {
+                var gm = gIdx(y); if (gm != null && !/https?:/.test(y)) { g = gm; return; }
+                var u = /https?:\/\/[^\s<>"]+/.exec(y);
+                if (u && !out.videos.some(function (v) { return v.url === u[0]; })) { out.videos.push({ url: u[0], g: g }); g = null; }
+            });
+        });
+        out.url = out.videos.length ? out.videos[0].url : "";
+        // ٣) الهوكات: كل قسم «هوك» فيه هوك أو أكتر (واحد لكل ضيف): وقت (أو بداية ونهاية)، والنص
+        secs.forEach(function (s) {
+            if (s.k !== "hook") return;
+            var item = null, hr = s.rest && rangeOf(s.rest);
+            var push = function () {
+                if (item && item.t != null && item.words.length) out.hooks.push({ t: item.t, t1: item.t1 != null && item.t1 > item.t ? item.t1 : null, lines: item.words, text: item.words.join(" "), g: item.g });
+                item = null;
+            };
+            var start = function (g) { push(); item = { t: null, t1: null, words: [], g: g, hdr: false, ended: false, gap: false }; };
+            start(s.rest && !hr && gIdx(s.rest) != null ? gIdx(s.rest) : null);
+            if (hr) { item.t = hr.t0; item.t1 = hr.t1; item.hdr = true; }
+            else if (s.rest && timeOf(s.rest) != null && !gIdx(s.rest)) { item.t = timeOf(s.rest); item.hdr = true; }
+            s.lines.forEach(function (y) {
+                var gi = gIdx(y);
+                if (gi != null && (GM.test(y) || !item.words.length || item.ended || item.t != null)) { start(gi); return; }
+                if (!y) { if (item.words.length && item.t != null && !item.hdr) item.ended = true; else if (item.words.length) item.gap = true; return; }
+                if (DASH.test(y)) { if (item.words.length) item.ended = true; return; }
+                if (item.ended) return;
+                var r = rangeOf(y);
+                if (r && !/[^\d:\s\-–—~.,]/.test(y)) { if (item.t == null) { item.t = r.t0; item.t1 = r.t1; } return; }
+                if (isTime(y)) { var t = timeOf(y); item.t == null ? item.t = t : item.t1 == null && (item.t1 = t); return; }
+                item.words.push(y);
+            });
+            push();
+        });
+        // ٤) المقاطع: «وقت - وقت» بسطر، أو وقت البداية بسطر (وبعده أول كلمات) ووقت النهاية بسطر (وبعده آخر كلمات)،
+        //    مع «الضيف الأول» أو اسم الضيف قبلها. منمرق على كل الأقسام إلا العنوان والهوك والكابشن والضيوف.
+        secs.forEach(function (s) {
+            if (/^(title|hook|caption|guests|id)$/.test(s.k)) return;
+            var lines = (s.rest ? [s.rest] : []).concat(s.lines), g = null, p = null, gap = false;
+            var fin = function () { p && p.t1 != null && p.t1 > p.t0 && out.ranges.push({ t0: p.t0, w0: p.w0.join(" "), t1: p.t1, w1: p.w1.join(" "), g: p.g }); p = null; };
+            for (var i = 0; i < lines.length; i++) {
+                var y = lines[i];
+                if (!y) { gap = true; continue; }
+                if (DASH.test(y) || /^https?:/.test(y)) { gap = true; continue; }
+                var gi = gIdx(y);
+                if (gi != null && !isTime(y)) { fin(); g = gi; gap = false; continue; }
+                var r = rangeOf(y.replace(/^[^\d]*?(?=\d{1,2}:\d{2})/, ""));
+                if (r && /^\D{0,15}\d{1,2}:\d{2}/.test(y)) { fin(); r.g = g; out.ranges.push(r); gap = false; continue; }
+                if (isTime(y)) {
+                    var t = timeOf(y);
+                    if (!p || p.t1 != null) { fin(); p = { t0: t, t1: null, w0: [], w1: [], g: g }; }
+                    else p.t1 = t;
+                    gap = false; continue;
                 }
-                t != null && words.length && out.hooks.push({ t: t, lines: words, text: words.join(" ") });
-            } else if (/^تايم\s*كود/.test(x)) {
-                block(i).forEach(function (y) {
-                    var m = y.match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s*(.*?)\s*[–—-]\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*(.*)$/);
-                    m && out.ranges.push({ t0: tsec(m[1]), w0: m[2].trim(), t1: tsec(m[3]), w1: m[4].trim() });
-                });
-            } else if (/^الكابشن/.test(x)) {
-                out.caption = block(i).filter(function (y) { return y && !/^#/.test(y); }).join(" ");
+                // نص: أول/آخر كلمات بعد الوقت مباشرة، وإلا اسم متحدّث قبل أوقاته
+                if (p && !gap && !(p.t1 != null ? p.w1.length >= 2 : p.w0.length >= 2)) { (p.t1 != null ? p.w1 : p.w0).push(y); continue; }
+                var nx = ""; for (var j = i + 1; j < lines.length && !nx; j++) nx = lines[j];
+                if (isName(y) && nx && isTime(nx)) { fin(); g = gIdx(y); g == null && (g = y); gap = false; continue; }
+                gap = true;
             }
+            fin();
+        });
+        // ٥) كل هوك/مقطع لمين وبأي فيديو
+        var perGuest = out.videos.filter(function (v) { return v.g != null; }).length > 1;
+        function vOf(g) {
+            if (!perGuest) return 0;
+            for (var i = 0; i < out.videos.length; i++) if (out.videos[i].g === g) return i;
+            return 0;
         }
+        out.hooks.forEach(function (h, i) { typeof h.g === "string" && (h.g = null); h.v = vOf(h.g); h.n = i; });
+        out.ranges.forEach(function (r, i) { typeof r.g === "string" && (r.label = r.g, r.g = gIdx(r.g)); r.v = vOf(r.g); r.n = i; });
+        if (!perGuest) out.videos = out.videos.slice(0, 1);
+        secs.forEach(function (s) { if (s.k === "title" && !out.title) out.title = (s.rest ? [s.rest] : []).concat(s.lines).filter(function (y) { return y && !DASH.test(y); })[0] || ""; });
+        secs.forEach(function (s) { if (s.k === "caption" && !out.caption) out.caption = (s.rest ? [s.rest] : []).concat(s.lines).filter(function (y) { return y && !/^#/.test(y) && !DASH.test(y); }).join(" "); });
         return out;
     }
 
@@ -100,9 +247,9 @@
         var out = { hooks: [], ranges: [], warn: [] };
         S.hooks.forEach(function (h, hi) {
             var T = words(h.text), f = findSeq(W, T, h.t, 3, 8);
-            if (!f) { out.warn.push("الهوك " + (hi + 1) + ": ما سمعت أوله حوالين " + h.t + "ث — حطيته من التايم كود"); out.hooks.push({ a: h.t, b: h.t + 8, lines: h.lines.map(function (x) { return { text: x, s: null }; }), guess: true }); return; }
+            if (!f) { out.warn.push("الهوك " + ((h.n != null ? h.n : hi) + 1) + ": لم أسمع بدايته قرب " + h.t + " ث، فوضعته حسب الوقت المكتوب"); out.hooks.push({ a: h.t, b: h.t1 || h.t + 8, lines: h.lines.map(function (x) { return { text: x, s: null }; }), guess: true, v: h.v || 0 }); return; }
             var wk = walk(W, f.k, T);
-            wk.got < .7 * T.length && out.warn.push("الهوك " + (hi + 1) + ": سمعت " + wk.got + " من " + T.length + " كلمة بس");
+            wk.got < .7 * T.length && out.warn.push("الهوك " + ((h.n != null ? h.n : hi) + 1) + ": سمعت " + wk.got + " من " + T.length + " كلمة فقط");
             var a = cutBefore(W, f.k), b = cutAfter(W, wk.last >= 0 ? wk.last : f.k);
             // وقت كل سطر من أسطر الهوك (السطر بيبيّن مع أول كلمة فيه)
             var q = f.k, lines = h.lines.map(function (ln) {
@@ -110,19 +257,19 @@
                 for (var z = q; z < W.length && z <= (wk.last >= 0 ? wk.last : q) + 1; z++) if (LT[0] && sim(W[z].n, LT[0])) { s = W[z].s; q = z + LT.length; break; }
                 return { text: ln, s: s };
             });
-            out.hooks.push({ a: a, b: b, lines: lines });
+            out.hooks.push({ a: a, b: b, lines: lines, v: h.v || 0 });
         });
         S.ranges.forEach(function (r, ri) {
             var a = r.t0, b = r.t1, T0 = words(r.w0), T1 = words(r.w1);
             var f0 = T0.length ? findSeq(W, T0, r.t0, 4, 6) : null;
-            f0 ? a = cutBefore(W, f0.k) : out.warn.push("المقطع " + (ri + 1) + ": ما لقيت «" + r.w0 + "» حوالين " + r.t0 + "ث");
+            f0 ? a = cutBefore(W, f0.k) : T0.length && out.warn.push("المقطع " + ((r.n != null ? r.n : ri) + 1) + ": لم أجد «" + r.w0 + "» قرب " + r.t0 + " ث");
             var f1 = null;
             if (T1.length) { // آخر كلمة: أقرب مرة بتنقال قبل/بعد التايم كود، وبنمشي لآخرها
                 f1 = findSeq(W, T1, r.t1, 6, 6);
                 if (f1) { var w1 = walk(W, f1.k, T1); b = cutAfter(W, w1.last >= 0 ? w1.last : f1.k); }
             }
-            f1 || out.warn.push("المقطع " + (ri + 1) + ": ما لقيت «" + r.w1 + "» حوالين " + r.t1 + "ث");
-            out.ranges.push({ a: a, b: Math.max(a + 1, b) });
+            f1 || !T1.length || out.warn.push("المقطع " + ((r.n != null ? r.n : ri) + 1) + ": لم أجد «" + r.w1 + "» قرب " + r.t1 + " ث");
+            out.ranges.push({ a: a, b: Math.max(a + 1, b), v: r.v || 0 });
         });
         return out;
     }
@@ -136,7 +283,7 @@
         var scale = o.scale || 177.78, k = (D.w || 1920) * scale / 100 / (o.seqW || 1080);
         var pos = function (x) { return +(0.5 + (0.5 - x) * k).toFixed(4); };
         var pieces = [], hl = [], bounds = [], t = 0;
-        function addRange(a, b, R) { // R = نتيجة المحرك لهالمدى: لقطات
+        function addRange(a, b, R, v) { // R = نتيجة المحرك لهالمدى: لقطات، v = رقم الفيديو (لما يكون فيديو لكل ضيف)
             var shots = (R && R.shots || []).filter(function (s) { return s.t1 > a + .04 && s.t0 < b - .04; });
             shots.length || (shots = [{ t0: a, t1: b, static: true, x: .5, keys: [] }]);
             var out = [];
@@ -146,14 +293,14 @@
                 if (sb - sa < 1 / fps) return;
                 // كيفريمات المحرك بتوقيت من أول اللقطة ← بتوقيت الفيديو الأصلي
                 var keys = (s.static ? [] : (s.keys || []).map(function (q) { return [s.t0 + q[0], q[1]]; }).filter(function (q) { return q[0] >= sa - .5 && q[0] <= sb + .5; })).map(function (q) { return [+q[0].toFixed(3), pos(q[1])]; });
-                var P = { at: fr(t), a: sa, b: sb, keys: keys.length > 1 ? keys : [], pos: pos(s.x != null ? s.x : .5), spk: s.spk };
+                var P = { at: fr(t), a: sa, b: sb, keys: keys.length > 1 ? keys : [], pos: pos(s.x != null ? s.x : .5), spk: s.spk, v: v || 0 };
                 pieces.push(P); out.push(P); t = fr(t + (sb - sa));
             });
             return out;
         }
         var nh = L.hooks.length;
         L.hooks.forEach(function (h, i) {
-            var t0 = t; addRange(h.a, h.b, D.ranges[i]);
+            var t0 = t; addRange(h.a, h.b, D.ranges[i], h.v);
             // نص الهوك: كل سطرين مع بعض — الأول بيبيّن مع أول كلمة فيه، والتاني لما تنقال أول كلمة منه
             // متل شغل المونتير بالقالب: الزوج الجاي بيبيّن بعد ما تبلّش أول كلمة فيه بـ٠.٣ث (فاللي قبله بيضل لآخر كلامه)،
             // والسطر التاني قبل كلمته بشوي
@@ -170,7 +317,7 @@
             bounds.push(t);
         });
         var hookEnd = t, body = [];
-        L.ranges.forEach(function (r, i) { body = body.concat(addRange(r.a, r.b, D.ranges[nh + i])); });
+        L.ranges.forEach(function (r, i) { body = body.concat(addRange(r.a, r.b, D.ranges[nh + i], r.v)); });
         // السؤال: على أول قطعة طويلة كفاية بعد الهوك (ما بيقطع على قطعتين)
         var QD = 6.6, q = null, busy = [];
         for (var bi = 0; bi < body.length && S.title; bi++) {
@@ -190,7 +337,7 @@
             }
         });
         pieces.forEach(function (P) { delete P.spk; });
-        return { tpl: o.tpl, name: o.name || S.title, video: o.video, scale: scale, pieces: pieces, bounds: bounds, hookEnd: hookEnd, end: t, hl: hl, q: q, names: names };
+        return { tpl: o.tpl, name: o.name || S.title, video: o.video, videos: o.videos || [o.video], scale: scale, pieces: pieces, bounds: bounds, hookEnd: hookEnd, end: t, hl: hl, q: q, names: names };
     }
 
     var API = { parse: parse, tsec: tsec, locate: locate, norm: norm, plan: plan };
@@ -334,21 +481,29 @@
         '<details id="sdb-logw" class="sdb-logw" hidden open><summary>السجل</summary><div id="sdb-log"></div></details>';
     function summary() {
         var x = D.parse($("sdb-script").value); S.script = x;
-        x.url && !$("sdb-url").value && ($("sdb-url").value = x.url);
+        x.url && !$("sdb-url").value && !(S.localFiles && S.localFiles.length) && ($("sdb-url").value = x.videos.length > 1 ? x.videos.map(function (v) { return v.url; }).join("  ") : x.url);
         var box = $("sdb-sum"), t = $("sdb-script").value.trim();
         if (!t) { box.hidden = true; setStep(1, ""); return; }
         var chip = function (txt, miss, cls) { return '<span class="sdb-chip' + (miss ? " is-miss" : "") + (cls ? " " + cls : "") + '">' + h(txt) + "</span>"; };
         box.innerHTML = '<div class="sdb-sum-t">' + (x.title ? h(x.title) : '<span style="color:var(--warn,#f5c451)">لم أجد العنوان الرئيسي</span>') + "</div>" +
             '<div class="sdb-chips">' + chip("الهوية: " + x.ids.map(function (i) { return IDN[i]; }).join(" + ")) +
             chip("هوك: " + x.hooks.length, !x.hooks.length) + chip("مقاطع: " + x.ranges.length, !x.ranges.length) +
+            (x.videos.length > 1 ? chip("فيديو لكل ضيف: " + x.videos.length) : "") +
             (x.guests.length ? x.guests.map(function (g) { return chip(g.name, false, "is-g"); }).join("") : chip("لا ضيوف", true)) + "</div>";
         box.hidden = false;
         setStep(1, x.title && x.hooks.length && x.ranges.length ? "done" : "");
     }
-    function vidReady() { setStep(2, S.localFile || $("sdb-url").value.trim() ? "done" : ""); }
-    async function getVideo(dir) {
-        if (S.localFile) return S.localFile;
-        var u = $("sdb-url").value.trim(); if (!u) throw new Error("أضف رابط الفيديو أو اختر ملفًا من جهازك.");
+    function vidReady() { setStep(2, (S.localFiles && S.localFiles.length) || $("sdb-url").value.trim() ? "done" : ""); }
+    // الفيديوهات المطلوبة: واحد، أو واحد لكل ضيف (لما السكربت فيه رابط تحت «الضيف الأول/الثاني»)
+    function videoList() {
+        var x = S.script || { videos: [] }, n = Math.max(1, x.videos.length);
+        if (S.localFiles && S.localFiles.length) return S.localFiles.slice(0, n).map(function (f) { return { file: f }; });
+        if (n > 1) return x.videos.map(function (v) { return { url: v.url, g: v.g }; });
+        var u = $("sdb-url").value.trim();
+        return u ? [{ url: u }] : [];
+    }
+    async function getVideo(dir, u) {
+        if (!u) throw new Error("أضف رابط الفيديو أو اختر ملفًا من جهازك.");
         var fid = (/folders\/([\w-]{10,})/.exec(u) || [])[1], id = (/\/file\/d\/([\w-]{10,})/.exec(u) || /[?&]id=([\w-]{10,})/.exec(u) || [])[1];
         if (fid) {
             var r = await fetch("https://drive.google.com/embeddedfolderview?id=" + fid), b = await r.text();
@@ -359,8 +514,8 @@
         if (!id) throw new Error("الرابط ليس رابط درايف معروفًا.");
         var out = path.join(dir, "drive_" + id + ".mp4");
         if (fs.existsSync(out) && fs.statSync(out).size > 1e6) return out;
-        st("جارٍ تنزيل الفيديو…", "run");
-        await run(YT, ["--ffmpeg-location", path.dirname(FF), "--newline", "-o", out, "https://drive.google.com/file/d/" + id + "/view"], function (l) { var m = /(\d+(?:\.\d+)?)%/.exec(l); m && st("جارٍ تنزيل الفيديو… " + m[1] + "%", "run"); });
+        st("جارٍ تنزيل الفيديو" + (S.vtag || "") + "…", "run");
+        await run(YT, ["--ffmpeg-location", path.dirname(FF), "--newline", "-o", out, "https://drive.google.com/file/d/" + id + "/view"], function (l) { var m = /(\d+(?:\.\d+)?)%/.exec(l); m && st("جارٍ تنزيل الفيديو" + (S.vtag || "") + "… " + m[1] + "%", "run"); });
         return out;
     }
     async function analyze() {
@@ -372,47 +527,81 @@
             var dir = path.join(pd.dir, "نقاش الساعة - ملفات"); fs.mkdirSync(dir, { recursive: true });
             $("sdb-go").disabled = true; $("sdb-build").disabled = true; $("sdb-ppl").innerHTML = ""; $("sdb-pplw").hidden = true;
             setStep(3, "run"); setStep(4, "");
-            var vid = await getVideo(dir); S.video = vid; log("الفيديو: " + path.basename(vid), "ok"); setStep(2, "done");
-            // التفريغ بتوقيت الكلمات
-            var base = path.join(dir, path.basename(vid).replace(/\.[^.]+$/, "")), wav = base + ".wav", js = base + ".words.json";
-            if (!fs.existsSync(js)) {
-                st("جارٍ تجهيز الصوت…", "run"); await run(FF, ["-v", "error", "-y", "-i", vid, "-ac", "1", "-ar", "16000", wav]);
-                st("جارٍ تفريغ الكلام (نحو دقيقتين)…", "run");
-                if (!fs.existsSync(STS)) throw new Error("محرك التفريغ غير مثبّت، ثبّته من «🧰 الأدوات والنماذج».");
-                var stsP = function (l) { var m = /(\d+)%\|/.exec(l); m && st("جارٍ تفريغ الكلام… " + m[1] + "%", "run"); };
-                // MLX بس على ماك Apple Silicon؛ إذا فشل (نسخة stable-ts بدون MLX) منعيد بالعادي
-                var mlx = !IS_WIN && "arm64" === os.arch();
-                try { await run(STS, [wav, "--language", "ar", "--model", "large-v3"].concat(mlx ? ["--mlx_whisper"] : []).concat(["-o", js]), stsP); }
-                catch (e1) { if (!mlx) throw e1; await run(STS, [wav, "--language", "ar", "--model", "large-v3", "-o", js], stsP); }
+            var VL = videoList(); if (!VL.length) throw new Error("أضف رابط الفيديو أو اختر ملفًا من جهازك.");
+            if ((x.videos.length > 1) && VL.length < x.videos.length) throw new Error("السكربت فيه " + x.videos.length + " فيديوهات (واحد لكل ضيف)، واخترت " + VL.length + ".");
+            var nv = VL.length, L = { hooks: [], ranges: [], warn: [] }, R = { ranges: [], people: 0 }, people = [];
+            S.videos = [];
+            for (var vi = 0; vi < nv; vi++) {
+                S.vtag = nv > 1 ? " " + (vi + 1) + " من " + nv : "";
+                var vid = VL[vi].file || await getVideo(dir, VL[vi].url); S.videos.push(vid);
+                log("الفيديو" + S.vtag + ": " + path.basename(vid), "ok");
+                // التفريغ بتوقيت الكلمات
+                var base = path.join(dir, path.basename(vid).replace(/\.[^.]+$/, "")), wav = base + ".wav", js = base + ".words.json";
+                if (!fs.existsSync(js)) {
+                    st("جارٍ تجهيز الصوت" + S.vtag + "…", "run"); await run(FF, ["-v", "error", "-y", "-i", vid, "-ac", "1", "-ar", "16000", wav]);
+                    st("جارٍ تفريغ الكلام" + S.vtag + " (نحو دقيقتين)…", "run");
+                    if (!fs.existsSync(STS)) throw new Error("محرك التفريغ غير مثبّت، ثبّته من «🧰 الأدوات والنماذج».");
+                    var stsP = function (l) { var m = /(\d+)%\|/.exec(l); m && st("جارٍ تفريغ الكلام" + S.vtag + "… " + m[1] + "%", "run"); };
+                    // MLX بس على ماك Apple Silicon؛ إذا فشل (نسخة stable-ts بدون MLX) منعيد بالعادي
+                    var mlx = !IS_WIN && "arm64" === os.arch();
+                    try { await run(STS, [wav, "--language", "ar", "--model", "large-v3"].concat(mlx ? ["--mlx_whisper"] : []).concat(["-o", js]), stsP); }
+                    catch (e1) { if (!mlx) throw e1; await run(STS, [wav, "--language", "ar", "--model", "large-v3", "-o", js], stsP); }
+                }
+                var W = window.SubAlign.flatten(JSON.parse(fs.readFileSync(js, "utf8")));
+                // الهوكات والمقاطع اللي من هالفيديو بس
+                var sub = { hooks: x.hooks.filter(function (h) { return (nv > 1 ? h.v : 0) === vi; }), ranges: x.ranges.filter(function (r) { return (nv > 1 ? r.v : 0) === vi; }) };
+                if (!sub.hooks.length && !sub.ranges.length) continue;
+                var Lv = D.locate(sub, W);
+                Lv.hooks.forEach(function (h, j) { h.v = vi; L.hooks[sub.hooks[j].n] = h; });
+                Lv.ranges.forEach(function (r, j) { r.v = vi; L.ranges[sub.ranges[j].n] = r; });
+                Lv.warn.forEach(function (w) { log(w, "e"); });
+                // قطعات بريمير
+                st("جارٍ كشف القطعات في بريمير" + S.vtag + "…", "run");
+                var sc = await jsx("sbd_sceneStart", vid, 120000); if (!sc.ok) throw new Error("كشف القطعات: " + sc.error);
+                var last = -1, same = 0, cuts = [];
+                for (var k = 0; k < 120 && same < 2; k++) { await new Promise(function (r) { setTimeout(r, 3000); }); var rr = await jsx("sbd_sceneRead", sc.id); if (!rr.ok) break; cuts = rr.cuts; same = cuts.length === last && cuts.length > 2 ? same + 1 : 0; last = cuts.length; }
+                await jsx("sbd_sceneEnd", sc.id + "|" + (sc.orig || ""), 20000);
+                log("وجد بريمير " + Math.max(0, cuts.length - 2) + " قطعًا" + S.vtag, "ok");
+                // المحرك: مين بيحكي ووين وجهه
+                st("جارٍ تحديد المتحدّث في كل لقطة" + S.vtag + "…", "run");
+                var ranges = Lv.hooks.map(function (q) { return [q.a, q.b]; }).concat(Lv.ranges.map(function (r) { return [r.a, r.b]; }));
+                var thumbs = path.join(dir, "people_" + Date.now() + "_" + vi), cfgP = base + ".deb.json", outP = base + ".deb.out.json";
+                if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
+                fs.writeFileSync(cfgP, JSON.stringify({ video: vid, ranges: ranges, cuts: cuts, people: nv > 1 ? 1 : x.guests.length + 1, out: outP, thumbs: thumbs }));
+                await run(PY, [TRK, "debate", cfgP], function (l) { var m = /^PROGRESS ([\d.]+)/.exec(l); m && st("جارٍ تحديد المتحدّث في كل لقطة" + S.vtag + "… " + Math.round(100 * +m[1]) + "%", "run"); });
+                var Rv = JSON.parse(fs.readFileSync(outP, "utf8")), off = people.length;
+                var np = typeof Rv.people === "number" ? Rv.people : (Rv.people || []).length;
+                for (var pp = 0; pp < np; pp++) people.push({ img: path.join(thumbs, "p" + pp + ".jpg"), v: vi });
+                Rv.ranges.forEach(function (rg) { rg.shots.forEach(function (sh) { sh.spk != null && (sh.spk += off); }); });
+                Rv.ranges.forEach(function (rg, j) { j < sub.hooks.length ? R.ranges[sub.hooks[j].n] = rg : R.ranges[x.hooks.length + sub.ranges[j - sub.hooks.length].n] = rg; });
+                R.fps || (R.fps = Rv.fps, R.w = Rv.w, R.h = Rv.h, R.view = Rv.view);
+                R.engine = R.engine === "classic" ? "classic" : Rv.engine;
             }
-            var W = window.SubAlign.flatten(JSON.parse(fs.readFileSync(js, "utf8")));
-            var L = D.locate(x, W); S.L = L;
-            L.warn.forEach(function (w) { log(w, "e"); });
-            // قطعات بريمير
-            st("جارٍ كشف القطعات في بريمير…", "run");
-            var sc = await jsx("sbd_sceneStart", vid, 120000); if (!sc.ok) throw new Error("كشف القطعات: " + sc.error);
-            var last = -1, same = 0, cuts = [];
-            for (var k = 0; k < 120 && same < 2; k++) { await new Promise(function (r) { setTimeout(r, 3000); }); var rr = await jsx("sbd_sceneRead", sc.id); if (!rr.ok) break; cuts = rr.cuts; same = cuts.length === last && cuts.length > 2 ? same + 1 : 0; last = cuts.length; }
-            await jsx("sbd_sceneEnd", sc.id + "|" + (sc.orig || ""), 20000);
-            log("وجد بريمير " + Math.max(0, cuts.length - 2) + " قطعًا", "ok");
-            // المحرك: مين بيحكي ووين وجهه
-            st("جارٍ تحديد المتحدّث في كل لقطة…", "run");
-            var ranges = L.hooks.map(function (q) { return [q.a, q.b]; }).concat(L.ranges.map(function (r) { return [r.a, r.b]; }));
-            var thumbs = path.join(dir, "people_" + Date.now()), cfgP = base + ".deb.json", outP = base + ".deb.out.json";
-            if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
-            fs.writeFileSync(cfgP, JSON.stringify({ video: vid, ranges: ranges, cuts: cuts, people: x.guests.length + 1, out: outP, thumbs: thumbs }));
-            await run(PY, [TRK, "debate", cfgP], function (l) { var m = /^PROGRESS ([\d.]+)/.exec(l); m && st("جارٍ تحديد المتحدّث في كل لقطة… " + Math.round(100 * +m[1]) + "%", "run"); });
-            S.R = JSON.parse(fs.readFileSync(outP, "utf8"));
+            S.vtag = ""; S.video = S.videos[0]; setStep(2, "done");
+            x.hooks.forEach(function (h, i) { L.hooks[i] || (L.hooks[i] = { a: h.t, b: h.t1 || h.t + 8, lines: h.lines.map(function (q) { return { text: q, s: null }; }), guess: true, v: h.v || 0 }); });
+            x.ranges.forEach(function (r, i) { L.ranges[i] || (L.ranges[i] = { a: r.t0, b: r.t1, v: r.v || 0 }); });
+            R.people = people.length; S.L = L; S.R = R;
             log(S.R.engine === "face" ? "التتبّع بالوجه (مثل شبكات)" : "التتبّع بالمحرك القديم (تعذّر تنزيل نموذج الوجه)", S.R.engine === "face" ? "ok" : "e");
+            // مين هالشخص: من السكربت لو المقطع مكتوب لمين (اسم الضيف أو «الضيف الأول»، أو فيديو الضيف)
+            var vote = people.map(function () { return {}; });
+            var tally = function (list, rs, off2) {
+                list.forEach(function (it, i) {
+                    var g = it.g != null ? it.g : (nv > 1 && x.videos[it.v] ? x.videos[it.v].g : null); if (g == null) return;
+                    ((R.ranges[off2 + i] || {}).shots || []).forEach(function (sh) { sh.spk != null && vote[sh.spk] && (vote[sh.spk][g] = (vote[sh.spk][g] || 0) + (sh.t1 - sh.t0)); });
+                });
+            };
+            tally(x.hooks, R.ranges, 0); tally(x.ranges, R.ranges, x.hooks.length);
+            var nP = people.length;
             // صور الناس واختيار الأسماء
             var box = $("sdb-ppl"), opts = x.guests.map(function (g, gi) { return '<option value="' + gi + '">' + h(g.name) + "</option>"; }).join("") + '<option value="-1">المذيع / تجاهل</option>';
-            var nP = typeof S.R.people === "number" ? S.R.people : (S.R.people || []).length;
-            Array.from({ length: nP }).forEach(function (p, pi) {
+            people.forEach(function (p, pi) {
                 var d = document.createElement("div"); d.className = "sdb-p";
-                d.innerHTML = '<img alt="" src="file://' + encodeURI(path.join(thumbs, "p" + pi + ".jpg").replace(/\\/g, "/")) + '"><select data-p="' + pi + '">' + opts + "</select>";
+                d.innerHTML = '<img alt="" src="file://' + encodeURI(p.img.replace(/\\/g, "/")) + '"><select data-p="' + pi + '">' + opts + "</select>";
                 box.appendChild(d);
                 var sel = d.querySelector("select"), mark = function () { d.classList.toggle("is-guest", +sel.value >= 0); };
-                sel.value = String(pi < x.guests.length ? pi : -1); sel.addEventListener("change", mark); mark();
+                var best = -1, bw = 0; Object.keys(vote[pi]).forEach(function (g) { vote[pi][g] > bw && (bw = vote[pi][g], best = +g); });
+                sel.value = String(best >= 0 && best < x.guests.length ? best : (nv > 1 ? -1 : (pi < x.guests.length ? pi : -1)));
+                sel.addEventListener("change", mark); mark();
             });
             $("sdb-pplw").hidden = !nP;
             st("اكتمل التحليل. تأكّد من اسم كل شخص، ثم ابنِ السيكونس.", "ok"); setStep(3, "done"); $("sdb-build").disabled = false;
@@ -426,7 +615,7 @@
             for (var i = 0; i < S.script.ids.length; i++) {
                 var idn = S.script.ids[i];
                 st("جارٍ بناء سيكونس " + IDN[idn] + "…", "run");
-                var spec = D.plan(S.script, S.L, S.R, who, { tpl: TPL[idn], video: S.video, name: S.script.title + " - " + IDN[idn] });
+                var spec = D.plan(S.script, S.L, S.R, who, { tpl: TPL[idn], video: S.video, videos: S.videos, name: S.script.title + " - " + IDN[idn] });
                 var r = await jsx("sbd_build", JSON.stringify(spec), 600000);
                 if (!r.ok) throw new Error(r.error);
                 log("«" + r.name + "»: " + r.placed + " مقطعًا، و" + r.mg + " قالب نص", "ok");
@@ -451,10 +640,11 @@
         Array.prototype.forEach.call(modes.querySelectorAll("button"), function (b) { b !== btn && b.addEventListener("click", function () { view.hidden = true; btn.classList.remove("on"); }); });
         $("sdb-script").addEventListener("input", function () { summary(); vidReady(); });
         $("sdb-file").addEventListener("click", function () {
-            var r = window.cep.fs.showOpenDialog(false, false, "اختر فيديو النقاش", "", ["mp4", "mov", "mxf", "mkv", "m4v"]);
-            r && r.data && r.data[0] && (S.localFile = r.data[0], $("sdb-url").value = path.basename(r.data[0]), vidReady());
+            // فيديو واحد، أو فيديو لكل ضيف بنفس ترتيب السكربت (الضيف الأول أولاً)
+            var r = window.cep.fs.showOpenDialog(true, false, "اختر فيديو النقاش (أو فيديو لكل ضيف بالترتيب)", "", ["mp4", "mov", "mxf", "mkv", "m4v"]);
+            r && r.data && r.data.length && (S.localFiles = r.data.slice().sort(), $("sdb-url").value = S.localFiles.map(function (f) { return path.basename(f); }).join("، "), vidReady());
         });
-        $("sdb-url").addEventListener("input", function () { S.localFile = null; vidReady(); });
+        $("sdb-url").addEventListener("input", function () { S.localFiles = null; vidReady(); });
         $("sdb-go").addEventListener("click", analyze);
         $("sdb-build").addEventListener("click", build);
         return true;
