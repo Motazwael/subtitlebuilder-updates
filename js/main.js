@@ -4934,7 +4934,14 @@
         var it = VG.cur;
         if (!it) return;
         var files = [].concat.apply([], (VG.dirs || [r.join(n.homedir(), "Downloads")]).map(vgFiles)), busy = files.some(function(x) { return /\.(crdownload|download|part|tmp|partial)$/i.test(x.f) && x.mt >= VG.at - 2e3 });
-        var fresh = files.filter(function(x) { return VG_GET.test(x.f) && VG.snap[x.p] !== x.size + ":" + x.mt && x.mt >= VG.at - 2e3 }).sort(function(x, y) { return y.mt - x.mt })[0];
+        // مجلد المشروع فيه كمان التنزيلات التلقائية (سوشال): من هناك منقبل بس ملف اسمه فيه رقم الكليب، وأي ملف جديد بس من Downloads
+        var dlHome = r.resolve(r.join(n.homedir(), "Downloads")), ks = vgKeys(it.url).map(function(x) { return String(x).toLowerCase() }), usedV = {}, mpV = vgMap();
+        Object.keys(mpV).forEach(function(u3) { usedV[mpV[u3]] = 1 });
+        var fresh = files.filter(function(x) {
+            if (!VG_GET.test(x.f) || VG.snap[x.p] === x.size + ":" + x.mt || x.mt < VG.at - 2e3 || usedV[x.p]) return !1;
+            var nm = x.f.toLowerCase();
+            return r.resolve(r.dirname(x.p)) === dlHome || ks.some(function(kk) { return nm.indexOf(kk) >= 0 })
+        }).sort(function(x, y) { return y.mt - x.mt })[0];
         if (!fresh || busy) return;
         if (it.last !== fresh.p + ":" + fresh.size) return void(it.last = fresh.p + ":" + fresh.size, it.stable = 0);
         if (++it.stable < 2) return;
