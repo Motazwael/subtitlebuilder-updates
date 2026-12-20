@@ -57,8 +57,15 @@ function sbd_build(specJson) {
     var srcPath = '';
     for (var t0 = 0; t0 < tpl.videoTracks.numTracks; t0++) {
       var tr0 = tpl.videoTracks[t0];
-      for (var c0 = 0; c0 < tr0.clips.numItems; c0++) { var cl0 = tr0.clips[c0], nm0 = String(cl0.name); if (!tplItems[nm0]) tplItems[nm0] = { item: cl0.projectItem, track: t0, clip: cl0 }; }
+      for (var c0 = 0; c0 < tr0.clips.numItems; c0++) {
+        var cl0 = tr0.clips[c0], nm0 = String(cl0.name), off0 = false;
+        try { off0 = !!cl0.projectItem.isOffline(); } catch (eo) {}
+        // موقرت تقسيم الشاشة بأي اسم قريب (Split Screen / تقسيم الشاشة)
+        if (/split\s*screen|تقسيم\s*الشاشة/i.test(nm0) && nm0 !== 'AJ - Split Screen') nm0 = 'AJ - Split Screen';
+        if (!tplItems[nm0] || (tplItems[nm0].off && !off0)) tplItems[nm0] = { item: cl0.projectItem, track: t0, clip: cl0, off: off0, dur: cl0.end.seconds - cl0.start.seconds };
+      }
     }
+    var MGF = spec.mogrts || {}, mgLib = 0;
     try { srcPath = String(tpl.videoTracks[0].clips[0].projectItem.getMediaPath()); } catch (es) {}
     // 1) نسخة من القالب
     var before = {}, i;
@@ -79,7 +86,7 @@ function sbd_build(specJson) {
       for (var ci = tr.clips.numItems - 1; ci >= 0; ci--) {
         var cl = tr.clips[ci], nm = String(cl.name), mp = '';
         try { mp = String(cl.projectItem.getMediaPath()); } catch (em) {}
-        var isMg = false; for (var q = 0; q < MG.length; q++) if (nm === MG[q]) isMg = true;
+        var isMg = /split\s*screen|تقسيم\s*الشاشة/i.test(nm); for (var q = 0; q < MG.length; q++) if (nm === MG[q]) isMg = true;
         if (isMg || (srcPath && mp === srcPath)) { try { cl.remove(false, false); removed++; } catch (er) { log.push('remove ' + nm + ': ' + er); } }
       }
     }
@@ -212,10 +219,19 @@ function sbd_build(specJson) {
     } catch (eq) { log.push('QE: ' + eq); }
     // 6) الموقرتات: نص الهوك (سطرين)، السؤال، أسماء الضيوف
     function place(name, trackIdx, s, e) {
-      var T = tplItems[name]; if (!T) { log.push('ما لقيت «' + name + '» بسيكونس القالب'); return null; }
-      var tr = seq.videoTracks[trackIdx];
-      tr.overwriteClip(T.item, _sdTk(s, seqTpf));
-      var c = _sdAt(tr, s); if (!c) return null;
+      var T = tplItems[name], tr = seq.videoTracks[trackIdx], c = null;
+      // الموقرت مش بالقالب أو أوفلاين؟ منحطه من مكتبة الموظف (ملف .mogrt بنفس الاسم)
+      if ((!T || T.off) && MGF[name]) {
+        try { c = seq.importMGT(MGF[name], _sdTk(s, seqTpf).ticks, trackIdx, 0); } catch (ei) { log.push('«' + name + '» من المكتبة: ' + ei); }
+        if (!c) c = _sdAt(tr, s);
+        if (c) { mgLib++; try { c.end = _sdTk(e, seqTpf); } catch (x0) {} if (!T) return c; }
+      }
+      if (!c) {
+        if (!T) { log.push('لم أجد «' + name + '» في القالب ولا في مكتبة الموقرتات'); return null; }
+        tr.overwriteClip(T.item, _sdTk(s, seqTpf));
+        c = _sdAt(tr, s); if (!c) return null;
+        T.off && log.push('«' + name + '» في القالب غير مربوط بملفه، ولم أجده في مكتبة الموقرتات');
+      }
       // القيم (اللون والحجم والموضع) من نفس الموقرت بالقالب
       try {
         var m0 = T.clip.getMGTComponent(), m1 = c.getMGTComponent();
@@ -270,8 +286,14 @@ function sbd_build(specJson) {
       var N = spec.names[nn], nc = place('AJ - Name', hlTrackA, N.at, N.end);
       nc && _sdMgSet(nc, { 'الإسم': N.name, 'الاسم': N.name, 'الصفة': N.title || '' }) && mgN++;
     }
+    // تقسيم الشاشة: بمكان فاضي آخر السيكونس (بعد آخر الفيديو) جاهز يسحبه المونتير لمكانه
+    var spl = 0;
+    if (tplItems['AJ - Split Screen'] || MGF['AJ - Split Screen']) {
+      var sd = tplItems['AJ - Split Screen'] && tplItems['AJ - Split Screen'].dur > 0.5 ? tplItems['AJ - Split Screen'].dur : 5;
+      place('AJ - Split Screen', hlTrackA, end, end + sd) && (spl = 1);
+    }
     try { seq.setInPoint(0); seq.setOutPoint(end); } catch (eio) {}
-    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, mg: mgN, log: log });
+    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, mg: mgN, mgLib: mgLib, split: spl, log: log });
   } catch (e) { return _sbJson({ ok: false, error: String(e) + ' @' + (e.line || ''), log: log }); }
 }
 

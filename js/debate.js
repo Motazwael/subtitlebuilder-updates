@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=12
+// SB_DEB_V=13
 (function (root) {
     "use strict";
 
@@ -385,7 +385,7 @@
     var TPL = { now: "نقاش الساعة الآن", main: "نقاش الساعة" }, IDN = { now: "الآن", main: "الرئيسية" };
     // قالب «نقاش الساعة» (بروجكت + ملفاته) على درايف: بينزل مرة وحدة لهون، وبينستورد لأي مشروع مفتوح ما فيه القالب.
     // لو حدا حط القالب بهالفولدر بإيده (ملف .prproj وملفاته) منستعمله بلا تنزيل.
-    var DEB_TPL_URL = "";
+    var DEB_TPL_URL = "https://drive.google.com/file/d/18Ase3OOJIX6bUwvUyan2yj_30AiqiJQM/view";
     var TPL_DIR = path.join(os.homedir(), ".subtitlebuilder", "templates", "debate");
     var S = {};
     function $(id) { return document.getElementById(id); }
@@ -590,6 +590,35 @@
         fs.renameSync(tmpd, TPL_DIR); fs.writeFileSync(mark, DEB_TPL_URL);
         return findPrproj(TPL_DIR, 0);
     }
+    // موقرتات نقاش الساعة من مكتبة الموظف (لما ما تكون بالقالب أو بتطلع أوفلاين): بالاسم بفولدر القالب،
+    // ومكتبة الإضافة، وفولدرات Motion Graphics Templates تبع أدوبي
+    var MG_NAMES = ["AJ _Highlight 05", "AJ - Question", "AJ - Name", "AJ - Split Screen"];
+    function mgKey(n) { return String(n || "").replace(/\.mogrt$/i, "").replace(/[\s_\-–—.]+/g, "").toLowerCase(); }
+    function findMogrts() {
+        var home = os.homedir(), roots = [TPL_DIR, path.join(home, ".subtitlebuilder", "mogrt")];
+        if (IS_WIN) { var ad = process.env.APPDATA || path.join(home, "AppData", "Roaming"); roots.push(path.join(ad, "Adobe", "Common", "Motion Graphics Templates"), path.join(ad, "Adobe", "Common", "Essential Graphics")); }
+        else roots.push(path.join(home, "Library", "Application Support", "Adobe", "Common", "Motion Graphics Templates"), path.join(home, "Library", "Application Support", "Adobe", "Common", "Essential Graphics"));
+        var want = {}, out = {}, lib = [];
+        MG_NAMES.forEach(function (n) { want[mgKey(n)] = n; });
+        try { lib = JSON.parse(localStorage.getItem("sb.lib") || "[]"); } catch (e) {}
+        (lib || []).forEach(function (m) {
+            if (!m || !m.file) return;
+            var k = want[mgKey(m.name)]; if (k && !out[k] && fs.existsSync(m.file)) out[k] = m.file;
+            roots.push(path.dirname(m.file));
+        });
+        function walk(d, depth, seen) {
+            if (depth > 4 || seen[d]) return; seen[d] = 1;
+            var a = []; try { a = fs.readdirSync(d); } catch (e) { return; }
+            a.forEach(function (f) {
+                var fp = path.join(d, f), st0; try { st0 = fs.statSync(fp); } catch (e) { return; }
+                if (st0.isDirectory()) { /^(__MACOSX|\.)/.test(f) || walk(fp, depth + 1, seen); return; }
+                var k = mgKey(f);
+                if (/\.mogrt$/i.test(f) && want[k] && !out[want[k]]) out[want[k]] = fp;
+            });
+        }
+        var seen = {}; roots.forEach(function (r) { walk(r, 0, seen); });
+        return out;
+    }
     async function analyze() {
         try {
             summary(); var x = S.script;
@@ -729,9 +758,11 @@
                 if (!S.tpl || !S.tpl[idn]) continue;
                 st("جارٍ بناء سيكونس " + IDN[idn] + "…", "run");
                 var spec = D.plan(S.script, S.L, S.R, who, { tpl: S.tpl[idn], video: S.video, videos: S.videos, name: S.script.title + " - " + IDN[idn] });
+                spec.mogrts = findMogrts();
                 var r = await jsx("sbd_build", JSON.stringify(spec), 600000);
                 if (!r.ok) throw new Error(r.error);
-                log("«" + r.name + "»: " + r.placed + " مقطعًا، و" + r.mg + " قالب نص", "ok");
+                log("«" + r.name + "»: " + r.placed + " مقطعًا، و" + r.mg + " قالب نص" + (r.mgLib ? " (" + r.mgLib + " من مكتبة الموقرتات)" : ""), "ok");
+                r.split && log("وضعت قالب تقسيم الشاشة في آخر السيكونس بعد نهاية الفيديو، اسحبه إلى مكانه.", "ok");
                 (r.log || []).forEach(function (l) { log(l, "e"); });
             }
             st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done");
