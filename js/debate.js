@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=9
+// SB_DEB_V=10
 (function (root) {
     "use strict";
 
@@ -556,25 +556,32 @@
                 S.vtag = nv > 1 ? " " + (vi + 1) + " من " + nv : "";
                 var vid = VL[vi].file || await getVideo(dir, VL[vi].url); S.videos.push(vid);
                 log("الفيديو" + S.vtag + ": " + path.basename(vid), "ok");
-                // التفريغ بتوقيت الكلمات
-                var base = path.join(dir, path.basename(vid).replace(/\.[^.]+$/, "")), wav = base + ".wav", js = base + ".words.json";
-                if (!fs.existsSync(js)) {
-                    st("جارٍ تجهيز الصوت" + S.vtag + "…", "run"); await run(FF, ["-v", "error", "-y", "-i", vid, "-ac", "1", "-ar", "16000", wav]);
-                    st("جارٍ تفريغ الكلام" + S.vtag + " (نحو دقيقتين)…", "run");
-                    if (!fs.existsSync(STS)) throw new Error("محرك التفريغ غير مثبّت، ثبّته من «🧰 الأدوات والنماذج».");
-                    var stsP = function (l) { var m = /(\d+)%\|/.exec(l); m && st("جارٍ تفريغ الكلام" + S.vtag + "… " + m[1] + "%", "run"); };
-                    // MLX بس على ماك Apple Silicon؛ إذا فشل (نسخة stable-ts بدون MLX) منعيد بالعادي
-                    var mlx = !IS_WIN && "arm64" === os.arch();
-                    try { await run(STS, [wav, "--language", "ar", "--model", "large-v3"].concat(mlx ? ["--mlx_whisper"] : []).concat(["-o", js]), stsP); }
-                    catch (e1) { if (!mlx) throw e1; await run(STS, [wav, "--language", "ar", "--model", "large-v3", "-o", js], stsP); }
-                }
-                var W = window.SubAlign.flatten(JSON.parse(fs.readFileSync(js, "utf8")));
                 // الهوكات والمقاطع اللي من هالفيديو بس
                 var sub = { hooks: x.hooks.filter(function (h) { return (nv > 1 ? h.v : 0) === vi; }), ranges: x.ranges.filter(function (r) { return (nv > 1 ? r.v : 0) === vi; }) };
                 if (!sub.hooks.length && !sub.ranges.length) continue;
-                var Lv = D.locate(sub, W);
+                var base = path.join(dir, path.basename(vid).replace(/\.[^.]+$/, ""));
+                // التفريغ بس للهوكات (عشان نوقّت سطور الهوك مع الكلام). باقي الفيديو: المقاطع بأوقات السكربت، وتتبّع بس
+                var W = [];
+                for (var hk = 0; hk < sub.hooks.length; hk++) {
+                    var H0 = sub.hooks[hk], w0 = Math.max(0, H0.t - 4), w1 = (H0.t1 || H0.t + 12) + 8;
+                    var tag = ".hook_" + Math.round(w0 * 10) + "_" + Math.round(w1 * 10), wav = base + tag + ".wav", js = base + tag + ".words.json";
+                    if (!fs.existsSync(js)) {
+                        st("جارٍ تفريغ كلام الهوك " + (H0.n + 1) + S.vtag + "…", "run");
+                        await run(FF, ["-v", "error", "-y", "-ss", String(w0), "-t", String(w1 - w0), "-i", vid, "-ac", "1", "-ar", "16000", wav]);
+                        if (!fs.existsSync(STS)) throw new Error("محرك التفريغ غير مثبّت، ثبّته من «🧰 الأدوات والنماذج».");
+                        var stsP = function (l) { var m = /(\d+)%\|/.exec(l); m && st("جارٍ تفريغ كلام الهوك " + (H0.n + 1) + S.vtag + "… " + m[1] + "%", "run"); };
+                        // MLX بس على ماك Apple Silicon؛ إذا فشل (نسخة stable-ts بدون MLX) منعيد بالعادي
+                        var mlx = !IS_WIN && "arm64" === os.arch();
+                        try { await run(STS, [wav, "--language", "ar", "--model", "large-v3"].concat(mlx ? ["--mlx_whisper"] : []).concat(["-o", js]), stsP); }
+                        catch (e1) { if (!mlx) throw e1; await run(STS, [wav, "--language", "ar", "--model", "large-v3", "-o", js], stsP); }
+                        try { fs.unlinkSync(wav); } catch (e2) {}
+                    }
+                    window.SubAlign.flatten(JSON.parse(fs.readFileSync(js, "utf8"))).forEach(function (wd) { W.push({ t: wd.t, s: wd.s + w0, e: wd.e + w0 }); });
+                }
+                var Lv = D.locate({ hooks: sub.hooks, ranges: [] }, W);
+                Lv.ranges = sub.ranges.map(function (r) { return { a: r.t0, b: r.t1, v: vi }; });
                 Lv.hooks.forEach(function (h, j) { h.v = vi; L.hooks[sub.hooks[j].n] = h; });
-                Lv.ranges.forEach(function (r, j) { r.v = vi; L.ranges[sub.ranges[j].n] = r; });
+                Lv.ranges.forEach(function (r, j) { L.ranges[sub.ranges[j].n] = r; });
                 Lv.warn.forEach(function (w) { log(w, "e"); });
                 // قطعات بريمير
                 st("جارٍ كشف القطعات في بريمير" + S.vtag + "…", "run");
