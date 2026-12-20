@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=13
+// SB_DEB_V=14
 (function (root) {
     "use strict";
 
@@ -493,8 +493,8 @@
         '<p class="sdb-hint">الهوية، والعنوان، والضيوف، والهوك، والتايم كود. أقرأ منه كل شيء تلقائيًا.</p>' +
         '<div id="sdb-sum" class="sdb-sum" hidden></div></div></section>' +
         '<section class="step" id="sdb-s2"><div class="num">٢</div><div class="body"><h2>الفيديو</h2>' +
-        '<div class="sdb-vid"><input type="text" id="sdb-url" dir="auto" placeholder="رابط الفيديو على درايف"><button id="sdb-file" type="button" class="sbe-btn sbe-line">من الجهاز</button></div>' +
-        '<p class="sdb-hint">يُملأ الرابط تلقائيًا إذا كان في السكربت، ويمكن أن يكون رابط ملف أو مجلد على درايف.</p>' +
+        '<div class="sdb-vid"><input type="text" id="sdb-url" dir="auto" placeholder="رابط الفيديو على درايف"><button id="sdb-file" type="button" class="sbe-btn sbe-line">اختر من جهازك</button></div>' +
+        '<p class="sdb-hint">يُملأ الرابط تلقائيًا إذا كان في السكربت، ويمكن أن يكون رابط ملف أو مجلد على درايف. إذا كان الفيديو على جهازك فاضغط «اختر من جهازك» ولن أنزّل شيئًا.</p>' +
         '<div class="sdb-req">' + IC.dot + '<span>افتح أي مشروع محفوظ في بريمير. إن لم يكن فيه قالب <b>«نقاش الساعة»</b> أضفته إليه تلقائيًا.</span></div></div></section>' +
         '<section class="step" id="sdb-s3"><div class="num">٣</div><div class="body"><h2>التحليل</h2>' +
         '<button id="sdb-go" type="button" class="pill primary sdb-go">حلّل الفيديو</button>' +
