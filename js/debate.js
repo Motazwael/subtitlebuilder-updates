@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=11
+// SB_DEB_V=12
 (function (root) {
     "use strict";
 
@@ -383,6 +383,10 @@
     var FF = (IS_WIN ? [path.join(os.homedir(), ".subtitlebuilder", "bin", "ff", "ffmpeg.exe")] : ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", path.join(os.homedir(), ".subtitlebuilder", "bin", "ff", "ffmpeg")]).filter(function (x) { try { return fs.existsSync(x); } catch (e) { return false; } })[0] || "ffmpeg";
     var YT = path.join(os.homedir(), ".subtitlebuilder", "bin", IS_WIN ? "yt-dlp.exe" : "yt-dlp");
     var TPL = { now: "نقاش الساعة الآن", main: "نقاش الساعة" }, IDN = { now: "الآن", main: "الرئيسية" };
+    // قالب «نقاش الساعة» (بروجكت + ملفاته) على درايف: بينزل مرة وحدة لهون، وبينستورد لأي مشروع مفتوح ما فيه القالب.
+    // لو حدا حط القالب بهالفولدر بإيده (ملف .prproj وملفاته) منستعمله بلا تنزيل.
+    var DEB_TPL_URL = "";
+    var TPL_DIR = path.join(os.homedir(), ".subtitlebuilder", "templates", "debate");
     var S = {};
     function $(id) { return document.getElementById(id); }
     function h(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -491,7 +495,7 @@
         '<section class="step" id="sdb-s2"><div class="num">٢</div><div class="body"><h2>الفيديو</h2>' +
         '<div class="sdb-vid"><input type="text" id="sdb-url" dir="auto" placeholder="رابط الفيديو على درايف"><button id="sdb-file" type="button" class="sbe-btn sbe-line">من الجهاز</button></div>' +
         '<p class="sdb-hint">يُملأ الرابط تلقائيًا إذا كان في السكربت، ويمكن أن يكون رابط ملف أو مجلد على درايف.</p>' +
-        '<div class="sdb-req">' + IC.dot + '<span>افتح مشروع قالب <b>«نقاش الساعة»</b> في بريمير قبل البدء.</span></div></div></section>' +
+        '<div class="sdb-req">' + IC.dot + '<span>افتح أي مشروع محفوظ في بريمير. إن لم يكن فيه قالب <b>«نقاش الساعة»</b> أضفته إليه تلقائيًا.</span></div></div></section>' +
         '<section class="step" id="sdb-s3"><div class="num">٣</div><div class="body"><h2>التحليل</h2>' +
         '<button id="sdb-go" type="button" class="pill primary sdb-go">حلّل الفيديو</button>' +
         '<div id="sdb-st" class="sdb-st" hidden><div class="sdb-st-row"><span id="sdb-st-tx"></span><span id="sdb-pct"></span></div><div id="sdb-bar" class="sdb-bar" hidden><div id="sdb-fill" class="sdb-fill"></div></div></div>' +
@@ -539,11 +543,58 @@
         await run(YT, ["--ffmpeg-location", path.dirname(FF), "--newline", "-o", out, "https://drive.google.com/file/d/" + id + "/view"], function (l) { var m = /(\d+(?:\.\d+)?)%/.exec(l); m && st("جارٍ تنزيل الفيديو" + (S.vtag || "") + "… " + m[1] + "%", "run"); });
         return out;
     }
+    // ------------------------------------------------------------ قالب نقاش الساعة مع الأداة
+    function findPrproj(d, depth) {
+        var a = []; try { a = fs.readdirSync(d); } catch (e) { return null; }
+        for (var i = 0; i < a.length; i++) if (/\.prproj$/i.test(a[i]) && !/^\._/.test(a[i])) return path.join(d, a[i]);
+        if ((depth || 0) > 3) return null;
+        for (i = 0; i < a.length; i++) { var f = path.join(d, a[i]); try { if (fs.statSync(f).isDirectory() && !/^(__MACOSX|\.)/.test(a[i])) { var r = findPrproj(f, (depth || 0) + 1); if (r) return r; } } catch (e2) {} }
+        return null;
+    }
+    function httpGet(url, dst, onProg, hops) {
+        return new Promise(function (res, rej) {
+            if ((hops = hops || 0) > 8) return rej(new Error("تحويلات كثيرة"));
+            var req = require("https").get(url, { headers: { "User-Agent": "SubtitleBuilder" } }, function (r) {
+                if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) { r.resume(); return httpGet(require("url").resolve(url, r.headers.location), dst, onProg, hops + 1).then(res, rej); }
+                if (r.statusCode !== 200) { r.resume(); return rej(new Error("HTTP " + r.statusCode)); }
+                if (/text\/html/i.test(r.headers["content-type"] || "")) { r.resume(); return rej(new Error("درايف رجّع صفحة بدل الملف (تأكّد إن المشاركة «أي شخص لديه الرابط»)")); }
+                var tot = +r.headers["content-length"] || 0, got = 0, out = fs.createWriteStream(dst);
+                r.on("data", function (c) { got += c.length; onProg && onProg(got, tot); });
+                r.pipe(out); out.on("finish", function () { out.close(function () { res(dst); }); });
+                out.on("error", rej); r.on("error", rej);
+            });
+            req.setTimeout(120000, function () { req.destroy(new Error("انتهى الوقت")); });
+            req.on("error", rej);
+        });
+    }
+    async function ensureTemplate() {
+        var have = findPrproj(TPL_DIR, 0), mark = path.join(TPL_DIR, "source.txt");
+        var cur = ""; try { cur = fs.readFileSync(mark, "utf8").trim(); } catch (e) {}
+        if (have && (!DEB_TPL_URL || cur === DEB_TPL_URL || !cur)) return have;
+        if (!DEB_TPL_URL) return null;
+        var id = (/\/file\/d\/([\w-]{10,})/.exec(DEB_TPL_URL) || /[?&]id=([\w-]{10,})/.exec(DEB_TPL_URL) || [])[1];
+        if (!id) throw new Error("رابط القالب ليس رابط ملف على درايف.");
+        fs.mkdirSync(TPL_DIR, { recursive: true });
+        var zip = path.join(os.tmpdir(), "sb_debate_tpl_" + Date.now() + ".zip");
+        st("جارٍ تنزيل قالب نقاش الساعة (مرة واحدة)…", "run");
+        await httpGet("https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t", zip, function (g, t) { t && st("جارٍ تنزيل قالب نقاش الساعة (مرة واحدة)… " + Math.round(100 * g / t) + "%", "run"); });
+        st("جارٍ فك ملفات القالب…", "run");
+        var tmpd = TPL_DIR + ".new"; try { fs.rmSync(tmpd, { recursive: true, force: true }); } catch (e3) {}
+        fs.mkdirSync(tmpd, { recursive: true });
+        try {
+            if (IS_WIN) await run("tar", ["-xf", zip, "-C", tmpd]);
+            else await run("/usr/bin/ditto", ["-x", "-k", zip, tmpd]);
+        } finally { try { fs.unlinkSync(zip); } catch (e4) {} }
+        if (!findPrproj(tmpd, 0)) throw new Error("ملف القالب ما فيه بروجكت بريمير (.prproj).");
+        try { fs.rmSync(TPL_DIR, { recursive: true, force: true }); } catch (e5) {}
+        fs.renameSync(tmpd, TPL_DIR); fs.writeFileSync(mark, DEB_TPL_URL);
+        return findPrproj(TPL_DIR, 0);
+    }
     async function analyze() {
         try {
             summary(); var x = S.script;
             if (!x.title || !x.hooks.length || !x.ranges.length) throw new Error("السكربت ناقص: يلزم عنوان وهوك وتايم كود.");
-            var pd = await jsx("sbd_projDir"); if (!pd.ok) throw new Error("افتح مشروع قالب «نقاش الساعة» في بريمير.");
+            var pd = await jsx("sbd_projDir"); if (!pd.ok) throw new Error("افتح مشروعًا في بريمير واحفظه أولًا.");
             // سيكونسات القالب: بالاسم بالظبط، وإلا بأسماء قريبة («نقاش الساعة - الآن»، «نقاش الساعة الان»…).
             // الهوية اللي ما إلها قالب بالمشروع بنتخطاها بتنبيه، بدل ما يوقف كل شي
             var nz = function (t) { return String(t || "").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/[\s\-–—_|]+/g, "").toLowerCase(); };
@@ -554,6 +605,25 @@
                 c.length && (S.tpl[i] = c.sort(function (a, b) { return a.length - b.length; })[0]);
             });
             var miss = x.ids.filter(function (i) { return !S.tpl[i]; });
+            // ما في قالب بالمشروع؟ منستورده من القالب اللي مع الأداة
+            if (miss.length === x.ids.length || (miss.indexOf("main") >= 0)) {
+                var tp = await ensureTemplate();
+                if (tp) {
+                    st("جارٍ استيراد قالب نقاش الساعة إلى المشروع…", "run");
+                    var im = await jsx("sbd_importTpl", tp + "|" + TPL_DIR, 180000);
+                    if (!im.ok) throw new Error("استيراد القالب: " + im.error);
+                    log("استوردت القالب: " + (im.seqs || []).join("، ") + (im.relinked ? "، وربطت " + im.relinked + " ملفًا" : ""), "ok");
+                    (im.missing || []).length && log("ملفات ناقصة بالقالب: " + im.missing.join("، "), "e");
+                    pd = await jsx("sbd_projDir");
+                    x.ids.forEach(function (i) {
+                        if (S.tpl[i]) return;
+                        if (pd.seqs.indexOf(TPL[i]) >= 0) { S.tpl[i] = TPL[i]; return; }
+                        var c = pd.seqs.filter(function (n) { var k = nz(n); return k.indexOf("نقاشالساعه") >= 0 && k.length <= 26 && (i === "now" ? /الان|now/.test(k) : !/الان|now/.test(k)); });
+                        c.length && (S.tpl[i] = c.sort(function (a, b) { return a.length - b.length; })[0]);
+                    });
+                    miss = x.ids.filter(function (i) { return !S.tpl[i]; });
+                }
+            }
             if (miss.length === x.ids.length) {
                 var near = pd.seqs.filter(function (n) { return nz(n).indexOf("نقاش") >= 0; }).slice(0, 6);
                 throw new Error("لم أجد سيكونس القالب «" + TPL[x.ids[0]] + "» في المشروع المفتوح" + (near.length ? ". السيكونسات القريبة: " + near.join("، ") : "") + ".");

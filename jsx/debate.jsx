@@ -307,3 +307,34 @@ function sbd_sceneEnd(arg) {
   var id = String(arg).split('|')[0], orig = String(arg).split('|')[1] || '';
   try { var s = _sdSeqById(id); if (s) app.project.deleteSequence(s); if (orig) app.project.openSequence(orig); return _sbJson({ ok: true }); } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
+// قالب «نقاش الساعة» مع الأداة: لما المشروع المفتوح ما فيه سيكونس القالب، منستورد بروجكت القالب (اللي نزل على الجهاز)
+// لبن «نقاش الساعة - القالب»، ومنربط ملفاته (الموقرتات والموسيقى والصور) بنسخها بفولدر القالب على الجهاز.
+// arg = "مسار .prproj|فولدر الملفات"
+function sbd_importTpl(arg) {
+  try {
+    var parts = String(arg).split('|'), prj = new File(parts[0]), dir = new Folder(parts[1] || prj.parent.fsName);
+    if (!prj.exists) return _sbJson({ ok: false, error: 'ملف القالب غير موجود: ' + parts[0] });
+    var before = {}, i;
+    for (i = 0; i < app.project.sequences.numSequences; i++) before[String(app.project.sequences[i].sequenceID)] = 1;
+    var bin = _sbRootBin('نقاش الساعة - القالب', true) || app.project.rootItem;
+    app.project.importFiles([prj.fsName], true, bin, false);
+    var made = [];
+    for (i = 0; i < app.project.sequences.numSequences; i++) if (!before[String(app.project.sequences[i].sequenceID)]) made.push(String(app.project.sequences[i].name));
+    // فهرس ملفات فولدر القالب بالاسم
+    var idx = {};
+    (function walk(f, d) { if (d > 5) return; var a = f.getFiles(); for (var k = 0; k < a.length; k++) { if (a[k] instanceof Folder) walk(a[k], d + 1); else idx[String(decodeURI(a[k].name)).toLowerCase()] = a[k].fsName; } })(dir, 0);
+    var relinked = 0, missing = [];
+    (function fix(b) {
+      for (var j = 0; j < b.children.numItems; j++) {
+        var it = b.children[j];
+        if (it.type === ProjectItemType.BIN) { fix(it); continue; }
+        var mp = ''; try { mp = String(it.getMediaPath()); } catch (e0) {}
+        if (!mp || new File(mp).exists) continue;
+        var nm = mp.replace(/^.*[\/\\]/, '').toLowerCase(), np = idx[nm];
+        if (np) { try { if (!it.canChangeMediaPath || it.canChangeMediaPath()) { it.changeMediaPath(np, true); relinked++; continue; } } catch (e1) {} }
+        missing.length < 12 && missing.push(nm);
+      }
+    })(bin);
+    return _sbJson({ ok: true, seqs: made, relinked: relinked, missing: missing });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
