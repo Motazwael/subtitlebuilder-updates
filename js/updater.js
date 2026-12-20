@@ -27,6 +27,14 @@
     var ASSETS = ["assets/logo.png"];
 
     var csi, extRoot = null, stateFile = null, localVer = "0.0.0", busy = false, busyAt = 0;
+    var upd = { running: false, at: 0, waiters: [], token: null };
+    // شكل الزر الأخضر «ثبّت التحديث» حسب حالة التحديث
+    function goState(st) {
+        var g = el("upd-go"); if (!g) return;
+        g.disabled = st === "run" || st === "ok";
+        g.classList.toggle("is-run", st === "run");
+        g.textContent = st === "run" ? "جارٍ التحديث…" : st === "ok" ? "تم التحديث ✓" : st === "err" ? "أعد التحديث" : "ثبّت التحديث";
+    }
     try { csi = new CSInterface(); } catch (e) { return; }
 
     function el(id) { return document.getElementById(id); }
@@ -35,7 +43,7 @@
         var s = el("upd-msg");
         if (s) { s.textContent = msg; s.className = cls || "muted"; }
     }
-    // رسالة صغيرة تحت أيقونة التحديث (لما تكبسها): «عندك آخر إصدار» أو خطأ، وبتختفي لحالها. بلا نص = بتختفي فوراً.
+    // رسالة صغيرة جنب أيقونة التحديث (لما تكبسها): «عندك آخر إصدار» أو خطأ، وبتختفي لحالها. بلا نص = بتختفي فوراً.
     var toastT = null;
     function toast(msg, cls) {
         var b = el("upd-check"); if (b) b.classList.remove("is-busy");
@@ -43,11 +51,14 @@
         if (!msg) { t && (t.hidden = true); return; }
         if (!t) { t = document.createElement("div"); t.id = "upd-toast"; document.body.appendChild(t); }
         t.textContent = msg; t.className = cls || ""; t.hidden = false;
-        // تحت الأيقونة بالزبط، وجوّا اللوحة دايماً (ما بيطلع برّا الحافة)
+        // وجوّا اللوحة دايماً (ما بيطلع برّا الحافة)
         if (b) {
             var r = b.getBoundingClientRect(), W = window.innerWidth || document.documentElement.clientWidth, tw = t.offsetWidth;
-            t.style.top = (r.bottom + 6) + "px";
-            t.style.left = Math.max(6, Math.min(W - tw - 6, r.left + r.width / 2 - tw / 2)) + "px";
+            // جنب الأيقونة (لجوّا اللوحة)، بنفس مستواها
+            var th = t.offsetHeight, x = r.left - tw - 8;
+            x < 6 && (x = Math.min(W - tw - 6, r.right + 8));
+            t.style.top = Math.max(4, r.top + r.height / 2 - th / 2) + "px";
+            t.style.left = Math.max(6, x) + "px";
         }
         clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 3500);
     }
@@ -478,27 +489,38 @@
                     // شرح التحديث بالنافذة المنبثقة بس، مش بالواجهة الرئيسية
                     say("يوجد إصدار جديد: " + data.version, "ok");
                     // عملية التحديث نفسها (زر «حدّث» والنافذة بيستعملوها هي بالظبط)
+                    // تحديث وحيد بكل مرة: الزر الأخضر ونافذة التحديث كانوا كل واحد يبلّش تحديث لحاله، فالتاني يطلّع
+                    // «تعذّر التحديث: التحديث شغّال الآن» (كذا مرة مع «أعد المحاولة») والأول شغّال ورا. هلق أي كبسة وقت
+                    // التحديث شغّال بتنضم إله وبتستنّى نتيجته (بلا رسالة خطأ)، والزر الأخضر بيبيّن إنه عم يحدّث.
                     var runUpdate = function (onDone) {
-                        // تحديث شغّال من أقل من ٣ دقايق (ضغطة تانية)؟ منستنّاه. أقدم من هيك = علّق، فمنبلّش من جديد
-                        if (busy && Date.now() - busyAt < 180000) return onDone && onDone(new Error("التحديث شغّال الآن، انتظر ثوانيَ"));
-                        busy = true; busyAt = Date.now(); if (goBtn) goBtn.disabled = true;
+                        var U = upd;
+                        // شغّال من أقل من ٣ دقايق؟ منستنّاه معه. أقدم من هيك = علّق، فمنبلّش من جديد (واللي كانوا مستنيين بيستنّوا الجديد)
+                        if (U.running && Date.now() - U.at < 180000) { onDone && U.waiters.push(onDone); return; }
+                        onDone && U.waiters.push(onDone);
+                        U.running = true; U.at = Date.now(); U.token = {}; busy = true; busyAt = U.at;
+                        goState("run");
                         say("جارِ تنزيل التحديث…", "muted");
                         // نفس الـ fetchBase (مثبّت على الـ commit SHA) المستخدم بقراءة
                         // version.json، حتى نضمن إن الملفات المنزّلة من نفس اللحظة
                         // بالضبط ومتوافقة مع الإصدار المعلن، مش نسخة أقدم أو أحدث.
-                        var fin = false, after = function (err2) {
-                            if (fin) return; fin = true;
-                            busy = false; if (goBtn) goBtn.disabled = false;
-                            if (err2) { say("فشل التحديث: " + (err2.message || err2), "w"); onDone && onDone(err2); return; }
-                            localVer = data.version;
+                        var tok = U.token, after = function (err2) {
+                            if (tok !== U.token) return; U.token = null;
+                            U.running = false; busy = false;
+                            var ws = U.waiters; U.waiters = [];
+                            if (err2) {
+                                goState("err"); say("فشل التحديث: " + (err2.message || err2), "w");
+                                ws.forEach(function (f) { try { f(err2); } catch (e) {} }); return;
+                            }
+                            localVer = data.version; goState("ok");
                             say("تم التحديث لإصدار " + data.version + " — جارِ إعادة التحميل…", "ok");
-                            onDone && onDone(null);
+                            ws.forEach(function (f) { try { f(null); } catch (e) {} });
                             setTimeout(function () { location.reload(); }, 700);
                         };
                         try { applyUpdate(data.version, fetchBase, after, data.sha256); } catch (eA) { after(eA); }
                     };
                     if (goBtn) {
                         goBtn.hidden = false;
+                        upd.running || goState("");
                         goBtn.onclick = function () { runUpdate(null); };
                     }
                     // علي: كل ما تنفتح الأداة وفي تحديث، بتطلع النافذة (مش مرة بالجلسة). وكبسة أيقونة التحديث بتفتحها كمان.

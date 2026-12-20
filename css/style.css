@@ -825,3 +825,5 @@ header .author { display:none !important; }
 #upd-toast { position:fixed; z-index:100000; width:auto; max-width:calc(100vw - 12px); box-sizing:border-box; padding:4px 11px; border-radius:999px; font-size:11px; font-weight:700; line-height:1.5; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text); background:var(--card2); border:1px solid var(--line); box-shadow:0 8px 22px rgba(0,0,0,.45); }
 #upd-toast.ok { color:var(--ok); border-color:rgba(61,214,140,.4); }
 #upd-toast.w { color:var(--warn); border-color:rgba(245,196,81,.45); }
+.sbh-updgo.is-run { position:relative; overflow:hidden; filter:none; opacity:1 !important; }
+.sbh-updgo.is-run::after { content:""; position:absolute; left:auto; right:0; bottom:0; height:3px; background:rgba(11,31,20,.45); animation:sbhInd 1.2s ease-in-out infinite; width:35%; }

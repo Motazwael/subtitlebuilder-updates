@@ -14071,7 +14071,7 @@
         chk.parentNode !== g && g.appendChild(chk);
         if (go) {
             go.parentNode !== g && g.appendChild(go);
-            go.className = "sbh-updgo", go.textContent !== "ثبّت التحديث" && (go.textContent = "ثبّت التحديث");
+            go.classList.add("sbh-updgo"), /☁/.test(go.textContent) && (go.textContent = "ثبّت التحديث");
         }
     }
     function ensure() {
