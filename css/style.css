@@ -827,3 +827,7 @@ header .author { display:none !important; }
 #upd-toast.w { color:var(--warn); border-color:rgba(245,196,81,.45); }
 .sbh-updgo.is-run { position:relative; overflow:hidden; filter:none; opacity:1 !important; }
 .sbh-updgo.is-run::after { content:""; position:absolute; left:auto; right:0; bottom:0; height:3px; background:rgba(11,31,20,.45); animation:sbhInd 1.2s ease-in-out infinite; width:35%; }
+
+/* اقتباس — «أسطر الترجمة»: زر ✕ صغير لحذف سطر */
+#q-lines .q-del { flex:none; width:24px; height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center; border-radius:50%; border:1px solid var(--line); background:transparent; color:var(--muted); font-size:11px; line-height:1; cursor:pointer; opacity:.7; transition:opacity .12s, color .12s, border-color .12s, background .12s; }
+#q-lines .q-del:hover { opacity:1; color:#fff; border-color:var(--err); background:rgba(255,107,107,.18); }

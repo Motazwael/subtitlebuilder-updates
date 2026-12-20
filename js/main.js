@@ -9963,15 +9963,24 @@
         // (السكربت ما فيه «المحاور:» قبل أسئلة المذيع ← المستخدم بيعلّمها هون)
         var spkKey = function(l) { var k = l.spk || ""; return q.guestName && "" === k ? q.guestName : k }, cnt = {};
         q.lines.forEach(function(l) { var k = spkKey(l); cnt[k] = (cnt[k] || 0) + 1 });
-        var mainK = Object.keys(cnt).sort(function(a2, b2) { return cnt[b2] - cnt[a2] })[0] || "";
+        // مين الأبيض منحسبه مرة وحدة (أول ما ينقرا السكربت) ومنثبّته: قبل كان ينحسب من جديد بعد كل كبسة، فلما يصير
+        // الأصفر أكتر من الأبيض كانت الألوان تنقلب لحالها (علي: «بعد ٥ سطور صارت تغيّر اللي حددتهم لأبيض»)
+        null == q.whiteKey && (q.whiteKey = Object.keys(cnt).sort(function(a2, b2) { return cnt[b2] - cnt[a2] })[0] || "");
+        var mainK = q.whiteKey;
         i("q-lines").innerHTML = q.lines.map(function(ln, idx) {
             var yel = spkKey(ln) !== mainK;
-            return '<div class="rc-row" style="display:flex;gap:8px;align-items:center;margin:4px 0"><button type="button" class="link" data-qs="' + idx + '" title="' + (yel ? "متحدث تاني (أصفر) — " + String(ln.spk || "").replace(/"/g, "") + " · اكبس ليصير الضيف" : "الضيف (أبيض) · اكبس ليصير متحدث تاني أصفر") + '" style="min-width:22px;font-size:15px">' + (yel ? "🟡" : "⚪") + '</button><span class="muted" dir="ltr" style="min-width:48px">' + fmt(ln.start) + "</span><input data-qi=\"" + idx + '" type="text" dir="auto" style="flex:1" value="' + String(ln.text || "").replace(/"/g, "&quot;") + '"></div>'
-        }).join(""), i("q-lines").querySelectorAll("button[data-qs]").forEach(function(bt) {
+            return '<div class="rc-row" style="display:flex;gap:8px;align-items:center;margin:4px 0"><button type="button" class="link" data-qs="' + idx + '" title="' + (yel ? "متحدث تاني (أصفر) — " + String(ln.spk || "").replace(/"/g, "") + " · اكبس ليصير الضيف" : "الضيف (أبيض) · اكبس ليصير متحدث تاني أصفر") + '" style="min-width:22px;font-size:15px">' + (yel ? "🟡" : "⚪") + '</button><span class="muted" dir="ltr" style="min-width:48px">' + fmt(ln.start) + "</span><input data-qi=\"" + idx + '" type="text" dir="auto" style="flex:1" value="' + String(ln.text || "").replace(/"/g, "&quot;") + '"><button type="button" class="q-del" data-qd="' + idx + '" title="احذف هالسطر" aria-label="احذف هالسطر">✕</button></div>'
+        }).join(""), i("q-lines").querySelectorAll("button[data-qd]").forEach(function(bt) {
+            // ✕ جنب كل سطر: بيشيله من الترجمة (والعدد بيتحدّث)
+            bt.onclick = function() {
+                var k = parseInt(bt.getAttribute("data-qd"), 10);
+                c.quote && c.quote.lines[k] && (c.quote.lines.splice(k, 1), sbQuoteRender(c.quote), i("q-state") && (i("q-state").textContent = "تم: " + c.quote.lines.length + " سطر ترجمة."))
+            }
+        }), i("q-lines").querySelectorAll("button[data-qs]").forEach(function(bt) {
             bt.onclick = function() {
                 var L = c.quote && c.quote.lines[parseInt(bt.getAttribute("data-qs"), 10)];
                 if (!L) return;
-                if (spkKey(L) !== mainK) L.spk = "";
+                if (spkKey(L) !== mainK) L.spk = q.guestName && mainK === q.guestName ? "" : mainK;
                 else {
                     // اسم المتحدث التاني اللي بالسكربت لو موجود، وإلا «المحاور»
                     var other = Object.keys(cnt).filter(function(k) { return k !== mainK })[0];
@@ -12257,7 +12266,10 @@
             // الجمل بدون اسم متحدث = الضيف الأساسي اللي بالعنوان
             q.guestName && spkCount[q.guestName] && (spkCount[q.guestName] += spkCount[""] || 0, delete spkCount[""]);
             var mainSpk = Object.keys(spkCount).sort(function(a2, b2) { return spkCount[b2] - spkCount[a2] })[0] || "",
-                isY = function(k) { k = k || ""; q.guestName && "" === k && spkCount[q.guestName] != null && (k = q.guestName); return k !== mainSpk },
+                isY = function(k) { k = k || ""; q.guestName && "" === k && spkCount[q.guestName] != null && (k = q.guestName); return k !== mainSpk };
+            // الأبيض اللي ثبّته المحرر بقائمة «أسطر الترجمة» (نفس حساب القائمة بالظبط، مش الأكتر عددًا هلق)
+            null != q.whiteKey && (mainSpk = q.whiteKey, isY = function(k) { k = k || ""; q.guestName && "" === k && (k = q.guestName); return k !== mainSpk });
+            var
                 capItem = function(cq) {
                     var yel = isY(cq.spk), ci = xt(capW), mg, mn;
                     if (ci >= 0) mg = capW, mn = capW.menus.map(function(t, e2) { return e2 === ci ? yel ? 1 : 0 : Math.max(0, (parseInt(t.def, 10) || 1) - 1) });
