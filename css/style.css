@@ -687,3 +687,73 @@ select option:disabled { color:#7d8496; }
 #view-dl .sbd-urlbar { display:flex; align-items:center; gap:8px; margin:6px 0 8px; }
 #view-dl .sbd-urlbar .sbd-hint { flex:1; min-width:0; margin:0 2px; }
 #view-dl .sbd-urlbar .sbe-btn { flex:none; min-width:0; padding:4px 12px; font-size:11.5px; }
+
+/* ===== هوية موحّدة لباقي التابات (الخام، اقتباس، شبكات، قصة قصيرة، الفيديوغراف) — نفس «تحميل» و«نقاش الساعة» =====
+   (sbBrandTabs بآخر main.js بيضيف الأيقونات والشريط الأزرق؛ هون الشكل بس) */
+/* التبويبات: أيقونة جنب كل اسم، وإذا ما وسعوا بسطر بينزلوا لسطر تاني بدل ما ينضغطوا */
+#modes { flex-wrap:wrap; border-radius:22px; }
+#modes button { flex:1 1 auto; white-space:nowrap; }
+#modes button.sbh-tab { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-width:0; }
+#modes button.sbh-tab .sbh-ic { flex:none; }
+@media (max-width:360px) { #modes button svg { display:none; } }
+/* الشريط الأزرق فوق كل تاب */
+.sbh-hero { display:flex; align-items:center; gap:12px; margin:0 0 10px; padding:16px; border-radius:18px; color:#fff; background:linear-gradient(135deg, rgba(255,255,255,.08), rgba(0,0,0,.38)), var(--accent); box-shadow:0 8px 24px rgba(16,70,229,.25); }
+.sbh-hero-ic { flex:none; width:44px; height:44px; border-radius:14px; background:rgba(255,255,255,.16); display:flex; align-items:center; justify-content:center; color:#fff; }
+.sbh-hero-tx { min-width:0; }
+.sbh-hero h2 { margin:0 0 2px; font-size:16px; font-weight:800; color:#fff; }
+.sbh-hero p { margin:0; font-size:12px; line-height:1.6; color:rgba(255,255,255,.86); }
+/* عناوين الخطوات والشروحات */
+#view-raw .step .body > h2, #view-quote .step .body > h2, #view-reel .step .body > h2, #view-vg .step .body > h2 { display:flex; align-items:center; gap:8px; margin-top:2px; }
+#view-raw .step-content > p.muted, #view-quote .step-content > p.muted, #view-vg .step-content > p.muted, #view-reel .sbh-hint { margin:6px 2px; font-size:11.5px; line-height:1.6; color:var(--muted); }
+/* الخانات: النص الطويل زوايا ناعمة، وسطر الرابط والقوائم حبوب متل «تحميل» */
+#raw-text, #q-text, #st-text, #view-vg #text { border-radius:12px; padding:10px 12px; line-height:1.7; }
+#view-raw .gdocrow, #view-quote .gdocrow, #view-vg .gdocrow { gap:8px; margin:0 0 8px; }
+#view-raw .gdocrow input, #view-quote .gdocrow input, #view-vg .gdocrow input { height:34px; padding:6px 14px; border-radius:999px; }
+#view-raw .gdocrow > button, #view-quote .gdocrow > button, #view-vg .gdocrow > button { flex:none; height:34px; padding:0 16px; border-radius:999px; font-size:12.5px; font-weight:700; }
+#view-vg .gdocrow > button.chip { background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); color:#fff; cursor:pointer; }
+#view-vg .gdocrow > button.chip:hover { background:#fff; color:#12151b; }
+#view-raw .fld select, #view-quote .fld select, #view-vg .history-bar select { height:34px; padding:4px 12px; border-radius:999px; }
+#view-quote .q-review > label.fld > input { border-radius:12px; }
+#view-raw .actions .muted, #view-quote .actions .muted { font-size:11.5px; }
+/* كرت كل فيديو بالخام: نفس كروت «تحميل» */
+#view-raw .rawcard { padding:10px 12px; border-radius:16px; background:rgba(255,255,255,.03); border:1px solid var(--line); }
+#view-raw .rawcard .rc-h { font-size:12px; }
+#view-raw .rawcard .rc-h b { font-size:13px; }
+#view-raw .rawcard .rc-titles { border-color:var(--line) !important; border-radius:12px !important; background:rgba(255,255,255,.02); }
+#view-raw .rawcard input[type=text], #view-raw .rawcard textarea { background:rgba(255,255,255,.05); border-radius:10px; }
+#view-raw .rawcard input[type=text]:focus, #view-raw .rawcard textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(16,70,229,.22); }
+#view-raw .rawcard .rc-st:not(:empty) { margin-top:6px; padding:6px 10px; border-radius:10px; background:var(--card2); border:1px solid var(--line); }
+#view-raw .rawcard .rc-st.ok { border-color:rgba(61,214,140,.4); } #view-raw .rawcard .rc-st.e { border-color:rgba(255,107,107,.45); }
+/* شبكات */
+#view-net .step { border-radius:18px; }
+#view-net .sn-hint { font-size:11.5px; }
+/* قصة قصيرة: خطوات مرقّمة متل باقي التابات */
+#view-reel .sbh-field { margin:8px 0 0; }
+#view-reel .sbh-lbl { display:block; margin:0 2px 5px; font-size:12px; font-weight:700; color:var(--muted); }
+#view-reel .sbh-line { display:flex; align-items:center; gap:6px; }
+#view-reel .sbh-line select, #view-reel .sbh-line input { flex:1; min-width:0; height:34px; padding:4px 14px; border-radius:999px; }
+#view-reel .sbh-line .sbe-btn { flex:none; flex-direction:row; min-width:0; height:34px; padding:0 14px; }
+#view-reel .sbh-line .sbh-ib { width:34px; padding:0; font-size:15px; }
+#view-reel .sbh-dlrow { margin-top:10px; flex-wrap:wrap; }
+#view-reel .sbh-dlrow .muted { font-size:11.5px; }
+#view-reel #st-dl { flex-wrap:wrap; gap:6px; align-items:center; margin:10px 0 0; padding:10px 12px; border-radius:14px; background:rgba(16,70,229,.12); border:1px solid rgba(58,108,255,.5); box-shadow:0 0 0 3px rgba(16,70,229,.12); }
+#view-reel #st-dl .t { flex:1 1 160px; min-width:0; font-size:12px; line-height:1.6; color:var(--text); }
+#view-reel #st-dl .sbe-btn { flex-direction:row; min-width:0; padding:5px 12px; }
+#view-reel #st-sum { margin:0 2px 8px; font-size:12px; line-height:1.7; }
+#view-reel #st-sum:empty { display:none; }
+#view-reel #st-table { max-height:420px; overflow:auto; border:1px solid var(--line); border-radius:14px; background:rgba(255,255,255,.03); }
+#view-reel #st-table:empty { display:none; }
+#view-reel .st-tbl th { position:sticky; top:0; z-index:1; padding:7px 6px; font-size:11px; font-weight:700; color:var(--muted); text-align:right; background:var(--card2); }
+#view-reel .st-tbl td { padding:6px; }
+#view-reel .st-tbl tr[data-k] { border-top:1px solid var(--line) !important; }
+#view-reel .st-tbl select, #view-reel .st-tbl input, #view-reel .st-tbl textarea { padding:3px 6px; font-size:12px; border-radius:8px; }
+#view-reel button:not(.pill):not(.sbe-btn):not(.link):not(.sb-i) { padding:4px 12px; border-radius:999px; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.07); color:#fff; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+#view-reel button:not(.pill):not(.sbe-btn):not(.link):not(.sb-i):hover:not(:disabled) { background:#fff; color:#12151b; }
+#view-reel .sbh-acts { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+#view-reel .sbh-acts #st-build { grid-column:1 / -1; height:46px; font-size:15px; }
+#view-reel .sbh-acts > .pill:not(#st-build) { height:44px; margin:0; padding:0 8px; border-radius:12px; background:var(--card2); border:1px solid rgba(255,255,255,.07); color:#e9ecf3; font-weight:600; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:none; }
+#view-reel .sbh-acts > .pill:not(#st-build):hover:not(:disabled) { background:#2c3240; border-color:rgba(255,255,255,.28); color:#fff; }
+#view-reel .sbh-acts #thumb-open-st { background:rgba(16,70,229,.16) !important; border-color:rgba(58,108,255,.45) !important; color:#cfdcff !important; }
+#view-reel .sbh-acts #ref-open-st { background:rgba(245,166,35,.12) !important; border-color:rgba(245,166,35,.45) !important; color:#ffd89a !important; }
+#view-reel .sbh-acts #st-clear { order:9; }
+@media (max-width:420px) { #view-reel .sbh-acts { grid-template-columns:repeat(2, minmax(0, 1fr)); } }

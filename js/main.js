@@ -8235,9 +8235,9 @@
 
     function sbStoryInit() {
         var v = i("view-reel"), btn = document.querySelector('#modes button[data-mode="reel"]');
-        btn && (btn.textContent = "قصة قصيرة");
+        btn && !btn.__sbLbl && (btn.__sbLbl = 1, (btn.querySelector("span") || btn).textContent = "قصة قصيرة");
         if (!v || i("st-text")) return;
-        v.classList.remove("soon"), v.innerHTML = '<h2>قصة قصيرة</h2><p class="muted" style="margin-top:0">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" style="width:100%" placeholder="الصق سكربت القصة القصيرة هون (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">القالب</label><select id="st-tpl" style="flex:1"></select><button type="button" id="st-tpl-r" title="تحديث">⟳</button></div><div class="row" style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="white-space:nowrap">مجلد فيديوهات الوكالات</label><input id="st-dir" dir="ltr" style="flex:1" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b">📁 اختر</button><button type="button" id="st-dir-r" title="إعادة فحص المجلد">⟳</button></div><div style="display:flex;gap:6px;align-items:center;margin:6px 0"><button type="button" id="st-dlgo">⬇️ نزّل الناقص من الوكالات</button><span class="muted" style="font-size:11px">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" style="display:none;gap:6px;align-items:center;margin:4px 0;padding:6px;border:1px solid var(--accent-t);border-radius:6px"><span class="t" style="flex:1"></span><button type="button" id="st-dlpick">📂 اختار الملف</button><button type="button" id="st-dlskip">⏭️ تخطّي</button><button type="button" id="st-dlstop">⏹️ وقف</button></div><div id="st-sum" class="muted" style="margin:4px 0"></div><div id="st-table" style="overflow:auto;max-height:420px"></div><div style="display:flex;gap:6px;margin-top:8px"><button type="button" id="st-build" class="primary">🎬 ابنِ القصة</button><button type="button" id="st-clear">🗑️ حذف النصوص</button></div>';
+        v.classList.remove("soon"), v.innerHTML = '<section class="step" id="st-s1"><div class="num">١</div><div class="body"><h2>السكربت</h2><p class="sbh-hint muted">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" placeholder="الصق سكربت القصة القصيرة هون (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea></div></section><section class="step" id="st-s2"><div class="num">٢</div><div class="body"><h2>القالب والفيديوهات</h2><div class="sbh-field"><label class="sbh-lbl" for="st-tpl">القالب</label><div class="sbh-line"><select id="st-tpl"></select><button type="button" id="st-tpl-r" class="sbe-btn sbe-line sbh-ib" title="تحديث">⟳</button></div></div><div class="sbh-field"><label class="sbh-lbl" for="st-dir">مجلد فيديوهات الوكالات</label><div class="sbh-line"><input id="st-dir" dir="ltr" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b" class="sbe-btn sbe-line">📁 اختر</button><button type="button" id="st-dir-r" class="sbe-btn sbe-line sbh-ib" title="إعادة فحص المجلد">⟳</button></div></div><div class="sbh-line sbh-dlrow"><button type="button" id="st-dlgo" class="sbe-btn">⬇️ نزّل الناقص من الوكالات</button><span class="muted">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" class="sbh-dlbox" style="display:none"><span class="t"></span><button type="button" id="st-dlpick" class="sbe-btn">📂 اختار الملف</button><button type="button" id="st-dlskip" class="sbe-btn sbe-line">⏭️ تخطّي</button><button type="button" id="st-dlstop" class="sbe-btn sbe-line">⏹️ وقف</button></div></div></section><section class="step" id="st-s3"><div class="num">٣</div><div class="body"><h2>المراجعة</h2><div id="st-sum" class="muted"></div><div id="st-table"></div></div></section><section class="step" id="st-s4"><div class="num">٤</div><div class="body"><h2>البناء</h2><div class="sbh-acts"><button type="button" id="st-build" class="pill primary">🎬 ابنِ القصة</button><button type="button" id="st-clear" class="pill">🗑️ حذف النصوص</button></div></div></section>';
         i("st-text").value = p("sb.story.text", ""), i("st-dir").value = p("sb.story.dir", "");
         var tmr = null;
         sbTablePaste("st-text");
@@ -13456,6 +13456,20 @@
         "المطوّر": "Developer",
         "رقم الإصدار": "Version",
         "عام": "General",
+        // شريط كل تاب والخطوات الجديدة (هوية موحّدة)
+        "اختر ملف الصوت والصق النص، وسأطابقهما وأنزّل السبتايتل والموقرتات على التايم لاين.": "Pick the audio file and paste the text. I'll align them and place the subtitles and MOGRTs on the timeline.",
+        "الصق سكربت الخام، وسأنزّل الفيديو وأقصّه، ثم أبني السيكونس من القالب بالعناوين والمصدر والموقع.": "Paste the raw script. I'll download and cut the video, then build the sequence from the template with the titles, source and location.",
+        "الصق سكربت الاقتباس، وراجع البيانات والترجمة، ثم أبني الاقتباس على التايم لاين.": "Paste the quote script, review the details and translation, then I'll build the quote on the timeline.",
+        "سكربت بدون تعليق صوتي: أوزّع النصوص على الستراب والتكست لاين، وأربط كل مقطع بفيديو الوكالة، ثم أبني القصة.": "A script without voice-over: I spread the texts over the strap and text line, link each shot to its agency video, then build the story.",
+        "سيكونس عمودي للشبكات: اختر الفيديو وحدّد المذيع، وسأحرّك الإطار معه، ثم طبّق وصدّر.": "A vertical sequence for social: pick the video and mark the presenter, I'll move the frame with them, then apply and export.",
+        "قصة قصيرة": "Short story",
+        "شبكات": "Social",
+        "السكربت": "Script",
+        "القالب والفيديوهات": "Template and videos",
+        "القالب": "Template",
+        "مجلد فيديوهات الوكالات": "Agency videos folder",
+        "المراجعة": "Review",
+        "البناء": "Build",
     };
 
     var ORIG_LANG = (function () {
@@ -13870,3 +13884,66 @@
         moveCaret(el, "KeyF" === c, { shift: ev.shiftKey, alt: ev.altKey })
     }, !0)
 })();
+
+// ===== هوية موحّدة لكل التابات (متل «تحميل» و«نقاش الساعة»): أيقونة جنب اسم كل تبويب، وشريط أزرق فوق كل تاب =====
+// شكل بس: ما منغيّر ولا زر ولا خانة شغّالة. index.html ما بيتحدّث، فمنضيفهم هون بالـ JS. الستايل .sbh-* بـ css/style.css.
+// التابات اللي بتنبنى متأخرة (شبكات، قصة قصيرة) منعيد الفحص إلها كل شوي بأول نص دقيقة، ولما تنكبس التبويبات.
+!function () {
+    "use strict";
+    if (window.__sbBrandTabs) return;
+    window.__sbBrandTabs = 1;
+    function svg(w, body, cls) { return '<svg' + (cls ? ' class="' + cls + '"' : "") + ' viewBox="0 0 24 24" width="' + w + '" height="' + w + '" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + "</svg>" }
+    var IC = {
+        vg: '<path d="M4 10v4"/><path d="M8 7v10"/><path d="M12 4v16"/><path d="M16 8v8"/><path d="M20 10.5v3"/>',
+        raw: '<rect x="3" y="9.5" width="18" height="10.5" rx="2.2"/><path d="m3.6 9.4-.5-2.7a1.6 1.6 0 0 1 1.3-1.9l12.7-2.3a1.6 1.6 0 0 1 1.9 1.3l.5 2.7z"/><path d="m8 4.4 2.3 3.2"/><path d="m13 3.5 2.3 3.2"/>',
+        quote: '<path d="M20 15a2 2 0 0 1-2 2H8.5L4 20.5V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/><path d="M9.5 8.5v3"/><path d="M14.5 8.5v3"/>',
+        reel: '<rect x="6" y="2.5" width="12" height="19" rx="2.6"/><path d="M10.5 9.2v5.6l4.4-2.8z"/>',
+        net: '<rect x="7" y="2.5" width="10" height="19" rx="2.6"/><circle cx="12" cy="10.2" r="2.4"/><path d="M8.8 17c.8-1.5 1.9-2.2 3.2-2.2s2.4.7 3.2 2.2"/>'
+    };
+    var HERO = {
+        vg: ["الفيديوغراف", "اختر ملف الصوت والصق النص، وسأطابقهما وأنزّل السبتايتل والموقرتات على التايم لاين."],
+        raw: ["الخام", "الصق سكربت الخام، وسأنزّل الفيديو وأقصّه، ثم أبني السيكونس من القالب بالعناوين والمصدر والموقع."],
+        quote: ["اقتباس", "الصق سكربت الاقتباس، وراجع البيانات والترجمة، ثم أبني الاقتباس على التايم لاين."],
+        reel: ["قصة قصيرة", "سكربت بدون تعليق صوتي: أوزّع النصوص على الستراب والتكست لاين، وأربط كل مقطع بفيديو الوكالة، ثم أبني القصة."],
+        net: ["شبكات", "سيكونس عمودي للشبكات: اختر الفيديو وحدّد المذيع، وسأحرّك الإطار معه، ثم طبّق وصدّر."]
+    };
+    // التبويب: أيقونة + الاسم بـ span (منحرّك عقدة النص نفسها عشان الترجمة للإنجليزي تضل شغّالة)
+    function tab(b, k) {
+        if (b.querySelector("svg.sbh-ic")) return;
+        if (!b.textContent.trim()) return;
+        var sp = document.createElement("span");
+        while (b.firstChild) sp.appendChild(b.firstChild);
+        b.insertAdjacentHTML("afterbegin", svg(15, IC[k], "sbh-ic"));
+        b.appendChild(sp), b.classList.add("sbh-tab");
+    }
+    function hero(k) {
+        var v = document.getElementById("view-" + k);
+        if (!v || v.classList.contains("soon")) return;
+        var fst = v.firstElementChild;
+        if (fst && fst.classList.contains("sbh-hero")) return;
+        Array.prototype.forEach.call(v.querySelectorAll(":scope > .sbh-hero"), function (x) { x.remove() });
+        var d = document.createElement("div");
+        d.className = "sbh-hero", d.setAttribute("data-sbh", k);
+        d.innerHTML = '<div class="sbh-hero-ic">' + svg(22, IC[k]) + '</div><div class="sbh-hero-tx"><h2></h2><p></p></div>';
+        d.querySelector("h2").textContent = HERO[k][0], d.querySelector("p").textContent = HERO[k][1];
+        v.insertBefore(d, v.firstChild);
+    }
+    function ensure() {
+        try {
+            var modes = document.getElementById("modes");
+            modes && Array.prototype.forEach.call(modes.querySelectorAll("button[data-mode]"), function (b) {
+                var k = b.getAttribute("data-mode");
+                IC[k] && tab(b, k);
+            });
+            Object.keys(HERO).forEach(hero);
+            // أيقونة الشرح ⓘ بخطوات «قصة قصيرة» بتطلع لحالها فوق الخانة ← جنب عنوان الخطوة
+            Array.prototype.forEach.call(document.querySelectorAll("#view-reel .step-content > .sb-i:first-child"), function (ic) {
+                var h = ic.parentNode.parentNode.querySelector(":scope > h2");
+                h && h.appendChild(ic);
+            });
+        } catch (e) {}
+    }
+    ensure();
+    var n = 0, t = setInterval(function () { ensure(), ++n >= 75 && clearInterval(t) }, 400);
+    document.addEventListener("click", function (ev) { ev.target && ev.target.closest && ev.target.closest("#modes") && setTimeout(ensure, 0) }, !0);
+}();
