@@ -824,6 +824,74 @@ class PlaneTracker(object):
         return st
 
 # ================================================================ تتبع «جامد» (متل Motion Tracker): مكان + حجم + دوران لكل فريم، بدون تنعيم
+# انشال بالغلط بـ 1.8.91 وcmd_follow لسا بيستعمله — رجّعناه متل ما كان
+class FollowTracker(PlaneTracker):
+    """متل PlaneTracker بس الحركة «تشابه» (إزاحة + تكبير، بدون دوران ولا منظور) — مناسبة لشي بيتحرك وبيتغيّر شكله
+    (شخص، سيارة، حيوان). وتغيّر الحجم بين فريمين محدود (الزوم الحقيقي تدريجي)، فالنقاط الغلط ما بتفجّر الحجم."""
+    MAXDS = 0.04
+    def _sim(self, A, B, thr):
+        M, inl = cv2.estimateAffinePartial2D(A, B, method=cv2.RANSAC, ransacReprojThreshold=thr, maxIters=2000, confidence=0.99)
+        if M is None or inl is None: return None, None
+        sc = math.hypot(M[0, 0], M[1, 0])
+        sc2 = min(1 + self.MAXDS, max(1 - self.MAXDS, sc))
+        # بدون دوران: بس تكبير منتظم وإزاحة (حوالين مركز النقاط)
+        cA = A[inl.reshape(-1) == 1].mean(0) if inl.sum() else A.mean(0)
+        cB = (M[:, :2] @ cA) + M[:, 2]
+        T = np.array([[sc2, 0, cB[0] - sc2 * cA[0]], [0, sc2, cB[1] - sc2 * cA[1]], [0, 0, 1]], dtype=np.float64)
+        return T, inl
+    def step(self, g0, g1, m0=None, m1=None):
+        if m0 is not None:
+            self.cur_pts = self._feats(g0, self.quad(), 400, cv2.erode(m0, np.ones((5, 5), np.uint8)))
+        if self.cur_pts is None or len(self.cur_pts) < 25:
+            mk = None
+            if self.mask0 is not None:
+                mk = cv2.warpPerspective(self.mask0, self.H, (self.w, self.h), flags=cv2.INTER_NEAREST)
+            self.cur_pts = self._feats(g0, self.quad(), 400, mk)
+        st = "lost"
+        if self.cur_pts is not None and len(self.cur_pts) >= 6:
+            p1, s1, _ = cv2.calcOpticalFlowPyrLK(g0, g1, self.cur_pts, None, **self.lk)
+            pb, s2, _ = cv2.calcOpticalFlowPyrLK(g1, g0, p1, None, **self.lk)
+            fb = np.linalg.norm((pb - self.cur_pts).reshape(-1, 2), axis=1)
+            ok = (s1.reshape(-1) == 1) & (s2.reshape(-1) == 1) & (fb < 1.0)
+            if m1 is not None:
+                q = np.round(p1.reshape(-1, 2)).astype(int)
+                q[:, 0] = np.clip(q[:, 0], 0, self.w - 1); q[:, 1] = np.clip(q[:, 1], 0, self.h - 1)
+                ok &= m1[q[:, 1], q[:, 0]] > 0
+            A = self.cur_pts.reshape(-1, 2)[ok]; B = p1.reshape(-1, 2)[ok]
+            if len(A) >= 6:
+                Ts, inl = self._sim(A, B, 2.0)
+                if Ts is not None and int(inl.sum()) >= 6:
+                    self.H = Ts @ self.H
+                    self.cur_pts = B[inl.reshape(-1) == 1].reshape(-1, 1, 2).astype(np.float32)
+                    st = "ok"
+        if st == "lost":
+            self.cur_pts = None
+        # تصحيح الانجراف مقابل فريم البداية (نفس الفكرة، بحركة تشابه)
+        if self.ref_pts is not None and len(self.ref_pts) >= 8:
+            try:
+                warped = cv2.warpPerspective(g1, np.linalg.inv(self.H), (self.w, self.h), flags=cv2.INTER_LINEAR, borderValue=0)
+                q1, r1, _ = cv2.calcOpticalFlowPyrLK(self.gR, warped, self.ref_pts, None, **self.lk)
+                qb, r2, _ = cv2.calcOpticalFlowPyrLK(warped, self.gR, q1, None, **self.lk)
+                fb = np.linalg.norm((qb - self.ref_pts).reshape(-1, 2), axis=1)
+                ok = (r1.reshape(-1) == 1) & (r2.reshape(-1) == 1) & (fb < 1.0)
+                if m1 is not None:
+                    qq = cv2.perspectiveTransform(q1.reshape(-1, 1, 2), self.H).reshape(-1, 2)
+                    qi = np.round(qq).astype(int); inb = (qi[:, 0] >= 0) & (qi[:, 0] < self.w) & (qi[:, 1] >= 0) & (qi[:, 1] < self.h)
+                    qi[:, 0] = np.clip(qi[:, 0], 0, self.w - 1); qi[:, 1] = np.clip(qi[:, 1], 0, self.h - 1)
+                    ok &= inb & (m1[qi[:, 1], qi[:, 0]] > 0)
+                A = self.ref_pts.reshape(-1, 2)[ok]; B = q1.reshape(-1, 2)[ok]
+                if len(A) >= 10:
+                    Tr, inl = self._sim(A, B, 1.5)
+                    if Tr is not None and int(inl.sum()) >= 10:
+                        c = cv2.perspectiveTransform(self.quad0, Tr) - self.quad0
+                        if float(np.abs(c).max()) < 0.05 * max(self.w, self.h):
+                            self.H = self.H @ Tr
+                            if st == "lost": st = "reacq"
+            except Exception:
+                pass
+        self.H = self.H / self.H[2, 2]
+        return st
+
 def cmd_rigid(cfg_path):
     cfg = json.load(open(cfg_path, "r", encoding="utf-8"))
     cap = open_video(cfg["video"]); info = video_info(cap); fps = info["fps"]
