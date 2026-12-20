@@ -1,0 +1,236 @@
+// «نقاش الساعة» — بناء السيكونس من سيكونس القالب بالمشروع المفتوح (بيستعمل دوال host.jsx: _sbJson, _sbSetAny, _sbRootBin)
+function _sdT(sec) { var t = new Time(); t.seconds = sec; return t; }
+function _sdSeqById(id) { for (var i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].sequenceID) === String(id)) return app.project.sequences[i]; return null; }
+function _sdFind(root, name, type) {
+  for (var i = 0; i < root.children.numItems; i++) {
+    var it = root.children[i];
+    if (it.type === ProjectItemType.BIN) { var r = _sdFind(it, name, type); if (r) return r; }
+    else if (String(it.name) === name) return it;
+  }
+  return null;
+}
+function _sdByPath(root, fp) {
+  for (var i = 0; i < root.children.numItems; i++) {
+    var it = root.children[i];
+    if (it.type === ProjectItemType.BIN) { var r = _sdByPath(it, fp); if (r) return r; }
+    else { try { if (String(it.getMediaPath()) === fp) return it; } catch (e) {} }
+  }
+  return null;
+}
+function _sdAt(track, sec) { for (var i = 0; i < track.clips.numItems; i++) if (Math.abs(track.clips[i].start.seconds - sec) < 0.03) return track.clips[i]; return null; }
+function _sdMotion(ti) { for (var i = 0; i < ti.components.numItems; i++) { var c = ti.components[i]; if (String(c.matchName) === 'AE.ADBE Motion' || /^(Motion|حركة)$/.test(String(c.displayName))) return c; } return null; }
+function _sdParam(c, names, idx) {
+  for (var i = 0; i < c.properties.numItems; i++) { var dn = String(c.properties[i].displayName); for (var j = 0; j < names.length; j++) if (dn === names[j]) return c.properties[i]; }
+  return idx != null && idx < c.properties.numItems ? c.properties[idx] : null;
+}
+function _sdMgSet(ti, vals) { // vals: {اسم الخاصية: نص}
+  var m = null; try { m = ti.getMGTComponent(); } catch (e) {}
+  if (!m) return 0;
+  var n = 0;
+  for (var k = 0; k < m.properties.numItems; k++) {
+    var p = m.properties[k], dn = String(p.displayName);
+    for (var key in vals) if (vals.hasOwnProperty(key) && dn === key) { try { _sbSetAny(p, vals[key]); n++; } catch (e1) {} }
+  }
+  return n;
+}
+function _sdTemplateSeq(name) {
+  for (var i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].name) === name) return app.project.sequences[i];
+  return null;
+}
+// spec: { tpl: اسم سيكونس القالب, name, video, scale, pieces:[{at, a, b, keys:[[srcSec,posX]], pos}], hookEnd, bounds:[ث], end,
+//         hl:[{text, at, end, row:1|2}], q:{text, at, end}, names:[{name, title, at, end}] }
+function sbd_build(specJson) {
+  var log = [];
+  try {
+    var spec = typeof specJson === 'string' ? eval('(' + specJson + ')') : specJson;
+    var tpl = _sdTemplateSeq(spec.tpl);
+    if (!tpl) return _sbJson({ ok: false, error: 'ما لقيت سيكونس «' + spec.tpl + '» بالمشروع المفتوح. افتح مشروع قالب نقاش الساعة.' });
+    // مواد القالب (القيم والخطوط بتنسخ من استعمالها بسيكونس القالب)
+    var tplItems = {}, MG = ['AJ _Highlight 05', 'AJ - Question', 'AJ - Name', 'AJ - Split Screen'];
+    var srcPath = '';
+    for (var t0 = 0; t0 < tpl.videoTracks.numTracks; t0++) {
+      var tr0 = tpl.videoTracks[t0];
+      for (var c0 = 0; c0 < tr0.clips.numItems; c0++) { var cl0 = tr0.clips[c0], nm0 = String(cl0.name); if (!tplItems[nm0]) tplItems[nm0] = { item: cl0.projectItem, track: t0, clip: cl0 }; }
+    }
+    try { srcPath = String(tpl.videoTracks[0].clips[0].projectItem.getMediaPath()); } catch (es) {}
+    // 1) نسخة من القالب
+    var before = {}, i;
+    for (i = 0; i < app.project.sequences.numSequences; i++) before[String(app.project.sequences[i].sequenceID)] = 1;
+    tpl.clone();
+    var seq = null;
+    for (i = 0; i < app.project.sequences.numSequences; i++) if (!before[String(app.project.sequences[i].sequenceID)]) seq = app.project.sequences[i];
+    if (!seq) return _sbJson({ ok: false, error: 'ما انعملت نسخة من سيكونس القالب.' });
+    seq.name = String(spec.name || 'نقاش الساعة').replace(/[\\\/:*?"<>|]/g, ' ').substr(0, 80);
+    var seqId = String(seq.sequenceID);
+    app.project.openSequence(seqId);
+    seq = app.project.activeSequence;
+    if (String(seq.sequenceID) !== seqId) return _sbJson({ ok: false, error: 'ما قدرت أفتح النسخة.' });
+    // 2) نشيل محتوى القالب: الفيديو والصوت الأصلي، والموقرتات (هايلايت/سؤال/اسم/سبليت)
+    var removed = 0;
+    for (var vt = seq.videoTracks.numTracks - 1; vt >= 0; vt--) {
+      var tr = seq.videoTracks[vt];
+      for (var ci = tr.clips.numItems - 1; ci >= 0; ci--) {
+        var cl = tr.clips[ci], nm = String(cl.name), mp = '';
+        try { mp = String(cl.projectItem.getMediaPath()); } catch (em) {}
+        var isMg = false; for (var q = 0; q < MG.length; q++) if (nm === MG[q]) isMg = true;
+        if (isMg || (srcPath && mp === srcPath)) { try { cl.remove(false, false); removed++; } catch (er) { log.push('remove ' + nm + ': ' + er); } }
+      }
+    }
+    for (var at = 0; at < seq.audioTracks.numTracks; at++) {
+      var atr = seq.audioTracks[at];
+      for (var ca = atr.clips.numItems - 1; ca >= 0; ca--) { var acl = atr.clips[ca], amp = ''; try { amp = String(acl.projectItem.getMediaPath()); } catch (e2) {} if (srcPath && amp === srcPath) { try { acl.remove(false, false); removed++; } catch (e3) {} } }
+    }
+    // 3) الفيديو الجديد بالمشروع
+    var vf = new File(spec.video);
+    if (!vf.exists) return _sbJson({ ok: false, error: 'ملف الفيديو مش موجود: ' + spec.video, seqId: seqId });
+    var vid = _sdByPath(app.project.rootItem, vf.fsName);
+    if (!vid) {
+      var bin = _sbRootBin('نقاش الساعة', true) || app.project.rootItem;
+      app.project.importFiles([vf.fsName], true, bin, false);
+      vid = _sdByPath(app.project.rootItem, vf.fsName);
+    }
+    if (!vid) return _sbJson({ ok: false, error: 'ما قدرت أستورد الفيديو.', seqId: seqId });
+    // 4) القطع على V1 (صوتها على A1)، كل قطعة بالـ Scale تبع القالب وكيفريمات الموضع على اللي بيحكي
+    var V1 = seq.videoTracks[0], placed = 0, keyN = 0;
+    for (var pi = 0; pi < spec.pieces.length; pi++) {
+      var P = spec.pieces[pi];
+      try {
+        try { vid.clearInPoint(4); vid.clearOutPoint(4); } catch (e4) {}
+        vid.setOutPoint(_sdT(P.b), 4); vid.setInPoint(_sdT(P.a), 4); vid.setOutPoint(_sdT(P.b), 4);
+        V1.overwriteClip(vid, _sdT(P.at));
+        var got = _sdAt(V1, P.at);
+        if (!got) { log.push('قطعة ' + pi + ' ما نزلت'); continue; }
+        placed++;
+        var mo = _sdMotion(got);
+        if (mo) {
+          var pp = _sdParam(mo, ['Position', 'الموضع'], 0), sp = _sdParam(mo, ['Scale', 'الحجم', 'المقياس'], 1);
+          try { sp.setTimeVarying(false); sp.setValue(Number(spec.scale), true); } catch (e5) {}
+          try { pp.setTimeVarying(false); } catch (e6) {}
+          if (P.keys && P.keys.length > 1) {
+            pp.setTimeVarying(true);
+            for (var k = 0; k < P.keys.length; k++) {
+              var kt = _sdT(P.keys[k][0]);
+              try { pp.addKey(kt); pp.setValueAtKey(kt, [P.keys[k][1], 0.5], k === P.keys.length - 1); keyN++; } catch (ek) { if (log.length < 8) log.push('key: ' + ek); }
+            }
+          } else { try { pp.setValue([P.pos != null ? P.pos : 0.5, 0.5], true); } catch (e7) {} }
+        }
+      } catch (ep) { log.push('قطعة ' + pi + ': ' + ep); }
+    }
+    try { vid.clearInPoint(4); vid.clearOutPoint(4); } catch (e8) {}
+    // فراغ فريمات بين القطع (تقريب بريمير) ← منمد كل قطعة لأول اللي بعدها (فيديو وصوت)
+    var gapN = 0;
+    for (var gt = 0; gt < 2; gt++) {
+      var GT = gt ? seq.audioTracks[0] : seq.videoTracks[0];
+      for (var gi2 = 0; gi2 < GT.clips.numItems - 1; gi2++) { var c0 = GT.clips[gi2], c1 = GT.clips[gi2 + 1], d0 = c1.start.seconds - c0.end.seconds; if (d0 > 0.001 && d0 < 0.5) { try { c0.end = _sdT(c1.start.seconds); gapN++; } catch (eg) {} } }
+    }
+    // 5) زينة الهوك: التدرّج (gr.png) لآخر الهوك، الموسيقى لآخر الهوك + شوي، الفلاش وصوت الكاميرا على حدود الهوكات
+    seq = app.project.activeSequence;
+    var end = Number(spec.end), hookEnd = Number(spec.hookEnd);
+    function eachClip(fn) {
+      for (var a = 0; a < seq.videoTracks.numTracks; a++) for (var b = seq.videoTracks[a].clips.numItems - 1; b >= 0; b--) fn(seq.videoTracks[a].clips[b], 'v', a);
+      for (var c = 0; c < seq.audioTracks.numTracks; c++) for (var d = seq.audioTracks[c].clips.numItems - 1; d >= 0; d--) fn(seq.audioTracks[c].clips[d], 'a', c);
+    }
+    // الفلاش: مجموعات (Adjustment Layer + Color Matte + صوت الكاميرا) حوالين كل حد بالقالب، مرتبة بالوقت
+    var groups = [];
+    eachClip(function (cl, kind) {
+      var nm = String(cl.name), s = cl.start.seconds, e = cl.end.seconds;
+      if (nm === 'GRADING *LOCKED*' || nm === 'Logo AJA') { try { cl.end = _sdT(end); } catch (x) {} return; }
+      if (/^gr\.png$/i.test(nm)) { try { cl.end = _sdT(hookEnd); } catch (x) {} return; }
+      if (kind === 'a' && nm !== String(vid.name) && /\.(mp4|wav|mp3|aif+)$/i.test(nm) && !/camera|shutter/i.test(nm) && s < 0.05 && e > 5) { try { cl.end = _sdT(hookEnd + 1.0); } catch (x) {} return; }
+      if (e - s < 1.2 && (nm === 'Adjustment Layer' || nm === 'Color Matte' || /camera|shutter/i.test(nm))) {
+        var mid = (s + e) / 2, g = null;
+        for (var gi = 0; gi < groups.length; gi++) if (Math.abs(groups[gi].mid - mid) < 0.6) g = groups[gi];
+        if (!g) { g = { mid: mid, clips: [] }; groups.push(g); }
+        g.clips.push(cl);
+      }
+    });
+    groups.sort(function (x, y) { return x.mid - y.mid; });
+    var bounds = spec.bounds || [], fl = 0;
+    // الحدود الجديدة: آخر حد بالقالب (قبل المحتوى) = آخر حد جديد، واللي قبله بالترتيب. الزايد بيتشال
+    var gUse = groups.slice(Math.max(0, groups.length - bounds.length)), gDrop = groups.slice(0, Math.max(0, groups.length - bounds.length));
+    for (var gd = 0; gd < gDrop.length; gd++) for (var gc = 0; gc < gDrop[gd].clips.length; gc++) try { gDrop[gd].clips[gc].remove(false, false); } catch (x) {}
+    for (var gu = 0; gu < gUse.length; gu++) {
+      var off = new Time(); off.seconds = Number(bounds[gu]) - gUse[gu].mid;
+      for (var gk = 0; gk < gUse[gu].clips.length; gk++) { try { gUse[gu].clips[gk].move(off); fl++; } catch (emv) { log.push('flash: ' + emv); } }
+    }
+    // ترانزشن الفلاش (Lens Blur) ما بيتحرك مع الكليبات: منشيل القديم ومنحطه على كل فلاش جديد
+    var trN = 0;
+    try {
+      app.enableQE();
+      var qs = qe.project.getActiveSequence(), LB = qe.project.getVideoTransitionByName('Lens Blur');
+      for (var vt2 = 0; vt2 < seq.videoTracks.numTracks; vt2++) {
+        var qt = qs.getVideoTrackAt(vt2), had = false;
+        for (var tj = qt.numTransitions - 1; tj >= 0; tj--) { var tz = qt.getTransitionAt(tj); if (String(tz.name) === 'Lens Blur') { had = true; try { tz.remove(); } catch (etr) {} } }
+        if (!had || !LB) continue;
+        for (var ti2 = 0; ti2 < qt.numItems; ti2++) {
+          var qi = qt.getItemAt(ti2); if (String(qi.type) !== 'Clip') continue;
+          for (var bb = 0; bb < bounds.length; bb++) if (Math.abs(qi.start.secs - Number(bounds[bb])) < 0.12) { try { qi.addTransition(LB, true, '00:00:00:10', '00:00:00:00', 0.5, false, true); trN++; } catch (eat) { log.push('LB: ' + eat); } }
+        }
+      }
+    } catch (eq) { log.push('QE: ' + eq); }
+    // 6) الموقرتات: نص الهوك (سطرين)، السؤال، أسماء الضيوف
+    function place(name, trackIdx, s, e) {
+      var T = tplItems[name]; if (!T) { log.push('ما لقيت «' + name + '» بسيكونس القالب'); return null; }
+      var tr = seq.videoTracks[trackIdx];
+      tr.overwriteClip(T.item, _sdT(s));
+      var c = _sdAt(tr, s); if (!c) return null;
+      // القيم (اللون والحجم والموضع) من نفس الموقرت بالقالب
+      try {
+        var m0 = T.clip.getMGTComponent(), m1 = c.getMGTComponent();
+        if (m0 && m1) for (var k = 0; k < m0.properties.numItems && k < m1.properties.numItems; k++) { try { var v0 = m0.properties[k].getValue(); if (v0 !== undefined && v0 !== null) m1.properties[k].setValue(v0, true); } catch (x) {} }
+        var mo0 = _sdMotion(T.clip), mo1 = _sdMotion(c);
+        if (mo0 && mo1) for (var k2 = 0; k2 < mo0.properties.numItems && k2 < mo1.properties.numItems; k2++) { try { mo1.properties[k2].setValue(mo0.properties[k2].getValue(), true); } catch (x) {} }
+      } catch (ex) {}
+      try { c.end = _sdT(e); } catch (x) {}
+      return c;
+    }
+    var hlTrackA = tplItems['AJ _Highlight 05'] ? tplItems['AJ _Highlight 05'].track : 4, mgN = 0;
+    // الصف التاني بتراك فوق الأول (نفس القالب)
+    for (var h = 0; h < (spec.hl || []).length; h++) {
+      var H = spec.hl[h], trk = H.row === 2 ? hlTrackA + 1 : hlTrackA, c1 = place('AJ _Highlight 05', trk, H.at, H.end);
+      if (!c1) continue;
+      if (H.row === 2) { var mo2 = _sdMotion(c1), p2 = mo2 && _sdParam(mo2, ['Position', 'الموضع'], 0); try { p2.setValue([0.5, 0.5526], true); } catch (x) {} }
+      _sdMgSet(c1, { 'Text': H.text, 'النص': H.text }) && mgN++;
+    }
+    if (spec.q && spec.q.text) { var qc = place('AJ - Question', hlTrackA, spec.q.at, spec.q.end); if (qc) { _sdMgSet(qc, { 'السؤال': spec.q.text }) && mgN++; if (spec.q.text.length > 40) { try { qc.getMGTComponent().properties[2].setValue(spec.q.text.length > 55 ? 58 : 66, true); } catch (eqs) {} } } }
+    for (var nn = 0; nn < (spec.names || []).length; nn++) {
+      var N = spec.names[nn], nc = place('AJ - Name', hlTrackA, N.at, N.end);
+      nc && _sdMgSet(nc, { 'الإسم': N.name, 'الاسم': N.name, 'الصفة': N.title || '' }) && mgN++;
+    }
+    try { seq.setInPoint(0); seq.setOutPoint(end); } catch (eio) {}
+    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, mg: mgN, log: log });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) + ' @' + (e.line || ''), log: log }); }
+}
+
+// ---- مساعدات التاب
+function sbd_projDir() { try { return _sbJson({ ok: true, dir: String(new File(app.project.path).parent.fsName), seqs: (function () { var a = []; for (var i = 0; i < app.project.sequences.numSequences; i++) a.push(String(app.project.sequences[i].name)); return a; })() }); } catch (e) { return _sbJson({ ok: false, error: String(e) }); } }
+// كشف القطعات تبع بريمير (Scene Edit Detection) على سيكونس مؤقتة
+function sbd_sceneStart(fp) {
+  try {
+    var f = new File(fp), it = _sdByPath(app.project.rootItem, f.fsName);
+    if (!it) { var bin = _sbRootBin('نقاش الساعة', true) || app.project.rootItem; app.project.importFiles([f.fsName], true, bin, false); it = _sdByPath(app.project.rootItem, f.fsName); }
+    if (!it) return _sbJson({ ok: false, error: 'ما قدرت أستورد الفيديو.' });
+    try { it.clearInPoint(); it.clearOutPoint(); } catch (e0) {}
+    var orig = app.project.activeSequence ? String(app.project.activeSequence.sequenceID) : '';
+    for (var i = app.project.sequences.numSequences - 1; i >= 0; i--) if (String(app.project.sequences[i].name) === 'sb_scene_tmp') app.project.deleteSequence(app.project.sequences[i]);
+    var before = {}; for (i = 0; i < app.project.sequences.numSequences; i++) before[String(app.project.sequences[i].sequenceID)] = 1;
+    app.project.createNewSequenceFromClips('sb_scene_tmp', [it]);
+    var made = null; for (i = 0; i < app.project.sequences.numSequences; i++) if (!before[String(app.project.sequences[i].sequenceID)]) made = app.project.sequences[i];
+    if (!made) return _sbJson({ ok: false, error: 'ما انعملت السيكونس المؤقتة.' });
+    app.project.openSequence(made.sequenceID);
+    var sq = app.project.activeSequence; sq.videoTracks[0].clips[0].setSelected(true, true);
+    var r = sq.performSceneEditDetectionOnSelection('ApplyCuts', false, 'MediumSensitivity');
+    return _sbJson({ ok: !!r, id: String(made.sequenceID), orig: orig });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+function sbd_sceneRead(id) {
+  var s = _sdSeqById(id); if (!s) return _sbJson({ ok: false, error: 'السيكونس المؤقتة راحت' });
+  var tr = s.videoTracks[0], a = [];
+  for (var i = 0; i < tr.clips.numItems; i++) a.push(tr.clips[i].inPoint.seconds);
+  if (tr.clips.numItems) a.push(tr.clips[tr.clips.numItems - 1].outPoint.seconds);
+  return _sbJson({ ok: true, cuts: a });
+}
+function sbd_sceneEnd(arg) {
+  var id = String(arg).split('|')[0], orig = String(arg).split('|')[1] || '';
+  try { var s = _sdSeqById(id); if (s) app.project.deleteSequence(s); if (orig) app.project.openSequence(orig); return _sbJson({ ok: true }); } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}

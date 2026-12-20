@@ -13585,15 +13585,41 @@
     } catch (t) { run() }
 }();
 
-// تاب «نقاش الساعة»: بيشتغل بس إذا ملفه موجود بالتركيبة (مش بالتحديث العام)
+// تبويب «نقاش الساعة»: صار بالتحديث العام. متل «شبكات»: إذا المُحدِّث القديم ما نزّل ملفاته (أو نسخة أقدم من SB_DEB_V)،
+// main.js بينزّلها بنفسه من نفس مكان التحديثات وبعدين بيشغّل التبويب.
 ! function() {
+    var NEED = 2, FILES = ["js/debate.js", "jsx/debate.jsx", "js/sbtrack.py"];
+    function run(text) {
+        var s = document.createElement("script");
+        text ? s.textContent = text : s.src = "js/debate.js";
+        s.onerror = function() {};
+        document.body.appendChild(s)
+    }
     try {
         var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
         "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
-        var f = pa.join(pa.dirname(p), "js", "debate.js");
-        if (!fs.existsSync(f)) return;
-        var s = document.createElement("script"); s.src = "js/debate.js"; document.body.appendChild(s)
-    } catch (t) {}
+        var root = pa.dirname(p), cur = "";
+        try { cur = fs.readFileSync(pa.join(root, "js", "debate.js"), "utf8") } catch (e0) {}
+        var m = /SB_DEB_V=(\d+)/.exec(cur);
+        if (m && +m[1] >= NEED) return run();
+        var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
+        "/" !== base.charAt(base.length - 1) && (base += "/");
+        Promise.all(FILES.map(function(rel) {
+            return fetch(base + rel + "?t=" + Date.now(), { cache: "no-store" }).then(function(r) {
+                if (!r.ok) throw new Error(rel + " HTTP " + r.status);
+                return r.text()
+            })
+        })).then(function(tx) {
+            if (!/SB_DEB_V=\d+/.test(tx[0])) throw new Error("debate.js ناقص");
+            FILES.forEach(function(rel, i) {
+                try {
+                    var f = pa.join(root, rel);
+                    fs.mkdirSync(pa.dirname(f), { recursive: !0 }), fs.writeFileSync(f, tx[i], "utf8")
+                } catch (e1) {}
+            });
+            run(tx[0])
+        }).catch(function() { cur && run() })
+    } catch (t) { cur && run() }
 }();
 
 // ===== ⓘ شرح مختصر عند المرور بالماوس: النصوص التوضيحية الطويلة بتتحوّل لأيقونة جنب العنوان أو الزر =====
