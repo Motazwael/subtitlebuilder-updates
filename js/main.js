@@ -10256,7 +10256,7 @@
     }
     setTimeout(sbMgLearnUI, 0);
 
-    // ===== تاب «⬇️ تحميل»: نزّل أي رابط (يوتيوب، رويترز، شترستوك، درايف، فيسبوك/إكس/تيك توك، صور…) لمجلد بتختاره =====
+    // ===== تاب «⬇️ تحميل»: نزّل أي رابط (يوتيوب، شترستوك، درايف، فيسبوك/إكس/تيك توك، صور…) لمجلد بتختاره =====
     // «🔍 شو بالمنشور؟»: قائمة باللي جوّا الرابط (كم فيديو/صورة، مدة كل واحد) — كل عنصر بزر تنزيل لحاله
     function sbFmtDur(d) { d = Math.round(+d || 0); return d ? Math.floor(d / 60) + ":" + ("0" + d % 60).slice(-2) : "" }
     async function sbTgScan(url) {
@@ -10481,7 +10481,7 @@
             '<section class="step sbd-step"><div class="num">١</div><div class="body"><h2>الروابط <span id="dl-count" class="sbd-badge" hidden></span></h2>' +
             '<textarea id="dl-urls" dir="ltr" rows="5" placeholder="https://…"></textarea>' +
             '<p class="sbd-hint">رابط في كل سطر، أو الصق النص كاملًا وسأستخرج الروابط منه.</p>' +
-            '<div class="sbd-sites"><span>يوتيوب</span><span>رويترز</span><span>شترستوك</span><span>جوجل درايف</span><span>فيسبوك</span><span>إكس</span><span>تيك توك</span><span>إنستغرام</span><span>تيليغرام</span><span>روابط مباشرة للصور والفيديو</span></div></div></section>' +
+            '<div class="sbd-sites"><span>يوتيوب</span><span>شترستوك</span><span>جوجل درايف</span><span>فيسبوك</span><span>إكس</span><span>تيك توك</span><span>إنستغرام</span><span>تيليغرام</span><span>روابط مباشرة للصور والفيديو</span></div></div></section>' +
             '<section class="step sbd-step"><div class="num">٢</div><div class="body"><h2>الخيارات</h2>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>أعلى جودة متوفرة</b><span>حتى 4K، والتحميل أبطأ والملفات أكبر</span></div><label class="sbd-sw" title="أعلى جودة متوفرة"><input type="checkbox" id="dl-hq"><i></i></label></div>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>تيليغرام</b><span id="dl-tgst"></span></div><button id="dl-tg" type="button" class="sbe-btn sbe-line"></button></div>' +
@@ -10611,7 +10611,6 @@
             var p0 = sbPlatformName(u);
             if ("الفيديو" !== p0) return p0;
             if (/drive\.google|docs\.google/i.test(u)) return "جوجل درايف";
-            if (/reuters\./i.test(u)) return "رويترز";
             if (/shutterstock\./i.test(u)) return "شترستوك";
             try { return new URL(u).hostname.replace(/^www\./i, "") } catch (x) { return "رابط" }
         };
@@ -10703,6 +10702,11 @@
             // حتى لو القراءة فشلت: زر تحميل للرابط نفسه (متل «تحميل كل الروابط»)
             c.rows.length || mkRow(c, { url: c.url, pi: 1, kind: "", direct: 1 })
         };
+        // روابط الوكالات اللي بدها تسجيل دخول بحساب مشترك (رويترز كونكت، AFP، AP…): ما في تحميل تلقائي منها
+        var agencyCard = function(c) {
+            c.scanned = !0, c.agency = !0, c.pst.className = "sbd-pst is-warn";
+            c.pst.textContent = "⛔ " + sbAgencyName(c.url) + " يتطلب تسجيل الدخول بحساب مشترك، فلا يمكن التحميل منه تلقائيًا. حمّل الفيديو يدويًا من الموقع."
+        };
         var syncCards = function(urls) {
             var keep = {};
             urls.forEach(function(u) { keep[u] = 1; var c = cards[u] || (cards[u] = mkCard(u)); c.gone = !1, c.el.classList.remove("is-gone"), list.appendChild(c.el) });
@@ -10722,6 +10726,7 @@
         var doScan = async function() {
             var urls = dlUrls();
             syncCards(urls);
+            urls.forEach(function(u) { var c = cards[u]; c && !c.scanned && sbAgencyName(u) && agencyCard(c) });
             if (scBusy) return void(scAgain = !0);
             scBusy = !0;
             for (var k = 0; k < urls.length; k++) {
@@ -10741,8 +10746,11 @@
             var urls = dlUrls();
             if (!urls.length) return void f("لم أجد أي رابط — الصق رابطًا يبدأ بـ https://", "w");
             clearTimeout(scT), syncCards(urls);
-            var rows = urls.map(function(u) { var c = cards[u]; return c.rows[0] || mkRow(c, { url: u, pi: 1, kind: "", direct: 1 }) }).filter(function(x) { return !x.running });
-            if (!rows.length) return void f("كل الروابط قيد التحميل الآن.", "w");
+            urls.forEach(function(u) { var c = cards[u]; c && !c.scanned && sbAgencyName(u) && agencyCard(c) });
+            var skip = urls.filter(function(u) { return cards[u].agency });
+            var rows = urls.filter(function(u) { return !cards[u].agency }).map(function(u) { var c = cards[u]; return c.rows[0] || mkRow(c, { url: u, pi: 1, kind: "", direct: 1 }) }).filter(function(x) { return !x.running });
+            skip.length && f("⛔ تخطّيت " + cnt(skip.length, "link") + " من وكالات تتطلب تسجيل الدخول (مثل رويترز) — حمّلها يدويًا.", "w");
+            if (!rows.length) return void(skip.length || f("كل الروابط قيد التحميل الآن.", "w"));
             var go = i("dl-go"), sum = i("dl-sum"), ok = 0, bad = 0, tot = rows.length;
             var upd = function() { sum.textContent = "اكتمل " + ok + " من " + tot + (bad ? " · تعذّر " + bad : "") };
             go.disabled = !0, sum.hidden = !1, upd();
