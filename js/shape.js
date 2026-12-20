@@ -56,9 +56,14 @@
         var keys = "auto" === s ? ["down", "up", "midA", "midB"] : [s && P[s] ? s : "down"],
             out = [];
         keys.forEach(function(k) {
-            P[k][n] && out.push(P[k][n])
+            P[k][n] ? out.push(P[k][n]) : n > 4 && ("down" === k || "up" === k) && out.push(gen(n, k))
         });
-        return out.length ? out : [P.down[n] || P.down[4]]
+        return out.length ? out : [P.down[n] || gen(n, "down")]
+    }
+    // ٥ أسطر أو أكتر (موقرت فيه خانات كتير): شكل متدرّج بنفس طول القائمة — قبل كان ياخد شكل ٤ أسطر فيطلع NaN ويوقع
+    function gen(n, k) {
+        for (var q = [], z = 0; z < n; z++) q.push(Math.round((1 - .45 * z / Math.max(1, n - 1)) * 100) / 100);
+        return "up" === k ? q.reverse() : q
     }
     // كم بعيد الأطوال عن الشكل (ومخالفة الترتيب عليها غرامة كبيرة)
     function dev(L, w) {
