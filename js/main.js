@@ -1514,14 +1514,6 @@
             return !1
         }
     }
-    function findPython310Plus() {
-        var cands = ["/opt/homebrew/bin/python3.13", "/opt/homebrew/bin/python3.12", "/opt/homebrew/bin/python3.11", "/opt/homebrew/bin/python3.10", "/opt/homebrew/bin/python3", "/usr/local/bin/python3.13", "/usr/local/bin/python3.12", "/usr/local/bin/python3.11", "/usr/local/bin/python3.10", "/usr/local/bin/python3", "/usr/bin/python3"];
-        for (var k = 0; k < cands.length; k++)
-            if (e.existsSync(cands[k]) && _sbPyOk(cands[k])) return cands[k];
-        if (wHas("python3") && _sbPyOk("python3")) return "python3";
-        return ""
-    }
-
     async function installMMS() {
         if ("darwin" !== process.platform) return void f("تثبيت نموذج المحاذاة التلقائي متاح على ماك حالياً فقط. راسلني وبعطيك أوامر التثبيت اليدوية لويندوز.", "w");
         var btn = i("mms-install"),
@@ -4461,11 +4453,11 @@
         } catch (x) { return "" }
     }
     var SB_ENGINES = [{
-        id: "ffmpeg", name: "ffmpeg", need: "أساسي", dep: "darwin" === process.platform ? ["brew"] : ["winget"], use: "قص الفيديو، تحويله لبريمير، استخراج الصوت للتفريغ، لقطة الثمبنيل",
+        id: "ffmpeg", name: "ffmpeg", need: "أساسي", size: "win32" === process.platform ? "~150 ميغا" : "~30 ميغا", use: "قص الفيديو، تحويله لبريمير، استخراج الصوت للتفريغ، لقطة الثمبنيل",
         check: async function() { var ff = ffFind(); if (!ff) return { ok: !1 }; var v = await sbExecOk(ff, ["-version"]); return { ok: !0, note: v ? v.split("\n")[0].replace(/^ffmpeg version\s*/i, "").split(" ")[0] : "" } },
         install: function(msg) { return ffInstall(msg) }
     }, {
-        id: "ytdlp", name: "yt-dlp", need: "أساسي", use: "تنزيل الفيديو من يوتيوب، فيسبوك، إكس، إنستغرام، تيك توك، تيليغرام",
+        id: "ytdlp", name: "yt-dlp", need: "أساسي", size: "~35 ميغا", use: "تنزيل الفيديو من يوتيوب، فيسبوك، إكس، إنستغرام، تيك توك، تيليغرام",
         // بتتحدّث لحالها: كل ٢٤ ساعة بالخلفية، وقبل التنزيل إذا صارلها يومين، ولما يفشل تنزيل بتتحدّث وبتعيد المحاولة
         // أي نسخة شغّالة بتكفي: السريعة (مجلد) أو الملف الواحد أو نسخة النظام — قبل كان يفحص الملف الواحد بس،
         // فلما تكون السريعة موجودة كان التنزيل يخلص «100%» بلا ما ينزّل شي والأداة تضل ❌
@@ -4485,50 +4477,38 @@
             if (!v) throw new Error(e.existsSync(_t) ? "نزلت بس ما اشتغلت — ممكن برنامج حماية حاجبها" : "ما نزلت — تأكد من النت")
         }
     }, {
-        id: "python", name: "Python 3.10+", need: "أساسي للأدوات والنماذج", use: "تشغيل محرك التعرّف على الكلام وأداة التتبّع ونموذج المحاذاة",
-        dep: "darwin" === process.platform ? ["brew"] : [],
+        id: "python", name: "Python", need: "أساسي للأدوات والنماذج", size: "~25 ميغا", use: "تشغيل محرك التعرّف على الكلام وأداة التتبّع ونماذج المحاذاة",
+        // النسخة اللي بتستعملها المحركات (3.11/3.12 أفضل) — مش «آخر إصدار»: الأحدث غالباً ما إله مكتبات torch/mlx جاهزة
         check: async function() {
-            var v = "", lat = await sbPyLatest();
-            if ("win32" === process.platform) { var wp = wPy(); if (!wp) return { ok: !1, latest: lat }; v = await sbExecOk(wp, wPyIsLauncher(wp) ? ["-3", "--version"] : ["--version"]) || "" }
-            else { var py = sbPyNewest() || findPython310Plus(); if (!py) return { ok: !1, latest: lat }; v = await sbExecOk(py, ["--version"]) || "" }
-            var cur = (/(\d+\.\d+\.\d+)/.exec(v) || [])[1] || "", old = !!(lat && cur && sbVerCmp(cur, lat) < 0);
-            return { ok: !0, latest: lat, outdated: old, note: (v || "Python") + (old ? " — في أحدث: " + lat : lat ? " — آخر إصدار" : "") }
+            var hit = sbPyFind();
+            if (hit) return { ok: !0, note: "Python " + hit.ver };
+            var other = "win32" === process.platform ? "" : sbPyNewest();
+            return { ok: !1, note: other ? "اللي عندك (" + r.basename(other).replace("python", "") + ") ما بيمشي مع المحركات — رح أنزّل 3.12 جنبه" : "" }
         },
-        installLabel: function(st) { return st.ok ? "🔄 تحديث لـ " + st.latest : "⬇️ تنزيل" }, always: !0, showBtn: function(st) { return !st.ok || !!st.outdated },
-        install: async function(msg) {
-            var st = await this.check();
-            if (st.ok && !st.outdated) return void msg("✔ عندك آخر إصدار من Python" + (st.latest ? " (" + st.latest + ")" : ""));
-            var lat = st.latest;
-            if ("win32" === process.platform) return void await wPyInstall(msg, st.ok ? lat : null);
-            var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
-            if (!brew) throw new Error("لازم Homebrew أولاً (شوف سطر Homebrew).");
-            // الإصدار الجديد بينزل جنب القديم (python@3.X) — المحرك المنزّل بيضل شغّال على بايثونه
-            var mm = lat ? lat.split(".").slice(0, 2).join(".") : "3.12";
-            msg("بنزّل Python " + (lat || mm) + " عبر Homebrew…");
-            try { await Z(brew, ["install", "python@" + mm], msg) } catch (x) { if (!st.ok) throw x; msg("بحدّث Python عبر Homebrew…"), await Z(brew, ["upgrade", "python"], msg) }
-            try { await Z(brew, ["upgrade", "python@" + mm], msg) } catch (x) {}
-        }
+        install: async function(msg) { await sbPyGet(msg) }
     }, {
-        id: "engine", dep: ["python"], name: "محرك التعرّف على الكلام (Whisper / stable-ts)", need: "أساسي للمطابقة والاقتباس", use: "بيسمع الفيديو وبيعطي وقت كل كلمة — مطابقة الفيديوغراف وترجمة الاقتباس",
+        id: "engine", dep: ["python"], name: "محرك التعرّف على الكلام (Whisper / stable-ts)", need: "أساسي للمطابقة والاقتباس", size: "win32" === process.platform ? "~2.6 غيغا" : "~1.3 غيغا", use: "بيسمع الفيديو وبيعطي وقت كل كلمة — مطابقة الفيديوغراف وترجمة الاقتباس",
         check: async function() {
+            this.lastSt = null;
             var k = K(); if (!k) return { ok: !1 };
             var mlx = e.existsSync(r.join(r.dirname(k), "mlx_whisper"));
             // وجود الملف ما بيكفي: لو التثبيت انقطع أو بايثون انحدّث بتضل stable-ts موجودة وما بتشتغل. منجرّب نستورد المكتبة (مرة بالجلسة)
             if (!window.__sbEngRan) {
                 var py = r.join(r.dirname(k), "win32" === process.platform ? "python.exe" : "python"), v = await sbExecOk(py, ["-c", "import stable_whisper"], 9e4);
-                if (null === v) return { ok: !1, note: "المحرك موجود بس خربان — دوس تنزيل لإعادة التثبيت" };
+                if (null === v) return this.lastSt = { ok: !1, broken: !0, note: "المحرك موجود بس خربان — دوس «إعادة التثبيت»" };
                 window.__sbEngRan = !0
             }
             return { ok: !0, note: mlx ? "مع تسريع MLX" : "" }
         },
         install: async function(msg) {
             if (c.busy) throw new Error("الإضافة مشغولة بشغلة تانية — استنّى تخلص وارجع اكبس.");
-            msg("بثبّت المحرك (ممكن ياخد ٥–١٠ دقايق) — التفاصيل بالسجل تحت…");
-            await yt(tt);
-            if (!K()) throw new Error("ما انتهى تثبيت المحرك — شوف آخر رسالة حمرا بالسجل تحت (فشل التثبيت: …).")
+            var force = !!(this.lastSt && this.lastSt.broken);
+            msg("بثبّت المحرك (ممكن ياخد ٥–١٠ دقايق)…");
+            c.busy = !0, ut();
+            try { await ttCore(msg, force) } finally { c.busy = !1, ut() }
         }
     }, {
-        id: "whisper", kind: "ai", dep: ["engine", "ffmpeg"], name: "نموذج اللغة Whisper large-v3 (MLX)", need: "أساسي للمطابقة والاقتباس", use: "النموذج اللي بيفهم الكلام (~3 جيجا، مرة وحدة)",
+        id: "whisper", kind: "ai", dep: ["engine", "ffmpeg"], name: "darwin" === process.platform ? "نموذج اللغة Whisper large-v3 (MLX)" : "نموذج اللغة Whisper large-v3", need: "أساسي للمطابقة والاقتباس", size: "~3 غيغا", use: "النموذج اللي بيفهم الكلام (مرة وحدة)",
         check: async function() {
             // ويندوز: Whisper العادي بيحفظ النموذج بـ ~/.cache/whisper
             // لازم الملف الكبير نفسه (~3 غيغا) يكون كامل، مش بس المجلد
@@ -4548,22 +4528,22 @@
             }
         }
     }, {
-        id: "mms", kind: "ai", vgOnly: !0, dep: ["python"], name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", use: "توقيت أدق للكلمات بالفيديوغراف",
+        id: "mms", kind: "ai", vgOnly: !0, dep: ["python"], name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", size: "~2.3 غيغا", use: "توقيت أدق للكلمات بالفيديوغراف",
         check: async function() { var py = mmsPaths().python; if (!e.existsSync(py)) return { ok: !1, note: "darwin" === process.platform ? "" : "التنزيل التلقائي على الماك بس" }; return { ok: null !== await sbExecOk(py, ["-c", "import torch, torchaudio, uroman, soundfile"], 6e4) } },
         install: function() { return installMMS() }, macInstall: !0
     }, {
-        id: "qwear", kind: "ai", dep: "win32" === process.platform ? ["ffmpeg"] : ["brew", "ffmpeg"], name: "🎧 الأذن التانية (Qwen3-ASR)", need: "win32" === process.platform ? "اختياري — للاقتباس (على المعالج أبطأ)" : "للاقتباس — بيتأكد من التفريغ والتوقيت", use: "بيسمع كلام ضيف الاقتباس مرة تانية وبيقارن مع Whisper — بيشيل الهلوسة وبيطلّع أماكن الشك للمراجعة (" + ("win32" === process.platform ? "~3.6" : "~6") + " جيجا، مرة وحدة)",
+        id: "qwear", kind: "ai", dep: ["python", "ffmpeg"], size: "win32" === process.platform ? "~5 غيغا" : "~8 غيغا", name: "الأذن التانية (Qwen3-ASR)", need: "win32" === process.platform ? "اختياري — للاقتباس (على المعالج أبطأ)" : "للاقتباس — بيتأكد من التفريغ والتوقيت", use: "بيسمع كلام ضيف الاقتباس مرة تانية وبيقارن مع Whisper — بيشيل الهلوسة وبيطلّع أماكن الشك للمراجعة (مرة وحدة)",
         check: async function() { return { ok: qwReady() } },
         install: function(msg) { return qwInstall(msg) }
     }, {
-        id: "faces", kind: "ai", name: "win32" === process.platform ? "كاشف الوجوه (Windows)" : "كاشف الأشخاص (macOS Vision)", need: "للثمبنيل وتتبّع الوجه بالاقتباس", use: "لما يكون باللقطة كذا شخص، بيلاقي المتحدث وبيسنتره",
+        id: "faces", kind: "ai", size: "~1 ميغا", name: "win32" === process.platform ? "كاشف الوجوه (Windows)" : "كاشف الأشخاص (macOS Vision)", need: "للثمبنيل وتتبّع الوجه بالاقتباس", use: "لما يكون باللقطة كذا شخص، بيلاقي المتحدث وبيسنتره",
         check: async function() {
             if ("win32" === process.platform) return { ok: !!sbFacesPs1(), note: "مدمج بويندوز 10/11 — وجوه بس" };
-            return sbFacesCur() ? { ok: !0 } : e.existsSync(SB_FACES_BIN) ? { ok: !1, note: "في نسخة أحدث — دوس تنزيل" } : { ok: !1, note: sbFacesSwiftc() || "arm64" === process.arch ? "" : "بدها أدوات المطوّر: xcode-select --install" }
+            return sbFacesCur() ? { ok: !0 } : e.existsSync(SB_FACES_BIN) ? { ok: !1, note: "في نسخة أحدث — دوس تنزيل" } : { ok: !1, note: "arm64" === process.arch || sbFacesSwiftc() ? "" : "بدها أدوات المطوّر: xcode-select --install" }
         },
         install: function(msg) { return sbFacesBuild(msg) }, macInstall: !0
     }, {
-        id: "track", dep: ["python"], name: "أداة التتبّع (OpenCV)", need: "أساسي للتتبّع", use: "تتبّع العناصر، تثبيت الكاميرا",
+        id: "track", dep: ["python"], name: "أداة التتبّع (OpenCV)", need: "أساسي للتتبّع", size: "~80 ميغا", use: "تتبّع العناصر، تثبيت الكاميرا",
         check: async function() { var N = window.__sbNetEng; if (!N) return { ok: !1, note: "افتح تبويب «شبكات» مرة وارجع" }; return { ok: !!await N.check() } },
         install: async function(msg) {
             var N = window.__sbNetEng;
@@ -4571,16 +4551,6 @@
             msg("بثبّت أداة التتبّع (OpenCV ~50 ميغا)…");
             if (!await N.install()) throw new Error("ما اكتمل تثبيت أداة التتبّع — التفاصيل بتبويب «شبكات».")
         }
-    }, {
-        id: "winget", name: "winget", need: "لتنزيل ffmpeg و Python على ويندوز", use: "مدير البرامج تبع ويندوز (App Installer)",
-        win: !0,
-        check: async function() { return { ok: wHas("winget") } },
-        manual: "ms-windows-store://pdp/?productid=9NBLGGH4NNS1"
-    }, {
-        id: "brew", name: "Homebrew", need: "لتنزيل ffmpeg و Python على الماك", use: "مدير البرامج اللي منه بتنزل ffmpeg و Python",
-        mac: !0,
-        check: async function() { return { ok: !!Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]) } },
-        manual: '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
     }, {
         id: "ps", name: "Adobe Photoshop", need: "للثمبنيل", use: "بناء الثمبنيل من القالب",
         check: async function() { var ps = sbPsApp(); return { ok: !!ps, note: ps.replace(/^Adobe Photoshop\s*/i, "") } }
@@ -4612,19 +4582,7 @@
         return tot
     }
     // ترتيب التنزيل حسب الأولوية: مدير البرامج ← Python ← ffmpeg ← yt-dlp ← المحرك ← النموذج ← الباقي
-    var SB_ENGINE_ORDER = ["brew", "winget", "python", "ffmpeg", "ytdlp", "engine", "whisper", "track", "faces", "ps", "mms", "qwear", "gemini"];
-    function sbVerCmp(a, b) { a = String(a).split(".").map(Number), b = String(b).split(".").map(Number); for (var k = 0; k < 3; k++) { var d = (a[k] || 0) - (b[k] || 0); if (d) return d } return 0 }
-    var sbPyLat = null;
-    // آخر إصدار ثابت من python.org (مرة بالجلسة)
-    async function sbPyLatest() {
-        if (sbPyLat) return sbPyLat;
-        try {
-            var rs = await fetch("https://www.python.org/api/v2/downloads/release/?is_published=true&pre_release=false", { cache: "no-store" }), js = await rs.json();
-            var vs = js.map(function(x) { return (/^Python (3\.\d+\.\d+)$/.exec(x.name) || [])[1] }).filter(Boolean).sort(sbVerCmp);
-            sbPyLat = vs[vs.length - 1] || null
-        } catch (x) { console.log("[py] latest", x) }
-        return sbPyLat
-    }
+    var SB_ENGINE_ORDER = ["python", "ffmpeg", "ytdlp", "engine", "whisper", "track", "faces", "ps", "mms", "qwear", "gemini"];
     // ماك: أحدث python3.X منزّل (لنعرض إصداره)
     function sbPyNewest() {
         var best = "", bv = 0;
@@ -4642,50 +4600,76 @@
         }
         return out
     }
+    // ===== نافذة «الأدوات والنماذج»: قائمة مرتبة بهوية الأداة (الكلاسات بـ css/style.css تحت .sbe-) =====
+    function sbEngOpt(eng) { return /اختياري/.test(eng.need) }
+    function sbEngCanInstall(eng) { return !!eng.install && (!eng.macInstall || "darwin" === process.platform) }
+    // ناقص «أساسي» = لازم ينزل ومنقدر ننزّله أو نعطي طريقة يدوية (فوتوشوب مثلاً بس معلومة — ما منحسبه ناقص)
+    function sbEngNeeded(rw) { return !rw.st.ok && !sbEngOpt(rw.eng) && (sbEngCanInstall(rw.eng) || !!rw.eng.manual || !!rw.eng.field) }
+    function sbEsc2(t) { return String(null == t ? "" : t).replace(/[&<>"]/g, function(ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch] }) }
     function sbEnginesPopup() {
         var old = document.getElementById("eng-modal");
         old && old.remove();
         var box = document.createElement("div");
-        box.id = "eng-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:520px;max-height:90vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 4px;font-size:18px;color:var(--accent-t)">🧰 الأدوات والنماذج على هالجهاز</h2><div style="font-size:12px;opacity:.8;margin-bottom:10px">كل اللي بتحتاجه الإضافة لتشتغل صح: 🛠 أدوات وبرامج، و🤖 نماذج ذكاء اصطناعي. الناقص إله زر تنزيل.</div><div id="eng-list" style="font-size:13px">بفحص…</div><div id="eng-msg" style="font-size:12px;min-height:16px;margin:8px 0;color:#7bd88f;word-break:break-word"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="eng-re" class="pill">🔄 افحص من جديد</button><button id="eng-close" class="link">إغلاق</button></div></div>';
+        box.id = "eng-modal", box.className = "sbe-overlay", box.setAttribute("dir", "rtl");
+        box.innerHTML = '<div class="sbe-card" role="dialog" aria-labelledby="sbe-title">' +
+            '<div class="sbe-head"><div><h2 id="sbe-title">الأدوات والنماذج</h2><p class="muted">كل اللي بتحتاجه الإضافة على هالجهاز. الناقص إله زر تنزيل، وكل شي بينزل لحاله بلا كلمة سر.</p></div><button type="button" class="sbe-x" id="eng-close" title="إغلاق" aria-label="إغلاق">✕</button></div>' +
+            '<div class="sbe-sum" id="eng-sum"><div class="muted">بفحص الجهاز…</div></div>' +
+            '<div id="eng-list" class="sbe-list"></div>' +
+            '<div id="eng-msg" class="sbe-msg" aria-live="polite"></div>' +
+            '<div class="sbe-foot"><button type="button" id="eng-re" class="pill">↻ افحص من جديد</button><button type="button" id="eng-close2" class="pill sbe-ghost">إغلاق</button></div></div>';
         document.body.appendChild(box);
-        // النافذة ممكن تتسكّر وهي لسا بتفحص: بعدها منكتب على عنصر وهمي بدل ما يطلع خطأ
+        // النافذة ممكن تتسكّر وهي لسا بتفحص أو بتنزّل: بعدها منكتب على عنصر وهمي بدل ما يطلع خطأ
         var $ = function(x) { return box.isConnected && document.getElementById(x) || (x === "eng-all" ? null : document.createElement("div")) },
-            busy = !1,
-            // التقدّم: «جاري ٢ من ٥» + نسبة الأداة الحالية (من رسالتها أو من حجم اللي نزل) + شريط
-            P = { i: 0, n: 0, pc: null, name: "" },
+            busy = !1, rows = [], byId = {},
+            // التقدّم: الأداة الحالية (من رسالتها أو من حجم اللي نزل) + «جاري ٢ من ٥»
+            P = { i: 0, n: 0, pc: null, name: "", ix: -1, got: "", line: "" },
             bar = function() {
-                var el = $("eng-bar");
-                if (!el.isConnected && box.isConnected) { el = document.createElement("div"), el.id = "eng-bar", el.style.cssText = "margin:6px 0 8px"; var mm = $("eng-msg"); mm.parentNode && mm.parentNode.insertBefore(el, mm.nextSibling) }
-                if (!busy || !P.name) return void(el.innerHTML = "");
-                var one = null == P.pc ? null : Math.max(0, Math.min(100, P.pc)),
-                    all = P.n ? Math.round(100 * ((P.i - 1) + (one || 0) / 100) / P.n) : one || 0;
-                el.innerHTML = '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>' + (P.n > 1 ? "جاري " + P.i + " من " + P.n + ": " : "جاري: ") + P.name + (P.got ? " — " + P.got : "") + '</span><b>' + (null == one ? "…" : one + "%") + '</b></div><div style="height:8px;background:#333;border-radius:4px;overflow:hidden"><div style="height:100%;width:' + (null == one ? 0 : one) + '%;background:#7bd88f;transition:width .4s"></div></div>' + (P.n > 1 ? '<div style="font-size:11px;opacity:.8;margin-top:3px">الكل: ' + all + "%</div>" : "")
+                // شريط الأداة الشغّالة جوّا سطرها
+                if (P.ix > -1) {
+                    var el = $("eng-prog-" + P.ix), one = null == P.pc ? null : Math.max(0, Math.min(100, P.pc));
+                    el.innerHTML = busy && P.name ? '<div class="sbe-prow"><span>' + sbEsc2(P.got || P.line || "جاري التنزيل…") + "</span><b>" + (null == one ? "" : one + "%") + '</b></div><div class="pbar' + (null == one ? " busy" : "") + '"><div class="pbar-fill" style="width:' + (null == one ? "" : one + "%") + '"></div></div>' : ""
+                }
+                // وبالملخص فوق: الكل
+                var sm = $("eng-sum-run");
+                if (busy && P.n > 1) {
+                    var all = Math.round(100 * ((P.i - 1) + (P.pc || 0) / 100) / P.n);
+                    sm.innerHTML = '<div class="sbe-prow"><span>جاري ' + P.i + " من " + P.n + ": " + sbEsc2(P.name) + "</span><b>" + all + '%</b></div><div class="pbar"><div class="pbar-fill" style="width:' + all + '%"></div></div>'
+                } else sm.innerHTML = ""
             },
             msg = function(t, bad) {
                 var line = String(t || "").split("\n").pop(), mp = /(\d{1,3}(?:\.\d+)?)\s*%/.exec(line);
                 mp && +mp[1] <= 100 && (P.pc = Math.round(+mp[1]));
-                $("eng-msg").textContent = line.slice(0, bad ? 500 : 160), $("eng-msg").style.color = bad ? "#ff6b6b" : "#7bd88f", bar()
+                P.line = line.replace(/\s*\(?\d{1,3}(?:\.\d+)?\s*%\)?\s*$/, "").slice(0, 120);
+                var m0 = $("eng-msg");
+                m0.textContent = line.slice(0, bad ? 500 : 160), m0.className = "sbe-msg" + (bad ? " is-err" : line ? " is-ok" : ""), bar()
             },
             // بيشغّل تنزيل أداة وهو بيقيس النسبة من الحجم إذا الأداة ما بتطبع نسبة
             runOne = async function(rw, i, n) {
-                P = { i: i, n: n, pc: null, name: rw.eng.name }, bar();
-                var sz = SB_ENG_SIZE[rw.eng.id] && SB_ENG_SIZE[rw.eng.id](), base = sz ? await sbDirBytes(sz[0]) : 0, lastMsg = Date.now(), tm = null;
-                var m0 = msg; msg = function(t, bad) { var keep = P.pc; lastMsg = Date.now(), m0(t, bad), sz && (P.pc = keep, bar()) }; // النسبة من الحجم الكلي، مش من نسبة كل ملف صغير
+                if (window.__sbEngRunning) throw new Error("في تنزيل شغّال بالخلفية («" + window.__sbEngRunning + "») — استنّى يخلص.");
+                window.__sbEngRunning = rw.eng.name;
+                P = { i: i, n: n, pc: null, name: rw.eng.name, ix: rows.indexOf(rw), got: "", line: "" };
+                var rowEl = $("eng-row-" + P.ix);
+                rowEl.classList && rowEl.classList.add("is-run");
+                var b0 = rowEl.querySelector && rowEl.querySelector(".sbe-act button");
+                b0 && (b0.disabled = !0, b0.textContent = "جاري…");
+                bar();
+                var sz = SB_ENG_SIZE[rw.eng.id] && SB_ENG_SIZE[rw.eng.id](), base = sz ? await sbDirBytes(sz[0]) : 0, tm = null;
+                var m0 = msg; msg = function(t, bad) { var keep = P.pc; m0(t, bad), sz && (P.pc = keep, bar()) }; // النسبة من الحجم الكلي، مش من نسبة كل ملف صغير
                 var walking = !1;
                 sz && (tm = setInterval(async function() {
                     if (walking) return; walking = !0;
                     var got = await sbDirBytes(sz[0]) - base; walking = !1;
-                    got > 0 && (P.pc = Math.min(99, Math.round(100 * got / sz[1])), P.got = sbMB(got) + " من ~" + sbMB(sz[1]), bar())
+                    got > 0 && (P.pc = Math.min(99, Math.round(100 * got / sz[1])), P.got = "نزل " + sbMB(got) + " من ~" + sbMB(sz[1]), bar())
                 }, 3000));
                 // مراقب التعليق: أي برنامج بيشغّله التنزيل (pip / brew / Python / النموذج) منسجّله، وكل ما يطبع شي أو يكبر
                 // الحجم = في حركة. ٤ دقايق بلا حركة (٦ للمحرك) ← منسكّره ومنعيد المحاولة (لحد ٣ مرات، بيكمّل من وين وقف)
                 var kids = [], sp0 = a.spawn, ef0 = a.execFile, live = Date.now(), lastGot = 0, stalled = !1, dog = null,
                     poke = function() { live = Date.now() },
                     track = function(ch) { try { kids.push(ch), ch.stdout && ch.stdout.on("data", poke), ch.stderr && ch.stderr.on("data", poke) } catch (x) {} return ch };
-                // بس البرامج اللي ممكن تكون من التثبيت — مش التنزيلات وTelegram والكيبورد وكروم اللي شغّالين بنفس الوقت (كانوا ينقتلوا معه)
-                var notMine = function(cmd) { return /(yt-dlp|ffmpeg|ffprobe|(^|[\/\\])tdl(\.exe)?$|sbtg|sbkeys|chrome|(^|[\/\\])open$|explorer)/i.test(String(cmd || "")) };
-                a.spawn = function() { var ch = sp0.apply(a, arguments); return notMine(arguments[0]) ? ch : track(ch) }, a.execFile = function() { var ch = ef0.apply(a, arguments); return notMine(arguments[0]) ? ch : track(ch) };
+                // بس البرامج اللي ممكن تكون من التثبيت — مش التنزيلات وTelegram والكيبورد وكروم، ولا سكربتات بايثون شغّالة
+                // بنفس الوقت (التتبّع، الأذن التانية، المحاذاة: بتشتغل بملف .py والتثبيت ما بيشغّل ملفات .py أبداً)
+                var notMine = function(cmd, args) { return /(yt-dlp|ffmpeg|ffprobe|(^|[\/\\])tdl(\.exe)?$|sbtg|sbkeys|chrome|(^|[\/\\])open$|explorer)/i.test(String(cmd || "")) || Array.isArray(args) && args.some(function(x) { return /\.py$/i.test(String(x)) }) };
+                a.spawn = function() { var ch = sp0.apply(a, arguments); return notMine(arguments[0], arguments[1]) ? ch : track(ch) }, a.execFile = function() { var ch = ef0.apply(a, arguments); return notMine(arguments[0], arguments[1]) ? ch : track(ch) };
                 var m1 = msg; msg = function(t, bad) { poke(), m1(t, bad) };
                 var LIMIT = window.__sbStallMs || ("engine" === rw.eng.id ? 6 : 4) * 6e4;
                 dog = setInterval(function() {
@@ -4703,63 +4687,88 @@
                             m0("علّق التنزيل — بعيد المحاولة (" + (att + 1) + " من 3)، بيكمّل من وين وقف…")
                         }
                     }
-                    // ما منكتب ١٠٠٪ إلا إذا الفحص أكّد إنها فعلاً صارت موجودة وشغّالة (قبل كان يكتب ١٠٠٪ والأداة تضل ❌)
+                    // ما منكتب ١٠٠٪ إلا إذا الفحص أكّد إنها فعلاً صارت موجودة وشغّالة
                     var ck = await rw.eng.check(); rw.st = ck;
-                    if (!ck.ok) { P.pc = null, P.got = "", bar(); throw new Error("ما اكتمل «" + rw.eng.name + "»" + (ck.note ? " — " + ck.note : "") + " — شوف السجل تحت أو اكبس «افحص من جديد»") }
+                    if (!ck.ok) throw new Error("ما اكتمل «" + rw.eng.name + "»" + (ck.note ? " — " + ck.note : "") + " — شوف السجل تحت أو اكبس «افحص من جديد»");
                     P.pc = 100, bar()
-                } finally { tm && clearInterval(tm), clearInterval(dog), a.spawn = sp0, a.execFile = ef0, msg = m0 }
+                } finally { tm && clearInterval(tm), clearInterval(dog), a.spawn = sp0, a.execFile = ef0, msg = m0, window.__sbEngRunning = "" }
+            },
+            depMiss = function(rw) { return (rw.eng.dep || []).filter(function(d) { return byId[d] && !byId[d].st.ok }).map(function(d) { return byId[d].eng.name })[0] || "" },
+            rowHtml = function(rw, ix) {
+                var E = rw.eng, ok = !!rw.st.ok, opt = sbEngOpt(E), can = sbEngCanInstall(E), dm = depMiss(rw),
+                    st = ok ? "is-ok" : sbEngNeeded(rw) ? "is-miss" : "is-opt", info = !can && !E.manual && !E.field,
+                    kind = { ai: "نموذج ذكاء اصطناعي", key: "مفتاح لنموذج سحابي", file: "ملف" }[E.kind] || "أداة",
+                    act = "";
+                if (E.field) act = '<span class="sbe-key"><input type="password" data-field="' + ix + '" placeholder="' + sbEsc2(E.fieldPh) + '" dir="ltr"><button type="button" class="sbe-btn" data-fsave="' + ix + '">حفظ</button></span>';
+                else if (!ok && E.manual) act = '<button type="button" class="sbe-btn sbe-line" data-copy="' + ix + '">' + (/^ms-windows-store:|^https?:/.test(E.manual) ? "↗ صفحة التنزيل" : "نسخ أمر التنزيل") + "</button>";
+                else if (can && rw.st.broken) act = '<button type="button" class="sbe-btn sbe-warn" data-eng="' + ix + '">إعادة التثبيت</button>';
+                else if (can && !ok) act = dm ? '<button type="button" class="sbe-btn sbe-wait" disabled title="بينزل بعد «' + sbEsc2(dm) + '»">بعد ' + sbEsc2(dm.split(" (")[0]) + "</button>" : '<button type="button" class="sbe-btn" data-eng="' + ix + '">⬇ تنزيل' + (E.size ? '<small>' + sbEsc2(E.size) + "</small>" : "") + "</button>";
+                else if (ok) act = '<span class="sbe-ready">جاهز</span>';
+                else if (!can && E.install && E.macInstall) act = '<span class="sbe-na">على الماك بس</span>';
+                else if (info) act = '<span class="sbe-na">مش موجود</span>';
+                return '<div class="sbe-row ' + st + '" id="eng-row-' + ix + '"><div class="sbe-ic" aria-hidden="true">' + (ok ? "✓" : "is-miss" === st ? "!" : "–") + "</div>" +
+                    '<div class="sbe-main"><div class="sbe-name">' + sbEsc2(E.name) + ' <span class="sbe-tag' + (opt || info ? "" : " sbe-tag-req") + '">' + sbEsc2(opt ? "اختياري" : info ? E.need : "أساسي") + '</span></div>' +
+                    '<div class="sbe-desc">' + sbEsc2(E.use) + "</div>" +
+                    '<div class="sbe-meta">' + sbEsc2(kind) + (E.size ? " · " + sbEsc2(E.size) : "") + (rw.st.note ? ' · <span class="sbe-note">' + sbEsc2(rw.st.note) + "</span>" : "") + "</div>" +
+                    '<div class="sbe-prog" id="eng-prog-' + ix + '"></div></div>' +
+                    '<div class="sbe-act">' + act + "</div></div>"
             };
-        box.onclick = function(ev) { ev.target === box && !busy && box.remove() }, $("eng-close").onclick = function() { box.remove() };
+        // التسكير وقت التنزيل ما بيوقفه: بيكمّل بالخلفية، ولما ترجع تفتح النافذة بتلاقيه شغّال (وما بيبلّش تنزيل تاني فوقه)
+        var close = function() { box.remove() };
+        box.onclick = function(ev) { ev.target === box && !busy && box.remove() }, $("eng-close").onclick = close, $("eng-close2").onclick = close;
         var render = async function() {
-            $("eng-list").textContent = "بفحص…";
-            var rows = await sbEnginesStatus(), html = "", miss = 0, byId = {};
+            $("eng-list").innerHTML = '<div class="sbe-loading"><div class="pbar busy"><div class="pbar-fill"></div></div></div>';
+            rows = await sbEnginesStatus(), byId = {};
             rows.forEach(function(rw) { byId[rw.eng.id] = rw });
-            var depMiss = function(rw) { return (rw.eng.dep || []).filter(function(d) { return byId[d] && !byId[d].st.ok }).map(function(d) { return byId[d].eng.name })[0] || "" };
-            rows.forEach(function(rw, ix) {
-                var ok = rw.st.ok, opt = /اختياري/.test(rw.eng.need), dm = depMiss(rw) || (rows.slice(0, ix).filter(function(q) { return !q.st.ok && !/اختياري/.test(q.eng.need) && q.eng.install && (!q.eng.macInstall || "darwin" === process.platform) }).map(function(q) { return q.eng.name })[0] || "");
-                ok || opt || miss++;
-                var btn = "";
-                (rw.eng.install && (!rw.eng.macInstall || "darwin" === process.platform) && (!ok || rw.eng.always && (!rw.eng.showBtn || rw.eng.showBtn(rw.st)))) && (btn = dm && !ok ? '<button class="pill" disabled style="opacity:.6">⏳ بعد «' + dm + "»</button>" : '<button class="pill" data-eng="' + ix + '" style="' + (ok ? "" : "background:#ffb347;color:var(--card2)") + '">' + (rw.eng.installLabel ? rw.eng.installLabel(rw.st) : "⬇️ تنزيل") + "</button>");
-                rw.eng.field && (btn = '<span style="display:flex;gap:4px;align-items:center"><input type="password" data-field="' + ix + '" placeholder="' + rw.eng.fieldPh + '" style="width:170px;font-size:12px;padding:5px 7px;border-radius:6px;border:1px solid #555;background:var(--bg);color:#eee" dir="ltr"><button class="pill" data-fsave="' + ix + '">💾 حفظ</button></span>');
-                !ok && rw.eng.manual && (btn = '<button class="pill" data-copy="' + ix + '">' + (/^ms-windows-store:|^https?:/.test(rw.eng.manual) ? "↗ افتح صفحة التنزيل" : "📋 انسخ أمر التنزيل") + "</button>");
-                html += '<div style="border:1px solid #333;border-radius:8px;padding:8px;margin-bottom:6px;display:flex;gap:8px;align-items:center;justify-content:space-between"><div style="flex:1"><div><b>' + (ix + 1) + ". " + (ok ? "✅" : opt ? "⚪" : "❌") + " " + rw.eng.name + "</b>" + ' <span style="font-size:10px;padding:1px 6px;border-radius:6px;' + ({ ai: 'background:#3b2f63;color:#cbb8ff">🤖 نموذج ذكاء اصطناعي', file: 'background:#3a3a2c;color:#e6dc9f">📄 ملف', key: 'background:#3a2c35;color:#e6a9cf">🔑 مفتاح لنموذج سحابي' }[rw.eng.kind] || 'background:#2c3a46;color:#9fc7e6">🛠 أداة') + "</span>" + (rw.st.note ? ' <span style="opacity:.7;font-size:11px">(' + rw.st.note + ")</span>" : "") + '</div><div style="opacity:.75;font-size:11px">' + rw.eng.need + " — " + rw.eng.use + "</div></div>" + btn + "</div>"
+            var need = rows.filter(function(rw) { return !sbEngOpt(rw.eng) && (rw.st.ok || sbEngNeeded(rw)) }), miss = need.filter(function(rw) { return !rw.st.ok }),
+                todo = miss.filter(function(rw) { return sbEngCanInstall(rw.eng) }), done0 = need.length - miss.length,
+                G = [["tool", "الأدوات والبرامج"], ["ai", "نماذج الذكاء الاصطناعي"], ["key", "المفاتيح"]], html = "";
+            G.forEach(function(g) {
+                var part = rows.map(function(rw, ix) { return [rw, ix] }).filter(function(q) { return (q[0].eng.kind && q[0].eng.kind !== "file" ? q[0].eng.kind : "tool") === g[0] });
+                if (!part.length) return;
+                var okN = part.filter(function(q) { return q[0].st.ok }).length;
+                html += '<div class="sbe-group"><div class="sbe-gh"><span>' + g[1] + "</span><span>" + okN + " من " + part.length + " جاهز</span></div>" + part.map(function(q) { return rowHtml(q[0], q[1]) }).join("") + "</div>"
             });
-            $("eng-list").innerHTML = (miss ? '<div style="color:#ffb347;margin-bottom:8px">ناقص ' + miss + ' — نزّلهم بالترتيب (من فوق لتحت) أو دوس <button class="pill" id="eng-all" style="background:#ffb347;color:var(--card2)">⬇️ نزّل كل الناقص بالترتيب</button></div>' : '<div style="color:#7bd88f;margin-bottom:8px">✔ كل الأساسي موجود.</div>') + html;
-            // كل الناقص الأساسي واحد ورا التاني بالترتيب، ومنوقف عند أول فشل (اللي بعده بيعتمد عليه)
+            $("eng-list").innerHTML = html;
+            $("eng-sum").innerHTML = '<div class="sbe-sum-top"><div class="sbe-sum-txt"><b>' + (miss.length ? "ناقص " + miss.length + " من الأساسيات" : "كل الأساسي جاهز ✓") + '</b><span class="muted">' + done0 + " من " + need.length + " جاهز</span></div>" +
+                (todo.length ? '<button type="button" class="pill primary" id="eng-all">⬇ نزّل كل الناقص (' + todo.length + ")</button>" : "") + "</div>" +
+                '<div class="pbar sbe-sum-bar' + (miss.length ? "" : " is-done") + '"><div class="pbar-fill" style="width:' + (need.length ? Math.round(100 * done0 / need.length) : 100) + '%"></div></div><div id="eng-sum-run"></div>';
+            // كل الناقص الأساسي واحد ورا التاني بالترتيب؛ اللي بيعتمد على شي فشل منتخطاه، وبالآخر ملخص
             $("eng-all") && ($("eng-all").onclick = async function() {
                 if (busy) return;
-                busy = !0, this.disabled = !0;
-                var todo = rows.filter(function(rw) { return !(rw.st.ok || /اختياري/.test(rw.eng.need) || !rw.eng.install || rw.eng.macInstall && "darwin" !== process.platform) }), done = 0;
-                // ما منوقف عند أول فشل: منكمّل عالباقي، ومنتخطى بس اللي بيعتمد على شي ناقص — وبالآخر ملخص
-                var okL = [], badL = [];
+                busy = !0, this.disabled = !0, this.textContent = "جاري التنزيل…";
+                [].forEach.call($("eng-list").querySelectorAll("[data-eng]"), function(b) { b.disabled = !0 });
+                var okL = [], badL = [], k0 = 0;
                 try {
-                    for (var q = 0; q < rows.length; q++) {
-                        var rw = rows[q];
-                        if (rw.st.ok || /اختياري/.test(rw.eng.need) || !rw.eng.install || rw.eng.macInstall && "darwin" !== process.platform) continue;
-                        done++;
+                    for (var q = 0; q < todo.length; q++) {
+                        var rw = todo[q];
+                        k0++;
                         var dm2 = (rw.eng.dep || []).filter(function(d) { return byId[d] && !byId[d].st.ok })[0];
                         if (dm2) { badL.push(rw.eng.name + " (بدها «" + byId[dm2].eng.name + "» أول)"); f("🔧 " + rw.eng.name + ": بدها «" + byId[dm2].eng.name + "» أول", "e"); continue }
-                        msg("جاري " + done + " من " + todo.length + ": " + rw.eng.name + "…");
                         try {
-                            await runOne(rw, done, todo.length);
-                            rw.st = await rw.eng.check();
-                            if (!rw.st.ok) throw new Error("ما اكتمل");
-                            okL.push(rw.eng.name), f("🔧 " + rw.eng.name + ": تم", "ok")
+                            await runOne(rw, k0, todo.length);
+                            okL.push(rw.eng.name), f("🔧 " + rw.eng.name + ": تم", "ok");
+                            var re = $("eng-row-" + rows.indexOf(rw)); re.className = "sbe-row is-ok";
+                            re.querySelector && (re.querySelector(".sbe-ic").textContent = "✓", re.querySelector(".sbe-act").innerHTML = '<span class="sbe-ready">جاهز</span>', re.querySelector(".sbe-prog").innerHTML = "")
                         } catch (err1) {
                             rw.st = { ok: !1 };
-                            var why = String(err1.message || err1).split("\n").pop().slice(0, 140);
+                            var why = _sbFlat(err1.message || err1).slice(0, 140);
                             badL.push(rw.eng.name + " (" + why + ")"), f("🔧 " + rw.eng.name + ": " + why, "e")
                         }
                     }
-                    badL.length ? msg("نزل " + okL.length + "، وما نزل " + badL.length + ": " + badL.join(" · "), !0) : msg("✔ خلص تنزيل الناقص (" + okL.length + ")")
-                } catch (err) { msg(String(err.message || err), !0), f("🔧 " + (err.message || err), "e") } finally { busy = !1, render().then(function() { badL.length && msg("نزل " + okL.length + "، وما نزل " + badL.length + ": " + badL.join(" · "), !0) }) }
+                } finally {
+                    busy = !1;
+                    await render();
+                    badL.length ? msg("نزل " + okL.length + "، وما نزل " + badL.length + ": " + badL.join(" · "), !0) : msg("✓ خلص تنزيل الناقص (" + okL.length + ")")
+                }
             });
             [].forEach.call($("eng-list").querySelectorAll("[data-eng]"), function(b) {
                 b.onclick = async function() {
                     if (busy) return;
                     var rw = rows[+b.getAttribute("data-eng")];
-                    busy = !0, b.disabled = !0, msg("جاري: " + rw.eng.name + "…");
-                    try { await runOne(rw, 1, 1), msg("✔ خلص: " + rw.eng.name), f("🔧 " + rw.eng.name + ": تم", "ok") } catch (err) { msg(String(err.message || err), !0), f("🔧 " + rw.eng.name + ": " + (err.message || err), "e") } finally { busy = !1, render() }
+                    busy = !0, $("eng-all") && ($("eng-all").disabled = !0), msg("جاري: " + rw.eng.name + "…");
+                    var okD = !1, er = "";
+                    try { await runOne(rw, 1, 1), okD = !0, f("🔧 " + rw.eng.name + ": تم", "ok") } catch (err) { er = _sbFlat(err.message || err), f("🔧 " + rw.eng.name + ": " + er, "e") } finally { busy = !1, await render(), okD ? msg("✓ خلص: " + rw.eng.name) : msg(er, !0) }
                 }
             });
             [].forEach.call($("eng-list").querySelectorAll("[data-field]"), function(inp) {
@@ -4769,7 +4778,7 @@
                     var v = inp.value.trim();
                     h(rw.eng.field, v);
                     var q = i("q-geminikey"); q && (q.value = v);
-                    msg(v ? "✔ انحفظ المفتاح" : "انمسح المفتاح"), render()
+                    render().then(function() { msg(v ? "✓ انحفظ المفتاح" : "انمسح المفتاح") })
                 };
                 inp.onkeydown = function(ev) { "Enter" === ev.key && save() };
                 $("eng-list").querySelector('[data-fsave="' + inp.getAttribute("data-field") + '"]').onclick = save
@@ -4777,13 +4786,18 @@
             [].forEach.call($("eng-list").querySelectorAll("[data-copy]"), function(b) {
                 b.onclick = function() {
                     var rw = rows[+b.getAttribute("data-copy")];
-                    if (/^ms-windows-store:|^https?:/.test(rw.eng.manual)) { try { Ct(rw.eng.manual) } catch (x) {} return void msg("فتحتلك صفحة التنزيل — نزّل «App Installer» وارجع اضغط «افحص من جديد».") }
-                    sbCopyText(rw.eng.manual), msg("نسخت الأمر — افتح Terminal والصقه (بيطلب كلمة سر الجهاز).")
+                    if (/^ms-windows-store:|^https?:/.test(rw.eng.manual)) { try { Ct(rw.eng.manual) } catch (x) {} return void msg("فتحتلك صفحة التنزيل — نزّل وارجع اضغط «افحص من جديد».") }
+                    sbCopyText(rw.eng.manual), msg("نسخت الأمر — افتح Terminal والصقه.")
                 }
             });
-            return miss
+            // نافذة قديمة تسكّرت وتنزيلها لسا شغّال: منوقّف الأزرار هون لحد ما يخلص
+            if (window.__sbEngRunning && !busy) {
+                [].forEach.call(box.querySelectorAll("[data-eng], #eng-all"), function(b) { b.disabled = !0 });
+                msg("جاري تنزيل «" + window.__sbEngRunning + "» بالخلفية — اكبس «افحص من جديد» بعد شوي.")
+            }
+            return miss.length
         };
-        $("eng-re").onclick = function() { busy || render() };
+        $("eng-re").onclick = function() { busy || (msg(""), render()) };
         render()
     }
     function sbEnginesButton() {
@@ -4796,8 +4810,8 @@
         // فحص صامت عند الفتح: إذا في شي أساسي ناقص منكتب بالسجل
         setTimeout(async function() {
             try {
-                var rows = await sbEnginesStatus(), miss = rows.filter(function(rw) { return !rw.st.ok && !/اختياري/.test(rw.eng.need) }).map(function(rw) { return rw.eng.name });
-                miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ناقص " + miss.length + ")", bt.style.color = "#ffb347", f("🧰 ناقص على هالجهاز: " + miss.join("، ") + " — افتح الإعدادات ⚙️ واضغط «🧰 الأدوات والنماذج» لتنزيلهم.", "w"));
+                var rows = await sbEnginesStatus(), miss = rows.filter(sbEngNeeded).map(function(rw) { return rw.eng.name });
+                miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ناقص " + miss.length + ")", bt.classList.add("sbe-missing"), f("🧰 ناقص على هالجهاز: " + miss.join("، ") + " — افتح الإعدادات ⚙️ واضغط «🧰 الأدوات والنماذج» لتنزيلهم.", "w"));
                 // ناقص شي أساسي ← منفتحله نافذة المحركات لحالها (مرة باليوم) فيها زر تنزيل لكل ناقص
                 var today = (new Date).toISOString().slice(0, 10);
                 miss.length && p("sb.eng.nag", "") !== today && !c.busy && !document.getElementById("eng-modal") && !document.getElementById("day-modal") && (h("sb.eng.nag", today), sbEnginesPopup())
@@ -12359,7 +12373,7 @@
                 bx.id = "sb-set-tools", bx.className = "sb-loc";
                 bx.innerHTML = '<p class="muted">🧰 الأدوات والنماذج على هالجهاز</p><div class="sb-loc-row" id="sb-set-tools-row"></div>';
                 gen.insertBefore(bx, gen.firstChild);
-                eng.className = "pill", eng.style.cssText = "", bx.querySelector("#sb-set-tools-row").appendChild(eng);
+                eng.className = "pill" + (eng.classList.contains("sbe-missing") ? " sbe-missing" : ""), eng.style.cssText = "", bx.querySelector("#sb-set-tools-row").appendChild(eng);
             }
             if (gen && chips && chips.parentNode && !chips.closest("#sb-settings-overlay")) {
                 var bc = document.createElement("div");

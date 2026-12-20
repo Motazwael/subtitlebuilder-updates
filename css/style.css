@@ -463,3 +463,66 @@ select option:disabled { color:#7d8496; }
 .vg-pick-row.on select { border-color:var(--c,#1046e5); }
 .vg-pick-gap { height:10px; border-bottom:1px dashed rgba(255,255,255,.08); margin:0 6px 6px; }
 .vg-pick-empty { padding:14px; text-align:center; color:#9aa3b5; font-size:13px; border:1px dashed rgba(255,255,255,.12); border-radius:12px; }
+
+/* ===== نافذة «الأدوات والنماذج» (sbEnginesPopup بـ main.js) — نفس هوية الإعدادات: بطاقة، حبوب، لون الثيم ===== */
+.sbe-overlay { position:fixed; inset:0; background:rgba(0,0,0,.62); z-index:9999; display:flex; justify-content:center; animation:sb-dlfail-in .15s ease-out; }
+.sbe-card { width:100%; max-width:540px; background:var(--card); border:1px solid var(--line); border-radius:20px; box-shadow:0 12px 40px rgba(0,0,0,.45); overflow:hidden; color:var(--text); }
+.sbe-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding:14px 16px 10px; border-bottom:1px solid var(--line); }
+.sbe-head h2 { margin:0 0 2px; font-size:16px; color:#fff; }
+.sbe-head p { margin:0; line-height:1.5; }
+.sbe-x { flex:none; width:28px; height:28px; border-radius:50%; border:1px solid var(--line); background:var(--card2); color:var(--muted); font-size:12px; cursor:pointer; line-height:1; }
+.sbe-x:hover { color:#fff; border-color:var(--accent); }
+.sbe-sum { padding:12px 16px; background:var(--card2); border-bottom:1px solid var(--line); }
+.sbe-sum-top { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.sbe-sum-txt { display:flex; flex-direction:column; line-height:1.4; }
+.sbe-sum-txt b { font-size:14px; color:#fff; }
+.sbe-sum .pill.primary { padding:8px 18px; }
+.sbe-sum-bar { margin-top:10px; }
+.sbe-sum-bar.is-done .pbar-fill { background:var(--ok); }
+#eng-sum-run:not(:empty) { margin-top:10px; }
+.sbe-list { padding:6px 12px 2px; }
+.sbe-loading { padding:18px 4px; }
+.sbe-group { margin:8px 0 10px; }
+.sbe-gh { display:flex; justify-content:space-between; align-items:center; padding:0 4px 6px; font-size:11px; font-weight:700; color:var(--muted); letter-spacing:.02em; }
+.sbe-row { display:flex; align-items:center; gap:10px; padding:10px 12px; margin-bottom:6px; background:var(--card2); border:1px solid var(--line); border-radius:14px; transition:border-color .15s; }
+.sbe-row.is-miss { border-color:rgba(245,196,81,.45); }
+.sbe-row.is-run { border-color:var(--accent); box-shadow:0 0 0 3px rgba(16,70,229,.18); }
+.sbe-ic { flex:none; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:800; background:rgba(255,255,255,.06); color:var(--muted); }
+.sbe-row.is-ok .sbe-ic { background:var(--ok); color:#0b1f14; }
+.sbe-row.is-miss .sbe-ic { background:var(--warn); color:#2a1f00; }
+.sbe-row.is-run .sbe-ic { background:var(--accent); color:var(--on-accent); }
+.sbe-main { flex:1; min-width:0; }
+.sbe-name { font-size:13px; font-weight:700; color:#fff; line-height:1.45; }
+.sbe-tag { display:inline-block; margin-inline-start:4px; padding:0 7px; border-radius:999px; font-size:10px; font-weight:600; color:var(--muted); border:1px solid var(--line); vertical-align:1px; }
+.sbe-tag-req { color:var(--accent-t); border-color:rgba(127,162,255,.35); }
+.sbe-desc { font-size:11.5px; color:var(--muted); line-height:1.5; margin-top:1px; }
+.sbe-meta { font-size:10.5px; color:var(--muted); opacity:.85; margin-top:2px; }
+.sbe-note { color:var(--warn); }
+.sbe-row.is-ok .sbe-note { color:var(--muted); }
+.sbe-prog:not(:empty) { margin-top:7px; }
+.sbe-prow { display:flex; justify-content:space-between; gap:8px; font-size:11px; color:var(--text); }
+.sbe-prow span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sbe-prog .pbar, #eng-sum-run .pbar { margin-top:4px; }
+.sbe-act { flex:none; display:flex; align-items:center; }
+.sbe-btn { display:inline-flex; flex-direction:column; align-items:center; justify-content:center; min-width:84px; padding:6px 14px; border-radius:999px; border:1px solid transparent; background:var(--accent); color:var(--on-accent); font:inherit; font-size:12px; font-weight:700; line-height:1.3; cursor:pointer; white-space:nowrap; transition:filter .15s, transform .08s; }
+.sbe-btn small { font-size:9.5px; font-weight:600; opacity:.8; }
+.sbe-btn:hover:not(:disabled) { filter:brightness(1.1); }
+.sbe-btn:active:not(:disabled) { transform:scale(.97); }
+.sbe-btn:disabled { opacity:.55; cursor:default; }
+.sbe-btn.sbe-warn { background:var(--warn); color:#2a1f00; }
+.sbe-btn.sbe-line { background:transparent; border-color:var(--line); color:var(--text); }
+.sbe-btn.sbe-line:hover:not(:disabled) { border-color:var(--accent); filter:none; }
+.sbe-btn.sbe-wait { background:transparent; border:1px dashed var(--line); color:var(--muted); font-weight:600; max-width:130px; overflow:hidden; text-overflow:ellipsis; }
+.sbe-ready { padding:3px 11px; border-radius:999px; font-size:11px; font-weight:700; color:var(--ok); background:rgba(61,214,140,.12); border:1px solid rgba(61,214,140,.3); }
+.sbe-na { font-size:11px; color:var(--muted); }
+.sbe-key { display:flex; gap:6px; align-items:center; }
+.sbe-key input { width:150px; font-size:12px; padding:5px 9px; direction:ltr; text-align:left; }
+.sbe-key .sbe-btn { min-width:0; padding:6px 12px; }
+.sbe-msg { min-height:0; margin:0 16px; font-size:12px; line-height:1.5; word-break:break-word; color:var(--muted); }
+.sbe-msg:not(:empty) { margin:4px 16px 8px; padding:8px 10px; border-radius:10px; background:var(--card2); border:1px solid var(--line); }
+.sbe-msg.is-ok { color:var(--ok); }
+.sbe-msg.is-err { color:var(--err); border-color:rgba(255,107,107,.35); }
+.sbe-foot { display:flex; gap:8px; justify-content:flex-start; padding:10px 16px 14px; border-top:1px solid var(--line); }
+.sbe-ghost { background:transparent; }
+.pill.sbe-missing, .link.sbe-missing { color:var(--warn); border-color:rgba(245,196,81,.45); }
+@media (max-width:420px) { .sbe-row { flex-wrap:wrap; } .sbe-act { width:100%; justify-content:flex-end; } .sbe-key input { width:100%; } .sbe-key { width:100%; } }
