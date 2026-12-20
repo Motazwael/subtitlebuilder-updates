@@ -1,0 +1,7 @@
+Face models used by the «شبكات» presenter tracker (js/sbtrack.py), from OpenCV Zoo
+(https://github.com/opencv/opencv_zoo), unmodified:
+
+face_detection_yunet_2023mar.onnx          YuNet, MIT License, Copyright (c) 2020 Shiqi Yu
+face_recognition_sface_2021dec_int8.onnx   SFace (int8), Apache License 2.0
+
+SHA-256 values are pinned in js/net.js (FACE_FILES).

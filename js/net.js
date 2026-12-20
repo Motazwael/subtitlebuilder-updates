@@ -1,6 +1,6 @@
 // تبويب «شبكات» — تتبع المذيع وإبقاؤه بنص الكادر (ريل 9:16 من فيديو FHD مثلاً).
 // بينزل مع التحديث التلقائي، والتبويب ظاهر للكل.
-// SB_NET_V=9 (لما يتغير هالرقم وعدّاد NEED بآخر main.js، main.js بيعيد تنزيل ملفات شبكات بنفسه)
+// SB_NET_V=10 (لما يتغير هالرقم وعدّاد NEED بآخر main.js، main.js بيعيد تنزيل ملفات شبكات بنفسه)
 (function () {
     "use strict";
     if (window.__sbNet) return;
@@ -232,6 +232,55 @@
         } finally { btn && (btn.disabled = false); }
     }
 
+    // ---------------------------------------------------------------- نماذج الوجه (محرك التتبع الأقوى)
+    // كاشف وجوه YuNet (~0.2 ميغا) + بصمة وجه SFace (~10 ميغا) من OpenCV Zoo — بينزلوا مرة وحدة وبنتأكد من بصمتهم.
+    var FACE_DIR = path.join(os.homedir(), ".subtitlebuilder", "models", "face");
+    var FACE_FILES = [
+        { key: "det", name: "face_detection_yunet_2023mar.onnx", zoo: "face_detection_yunet", sha: "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4" },
+        { key: "rec", name: "face_recognition_sface_2021dec_int8.onnx", zoo: "face_recognition_sface", sha: "2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc14048d78a" }
+    ];
+    function sha256(f) { try { return require("crypto").createHash("sha256").update(fs.readFileSync(f)).digest("hex"); } catch (e) { return ""; } }
+    function httpGet(url, dst, onProg, hops) {
+        return new Promise(function (res, rej) {
+            if ((hops = hops || 0) > 6) return rej(new Error("تحويلات كثيرة"));
+            var req = require("https").get(url, { headers: { "User-Agent": "SubtitleBuilder" } }, function (r) {
+                if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+                    r.resume(); return httpGet(require("url").resolve(url, r.headers.location), dst, onProg, hops + 1).then(res, rej);
+                }
+                if (r.statusCode !== 200) { r.resume(); return rej(new Error("HTTP " + r.statusCode)); }
+                var tot = +r.headers["content-length"] || 0, got = 0, out = fs.createWriteStream(dst);
+                r.on("data", function (c) { got += c.length; tot && onProg && onProg(got / tot); });
+                r.pipe(out);
+                out.on("finish", function () { out.close(function () { res(dst); }); });
+                out.on("error", rej); r.on("error", rej);
+            });
+            req.setTimeout(60000, function () { req.destroy(new Error("انتهى الوقت")); });
+            req.on("error", rej);
+        });
+    }
+    var faceWarned = false;
+    async function faceModels(onProg) {
+        var out = {};
+        try { fs.mkdirSync(FACE_DIR, { recursive: true }); } catch (e) {}
+        for (var i = 0; i < FACE_FILES.length; i++) {
+            var m = FACE_FILES[i], dst = path.join(FACE_DIR, m.name);
+            if (exists(dst) && sha256(dst) === m.sha) { out[m.key] = dst; continue; }
+            var urls = (window.__sbBinUrls ? window.__sbBinUrls(m.name) : ["https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/bin/" + m.name])
+                .concat(["https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/" + m.zoo + "/" + m.name]);
+            var tmp = dst + ".part", ok = false;
+            for (var u = 0; u < urls.length && !ok; u++) {
+                try {
+                    await httpGet(urls[u], tmp, function (p) { onProg && onProg(i, p); });
+                    if (sha256(tmp) === m.sha) { fs.renameSync(tmp, dst); ok = true; }
+                } catch (e) {}
+                try { exists(tmp) && fs.unlinkSync(tmp); } catch (e) {}
+            }
+            if (ok) out[m.key] = dst;
+            else if (m.key === "det") return null;   // بدون الكاشف ما في محرك وجه — منرجع للمحرك العادي
+        }
+        return out;
+    }
+
     // ---------------------------------------------------------------- الحالة
     var S = {
         clip: null,      // معلومات الكليب من بريمير
@@ -253,51 +302,76 @@
 
     // ---------------------------------------------------------------- الواجهة
     var CSS = "" +
-        "#view-net .sn-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}" +
+        "#view-net .step .body>h2{display:flex;align-items:center;gap:8px}" +
+        "#view-net .sn-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}" +
         "#view-net .sn-row label{display:flex;gap:6px;align-items:center;font-size:12px}" +
-        "#view-net .sn-grid{display:grid;grid-template-columns:auto 1fr auto;gap:6px 8px;align-items:center;font-size:12px;margin:6px 0}" +
-        "#view-net .sn-grid input[type=range]{width:100%}" +
-        "#view-net .sn-v{min-width:44px;text-align:center;color:var(--muted)}" +
-        "#view-net canvas{display:block;background:#000;border:1px solid var(--line);border-radius:8px;max-width:100%}" +
+        "#view-net .sn-grid{display:grid;grid-template-columns:auto 1fr auto;gap:8px 10px;align-items:center;font-size:12px;margin:8px 0}" +
+        "#view-net .sn-grid input[type=range]{width:100%;accent-color:var(--accent)}" +
+        "#view-net input[type=range]{accent-color:var(--accent)}" +
+        "#view-net .sn-v{min-width:46px;text-align:center;color:var(--muted);font-variant-numeric:tabular-nums}" +
+        "#view-net canvas{display:block;background:#000;border:1px solid var(--line);border-radius:12px;max-width:100%}" +
+        "#view-net .pill.sm{padding:4px 12px;font-size:12px}" +
+        "#view-net textarea.sn-title{width:100%;font:inherit;padding:8px 10px;border-radius:12px;min-height:72px}" +
         "#sn-draw{cursor:crosshair;width:100%}" +
+        "#view-net .sn-stage{position:relative;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:8px}" +
+        "#view-net .sn-stage canvas#sn-draw{border:0;border-radius:10px}" +
+        "#sn-strip{width:100%;height:30px;margin-top:8px;border-radius:8px;cursor:pointer;background:#0d1015}" +
+        "#view-net .sn-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:6px}" +
+        "#view-net .sn-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:4px;vertical-align:-1px}" +
+        "#view-net .sn-nav{display:flex;align-items:center;gap:8px;margin-top:8px;padding:6px 8px;background:rgba(255,107,107,.08);border:1px solid rgba(255,107,107,.35);border-radius:999px}" +
+        "#view-net .sn-nav.ok{background:rgba(61,214,140,.08);border-color:rgba(61,214,140,.35)}" +
+        "#view-net .sn-nav span{flex:1;text-align:center;font-size:12px;font-variant-numeric:tabular-nums}" +
+        "#view-net .sn-engine{display:inline-block;font-size:10px;padding:1px 8px;border-radius:999px;background:var(--card2);border:1px solid var(--line);color:var(--muted);font-weight:700}" +
+        "#view-net .sn-engine.face{background:var(--accent);border-color:transparent;color:#fff}" +
+        "#view-net details.sn-shots{margin-top:8px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:6px 10px}" +
+        "#view-net details.sn-shots summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--text)}" +
+        "#view-net .sn-list{max-height:180px;overflow:auto;margin-top:6px}" +
+        "#view-net .sn-lr{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;font-size:12px;padding:4px 2px;border-top:1px solid var(--line)}" +
+        "#view-net .sn-lr b{color:#fff;font-size:11px}#view-net .sn-lr select{padding:2px 6px;font-size:11px;border-radius:999px}" +
+        "#view-net .sn-lr.cur{background:rgba(16,70,229,.18);border-radius:8px}" +
         "#view-net .sn-prev{display:flex;gap:8px;align-items:flex-start}" +
         "#sn-full{flex:1;min-width:0;width:100%}" +
         "#sn-out{width:30%;flex:none}" +
         "#view-net .sn-ok{color:var(--ok);font-size:12px}#view-net .sn-w{color:var(--warn);font-size:12px}#view-net .sn-e{color:var(--err);font-size:12px}" +
-        "#sn-log{max-height:160px;overflow:auto;margin-top:6px}#sn-log div{padding:2px 0;border-bottom:1px solid var(--line)}" +
-        "#sn-lost .sn-lr{display:flex;gap:6px;align-items:center;font-size:12px;margin:3px 0}" +
-        "#view-net .sn-hint{font-size:11px;color:var(--muted);margin:4px 0}" +
-        "#view-net .sn-tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:6px;background:var(--accent);color:var(--on-accent);margin-inline-start:6px;vertical-align:middle}";
+        "#sn-log{max-height:160px;overflow:auto;margin-top:8px;font-size:12px}#sn-log div{padding:3px 0;border-bottom:1px solid var(--line)}" +
+        "#view-net .sn-hint{font-size:11px;color:var(--muted);margin:4px 0;line-height:1.6}" +
+        "#view-net .sn-tag{display:inline-block;font-size:10px;padding:1px 8px;border-radius:999px;background:var(--card2);border:1px solid var(--line);color:var(--muted);font-weight:700}";
 
     var HTML = '' +
         '<div class="step"><div class="num">٠</div><div class="body"><h2>شبكات جاهزة</h2>' +
         '<div class="sn-hint">بيعمل سيكونس جديد عمودي 1080×1920 بـ 25 فريم، فيه الفيديو واللوقو «Logo AJA» على طول الفيديو، والستراب «AJ - Text Strap» بالعنوان أول 5 ثواني (متل سيكونس الشبكات). بعدين تتبّع المذيع تحت وطبّق، واضغط «اكسبورت».</div>' +
-        '<div class="sn-row"><button class="pill" id="sn-nv">📂 اختار الفيديو</button><span id="sn-nvname" class="muted">ما اخترت فيديو</span></div>' +
-        '<textarea id="sn-ntitle" rows="3" dir="rtl" placeholder="مثال:&#10;النهاية الحزينة&#10;للقرد بانش" style="width:100%;box-sizing:border-box;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg2,#141414);color:inherit"></textarea>' +
-        '<div class="sn-row"><button class="pill primary" id="sn-nbuild">🎬 اعمل السيكونس</button><button class="pill" id="sn-nexp" disabled>⬆️ اكسبورت «شبكات»</button></div>' +
+        '<div class="sn-row"><button class="pill" id="sn-nv">اختار الفيديو</button><span id="sn-nvname" class="muted">ما اخترت فيديو</span></div>' +
+        '<textarea id="sn-ntitle" class="sn-title" rows="3" dir="rtl" placeholder="مثال:&#10;النهاية الحزينة&#10;للقرد بانش"></textarea>' +
+        '<div class="sn-row"><button class="pill primary" id="sn-nbuild">اعمل السيكونس</button><button class="pill" id="sn-nexp" disabled>اكسبورت «شبكات»</button></div>' +
         '<div id="sn-nmsg" class="muted"></div>' +
         '</div></div>' +
 
-        '<div class="step"><div class="num">١</div><div class="body"><h2>الكليب<span class="sn-tag">تجريبي</span></h2>' +
+        '<div class="step"><div class="num">١</div><div class="body"><h2>الكليب</h2>' +
         '<div class="sn-hint">حط فيديو المذيع (FHD) على سيكونس الريل، كليك عليه مرة على التايم لاين، وبعدين اضغط الزر.</div>' +
         '<div class="sn-row"><button class="pill primary" id="sn-read">اقرأ الكليب المحدد</button><span id="sn-clip" class="muted"></span></div>' +
-        '<div class="sn-row"><span id="sn-env" class="muted">جارِ فحص محرك التتبع…</span><button class="pill" id="sn-install" hidden>⬇ ثبّت أداة التتبع</button></div>' +
+        '<div class="sn-row"><span id="sn-env" class="muted">جارِ فحص محرك التتبع…</span><button class="pill sm" id="sn-install" hidden>ثبّت أداة التتبع</button></div>' +
         '</div></div>' +
 
-        '<div class="step"><div class="num">٢</div><div class="body"><h2>حدد المذيع</h2>' +
-        '<div class="sn-hint">اختار فريم واضح فيه المذيع، وارسم مربع حوالين وجهه وكتافه (مش الجسم كامل، ولا الخلفية).</div>' +
-        '<div class="sn-grid"><span>الفريم</span><input type="range" id="sn-ft" min="0" max="1" step="0.04" value="0"><span class="sn-v" id="sn-ftv"></span></div>' +
+        '<div class="step"><div class="num">٢</div><div class="body"><h2>حدد المذيع<span class="sn-engine" id="sn-eng" hidden></span></h2>' +
+        '<div class="sn-hint">اختار فريم واضح فيه وجه المذيع، وارسم مربع حوالين وجهه وكتافه. الأداة بتعرفه من وجهه، فبتلاقيه بكل اللقطات.</div>' +
+        '<div class="sn-stage" id="sn-stage">' +
         '<canvas id="sn-draw" width="640" height="360"></canvas>' +
-        '<div class="sn-row"><button class="pill" id="sn-ph">الفريم عند رأس التشغيل</button>' +
+        '<div class="sn-grid"><span>الفريم</span><input type="range" id="sn-ft" min="0" max="1" step="0.04" value="0"><span class="sn-v" id="sn-ftv"></span></div>' +
+        '<canvas id="sn-strip" width="600" height="30" title="كبسة على الشريط بتفتح هاللحظة فوق"></canvas>' +
+        '<div class="sn-legend" id="sn-legend" hidden><span><i style="background:var(--accent)"></i>المذيع</span><span><i style="background:#4a5160"></i>بدون مذيع</span><span><i style="background:#ff6b6b"></i>ضاع التتبع</span><span><i style="background:#f5c451"></i>ديزولف</span></div>' +
+        '<div class="sn-nav" id="sn-nav" hidden><button class="pill sm" id="sn-prev">‹ السابق</button><span id="sn-navt"></span><button class="pill sm" id="sn-next">التالي ›</button></div>' +
+        '</div>' +
+        '<div class="sn-row"><button class="pill sm" id="sn-ph">الفريم عند رأس التشغيل</button>' +
         '<label>الدقة <select id="sn-q"><option value="480">سريع</option><option value="640">متوازن</option><option value="960">دقيق</option></select></label></div>' +
-        '<div class="sn-row"><button class="pill primary" id="sn-track">▶ ابدأ التتبع</button><button class="pill" id="sn-fix" disabled title="يعيد تتبع اللقطة اللي فيها هالفريم بالمربع الجديد">صحّح هاللقطة من هالفريم</button><button class="pill danger" id="sn-cancel" hidden>إلغاء</button></div>' +
+        '<div class="sn-row"><button class="pill primary" id="sn-track">ابدأ التتبع</button><button class="pill" id="sn-fix" disabled title="بيعيد تتبع اللقطة اللي فيها هالفريم بالمربع الجديد">صحّح هاللقطة</button><button class="pill danger" id="sn-cancel" hidden>إلغاء</button></div>' +
         '<div class="pbar" id="sn-bar" hidden><div class="pbar-fill" id="sn-bar-fill" style="width:0"></div></div>' +
+        '<div class="sn-hint" id="sn-barmsg" hidden></div>' +
         '<div id="sn-lost"></div>' +
         '</div></div>' +
 
         '<div class="step"><div class="num">٣</div><div class="body"><h2>الإطار والحركة<button class="link" id="sn-optbtn" type="button" style="margin-inline-start:10px;font-size:12px"></button></h2>' +
         '<div class="sn-prev"><canvas id="sn-full" width="480" height="270"></canvas><canvas id="sn-out" width="135" height="240"></canvas></div>' +
-        '<div class="sn-grid"><button class="pill" id="sn-play">▶</button><input type="range" id="sn-scrub" min="0" max="1" step="0.01" value="0"><span class="sn-v" id="sn-scrubv"></span></div>' +
+        '<div class="sn-grid"><button class="pill sm" id="sn-play">▶</button><input type="range" id="sn-scrub" min="0" max="1" step="0.01" value="0"><span class="sn-v" id="sn-scrubv"></span></div>' +
         '<div id="sn-opts"><div class="sn-grid">' +
         '<span>زوم إضافي</span><input type="range" id="sn-zoom" min="100" max="250" step="1"><span class="sn-v" id="sn-zoomv"></span>' +
         '<span>مكان المذيع ↔</span><input type="range" id="sn-tx" min="20" max="80" step="1"><span class="sn-v" id="sn-txv"></span>' +
@@ -394,6 +468,17 @@
             dctx.fillText("اقرأ الكليب أولاً", drawCv.width / 2, drawCv.height / 2);
             return;
         }
+        // مكان التتبع عند هالفريم (متقطّع): أخضر = ماسك، أحمر = ضايع — بتعرف وين لازم ترسم من جديد
+        if (S.track && S.frameT != null && !drag) {
+            var fr = S.track.frames, ti = nearestIdx(fr, S.frameT, "t"), f = ti > -1 ? fr[ti] : null;
+            if (f && f.cx != null && f.st !== "skip" && Math.abs(f.t - S.frameT) < 0.2) {
+                var W0 = drawCv.width, H0 = drawCv.height;
+                dctx.save(); dctx.setLineDash([8, 6]); dctx.lineWidth = Math.max(2, W0 / 320);
+                dctx.strokeStyle = f.st === "lost" ? "#ff6b6b" : "#7fa2ff";
+                dctx.strokeRect((f.cx - f.bw / 2) * W0, (f.cy - f.bh / 2) * H0, f.bw * W0, f.bh * H0);
+                dctx.restore();
+            }
+        }
         var b = drag ? drag.box : S.box;
         if (b) {
             var W = drawCv.width, H = drawCv.height, lw = Math.max(2, W / 300);
@@ -446,7 +531,7 @@
             await py(["frame", S.clip.path, String(t), f, "960"]);
             if (my !== frameReq) return;
             S.frameImg = await loadImg(f); S.frameT = t;
-            drawFrame();
+            drawFrame(); drawStrip();
         } catch (e) { log("تعذّر جلب الفريم: " + e.message, "e"); }
     }
 
@@ -531,7 +616,7 @@
         if (!(c.playhead >= c.start && c.playhead < c.end)) t = c.inPoint;
         ft.value = t;
         $("sn-apply").disabled = true; $("sn-fix").disabled = true; $("sn-reset").disabled = false;
-        $("sn-lost").innerHTML = "";
+        $("sn-lost").innerHTML = ""; S.issues = []; S.issueI = null; $("sn-nav").hidden = true; $("sn-legend").hidden = true; engTag();
         if (!engineOk) await checkEngine();
         await grabFrame(t);
         drawPreview();
@@ -545,6 +630,14 @@
         var c = S.clip, t1 = c.outPoint - 1 / c.fps, t0 = c.inPoint;
         var out = path.join(tmpDir(), "track_" + Date.now() + ".json");
         var cfg = { video: c.path, t0: t0, t1: t1, tInit: S.frameT, box: S.box, analysis: Number($("sn-q").value), thumbs: path.join(tmpDir(), "th_" + Date.now()), thumbEvery: 0.2, out: out };
+        var bar0 = $("sn-bar"), fill0 = $("sn-bar-fill"), bmsg = $("sn-barmsg");
+        var fm = null;
+        try {
+            fm = await faceModels(function (i, p) { bar0.hidden = false; bmsg.hidden = false; bmsg.textContent = "بنزّل نموذج الوجه (مرة وحدة، حوالي 10 ميغا)…"; fill0.style.width = Math.round(((i + p) / FACE_FILES.length) * 100) + "%"; });
+        } catch (e) { fm = null; }
+        bmsg.hidden = true;
+        if (fm && fm.det) cfg.faceModels = fm;
+        else if (!faceWarned) { faceWarned = true; log("ما قدرت أنزّل نموذج الوجه، رح أتتبع بالطريقة العادية (أضعف). تأكد من النت وجرّب كمان مرة.", "w"); }
         if (fromHere && S.track && S.track.shots) {
             // تصحيح: منعيد تتبع اللقطة اللي فيها هالفريم بس، بالمربع الجديد
             var fpsV = S.track.fps;
@@ -561,14 +654,25 @@
             var j = await py(["track", cfgFile], function (p) { fill.style.width = Math.round(p * 100) + "%"; });
             var data = JSON.parse(fs.readFileSync(out, "utf8"));
             if (cfg.only && S.track) {
-                // دمج: منستبدل فريمات هاللقطة بس
-                var nsh = data.shots[0], a = nsh.t0 - 1e-4, b = nsh.t1 + 1e-4;
+                // دمج: منستبدل فريمات هاللقطة بس (المحرك ممكن يقسمها لأكتر من لقطة لو لقى قطع ما كان مكشوف)
+                var ns = data.shots || [], a = ns[0].t0 - 1e-4, b = ns[ns.length - 1].t1 + 1e-4;
                 S.track.frames = S.track.frames.filter(function (f) { return f.t < a || f.t > b; }).concat(data.frames).sort(function (x, y) { return x.t - y.t; });
-                S.track.shots.forEach(function (sh) { if (Math.abs(sh.t0 - nsh.t0) < 1e-3) { sh.mode = "track"; sh.user = ""; } });
+                var oi = -1; S.track.shots.forEach(function (sh, i) { if (Math.abs(sh.t0 - ns[0].t0) < 1e-3) oi = i; });
+                if (oi > -1) {
+                    var old = S.track.shots[oi];
+                    ns.forEach(function (sh, i) { sh.mode = "track"; sh.user = ""; if (!i && old.dis) sh.dis = old.dis; });
+                    S.track.shots.splice.apply(S.track.shots, [oi, 1].concat(ns));
+                }
+                if (data.engine === "face") S.track.engine = "face";
             } else S.track = data;
             S.thumbImgs = {};
-            log("✓ خلص التتبع: " + j.count + " فريم في " + Math.round((Date.now() - t) / 1000) + " ث — " + (j.shots || 1) + " لقطة" + (j.skipped ? " (" + j.skipped + " منها بدون المذيع، تجاوزتها)" : "") + (j.lost ? " — ضاع بـ " + j.lost + " فريم (شوف القائمة)." : "."), j.lost ? "w" : "ok");
+            log("✓ خلص التتبع: " + j.count + " فريم في " + Math.round((Date.now() - t) / 1000) + " ث — " + (j.shots || 1) + " لقطة" + (j.skipped ? " (" + j.skipped + " منها بدون المذيع)" : "") + (j.lost ? " — ضاع بـ " + j.lost + " فريم (شوف الشريط تحت الصورة)." : "."), j.lost ? "w" : "ok");
+            j.face === "nobox" && log("ما لقيت وجه جوّا المربع، فتتبعت بالطريقة العادية (أضعف). لو وجه المذيع باين، ارسم المربع على وجهه وكتافه وأعد التتبع.", "w");
+            j.face === "cv" && log("نسخة OpenCV عندك قديمة على تتبع الوجه، فتتبعت بالطريقة العادية. من «الأدوات والنماذج» أعد تثبيت أداة التتبع.", "w");
+            engTag();
             listLost();
+            var fixedAt = S.frameT;
+            if (cfg.only) { var nx = S.issues.filter(function (x) { return x.a > fixedAt + 0.05; })[0]; nx ? goIssue(S.issues.indexOf(nx)) : S.issues.length ? goIssue(0) : null; }
             var sc = $("sn-scrub"); sc.min = c.inPoint; sc.max = t1; sc.step = 0.04; sc.value = S.frameT;
             recalc();
             $("sn-apply").disabled = false; $("sn-fix").disabled = false;
@@ -579,55 +683,115 @@
             if (S.track) $("sn-fix").disabled = false;
         }
     }
-    function listLost() {
-        var box = $("sn-lost"); box.innerHTML = "";
-        if (!S.track) return;
-        var shots = S.track.shots || [];
-        if (shots.length > 1) {
-            var hh = document.createElement("div"); hh.className = "muted";
-            hh.textContent = "اللقطات (الكليب بينقص عند كل لقطة لما تطبّق). اللي بدون المذيع بيضل كادرها ثابت بالنص:";
-            box.appendChild(hh);
-            shots.forEach(function (sh, k) {
-                var row = document.createElement("div"); row.className = "sn-lr";
-                row.innerHTML = '<b></b><span></span><select><option value="track">تتبع المذيع</option><option value="skip">تجاوز (ثابت بالنص)</option></select><button class="link">روح لهون</button>';
-                row.children[0].textContent = "لقطة " + (k + 1);
-                row.children[1].textContent = fmt(sh.t0 - S.clip.inPoint) + " ← " + fmt(sh.t1 - S.clip.inPoint) + (sh.mode === "skip" ? " — ما لقيت المذيع" : "");
-                var sel = row.children[2];
-                sel.value = sh.user || sh.mode;
-                sel.onchange = function () {
-                    if (this.value === "track" && sh.mode === "skip") {
-                        this.value = "skip";
-                        log("هاللقطة ما انتتبعت. روح عليها، ارسم مربع حوالين المذيع، واضغط «صحّح من هالفريم».", "w");
-                        $("sn-ft").value = sh.t0; grabFrame(sh.t0);
-                        return;
-                    }
-                    sh.user = this.value; recalc();
-                };
-                row.children[3].onclick = function () { $("sn-ft").value = sh.t0; grabFrame(sh.t0); $("sn-scrub").value = sh.t0; drawPreview(); };
-                box.appendChild(row);
+    // ---------------------------------------------------------------- الأماكن اللي بدها مراجعة + شريط اللقطات
+    // بدل قائمة طويلة تحت الصورة: شريط ملوّن تحت الفريم مباشرة (كبسة عليه بتفتح اللحظة فوق)، وزرّين «السابق/التالي»
+    // بيمشوا على الأماكن اللي ضاع فيها التتبع واحد واحد — الصورة بتضل قدّامك، ما في طلوع ونزول.
+    function engTag() {
+        var e = $("sn-eng"); if (!e) return;
+        if (!S.track) { e.hidden = true; return; }
+        var face = S.track.engine === "face";
+        e.hidden = false; e.className = "sn-engine" + (face ? " face" : "");
+        e.textContent = face ? "تتبع بالوجه" : "تتبع عادي";
+    }
+    function issueList() {
+        var out = [];
+        if (!S.track) return out;
+        var fr = S.track.frames, cur = null;
+        fr.forEach(function (f) {
+            if (f.st === "skip") { if (cur) { cur.n >= 3 && out.push(cur); cur = null; } return; }
+            if (f.st === "lost") { if (!cur) cur = { a: f.t, b: f.t, n: 0, kind: "lost" }; cur.b = f.t; cur.n++; }
+            else if (cur) { cur.n >= 3 && out.push(cur); cur = null; }
+        });
+        cur && cur.n >= 3 && out.push(cur);
+        return out;
+    }
+    function showAt(t) {
+        // بيفتح اللحظة بالصورة اللي فوق (اللي بترسم عليها) وبالمعاينة، وبينقل رأس التشغيل ببريمير
+        if (!S.clip) return;
+        $("sn-ft").value = t; grabFrame(t);
+        $("sn-scrub").value = t; drawPreview(); drawStrip();
+        jsx("sbn_seek", S.clip.start + (t - S.clip.inPoint));
+        var st = $("sn-stage"); st && st.scrollIntoView && st.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+    function goIssue(i) {
+        var L = S.issues || [];
+        if (!L.length) return;
+        S.issueI = (i + L.length) % L.length;
+        var r = L[S.issueI];
+        showAt(r.a);
+        navText();
+    }
+    function navText() {
+        var nav = $("sn-nav"), L = S.issues || [];
+        if (!S.track) { nav.hidden = true; return; }
+        nav.hidden = false;
+        nav.classList.toggle("ok", !L.length);
+        $("sn-prev").hidden = $("sn-next").hidden = L.length < 1;
+        if (!L.length) { $("sn-navt").textContent = "✓ ما ضاع التتبع بأي مكان"; return; }
+        var i = S.issueI == null ? -1 : S.issueI, r = L[Math.max(0, i)];
+        var cnt = L.length === 1 ? "مكان واحد" : L.length === 2 ? "مكانين" : L.length + (L.length <= 10 ? " أماكن" : " مكان");
+        $("sn-navt").textContent = (i < 0 ? "ضاع التتبع بـ" + cnt + " — أولها " : "مكان " + (i + 1) + " من " + L.length + ": ") +
+            fmt(r.a - S.clip.inPoint) + " ← " + fmt(r.b - S.clip.inPoint) + (i < 0 ? "" : " — ارسم مربع جديد واضغط «صحّح هاللقطة»");
+    }
+    function drawStrip() {
+        var cv = $("sn-strip"); if (!cv || !S.clip) return;
+        var w = Math.max(200, Math.round(cv.clientWidth * (window.devicePixelRatio || 1))), h = Math.round(30 * (window.devicePixelRatio || 1));
+        if (cv.width !== w) cv.width = w; if (cv.height !== h) cv.height = h;
+        var g = cv.getContext("2d"), c = S.clip, T0 = c.inPoint, D = Math.max(1e-3, c.outPoint - c.inPoint);
+        var X = function (t) { return Math.max(0, Math.min(w, (t - T0) / D * w)); };
+        g.clearRect(0, 0, w, h); g.fillStyle = "#0d1015"; g.fillRect(0, 0, w, h);
+        var tr = S.track;
+        if (tr) {
+            (tr.shots && tr.shots.length ? tr.shots : [{ t0: T0, t1: c.outPoint, mode: "track" }]).forEach(function (sh) {
+                var mode = sh.user || sh.mode, x0 = X(sh.t0), x1 = X(sh.t1 + 1 / (tr.fps || 25));
+                g.fillStyle = mode === "skip" ? "#4a5160" : "#1046e5";
+                g.fillRect(x0, h * 0.25, Math.max(1, x1 - x0 - 1), h * 0.5);
+                if (sh.dis) { g.fillStyle = "#f5c451"; g.fillRect(x0, h * 0.25, Math.max(2, X(sh.t0 + sh.dis) - x0), h * 0.5); }
+            });
+            (S.issues || []).forEach(function (r, i) {
+                g.fillStyle = i === S.issueI ? "#fff" : "#ff6b6b";
+                var x0 = X(r.a), x1 = X(r.b);
+                g.fillRect(x0, 0, Math.max(3, x1 - x0), h * 0.25); g.fillRect(x0, h * 0.75, Math.max(3, x1 - x0), h * 0.25);
             });
         }
-        var fr = S.track.frames, ranges = [], cur = null;
-        fr.forEach(function (f) {
-            if (f.st === "skip") { if (cur) { cur.n >= 3 && ranges.push(cur); cur = null; } return; }
-            if (f.st === "lost") { if (!cur) cur = { a: f.t, b: f.t, n: 0 }; cur.b = f.t; cur.n++; }
-            else if (cur) { cur.n >= 3 && ranges.push(cur); cur = null; }
-        });
-        cur && cur.n >= 3 && ranges.push(cur);
-        if (!ranges.length) return;
-        var h = document.createElement("div"); h.className = "sn-w";
-        h.textContent = "أماكن ضاع فيها التتبع (الحركة فيها مقدّرة). ارسم مربع جديد عندها واضغط «صحّح»:";
-        box.appendChild(h);
-        ranges.slice(0, 12).forEach(function (r) {
+        if (S.frameT != null) { g.fillStyle = "#fff"; g.fillRect(X(S.frameT) - 1, 0, 2, h); }
+    }
+    function listLost() {
+        var box = $("sn-lost"); box.innerHTML = "";
+        S.issues = issueList(); S.issueI = null;
+        $("sn-legend").hidden = !S.track;
+        drawStrip(); navText();
+        if (!S.track) return;
+        var shots = S.track.shots || [];
+        if (shots.length < 2) return;
+        var nSkip = shots.filter(function (sh) { return (sh.user || sh.mode) === "skip"; }).length;
+        var det = document.createElement("details"); det.className = "sn-shots";
+        det.open = ls("shotsOpen", "0") === "1";
+        det.addEventListener("toggle", function () { lsSet("shotsOpen", det.open ? "1" : "0"); });
+        var sm = document.createElement("summary");
+        sm.textContent = "اللقطات (" + shots.length + ")" + (nSkip ? " — " + nSkip + " بدون مذيع" : "") + " — الكليب بينقص بين المذيع والفيديوهات";
+        det.appendChild(sm);
+        var list = document.createElement("div"); list.className = "sn-list";
+        shots.forEach(function (sh, k) {
             var row = document.createElement("div"); row.className = "sn-lr";
-            row.innerHTML = '<span></span><button class="link">روح لهون</button>';
-            row.firstChild.textContent = fmt(r.a - S.clip.inPoint) + " ← " + fmt(r.b - S.clip.inPoint);
-            row.lastChild.onclick = function () {
-                $("sn-ft").value = r.a; grabFrame(r.a);
-                jsx("sbn_seek", S.clip.start + (r.a - S.clip.inPoint));
+            row.innerHTML = '<b></b><span></span><select><option value="track">المذيع</option><option value="skip">بدون مذيع (بالنص)</option></select><button class="link">افتح</button>';
+            row.children[0].textContent = "لقطة " + (k + 1);
+            row.children[1].textContent = fmt(sh.t0 - S.clip.inPoint) + " ← " + fmt(sh.t1 - S.clip.inPoint) + (sh.dis ? " · ديزولف" : "");
+            var sel = row.children[2];
+            sel.value = sh.user || sh.mode;
+            sel.onchange = function () {
+                if (this.value === "track" && sh.mode === "skip") {
+                    this.value = "skip";
+                    log("هاللقطة ما انتتبعت. ارسم مربع حوالين المذيع عليها فوق واضغط «صحّح هاللقطة».", "w");
+                    showAt(sh.t0 + Math.min(0.5, (sh.t1 - sh.t0) / 2));
+                    return;
+                }
+                sh.user = this.value; recalc(); drawStrip();
             };
-            box.appendChild(row);
+            row.children[3].onclick = function () { showAt(sh.t0 + Math.min(0.2, (sh.t1 - sh.t0) / 2)); };
+            list.appendChild(row);
         });
+        det.appendChild(list); box.appendChild(det);
     }
 
     // ---------------------------------------------------------------- حساب المسار
@@ -910,6 +1074,7 @@
         if (!r || !r.ok) return log("فشل التطبيق: " + (r && r.error || ""), "e");
         log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + (r.pieces ? " — حدّثت كل القطع (" + r.pieces + ")" : "") + (r.dis ? " — شلت " + r.dis + " ديزولف وبطّأت الفيديو المعروض" : "") + ". شغّل السيكونس وتأكد.", "ok");
         r.razorErr && log("القص: " + r.razorErr, "w");
+        r.disNote && log(/^pieces/.test(r.disNote) ? "ما شلت الديزولف: عدد القطع على التايم لاين ما طابق اللقطات (" + r.disNote.replace(/^pieces\s*/, "") + "). رجّع الكليب لأصله وطبّق من جديد." : "الديزولف: " + r.disNote, "w");
         r.errors && r.errors.length && log("بعض الكيفريمات ما انحطت: " + r.errors.join(" | "), "w");
     }
     async function reset() {
@@ -930,7 +1095,7 @@
         ["sn-axes", "sn-tol", "sn-stab"].forEach(function (id) { $(id).addEventListener("change", recalc); });
         $("sn-q").addEventListener("change", function () { lsSet("q", this.value); });
         // خيارات الإطار والحركة: بتنخفى وبتبين بزر (وبنتذكّر آخر اختيار)
-        var optSet = function (show) { $("sn-opts").hidden = !show; $("sn-optbtn").textContent = show ? "⚙️ إخفاء الخيارات ▴" : "⚙️ إظهار الخيارات ▾"; lsSet("opts", show ? "1" : "0"); };
+        var optSet = function (show) { $("sn-opts").hidden = !show; $("sn-optbtn").textContent = show ? "إخفاء الخيارات ▴" : "إظهار الخيارات ▾"; lsSet("opts", show ? "1" : "0"); };
         optSet(ls("opts", "0") === "1");
         $("sn-optbtn").onclick = function () { optSet($("sn-opts").hidden); };
         $("sn-dis").checked = true;
@@ -957,6 +1122,19 @@
             if (t < S.clip.inPoint || t > S.clip.outPoint) return log("رأس التشغيل مش فوق الكليب.", "w");
             $("sn-ft").value = t; grabFrame(t);
         };
+        $("sn-prev").onclick = function () { goIssue(S.issueI == null ? (S.issues || []).length - 1 : S.issueI - 1); };
+        $("sn-next").onclick = function () { goIssue(S.issueI == null ? 0 : S.issueI + 1); };
+        var stripAt = function (e) {
+            if (!S.clip) return;
+            var r = this.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+            var t = S.clip.inPoint + x * (S.clip.outPoint - S.clip.inPoint);
+            // كبسة قريبة من مكان ضايع = روح عليه (وصير هو «الحالي» بالأزرار)
+            var L = S.issues || [], hit = -1;
+            L.forEach(function (q, i) { if (t >= q.a - 0.3 && t <= q.b + 0.3) hit = i; });
+            if (hit > -1) goIssue(hit); else showAt(t);
+        };
+        $("sn-strip").addEventListener("click", stripAt);
+        window.addEventListener("resize", function () { drawStrip(); });
         $("sn-track").onclick = function () { doTrack(false); };
         $("sn-fix").onclick = function () { doTrack(true); };
         $("sn-cancel").onclick = function () { killAll(); };
@@ -1819,7 +1997,7 @@
         check: function () { return checkEngine(true); },
         install: async function () { await install(); return engineOk; },
     };
-    window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame, pt: function () { return { PT: PT, foot: ptFoot, elem: ptElem, track: ptTrack, open: ptOpen }; } };
+    window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame, listLost: listLost, drawStrip: drawStrip, goIssue: goIssue, drawFrame: drawFrame, pt: function () { return { PT: PT, foot: ptFoot, elem: ptElem, track: ptTrack, open: ptOpen }; } };
 
     if (!mount()) {
         var tries = 0, iv = setInterval(function () {

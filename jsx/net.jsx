@@ -144,9 +144,14 @@ function sbn_clipInfo(spec) {
 // spec: { ref:{nodeId,track,startAbs}, seqId, keys:[[mediaSec, x, y], ...] (x,y \u0646\u0633\u0628\u064a 0..1), scale, posPixels(bool) }
 // \u0634\u064a\u0644 \u0641\u0631\u064a\u0645\u0627\u062a \u0627\u0644\u062f\u064a\u0632\u0648\u0644\u0641 \u0628\u064a\u0646 \u0627\u0644\u0644\u0642\u0637\u0627\u062a \u0628\u062f\u0648\u0646 \u0645\u0627 \u0646\u0644\u0645\u0633 \u0627\u0644\u0635\u0648\u062a: \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0627\u0644\u0645\u0639\u0631\u0648\u0636 (\u0644\u0642\u0637\u0629 \u00ab\u062a\u062c\u0627\u0648\u0632\u00bb) \u0628\u064a\u062a\u0628\u0637\u0651\u0623 \u0634\u0648\u064a \u0644\u064a\u063a\u0637\u0651\u064a \u0645\u0643\u0627\u0646\u0647\u0627.
 // plan[i] = { mode, dis (\u062b\u0648\u0627\u0646\u064a \u0627\u0644\u062f\u064a\u0632\u0648\u0644\u0641 \u0628\u0623\u0648\u0644 \u0627\u0644\u0642\u0637\u0639\u0629 i) } \u2014 \u0628\u0646\u0641\u0633 \u062a\u0631\u062a\u064a\u0628 \u0627\u0644\u0642\u0637\u0639 \u0639\u0644\u0649 \u0627\u0644\u062a\u0631\u0627\u0643 \u0628\u0639\u062f \u0627\u0644\u0642\u0635
-function _snDissolveFix(seq, trk, span, plan) {
-  var tr = seq.videoTracks[trk], P = [], i, c;
-  for (c = 0; c < tr.clips.numItems; c++) { var x = tr.clips[c]; if (x.start.seconds >= span[0] - 0.02 && x.end.seconds <= span[1] + 0.02) P.push(x.start.seconds); }
+function _snDissolveFix(seq, trk, span, plan, mp) {
+  var tr = seq.videoTracks[trk], P = [], i, c, fd = 1 / _snFps(seq);
+  for (c = 0; c < tr.clips.numItems; c++) {
+    var x = tr.clips[c];
+    if (!(x.start.seconds >= span[0] - 0.02 && x.end.seconds <= span[1] + 0.02 && x.end.seconds - x.start.seconds > 0.001)) continue;
+    if (mp) { var xm = ''; try { xm = _snPathOf(x).path || ('#' + String(x.projectItem && x.projectItem.nodeId)); } catch (eM) {} if (xm !== mp) continue; }
+    P.push(x.start.seconds);
+  }
   if (P.length !== plan.length || P.length < 2) return { n: 0, note: 'pieces ' + P.length + '/' + plan.length };
   function at(st) { for (var k = 0; k < tr.clips.numItems; k++) if (Math.abs(tr.clips[k].start.seconds - st) < 0.01) return tr.clips[k]; return null; }
   function T(sec) { var t = new Time(); t.seconds = sec; return t; }
@@ -154,6 +159,7 @@ function _snDissolveFix(seq, trk, span, plan) {
   for (i = 0; i < P.length; i++) { own[i] = 0; ext[i] = 0; head[i] = 0; }
   for (i = 1; i < P.length; i++) {
     var D = Number(plan[i].dis) || 0; if (D <= 0) continue;
+    if (fd > 0) D = Math.ceil(D / fd - 1e-3) * fd;   // على فريمات السيكونس بالضبط
     if (plan[i].mode === 'skip') { own[i] = D; n++; }
     else if (plan[i - 1].mode === 'skip') { head[i] = D; ext[i - 1] = D; n++; }
   }
@@ -262,8 +268,10 @@ function sbn_apply(spec) {
         var qs = qe.project.getActiveSequence(), qt = qs ? qs.getVideoTrackAt(spec.ref.track) : null;
         var done = [];
         for (var ci = 0; ci < spec.cuts.length && qt; ci++) {
+          // أول فريم سيكونس بيعرض أول فريم من اللقطة الجديدة (لفوق مش لأقرب): التقريب لأقرب فريم كان ممكن
+          // يحط القص فريم بكير لما فريمات الفيديو والسيكونس مختلفة، فيطلع فريم من اللقطة القديمة بالقطعة الجديدة
           var tt = cSt + (Number(spec.cuts[ci]) - inS);
-          if (tbS > 0) tt = Math.round(tt / tbS) * tbS;
+          if (tbS > 0) tt = cSt + Math.ceil((tt - cSt) / tbS - 1e-3) * tbS;
           if (tt <= cSt + 0.03 || tt >= cEn - 0.03) continue;
           // قطعين على نفس الفريم (بعد التقريب) كانوا يعملوا قطعة طولها صفر
           var dup = false; for (var di = 0; di < done.length; di++) if (Math.abs(done[di] - tt) < tbS * 0.99) dup = true;
@@ -275,7 +283,7 @@ function sbn_apply(spec) {
       } catch (eQ) { rErr = String(eQ); }
     }
     var disN = 0, disNote = '';
-    if (cutN && spec.plan && spec.span) { try { var dr = _snDissolveFix(app.project.activeSequence, spec.ref.track, spec.span, spec.plan); disN = dr.n; disNote = dr.note || ''; } catch (eD) { disNote = String(eD); } }
+    if (cutN && spec.plan && spec.span) { try { var mpD = ''; try { mpD = _snPathOf(ti).path || ('#' + String(ti.projectItem && ti.projectItem.nodeId)); } catch (eP) {} var dr = _snDissolveFix(app.project.activeSequence, spec.ref.track, spec.span, spec.plan, mpD); disN = dr.n; disNote = dr.note || ''; } catch (eD) { disNote = String(eD); } }
     // القطع اللي ما فيها المذيع (فيديو بالنص): بلا كيفريمات، ثابتة بالسنتر
     var cenN = 0;
     if (cutN && spec.plan && spec.span) {
