@@ -2273,7 +2273,7 @@ function sb_youtube(arg) {
     if (!src) return _sbJson({ ok: false, error: 'افتح السيكونس الطولي أولاً' });
     var sw = Number(src.frameSizeHorizontal), sh = Number(src.frameSizeVertical);
     if (!(sh > sw)) return _sbJson({ ok: false, error: 'السيكونس المفتوح مش طولي (' + sw + '×' + sh + ')' });
-    var c0 = eval('(' + sb_cloneSequence(String(src.sequenceID), String(src.name) + ' - يوتيوب', '', String(src.name)) + ')');
+    var c0 = eval('(' + sb_cloneSequence(String(src.sequenceID), String(src.name) + ' - عرضي', '', String(src.name)) + ')');
     if (!c0.ok) return _sbJson(c0);
     var seq = null;
     for (i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].sequenceID) === c0.id) seq = app.project.sequences[i];
@@ -2281,7 +2281,7 @@ function sb_youtube(arg) {
     var st = seq.getSettings(); st.videoFrameWidth = 1920; st.videoFrameHeight = 1080; seq.setSettings(st);
     var W = Number(seq.frameSizeHorizontal), H = Number(seq.frameSizeVertical);
     if (W !== 1920 || H !== 1080) {
-      // ما منترك نسخة طولية اسمها «يوتيوب» بالمشروع: منمسحها ومنرجع للأصل
+      // ما منترك نسخة طولية اسمها «عرضي» بالمشروع: منمسحها ومنرجع للأصل
       var delOk = false; try { delOk = !!app.project.deleteSequence(seq); } catch (eDel) {}
       try { app.project.openSequence(String(src.sequenceID)); } catch (eOp) {}
       return _sbJson({ ok: false, error: 'ما قدرت أغيّر حجم السيكونس (' + W + '×' + H + ')' + (delOk ? '، وشلت النسخة' : ''), id: delOk ? '' : c0.id });

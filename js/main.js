@@ -3580,7 +3580,7 @@
     function thumbPsdFor(j) { var d = r.dirname(j), suf = ""; while (/^(الآن|يوتيوب)$/.test(r.basename(d))) suf = " - " + r.basename(d) + suf, d = r.dirname(d); return r.join(r.basename(d) === MAT_EXPORT ? r.dirname(d) : d, r.basename(j).replace(/\.jpe?g$/i, "") + suf + ".psd") }
     // مكان الحفظ حسب النوع: العادي بمكانه، الأحمر «الآن» بفولدر «الآن»، اليوتيوب بفولدر «يوتيوب» (والأحمر تبعه «يوتيوب/الآن») — بنفس الاسم
     function thumbDest(j, now) {
-        var d = r.dirname(j), b = r.basename(j).replace(/ - يوتيوب(?=( \d+)?\.jpe?g$)/i, "").replace(/ الآن(?=( \d+)?\.jpe?g$)/i, "");
+        var d = r.dirname(j), b = r.basename(j).replace(/ - (?:يوتيوب|عرضي)(?=( \d+)?\.jpe?g$)/i, "").replace(/ الآن(?=( \d+)?\.jpe?g$)/i, "");
         while (/^(الآن|يوتيوب)$/.test(r.basename(d))) d = r.dirname(d);
         THUMB_HD && (d = r.join(d, "يوتيوب")), now && (d = r.join(d, "الآن"));
         return r.join(d, b)
