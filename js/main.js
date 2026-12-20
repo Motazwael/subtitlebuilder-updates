@@ -3898,6 +3898,11 @@
         var out = r.join(kd, "expanded_" + Date.now() + ".jpg");
         msg("🪄 الفوتوشوب يوسّع الصورة بالذكاء الاصطناعي… (عادةً ٢٠–٤٠ ثانية)");
         var res = await thumbPSCall({ frame: last.frame, expand: { aw: aw, ah: ah, rect: rect, out: out } }, tmp, msg);
+        try {
+            var lf = r.join(n.homedir(), ".subtitlebuilder", "thumb", "last-log.txt"), old0 = "";
+            try { old0 = e.readFileSync(lf, "utf8").slice(-2e4) } catch (x) {}
+            e.writeFileSync(lf, old0 + "\n== " + new Date().toISOString() + " expand\n" + (res.log || []).join("\n") + "\n", "utf8")
+        } catch (x) {}
         if (!res.ok) throw new Error(res.error || "فشل التوسيع");
         if (!e.existsSync(out)) throw new Error("لم يحفظ الفوتوشوب الصورة الموسّعة");
         // تنظيف التوسيعات القديمة (منخلي آخر ٣)

@@ -66,6 +66,29 @@
       return curLayerId() === id ? L : null;
     } catch (e) { return null; }
   }
+  // تشخيص: محتوى وصف طبقة (ActionManager) كسطور «مفتاح=قيمة» — لنعرف وين الفوتوشوب حاطط نتائج Generative Fill التلاتة
+  function dumpDesc(d, depth, pre, out) {
+    for (var i = 0; i < d.count && out.length < 160; i++) {
+      var k = d.getKey(i), nm = '', t = null, v = '';
+      try { nm = typeIDToStringID(k) || typeIDToCharID(k); } catch (eN) { nm = String(k); }
+      try {
+        t = d.getType(k);
+        if (t == DescValueType.STRINGTYPE) v = '"' + String(d.getString(k)).slice(0, 60) + '"';
+        else if (t == DescValueType.INTEGERTYPE) v = d.getInteger(k);
+        else if (t == DescValueType.DOUBLETYPE) v = Math.round(d.getDouble(k));
+        else if (t == DescValueType.UNITDOUBLE) v = Math.round(d.getUnitDoubleValue(k));
+        else if (t == DescValueType.REFERENCETYPE) v = 'ref';
+        else if (t == DescValueType.RAWTYPE) v = 'raw';
+        else if (t == DescValueType.BOOLEANTYPE) v = d.getBoolean(k);
+        else if (t == DescValueType.ENUMERATEDTYPE) v = typeIDToStringID(d.getEnumerationValue(k));
+        else if (t == DescValueType.OBJECTTYPE) { v = '{' + typeIDToStringID(d.getObjectType(k)) + '}'; if (depth < 3) dumpDesc(d.getObjectValue(k), depth + 1, pre + nm + '.', out); }
+        else if (t == DescValueType.LISTTYPE) { var L = d.getList(k); v = '[' + L.count + ']'; if (depth < 3 && L.count && L.getType(0) == DescValueType.OBJECTTYPE) dumpDesc(L.getObjectValue(0), depth + 1, pre + nm + '[0].', out); }
+        else v = String(t);
+      } catch (eV) { v = 'err'; }
+      out.push(pre + nm + '=' + v);
+    }
+    return out;
+  }
   function find(parent, name) {
     for (var i = 0; i < parent.layers.length; i++) if (parent.layers[i].name === name) return parent.layers[i];
     return null;
@@ -477,6 +500,15 @@
           executeAction(cTID('Fl  '), cf, DialogModes.NO);
           how = 'caf';
         } catch (eCAF) { throw new Error(gfReason(gfErr) + ' — وفشل البديل المحلي (Content-Aware) أيضًا: ' + eCAF.message); }
+      }
+      // تشخيص طبقة النتيجة (مرة لكل توسيع) — منه منعرف إذا النتائج التلاتة متاحة للسكربت
+      if (how === 'gf') {
+        try {
+          var gr0 = new ActionReference(); gr0.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
+          var gdump = dumpDesc(executeActionGet(gr0), 0, '', []);
+          log.push('gf layer kind ' + doc.activeLayer.kind + ' name ' + doc.activeLayer.name);
+          for (var gq = 0; gq < gdump.length; gq++) if (!/^(bounds|boundsNoEffects|boundsNoMask|layerEffects|textKey)\b/.test(gdump[gq])) log.push('gfdump ' + gdump[gq]);
+        } catch (eGD) { log.push('gfdump err ' + eGD); }
       }
       try { if (selSave) selSave.remove(); } catch (eSR) {}
       try { doc.selection.deselect(); } catch (eDs) {}
