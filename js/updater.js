@@ -43,7 +43,12 @@
         if (!msg) { t && (t.hidden = true); return; }
         if (!t) { t = document.createElement("div"); t.id = "upd-toast"; document.body.appendChild(t); }
         t.textContent = msg; t.className = cls || ""; t.hidden = false;
-        if (b) { var r = b.getBoundingClientRect(); t.style.top = (r.bottom + 8) + "px"; t.style.left = Math.max(8, r.left + r.width / 2 - 120) + "px"; }
+        // تحت الأيقونة بالزبط، وجوّا اللوحة دايماً (ما بيطلع برّا الحافة)
+        if (b) {
+            var r = b.getBoundingClientRect(), W = window.innerWidth || document.documentElement.clientWidth, tw = t.offsetWidth;
+            t.style.top = (r.bottom + 6) + "px";
+            t.style.left = Math.max(6, Math.min(W - tw - 6, r.left + r.width / 2 - tw / 2)) + "px";
+        }
         clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 3500);
     }
 
