@@ -4648,7 +4648,9 @@
                 var kids = [], sp0 = a.spawn, ef0 = a.execFile, live = Date.now(), lastGot = 0, stalled = !1, dog = null,
                     poke = function() { live = Date.now() },
                     track = function(ch) { try { kids.push(ch), ch.stdout && ch.stdout.on("data", poke), ch.stderr && ch.stderr.on("data", poke) } catch (x) {} return ch };
-                a.spawn = function() { return track(sp0.apply(a, arguments)) }, a.execFile = function() { return track(ef0.apply(a, arguments)) };
+                // بس البرامج اللي ممكن تكون من التثبيت — مش التنزيلات وTelegram والكيبورد وكروم اللي شغّالين بنفس الوقت (كانوا ينقتلوا معه)
+                var notMine = function(cmd) { return /(yt-dlp|ffmpeg|ffprobe|(^|[\/\\])tdl(\.exe)?$|sbtg|sbkeys|chrome|(^|[\/\\])open$|explorer)/i.test(String(cmd || "")) };
+                a.spawn = function() { var ch = sp0.apply(a, arguments); return notMine(arguments[0]) ? ch : track(ch) }, a.execFile = function() { var ch = ef0.apply(a, arguments); return notMine(arguments[0]) ? ch : track(ch) };
                 var m1 = msg; msg = function(t, bad) { poke(), m1(t, bad) };
                 var LIMIT = window.__sbStallMs || ("engine" === rw.eng.id ? 6 : 4) * 6e4;
                 dog = setInterval(function() {
