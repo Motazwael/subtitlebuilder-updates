@@ -10534,15 +10534,46 @@
             try { e.renameSync(src, to) } catch (x) { e.copyFileSync(src, to), e.unlinkSync(src) }
             return to
         };
-        var askSave = function() {
-            if (active || !pend.length) return;
-            var items = pend.splice(0), dir = "";
-            try {
-                var rr = window.cep.fs.showOpenDialog(!1, !0, "اكتمل تحميل " + cnt(items.length, "file") + " — أين تريد حفظها؟", dirOf());
-                rr && rr.data && rr.data[0] && (dir = sbStoryDir(rr.data[0]))
-            } catch (x) {}
-            var chosen = !!dir && e.existsSync(dir);
-            chosen || (dir = dirOf());
+        // ===== «أين تريد الحفظ؟»: نافذة اختيار مجلد. إذا سكّرها بدون اختيار ما منحفظ لحالنا بآخر مجلد —
+        // الملفات بتضل بالمجلد المؤقت وبيطلع فوق القائمة مربع «اختيار مكان الحفظ» لحد ما يختار =====
+        var pickDir = function(title) {
+            return new Promise(function(done) {
+                var start = dirOf(), fs0 = window.cep && window.cep.fs, rr = null, failed = !fs0;
+                try { fs0 && (rr = (fs0.showOpenDialogEx || fs0.showOpenDialog)(!1, !0, title, start)) } catch (x) { failed = !0 }
+                if (rr && rr.data && rr.data[0]) return done(sbStoryDir(rr.data[0]));
+                if (!failed || "darwin" !== process.platform) return done("");
+                // نافذة CEP ما اشتغلت: نافذة الماك نفسها (العنوان والمسار وسطاء، مش جوّا نص السكربت)
+                a.execFile("osascript", ["-e", "on run argv", "-e", "try", "-e", "return POSIX path of (choose folder with prompt (item 1 of argv) default location (POSIX file (item 2 of argv)))", "-e", "on error", "-e", "return \"\"", "-e", "end try", "-e", "end run", title, start], { timeout: 6e5 }, function(er, so) { done(String(so || "").trim().replace(/\/$/, "")) })
+            })
+        };
+        var saveBox = function() {
+            var bx = i("dl-save");
+            if (!pend.length) return void(bx && (bx.hidden = !0));
+            if (!bx) {
+                bx = document.createElement("div"), bx.id = "dl-save", bx.className = "sbd-save";
+                bx.innerHTML = '<div class="sbd-save-tx"><b></b><span>لم تختر مكانًا للحفظ بعد، والملفات محفوظة مؤقتًا حتى تختار.</span></div><div class="sbd-save-act"><button type="button" class="pill primary sbd-save-pick">اختيار مكان الحفظ</button><button type="button" class="pill sbd-save-last">الحفظ في آخر مجلد</button></div>';
+                bx.querySelector(".sbd-save-pick").onclick = function() { askSave() };
+                bx.querySelector(".sbd-save-last").onclick = function() { moveAll(pend.splice(0), dirOf()) };
+                var ls0 = i("dl-list");
+                ls0.parentNode.insertBefore(bx, ls0)
+            }
+            bx.hidden = !1;
+            bx.querySelector("b").textContent = "اكتمل تحميل " + cnt(pend.length, "file") + " — أين تريد حفظها؟";
+            var bl = bx.querySelector(".sbd-save-last");
+            bl.title = dirOf(), bl.textContent = "الحفظ في: " + r.basename(dirOf());
+            pend.forEach(function(it) { it.st.textContent = "✓ اكتمل التحميل — بانتظار اختيار مكان الحفظ", it.st.className = "rc-st ok" })
+        };
+        var picking = !1;
+        var askSave = async function() {
+            if (active || !pend.length || picking) { var bx0 = i("dl-save"); return void(pend.length && !picking && bx0 && !bx0.hidden && saveBox()) }
+            picking = !0;
+            var n0 = pend.length, dir = await pickDir("اكتمل تحميل " + cnt(n0, "file") + " — أين تريد حفظها؟");
+            picking = !1;
+            if (!dir || !e.existsSync(dir)) return saveBox(), void f("لم تختر مكانًا للحفظ — الملفات محفوظة مؤقتًا. اضغط «اختيار مكان الحفظ» فوق القائمة.", "w");
+            moveAll(pend.splice(0), dir)
+        };
+        var moveAll = function(items, dir) {
+            if (!items.length) return saveBox();
             try { e.mkdirSync(dir, { recursive: !0 }) } catch (x) {}
             var moved = 0;
             items.forEach(function(it) {
@@ -10562,8 +10593,8 @@
             });
             // المجلدات المؤقتة اللي فضيت
             try { e.readdirSync(STAGE).forEach(function(d0) { var pd = r.join(STAGE, d0); try { e.statSync(pd).isDirectory() && !e.readdirSync(pd).length && e.rmdirSync(pd) } catch (x) {} }) } catch (x) {}
-            h("sb.dl.dir", dir), showDir();
-            f("📁 حُفظ " + cnt(moved, "file") + " في " + dir + (chosen ? "" : " (لم تختر مكانًا، فحفظتها في آخر مجلد)"), chosen ? "ok" : "w")
+            h("sb.dl.dir", dir), showDir(), saveBox();
+            f("📁 حُفظ " + cnt(moved, "file") + " في " + dir, "ok")
         };
         // 3 تنزيلات بنفس الوقت (بدل واحد ورا التاني)
         var pool = async function(jobs, n0) {
