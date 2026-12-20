@@ -14056,8 +14056,27 @@
             t2 !== t && (m.textContent = t2);
         }).observe(m, { childList: !0, characterData: !0, subtree: !0 }));
     }
+    // التحديث: أيقونة صغيرة جنب الترس (كبستها بتفحص وبتفتح نافذة التحديث إذا في)، وزر أخضر «ثبّت التحديث» جنبها
+    // بيبيّن لحاله لما ينزل تحديث والأداة مفتوحة. نفس الأزرار تبع js/updater.js (منحرّكها ومنغيّر شكلها بس).
+    function updIcon() {
+        var gear = document.getElementById("sb-gear"), chk = document.getElementById("upd-check"), go = document.getElementById("upd-go");
+        if (!gear || !chk || !gear.parentNode) return;
+        var g = document.getElementById("sbh-hbtns");
+        if (!g) { g = document.createElement("span"); g.id = "sbh-hbtns"; gear.parentNode.insertBefore(g, gear); g.appendChild(gear); }
+        if (!chk.__sbIc) {
+            chk.__sbIc = 1;
+            chk.className = "sbh-hic", chk.title = "", chk.setAttribute("data-tip", "تحقق من التحديث"), chk.setAttribute("aria-label", "تحقق من التحديث");
+            chk.innerHTML = svg(17, '<path d="M20 11.5A8 8 0 0 0 5.6 7"/><path d="M4 4.5V8h3.5"/><path d="M4 12.5A8 8 0 0 0 18.4 17"/><path d="M20 19.5V16h-3.5"/>');
+        }
+        chk.parentNode !== g && g.appendChild(chk);
+        if (go) {
+            go.parentNode !== g && g.appendChild(go);
+            go.className = "sbh-updgo", go.textContent !== "ثبّت التحديث" && (go.textContent = "ثبّت التحديث");
+        }
+    }
     function ensure() {
         try { bar() } catch (e) {}
+        try { updIcon() } catch (e) {}
         try { netTidy() } catch (e) {}
         try { status() } catch (e) {}
         try { stages() } catch (e) {}

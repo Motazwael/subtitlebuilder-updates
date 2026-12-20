@@ -805,3 +805,23 @@ header .author { display:none !important; }
 #view-vg.vg-simple #st4 #sbh-stw[hidden], #view-vg.vg-simple #st4 #sbh-stw [hidden] { display:none !important; }
 /* علي: صندوق «السجل» انشال من كل التابات (الرسائل بتضل بالكود، وآخر وحدة بتبيّن بكرت الحالة) */
 #sbh-logw, #view-deb #sdb-logw { display:none !important; }
+
+/* ===== التحديث: أيقونة جنب الترس + زر أخضر «ثبّت التحديث» (updIcon بـ main.js، والمنطق بـ js/updater.js) ===== */
+#sbh-bar .upd-inline, #upd-dot, #upd-msg { display:none !important; }
+#sbh-hbtns { position:relative; z-index:2; display:inline-flex; align-items:center; gap:6px; flex:none; }
+#sbh-hbtns #sb-gear { margin-inline-start:0; }
+#upd-check.sbh-hic { position:relative; width:30px; height:30px; padding:0; display:inline-flex; align-items:center; justify-content:center; border-radius:50%; border:1px solid var(--line); background:var(--card2); color:var(--text); cursor:pointer; line-height:1; }
+#upd-check.sbh-hic:hover { border-color:var(--accent); color:#fff; }
+#upd-check.sbh-hic svg { display:block; }
+#upd-check.sbh-hic.is-busy svg { animation:sbhSpin .9s linear infinite; }
+@keyframes sbhSpin { to { transform:rotate(-360deg); } }
+/* «تحقق من التحديث» لما يجي المؤشر على الأيقونة */
+#upd-check.sbh-hic::after { content:attr(data-tip); position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%); z-index:50; padding:5px 10px; border-radius:8px; white-space:nowrap; font-size:11.5px; font-weight:700; color:var(--text); background:var(--card2); border:1px solid var(--line); box-shadow:0 6px 18px rgba(0,0,0,.4); opacity:0; pointer-events:none; transition:opacity .12s; }
+#upd-check.sbh-hic:hover::after, #upd-check.sbh-hic:focus-visible::after { opacity:1; }
+#upd-check.sbh-hic.is-busy::after { opacity:0; }
+.sbh-updgo { height:30px; padding:0 14px; border-radius:999px; border:0; background:var(--ok); color:#0b1f14; font:inherit; font-size:12.5px; font-weight:800; white-space:nowrap; cursor:pointer; box-shadow:0 3px 12px rgba(61,214,140,.35); }
+.sbh-updgo:hover:not(:disabled) { filter:brightness(1.08); }
+.sbh-updgo:disabled { opacity:.6; cursor:default; }
+#upd-toast { position:fixed; z-index:100000; width:240px; padding:7px 12px; border-radius:10px; font-size:12px; font-weight:700; line-height:1.5; text-align:center; color:var(--text); background:var(--card2); border:1px solid var(--line); box-shadow:0 8px 22px rgba(0,0,0,.45); }
+#upd-toast.ok { color:var(--ok); border-color:rgba(61,214,140,.4); }
+#upd-toast.w { color:var(--warn); border-color:rgba(245,196,81,.45); }

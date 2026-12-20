@@ -35,6 +35,17 @@
         var s = el("upd-msg");
         if (s) { s.textContent = msg; s.className = cls || "muted"; }
     }
+    // رسالة صغيرة تحت أيقونة التحديث (لما تكبسها): «عندك آخر إصدار» أو خطأ، وبتختفي لحالها. بلا نص = بتختفي فوراً.
+    var toastT = null;
+    function toast(msg, cls) {
+        var b = el("upd-check"); if (b) b.classList.remove("is-busy");
+        var t = el("upd-toast");
+        if (!msg) { t && (t.hidden = true); return; }
+        if (!t) { t = document.createElement("div"); t.id = "upd-toast"; document.body.appendChild(t); }
+        t.textContent = msg; t.className = cls || ""; t.hidden = false;
+        if (b) { var r = b.getBoundingClientRect(); t.style.top = (r.bottom + 8) + "px"; t.style.left = Math.max(8, r.left + r.width / 2 - 120) + "px"; }
+        clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 3500);
+    }
 
     // نقطة حمراء نابضة جنب زر "تحقق من تحديث" تظهر تلقائياً لما يكون في إصدار جديد،
     // حتى لو المستخدم ما ضغط الزر — عشان يلاحظ فوراً إنه في تحديث بانتظاره.
@@ -167,7 +178,7 @@
     }
     function suUpd(v) {
         if (!SU.shown) { SU.upd = v; suTry(false); }
-        else if (v) popShow(v.data, v.run, false);   // فحص دوري لاحق وجد إصداراً أحدث
+        // فحص دوري لاحق وجد إصداراً أحدث: ما منفتح نافذة بنص الشغل، بيبيّن زر «ثبّت التحديث» الأخضر بس
     }
     window.__sbStartupMiss = function (m) {
         if (!SU.shown) { SU.miss = m || null; suTry(false); }
@@ -447,10 +458,10 @@
         resolveBase(function (fetchBase) {
             fetchText(fetchBase + "version.json?t=" + Date.now(), function (err, text) {
                 setTimeout(function () { window.__sbUpdDone = true; }, 300);   // main.js بيستنى هالإشارة قبل نافذة «أدوات ناقصة»
-                if (err) { suUpd(null); say("تعذّر الاتصال بخادم التحديثات.", "w"); return; }
+                if (err) { suUpd(null); say("تعذّر الاتصال بخادم التحديثات.", "w"); showUpToDate && toast("تعذّر الاتصال بخادم التحديثات.", "w"); return; }
                 var data;
-                try { data = JSON.parse(text); } catch (e) { suUpd(null); say("ملف إصدار غير صالح على الخادم.", "w"); return; }
-                if (!data || !data.version) { suUpd(null); say("ملف إصدار ناقص على الخادم.", "w"); return; }
+                try { data = JSON.parse(text); } catch (e) { suUpd(null); say("ملف إصدار غير صالح على الخادم.", "w"); showUpToDate && toast("ملف إصدار غير صالح على الخادم.", "w"); return; }
+                if (!data || !data.version) { suUpd(null); say("ملف إصدار ناقص على الخادم.", "w"); showUpToDate && toast("ملف إصدار ناقص على الخادم.", "w"); return; }
                 // ملفات جديدة مذكورة بـ version.json (مثلاً jsx/thumb_ps.jsx) — بنضيفها للقائمة حتى تنزل كمان
                 if (data.files && data.files.length) data.files.forEach(function (f) {
                     f = String(f || "");
@@ -485,12 +496,15 @@
                         goBtn.hidden = false;
                         goBtn.onclick = function () { runUpdate(null); };
                     }
-                    suUpd(popWanted(data.version) ? { data: data, run: runUpdate } : null);
+                    // علي: كل ما تنفتح الأداة وفي تحديث، بتطلع النافذة (مش مرة بالجلسة). وكبسة أيقونة التحديث بتفتحها كمان.
+                    if (showUpToDate) toast("");
+                    if (showUpToDate && SU.shown) popEl || popShow(data, runUpdate, false);
+                    else suUpd({ data: data, run: runUpdate });
                 } else {
                     suUpd(null);
                     dot.hidden = true;
                     if (goBtn) goBtn.hidden = true;
-                    if (showUpToDate) say("عندك آخر إصدار (" + localVer + ").", "ok");
+                    if (showUpToDate) { say("عندك آخر إصدار (" + localVer + ").", "ok"); toast("عندك آخر إصدار (" + localVer + ")", "ok"); }
                     else say("");
                 }
             });
@@ -503,6 +517,7 @@
     if (checkBtn) checkBtn.onclick = function (e) {
         // Shift + نقرة = معاينة نافذة التحديث (دون تحديث)
         if (e && e.shiftKey) return window.__sbStartupPreview(window.__sbMissLast || null);
+        checkBtn.classList.add("is-busy"); setTimeout(function () { checkBtn.classList.remove("is-busy"); }, 15000);
         check(true);
     };
 
