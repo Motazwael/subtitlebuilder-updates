@@ -7703,7 +7703,7 @@
             f("السيكونس الجديد: " + cl.name, "ok");
             // القالب كان فيه شغل مبني (صوت/نصوص فيديوغراف): منفضّي النسخة قبل البناء
             try {
-                var cb = await m("sb_cleanBuilt", cl.id);
+                var cb = await m("sb_cleanBuilt", cl.id, !0);
                 cb && cb.ok && cb.removed && f("نضّفت النسخة من شغل كان بالقالب (" + cb.removed + " كليب: " + (cb.names || []).join("، ") + ") — القالب الأصلي ما تغيّر.", "w")
             } catch (x) {}
             var inf = await m("sb_info"), fps = inf && inf.ok && inf.fps || 25, fr = function(x) { return Math.round(x * fps) / fps }, t = 0;

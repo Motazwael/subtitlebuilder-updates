@@ -1941,7 +1941,7 @@ function _sbFlashGroup(seq) {
 // نسخة القالب ممكن تكون جاية من سيكونس انبنى فيه شغل (صوت تعليق، سبتايتل، موقرتات، خامات): منشيل كل اللي بمنطقة الشغل
 // ومنخلّي طبقات القالب الثابتة (اللي بتبلّش من الصفر وممدودة لآخر القالب: Adjustment/LOCKED/Logo…) والعناصر المركونة بعد آخره.
 // بيشتغل على النسخة بس (seqId) — القالب نفسه ما بينلمس.
-function sb_cleanBuilt(seqId) {
+function sb_cleanBuilt(seqId, keepModels) {
   try {
     var seq = null, i, t, k;
     for (i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].sequenceID) === String(seqId)) seq = app.project.sequences[i];
@@ -1958,8 +1958,16 @@ function sb_cleanBuilt(seqId) {
     }
     if (R <= 0) return _sbJson({ ok: true, removed: 0, region: 0 });
     var removed = 0, names = {};
+    // القصة القصيرة: أول كليب «نموذج» من كل نوع (ستراب/تكست لاين/هايلايت) لازم يضل — sb_storyBuild بيقرا إعداداته منه بعدين
+    var keepIdx = {};
+    if (keepModels) {
+      var MR = { strap: /text\s*strap/i, line: /text\s*line/i, hl: /highlight\s*0?1\s*up/i }, best = {};
+      for (i = 0; i < all.length; i++) for (var mk in MR) if (all[i].s <= 30 && MR[mk].test(all[i].nm) && (best[mk] == null || all[i].s < all[best[mk]].s)) best[mk] = i;
+      for (var bk in best) keepIdx[best[bk]] = 1;
+    }
     for (i = 0; i < all.length; i++) {
       var x = all[i];
+      if (keepIdx[i]) continue;
       if (x.s >= R - 0.01) continue;                 // مركون بعد آخر القالب
       if (x.s < 0.5 && x.e >= R - 0.5) continue;      // طبقة ممدودة على طول القالب
       // فلاشات الانتقال القصيرة (Adjustment/Color Matte) بنص القالب = بقايا شغل قديم، مش طبقات القالب
