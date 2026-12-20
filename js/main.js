@@ -4397,7 +4397,7 @@
         })
     }
     setTimeout(thumbButton, 0), setTimeout(thumbButton2, 0);
-    // ▶️ يوتيوب — بالشريط العلوي، ظاهر دايماً بأي تبويب: افتح أي سيكونس طولي واكبسه ←
+    // «نسخة عرضي» (كان اسمه ▶️ يوتيوب) — بالشريط العلوي، ظاهر دايماً بأي تبويب: افتح أي سيكونس طولي واكبسه ←
     // نسخة عرضية 1920×1080 (الطولي ما بيتغيّر) بنفس النصوص، والفيديو بيعبّي الشاشة، وبعدها ثمبنيل يوتيوب العرضي
     function ytButton(tries) {
         if (document.getElementById("yt-open")) return;
@@ -4410,21 +4410,34 @@
         var yt = document.createElement("button");
         yt.id = "yt-open", yt.type = "button", yt.className = "pill";
         yt.style.cssText = "background:#d91615;color:#fff;border:0;padding:7px 18px;font-size:14px;white-space:nowrap";
-        yt.textContent = "▶️ يوتيوب";
-        yt.title = "افتح أي سيكونس طولي واكبس: بيعمل نسخة عرضية 1920×1080 بنفس النصوص (الفيديو بيعبّي الشاشة) وبيفتح ثمبنيل يوتيوب العرضي";
+        yt.textContent = "نسخة عرضي";
+        // شرح الزر بفقاعة بشكل الإضافة (بدل title العادي) لما يجي الماوس عليه
+        var ytTipTxt = {
+            ar: "بيحوّل أي سيكونس طولي لنسخة عرضية 1920×1080. افتح السيكونس الطولي واضغط الزر: بينعمل سيكونس جديد بنفس النصوص والعناوين، كل عنصر بمكانه بالشكل العرضي، والفيديو والصور بيعبّوا الشاشة، وبعدها بينفتح ثمبنيل العرضي. السيكونس الطولي الأصلي ما بيتغيّر.",
+            en: "Turns any vertical sequence into a 1920×1080 landscape copy. Open the vertical sequence and press: a new sequence is made with the same texts and titles placed for landscape, video and images fill the frame, then the landscape thumbnail opens. The original vertical sequence is not changed."
+        }, ytTip = null;
+        var ytTipShow = function() {
+            var lang = "ar"; try { lang = localStorage.getItem("sb.lang") || "ar" } catch (e) {}
+            ytTip || (ytTip = document.createElement("div"), ytTip.id = "yt-tip", ytTip.style.cssText = "position:fixed;z-index:100000;max-width:280px;background:var(--card2,#232833);color:var(--text,#eee);border:1px solid var(--line,#2f3542);border-inline-start:3px solid var(--red,#d91615);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.6;font-weight:400;box-shadow:0 6px 20px rgba(0,0,0,.45);pointer-events:none;white-space:normal;text-align:start;display:none", document.body.appendChild(ytTip));
+            ytTip.setAttribute("dir", "en" === lang ? "ltr" : "rtl"), ytTip.textContent = "en" === lang ? ytTipTxt.en : ytTipTxt.ar, ytTip.style.display = "block";
+            var r0 = yt.getBoundingClientRect(), W0 = window.innerWidth, H0 = window.innerHeight, tw = ytTip.offsetWidth, th = ytTip.offsetHeight,
+                x0 = Math.max(6, Math.min(W0 - tw - 6, r0.left + r0.width / 2 - tw / 2)), y0 = r0.bottom + 6;
+            y0 + th > H0 - 6 && (y0 = Math.max(6, r0.top - th - 6)), ytTip.style.left = x0 + "px", ytTip.style.top = y0 + "px"
+        }, ytTipHide = function() { ytTip && (ytTip.style.display = "none") };
+        yt.onmouseenter = yt.onfocus = ytTipShow, yt.onmouseleave = yt.onblur = ytTipHide;
         yt.onclick = async function() {
             if (yt.disabled) return;
-            yt.disabled = !0, yt.textContent = "▶️ عم يحوّل…";
+            ytTipHide(), yt.disabled = !0, yt.textContent = "عم يحوّل…";
             try {
                 var res = await m("sb_youtube", "{}");
                 if (!res || !res.ok) throw new Error(res && res.error || "ما زبط");
                 THUMB_HD_INFO = { title: String(res.src || ""), lines: res.lines || [] };
                 try { localStorage.setItem("sb.thumbhdinfo", JSON.stringify(THUMB_HD_INFO)) } catch (t) {}
-                f("▶️ يوتيوب: انعمل «" + res.name + "» (1920×1080)" + (res.log && res.log.length ? " — " + res.log.join("، ") : ""), "ok");
+                f("نسخة عرضي: انعمل «" + res.name + "» (1920×1080)" + (res.log && res.log.length ? " — " + res.log.join("، ") : ""), "ok");
                 thumbPopup("raw", !0)
             } catch (err) {
-                f("▶️ يوتيوب: " + (err.message || err), "e"), alert("يوتيوب: " + (err.message || err))
-            } finally { yt.disabled = !1, yt.textContent = "▶️ يوتيوب" }
+                f("نسخة عرضي: " + (err.message || err), "e"), alert("نسخة عرضي: " + (err.message || err))
+            } finally { yt.disabled = !1, yt.textContent = "نسخة عرضي" }
         };
         row.appendChild(yt)
     }
