@@ -157,6 +157,10 @@ function sbd_build(specJson) {
         var cl = tr.clips[ci], nm = String(cl.name), mp = '';
         try { mp = String(cl.projectItem.getMediaPath()); } catch (em) {}
         var isMg = /split\s*screen|تقسيم\s*الشاشة/i.test(nm); for (var q = 0; q < MG.length; q++) if (nm === MG[q]) isMg = true;
+        // الهوك: موقرت القالب بيضل بأوله فاضي للمونتير (إلا إذا أوفلاين)، والشعار الأوفلاين منشيله ومنحط واحد من المكتبة
+        var offC = false; try { offC = !!cl.projectItem.isOffline(); } catch (eoc) {}
+        if (spec.hlKeep && nm === 'AJ _Highlight 05' && !offC) isMg = false;
+        if (nm === 'Logo AJA' && offC) isMg = true;
         if (isMg || (srcPath && mp === srcPath)) { try { cl.remove(false, false); removed++; } catch (er) { log.push('remove ' + nm + ': ' + er); } }
       }
     }
@@ -324,6 +328,17 @@ function sbd_build(specJson) {
       if (H.row === 2) { var mo2 = _sdMotion(c1), p2 = mo2 && _sdParam(mo2, ['Position', 'الموضع'], 0); try { p2.setValue([hlX, hlY + 0.072], true); } catch (x) {} }
       _sdMgSet(c1, { 'Text': H.text, 'النص': H.text }) && mgN++;
     }
+    // الهوك (spec.hlKeep): ما في موقرت هوك بالقالب؟ منحط زوج فاضي بأول التايم لاين من المكتبة، والمونتير بيعبّيه
+    if (spec.hlKeep) {
+      var hasHl = false;
+      for (var ht = 0; ht < seq.videoTracks.numTracks && !hasHl; ht++) for (var hc = 0; hc < seq.videoTracks[ht].clips.numItems; hc++) if (String(seq.videoTracks[ht].clips[hc].name) === 'AJ _Highlight 05') { hasHl = true; break; }
+      if (!hasHl) {
+        var hE = Number((spec.bounds || [])[0]) || hookEnd || 5;
+        var r1 = place('AJ _Highlight 05', hlTrackA, 0, hE), r2 = place('AJ _Highlight 05', hlTrackA + 1, 0, hE);
+        if (r2) { var mo3 = _sdMotion(r2), p3 = mo3 && _sdParam(mo3, ['Position', 'الموضع'], 0); try { p3.setValue([hlX, hlY + 0.072], true); } catch (x3) {} }
+        (r1 || r2) && log.push('حطّيت موقرت الهوك فاضي بأول السيكونس، عبّيه من نصوص الهوك بالخطوة ١');
+      }
+    }
     // السؤال: حركة الدخول بأوله، وبآخره نفس الحركة بالعكس (نسخة تانية من الموقرت = أول qIntro ثانية منه، معكوسة)
     function qFill(c) {
       if (!c) return;
@@ -360,6 +375,21 @@ function sbd_build(specJson) {
       var N = spec.names[nn], nc = place('AJ - Name', hlTrackA, N.at, N.end);
       nc && _sdMgSet(nc, { 'الإسم': N.name, 'الاسم': N.name, 'الصفة': N.title || '' }) && mgN++;
       toBlue(nc, 'AJ - Name');
+    }
+    // الشعار: لازم يكون على السيكونس كلها. إذا القالب ما فيه (أو كان أوفلاين وانشال) منحطه من المكتبة
+    var logoN = 0;
+    for (var lt = 0; lt < seq.videoTracks.numTracks; lt++) for (var lc = 0; lc < seq.videoTracks[lt].clips.numItems; lc++) if (String(seq.videoTracks[lt].clips[lc].name) === 'Logo AJA') logoN++;
+    if (!logoN) {
+      var lTr = tplItems['Logo AJA'] ? tplItems['Logo AJA'].track : -1;
+      if (lTr < 0) { // أعلى تراك فاضي من 0 لآخر السيكونس
+        for (var tt = seq.videoTracks.numTracks - 1; tt > 0 && lTr < 0; tt--) {
+          var busyT = false, TT = seq.videoTracks[tt];
+          for (var tc2 = 0; tc2 < TT.clips.numItems; tc2++) if (TT.clips[tc2].start.seconds < end && TT.clips[tc2].end.seconds > 0) { busyT = true; break; }
+          busyT || (lTr = tt);
+        }
+        lTr < 0 && (lTr = seq.videoTracks.numTracks - 1);
+      }
+      place('Logo AJA', lTr, 0, end) ? log.push('حطّيت الشعار من مكتبة الموقرتات (V' + (lTr + 1) + ')') : log.push('لم أجد «Logo AJA» في القالب ولا في مكتبة الموقرتات، فالسيكونس بلا شعار');
     }
     // تقسيم الشاشة: بمكان فاضي آخر السيكونس (بعد آخر الفيديو) جاهز يسحبه المونتير لمكانه
     var spl = 0;

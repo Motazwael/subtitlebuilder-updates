@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=26
+// SB_DEB_V=27
 (function (root) {
     "use strict";
 
@@ -450,6 +450,11 @@
         "#view-deb .sdb-hint{margin:6px 2px 0;font-size:11.5px;line-height:1.6;color:var(--muted,#8c94a4)}",
         "#view-deb .sdb-sum{margin-top:8px;padding:10px 12px;border-radius:14px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542)}",
         "#view-deb .sdb-sum-t{font-size:13px;color:#fff;line-height:1.6;margin-bottom:6px}",
+        "#view-deb .sdb-hk{margin-top:8px;display:flex;flex-direction:column;gap:6px}",
+        "#view-deb .sdb-hk-r{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line,#2f3542)}",
+        "#view-deb .sdb-hk-n{flex:none;font-size:11px;font-weight:700;color:var(--accent-t,#7fa2ff);padding-top:2px}",
+        "#view-deb .sdb-hk-t{flex:1;font-size:12.5px;line-height:1.7;color:var(--text,#f4f5f7);user-select:text;-webkit-user-select:text}",
+        "#view-deb .sdb-hk-c{flex:none;font-size:11px;padding:3px 10px}",
         "#view-deb .sdb-chips{display:flex;flex-wrap:wrap;gap:5px}",
         "#view-deb .sdb-chip{padding:1px 10px;border-radius:999px;font-size:11px;font-weight:700;color:var(--accent-t,#7fa2ff);border:1px solid rgba(127,162,255,.35)}",
         "#view-deb .sdb-chip.is-miss{color:var(--warn,#f5c451);border-color:rgba(245,196,81,.45)}",
@@ -516,9 +521,23 @@
             '<div class="sdb-chips">' + chip("الهوية: " + x.ids.map(function (i) { return IDN[i]; }).join(" + ")) +
             chip("هوك: " + x.hooks.length, !x.hooks.length) + chip("مقاطع: " + x.ranges.length, !x.ranges.length) +
             (x.videos.length > 1 ? chip("فيديو لكل ضيف: " + x.videos.length) : "") +
-            (x.guests.length ? x.guests.map(function (g) { return chip(g.name, false, "is-g"); }).join("") : chip("لا ضيوف", true)) + "</div>";
+            (x.guests.length ? x.guests.map(function (g) { return chip(g.name, false, "is-g"); }).join("") : chip("لا ضيوف", true)) + "</div>" +
+            // نصوص الهوك جاهزة للنسخ: المونتير بيعبّي موقرت الهوك بإيده
+            (x.hooks.length ? '<div class="sdb-hk">' + x.hooks.map(function (hk, i) {
+                return '<div class="sdb-hk-r"><span class="sdb-hk-n">الهوك ' + (i + 1) + '</span><span class="sdb-hk-t">' + h(hk.text) + '</span><button type="button" class="sbe-btn sbe-line sdb-hk-c" data-i="' + i + '">نسخ</button></div>';
+            }).join("") + "</div>" : "");
+        Array.prototype.forEach.call(box.querySelectorAll(".sdb-hk-c"), function (b) {
+            b.onclick = function () {
+                var tx = (S.script.hooks[+b.getAttribute("data-i")] || {}).text || "";
+                copyText(tx); b.textContent = "نُسخ ✓"; setTimeout(function () { b.textContent = "نسخ"; }, 1500);
+            };
+        });
         box.hidden = false;
         setStep(1, x.title && x.hooks.length && x.ranges.length ? "done" : "");
+    }
+    function copyText(t) {
+        try { var ta = document.createElement("textarea"); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); } catch (e) {}
+        try { navigator.clipboard && navigator.clipboard.writeText(t); } catch (e2) {}
     }
     function vidReady() { setStep(2, (S.localFiles && S.localFiles.length) || $("sdb-url").value.trim() ? "done" : ""); }
     // الفيديوهات المطلوبة: واحد، أو واحد لكل ضيف (لما السكربت فيه رابط تحت «الضيف الأول/الثاني»)
@@ -813,6 +832,7 @@
                 var spec = D.plan(S.script, S.L, S.R, who, { tpl: S.tpl[idn], video: S.video, videos: S.videos, name: S.script.title + " - " + IDN[idn] });
                 var mf = findMogrts(), inf = mf.__info; delete mf.__info;
                 spec.mogrts = mf; spec.blue = {};
+                spec.hl = []; spec.hlKeep = true;   // الهوك: موقرته بأول التايم لاين فاضي، والمونتير بيعبّيه من الخانة بالخطوة ١
                 for (var bn of ["AJ - Name", "AJ - Question"]) spec.blue[bn] = inf[bn] ? await blueIdx(inf[bn]) : -1;
                 var r = await jsx("sbd_build", JSON.stringify(spec), 600000);
                 if (!r.ok) throw new Error(r.error);
