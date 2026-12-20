@@ -1279,11 +1279,14 @@
     // نموذج متعدد اللغات صغير (~480 ميغا) بيشتغل ببايثون MMS نفسه، بثواني، بدون نت ولا مفتاح (js/xalign.py)
     function xlPaths() { return { py: mmsPaths().python, dir: r.join(n.homedir(), ".subtitlebuilder", "models", "xling-minilm"), script: r.join(extRoot, "js", "xalign.py") } }
     var _xlOk = null, _xlInst = null;
+    // فحص المحرك بيوقّف اللوحة لحد دقيقة — إذا فشل منتذكّر الفشل لباقي الجلسة (بينمسح بعد التثبيت) بدل ما يتجمّد كل مرة
+    var _xlBad = !1, _qwBad = !1;
     function xlReady() {
         if (_xlOk) return !0;
+        if (_xlBad) return !1;
         var P = xlPaths();
         if (!e.existsSync(P.py) || !e.existsSync(r.join(P.dir, "model.safetensors")) || !e.existsSync(P.script)) return !1;
-        try { return a.execFileSync(P.py, ["-c", "import transformers, torch"], { stdio: "ignore", timeout: 6e4 }), _xlOk = !0 } catch (x) { return !1 }
+        try { return a.execFileSync(P.py, ["-c", "import transformers, torch"], { stdio: "ignore", timeout: 6e4 }), _xlOk = !0 } catch (x) { return _xlBad = !0, !1 }
     }
     function xlInstall() {
         if (_xlInst) return _xlInst;
@@ -1297,7 +1300,7 @@
             var xlW = sbWatch(P.dir, 470 * 1048576, "⬇️ نموذج الربط بين اللغات", xlL);
             try { await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', local_dir=sys.argv[1], allow_patterns=['config.json','model.safetensors','tokenizer*','special_tokens_map.json','sentencepiece*','unigram.json'])", P.dir]) } finally { xlW() }
             _xlOk = null;
-            if (!xlReady()) throw new Error("خلص التنزيل بس النموذج مش جاهز");
+            if (_xlBad = !1, !xlReady()) throw new Error("خلص التنزيل بس النموذج مش جاهز");
             f("✓ نموذج الربط المحلي جاهز — من الاقتباس الجاي بيربط الترجمة بكلام الضيف بدون Gemini.", "ok")
         })().catch(function(x) { _xlInst = null; f("ما زبط تنزيل نموذج الربط المحلي: " + _sbFlat(x.message || x), "w"); throw x });
         return _xlInst
@@ -1337,10 +1340,11 @@
     var _qwOk = null;
     function qwReady() {
         if (_qwOk) return !0;
+        if (_qwBad) return !1;
         var P = qwPaths();
         if (!e.existsSync(P.py) || !e.existsSync(P.script) || !e.existsSync(r.join(P.asr, "config.json"))) return !1;
         if (sbWeightBytes(P.asr) < ("win32" === process.platform ? 1.2e9 : 3.5e9) || sbWeightBytes(P.al) < 1.2e9) return !1;
-        try { return a.execFileSync(P.py, ["-c", "import qwen_asr"], { stdio: "ignore", timeout: 9e4 }), _qwOk = !0 } catch (x) { return !1 }
+        try { return a.execFileSync(P.py, ["-c", "import qwen_asr"], { stdio: "ignore", timeout: 9e4 }), _qwOk = !0 } catch (x) { return _qwBad = !0, !1 }
     }
     function qwWanted() { return qwReady() && "0" !== p("sb.qwEar", "1") }
     // ويندوز: بايثون 3.11/3.12 عن طريق الـ py launcher، وإذا مش موجود منزّله بـ winget
@@ -1377,7 +1381,7 @@
         var qwW = sbWatch([P.asr, P.al], (W ? 1900 + 1760 : 4490 + 1760) * 1048576, "⬇️ نماذج Qwen (السمع + التوقيت)", msg);
         try { await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[3], local_dir=sys.argv[1])\nsnapshot_download('Qwen/Qwen3-ForcedAligner-0.6B', local_dir=sys.argv[2])", P.asr, P.al, W ? "Qwen/Qwen3-ASR-0.6B" : "Qwen/Qwen3-ASR-1.7B"], msg) } finally { qwW() }
         _qwOk = null;
-        if (!qwReady()) throw new Error("خلص التنزيل بس Qwen مش جاهز")
+        if (_qwBad = !1, !qwReady()) throw new Error("خلص التنزيل بس Qwen مش جاهز")
     }
     async function runQwenEar(wav, secs) {
         var P = qwPaths(), out = r.join(n.tmpdir(), "sb_qw_" + Date.now() + ".json"),
