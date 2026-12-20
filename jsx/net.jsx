@@ -381,10 +381,11 @@ function _snTf(ti) {
 }
 function _snKeysOn(prm, keys, col, conv) {
   if (!prm) return 0;
-  try { prm.setTimeVarying(false); } catch (e0) {}
   var n = 0, last = -1;
   for (var j = 0; j < keys.length; j++) if (keys[j][col] != null) last = j;
+  // عمود مطفي (الحجم/الدوران مش مختارين): ما منلمس كيفريماته الموجودة أبداً
   if (last < 0) return 0;
+  try { prm.setTimeVarying(false); } catch (e0) {}
   prm.setTimeVarying(true);
   for (var i = 0; i < keys.length; i++) {
     if (keys[i][col] == null) continue;
