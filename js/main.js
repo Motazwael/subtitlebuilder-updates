@@ -3856,7 +3856,7 @@
         } catch (t) { keepFr = "" }
         var keepOrig = prevL.frameOrig && prevL.frame && params.frame && (r.resolve(prevL.frame) === r.resolve(params.frame) || keepFr && r.resolve(prevL.frame) === r.resolve(keepFr)) && e.existsSync(prevL.frameOrig) ? prevL.frameOrig : "";
         var lines = res.split || params.lines;
-        h(TL(), JSON.stringify({ frameOrig: keepOrig, jpg: params.draft || res.jpg, draft: params.draft ? res.jpg : "", draftPsd: "", draftParams: params.draft ? thumbDraftParams(params, keepFr) : null, template: params.template, lines: lines, colors: params.colors || null, now: params.now, center: params.center, frame: keepFr, place: res.place || null, dims: params.frameW > 0 ? { W: params.frameW, H: params.frameH } : null, work: res.work || null, wkey: res.work ? thumbWKey(keepFr || params.frame, params.template, lines, params.colors, params.now) : "", marks: res.marks || (res.fast ? prevL.marks : null) || null }));
+        h(TL(), JSON.stringify({ frameOrig: keepOrig, jpg: params.draft || res.jpg, draft: params.draft ? res.jpg : "", draftPsd: "", draftParams: params.draft ? thumbDraftParams(params, keepFr) : null, template: params.template, lines: lines, colors: params.colors || null, now: params.now, center: params.center, frame: keepFr, place: res.place || null, dims: params.frameW > 0 ? { W: params.frameW, H: params.frameH } : null, work: res.work || null, wkey: res.work ? thumbWKey(keepFr || params.frame, params.template, lines, params.colors, params.now) : "", wkeyNF: res.work ? thumbWKey("", params.template, lines, params.colors, params.now) : "", marks: res.marks || (res.fast ? prevL.marks : null) || null }));
         if (!params.quiet && !params.draft) try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {}
         return res
     }
@@ -3878,6 +3878,8 @@
         last.dims && (P0.frameW = last.dims.W, P0.frameH = last.dims.H);
         // بس مكان الصورة تغيّر ← على ملف الشغل المفتوح بالفوتوشوب (ثانية أو ثنتين بدل إعادة البناء)
         rect && last.work && last.wkey && last.wkey === thumbWKey(last.frame, tpl, lines, colors, now) && (P0.fast = last.work);
+        // الصورة بس تغيّرت (نتيجة توسيع تانية، أو رجوع للأصلية) والعنوان واللون نفسهم: منبدّل محتوى طبقة الصورة بملف الشغل المفتوح
+        rect && !P0.fast && last.work && last.wkeyNF && last.wkeyNF === thumbWKey("", tpl, lines, colors, now) && (P0.fast = last.work, P0.replaceFrame = last.frame);
         // معاينة: بيطلع الثمبنيل كامل بملف مؤقت (الملف الأصلي ما بينلمس لحد «طبّق»)
         o.preview ? (P0.outJpg = r.join(tmp, "preview.jpg"), P0.draft = last.jpg) : (P0.outJpg = last.jpg, P0.quiet = !first);
         var res = await thumbPS(P0, tmp, msg);
@@ -4447,6 +4449,9 @@
                         if (!thumbUseVariant(fp)) return msg("ملف النتيجة غير موجود — وسّع الصورة من جديد", !0);
                         [].forEach.call(ls.children, function(x) { x.classList.toggle("on", x === bt) });
                         ED && (ED.busy = "prev", edDraw());
+                        // فوراً: النتيجة نفسها بالمعاينة (بدون العنوان) لحد ما يخلص الفوتوشوب
+                        var fr0 = $("th-fr");
+                        fr0.src = fileUrl(fp) + "?t=" + Date.now(), fr0.style.left = fr0.style.top = "0px", fr0.style.width = fr0.style.height = "100%", fr0.style.display = "block", $("th-res").style.display = "none", $("th-mk").style.display = "none";
                         try {
                             await thumbApplyRect({ l: 0, t: 0, w: Math.round(ED ? ED.aw : 1080), h: Math.round(ED ? ED.ah : 1920) }, msg, { lines: getLines(), colors: getColors(), now: $("th-now").checked, preview: !0 });
                             msg("🪄 النتيجة " + (k + 1) + " — إن أعجبتك اضغط «💾 حفظ الثمبنيل»"), syncSplit(), ED && (ED.busy = !1), await edOpen()

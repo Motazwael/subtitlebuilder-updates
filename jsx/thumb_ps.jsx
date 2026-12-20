@@ -432,6 +432,14 @@
       var fab = find(fw, BOARD), fph = fab ? photoOf(fab) : null;
       if (!fab || !fph || !P.rect || !(P.rect.w > 0)) { doc = null; app.preferences.rulerUnits = prevUnits; done({ ok: false, stale: true, error: 'no photo' }); return; }
       var FAB = artboardRect(fw, fab);
+      // صورة تانية (نتيجة توسيع تانية، أو الأصلية): منبدّل محتوى طبقة الصورة بس — بدون إعادة بناء الثمبنيل
+      if (P.replaceFrame) {
+        select(fw, fph);
+        var rpd = new ActionDescriptor(); rpd.putPath(cTID('null'), new File(P.replaceFrame));
+        executeAction(sTID('placedLayerReplaceContents'), rpd, DialogModes.NO);
+        fph = fw.activeLayer; fph.name = 'photo';
+        log.push('photo replaced');
+      }
       fitRect(fph, FAB, P.rect);
       var ffb = bnd(fph);
       if (P.outJpg) exportJpg(fw, FAB, P.outJpg);
