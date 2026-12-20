@@ -1156,15 +1156,15 @@
             url = "https://www.python.org/ftp/python/" + ver + "/python-" + ver + "-" + arch + ".exe",
             exe = r.join(n.tmpdir(), "sb_python_" + ver + "_" + arch + ".exe"), err1 = null;
         try {
-            msg("بنزّل Python " + ver + " من python.org…");
+            msg("جارٍ تنزيل Python " + ver + " من python.org…");
             e.existsSync(exe) || await At(url, exe, 0, sbAtP("بنزّل Python " + ver, msg));
-            msg("بثبّت Python (دقيقة أو اتنين)…");
+            msg("جارٍ تثبيت Python (دقيقة أو دقيقتان)…");
             await Z(exe, ["/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_launcher=1", "InstallLauncherAllUsers=0", "Include_test=0", "Include_doc=0", "SimpleInstall=1"], msg)
         } catch (x) { err1 = x }
         var py = wPy();
         if (py) return py;
         if (wHas("winget")) {
-            msg("بجرّب عبر winget…");
+            msg("جارٍ المحاولة عبر winget…");
             try { await Z("winget", ["install", "-e", "--id", "Python.Python." + ver.split(".").slice(0, 2).join("."), "--scope", "user", "--silent", "--accept-package-agreements", "--accept-source-agreements"], msg) } catch (x) { err1 = err1 || x }
             if (py = wPy()) return py
         }
@@ -1207,22 +1207,22 @@
             await At("https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest", r.join(tmpd, "rel.json"));
             var rel = JSON.parse(e.readFileSync(r.join(tmpd, "rel.json"), "utf8")), re = new RegExp("^cpython-3\\.12\\.\\d+\\+\\d+-" + arch + "-apple-darwin-install_only\\.tar\\.gz$"),
                 as = (rel.assets || []).filter(function(x) { return re.test(x.name) })[0];
-            if (!as) throw new Error("ما لقيت نسخة Python لهالجهاز");
+            if (!as) throw new Error("لا توجد نسخة Python مناسبة لهذا الجهاز");
             var want = (/^sha256:([0-9a-f]{64})$/.exec(as.digest || "") || [])[1];
             if (!want) {
                 var sums = (rel.assets || []).filter(function(x) { return "SHA256SUMS" === x.name })[0];
-                if (!sums) throw new Error("ما لقيت بصمة Python");
+                if (!sums) throw new Error("تعذّر العثور على بصمة Python");
                 await At(sums.browser_download_url, r.join(tmpd, "sums"));
                 want = ((new RegExp("^([0-9a-f]{64})\\s+\\*?" + as.name.replace(/[.+]/g, "\\$&") + "$", "m")).exec(e.readFileSync(r.join(tmpd, "sums"), "utf8")) || [])[1];
-                if (!want) throw new Error("ما لقيت بصمة Python")
+                if (!want) throw new Error("تعذّر العثور على بصمة Python")
             }
             var tgz = r.join(tmpd, "py.tar.gz");
             await At(as.browser_download_url, tgz, 0, sbAtP("⬇️ Python " + (/3\.12\.\d+/.exec(as.name) || [""])[0], msg));
-            if (sha(tgz) !== want) throw new Error("Python مش مطابق (checksum) — ما رح أشغّله");
-            msg("بفك Python…");
+            if (sha(tgz) !== want) throw new Error("ملف Python لا يطابق البصمة، ولن يُشغَّل");
+            msg("جارٍ فك ضغط Python…");
             await Z("/usr/bin/tar", ["-xzf", tgz, "-C", tmpd]);
             var src = r.join(tmpd, "python");
-            if (!e.existsSync(r.join(src, "bin", "python3.12"))) throw new Error("ملف Python ناقص");
+            if (!e.existsSync(r.join(src, "bin", "python3.12"))) throw new Error("ملف Python غير مكتمل");
             try { a.execFileSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", src], { stdio: "ignore" }) } catch (x) {}
             try { e.rmSync(SB_PY_OWN, { recursive: !0, force: !0 }) } catch (x) {}
             e.mkdirSync(r.dirname(SB_PY_OWN), { recursive: !0 }), e.renameSync(src, SB_PY_OWN)
@@ -1237,22 +1237,22 @@
         if ("win32" === process.platform) {
             try { await wPyInstall(msg) } catch (x) { err = x }
         } else if ("darwin" === process.platform) {
-            try { msg("بنزّل Python 3.12 (مرة وحدة، ~20 ميغا، بلا كلمة سر)…"), await sbPyStandalone(msg) } catch (x) {
+            try { msg("جارٍ تنزيل Python 3.12 (مرة واحدة، ~20 ميغا، دون كلمة سر)…"), await sbPyStandalone(msg) } catch (x) {
                 err = x;
                 var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
-                if (brew) { msg("التنزيل المباشر ما زبط (" + _sbFlat(x.message || x) + ") — بجرّب عبر Homebrew…"); try { await Z(brew, ["install", "python@3.12"], msg), err = null } catch (y) { err = y } }
+                if (brew) { msg("تعذّر التنزيل المباشر (" + _sbFlat(x.message || x) + ")، جارٍ المحاولة عبر Homebrew…"); try { await Z(brew, ["install", "python@3.12"], msg), err = null } catch (y) { err = y } }
             }
         } else throw new Error("التنزيل التلقائي على ماك وويندوز بس");
         _sbPyHit = {};
         if (hit = sbPyFind(minors)) return hit;
-        throw new Error("ما قدرت أجهّز Python " + (minors && minors.length <= 2 ? "3.11 أو 3.12" : "3.10–3.13") + (err ? ": " + _sbFlat(err.message || err).slice(0, 160) : "") + " — نزّل Python 3.12 من python.org" + ("win32" === process.platform ? " (فعّل «Add python.exe to PATH»)" : "") + " وارجع اكبس «افحص من جديد».")
+        throw new Error("تعذّر تجهيز Python " + (minors && minors.length <= 2 ? "3.11 أو 3.12" : "3.10–3.13") + (err ? ": " + _sbFlat(err.message || err).slice(0, 160) : "") + ". نزّل Python 3.12 من python.org" + ("win32" === process.platform ? " (فعّل «Add python.exe to PATH»)" : "") + " ثم اضغط «إعادة الفحص».")
     }
     // بيئة venv: إذا موجودة بس Python تبعها انحذف أو خربان (انحدّث Homebrew، انقطع التثبيت) منعيد إنشاءها
     function sbVenvOk(vpy) { try { return a.execFileSync(vpy, ["-c", "import sys"], { stdio: "ignore", timeout: 3e4, windowsHide: !0 }), !0 } catch (x) { return !1 } }
     async function sbVenv(py, dir, vpy, msg) {
         if (e.existsSync(vpy) && sbVenvOk(vpy)) return !1;
         await Z(py.cmd, py.pre.concat(["-m", "venv", "--clear", dir]), msg);
-        if (!e.existsSync(vpy)) throw new Error("انعملت البيئة بس Python ما ظهر فيها");
+        if (!e.existsSync(vpy)) throw new Error("أُنشئت البيئة لكن Python لم يظهر فيها");
         return !0
     }
     window.__sbPyGet = sbPyGet;
@@ -1411,16 +1411,16 @@
         var P = qwPaths(), W = "win32" === process.platform;
         // Qwen بيحتاج بايثون 3.11/3.12 (الأحدث ما إله مكتبات جاهزة) — إذا مش موجود منزّله (بلا Homebrew ولا winget)
         if (!e.existsSync(P.py) || !sbVenvOk(P.py)) {
-            msg("بعمل بيئة بايثون للأذن التانية…");
+            msg("جارٍ إنشاء بيئة Python للأذن الثانية…");
             await sbVenv(await sbPyGet(msg, [12, 11]), P.venv, P.py, msg)
         }
-        msg("بثبّت Qwen3-ASR (المكتبات ~1.6 غيغا، ممكن ياخد كم دقيقة)…");
+        msg("جارٍ تثبيت Qwen3-ASR (المكتبات ~1.6 غيغا، وقد يستغرق بضع دقائق)…");
         await Z(P.py, ["-m", "pip", "install", "-U", "--prefer-binary", "--timeout", "60", "--retries", "8", "qwen-asr", "huggingface_hub"], msg);
-        msg(W ? "بنزّل نموذج السمع (~1.8 جيجا) ونموذج التوقيت (~1.8 جيجا)…" : "بنزّل نموذج السمع (~4.5 جيجا) ونموذج التوقيت (~1.8 جيجا)…");
+        msg(W ? "جارٍ تنزيل نموذج السمع (~1.8 غيغا) ونموذج التوقيت (~1.8 غيغا)…" : "جارٍ تنزيل نموذج السمع (~4.5 غيغا) ونموذج التوقيت (~1.8 غيغا)…");
         var qwW = sbWatch([P.asr, P.al], (W ? 1900 + 1760 : 4490 + 1760) * 1048576, "⬇️ نماذج Qwen (السمع + التوقيت)", msg);
         try { await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[3], local_dir=sys.argv[1])\nsnapshot_download('Qwen/Qwen3-ForcedAligner-0.6B', local_dir=sys.argv[2])", P.asr, P.al, W ? "Qwen/Qwen3-ASR-0.6B" : "Qwen/Qwen3-ASR-1.7B"], msg) } finally { qwW() }
         _qwOk = null;
-        if (_qwBad = !1, !qwReady()) throw new Error("خلص التنزيل بس Qwen مش جاهز")
+        if (_qwBad = !1, !qwReady()) throw new Error("اكتمل التنزيل لكن Qwen غير جاهز")
     }
     async function runQwenEar(wav, secs) {
         var P = qwPaths(), out = r.join(n.tmpdir(), "sb_qw_" + Date.now() + ".json"),
@@ -3424,7 +3424,7 @@
                 if ("darwin" === process.platform) {
                     var M = FF_MAC["arm64" === process.arch ? "arm64" : "x64"];
                     for (var tool of ["ffmpeg", "ffprobe"]) {
-                        prog("بنزّل " + tool + " مرة وحدة (حوالي 30 ميغا) عشان الفيديوهات تنزل بأعلى جودة…");
+                        prog("جارٍ تنزيل " + tool + " مرة واحدة (حوالي 30 ميغا) لتنزيل الفيديو بأعلى جودة…");
                         var z = r.join(tmpd, tool + ".zip");
                         await At("https://ffmpeg.martin-riedl.de/download/macos/" + M.dir + "/" + tool + ".zip", z, 0, sbAtP("⬇️ " + tool, prog));
                         if (sha(z) !== M[tool]) throw new Error(tool + " مش مطابق (checksum) — ما رح أشغّله");
@@ -3437,7 +3437,7 @@
                     await At(base + "checksums.sha256", r.join(tmpd, "sums"));
                     var want = ((new RegExp("^([0-9a-f]{64})\\s+\\*?" + asset + "\\.zip$", "m")).exec(e.readFileSync(r.join(tmpd, "sums"), "utf8")) || [])[1];
                     if (!want) throw new Error("ما لقيت بصمة ffmpeg");
-                    prog("بنزّل ffmpeg مرة وحدة (حوالي 150 ميغا) عشان الفيديوهات تنزل بأعلى جودة…");
+                    prog("جارٍ تنزيل ffmpeg مرة واحدة (حوالي 150 ميغا) لتنزيل الفيديو بأعلى جودة…");
                     var zw = r.join(tmpd, asset + ".zip");
                     await At(base + asset + ".zip", zw, 0, sbAtP("⬇️ ffmpeg", prog));
                     if (sha(zw) !== want) throw new Error("ffmpeg مش مطابق (checksum) — ما رح أشغّله");
@@ -3453,15 +3453,15 @@
     }
     async function ffInstall(prog) {
         prog = prog || function() {};
-        try { return await ffAuto(prog) } catch (x) { prog("التنزيل المباشر ما زبط (" + (x.message || x) + ") — بجرّب الطريقة التانية…") }
+        try { return await ffAuto(prog) } catch (x) { prog("تعذّر التنزيل المباشر (" + (x.message || x) + ")، جارٍ تجربة الطريقة البديلة…") }
         if ("win32" === process.platform) {
             if (!wHas("winget")) throw new Error("ما في winget على هالجهاز. نزّل ffmpeg يدوي من gyan.dev/ffmpeg/builds وحط مجلد bin بالـ PATH.");
-            prog("بنزّل ffmpeg عبر winget (دقيقة أو دقيقتين)…");
+            prog("جارٍ تنزيل ffmpeg عبر winget (دقيقة أو دقيقتان)…");
             await Z("winget", ["install", "-e", "--id", "Gyan.FFmpeg", "--silent", "--accept-package-agreements", "--accept-source-agreements"], prog)
         } else if ("darwin" === process.platform) {
             var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
             if (!brew) throw new Error('لازم Homebrew أولاً (بيحتاج كلمة سر الجهاز فما بقدر أنزّله من هون). افتح Terminal والصق:\n/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"\nوبعدين ارجع اضغط الزر.');
-            prog("بنزّل ffmpeg عبر Homebrew (دقيقة أو دقيقتين)…");
+            prog("جارٍ تنزيل ffmpeg عبر Homebrew (دقيقة أو دقيقتان)…");
             await Z(brew, ["install", "ffmpeg"], prog)
         } else throw new Error("التنزيل التلقائي على ماك وويندوز بس");
         if (!ffFind()) throw new Error("خلص التنزيل بس ما لقيت ffmpeg — سكّر بريمير وافتحه من جديد.");
@@ -3806,13 +3806,13 @@
         try { e.unlinkSync(tmpB) } catch (x) {}
         // ماك M1 وأحدث: النسخة الجاهزة (بصمتها مثبّتة) أسرع ومش بحاجة أدوات المطوّر — منجرّبها أول
         if ("arm64" === process.arch) {
-            msg && msg("بنزّل كاشف الأشخاص…");
+            msg && msg("جارٍ تنزيل كاشف الأشخاص…");
             try { await sbBinFetch("sb_faces_mac", tmpB, SB_FACES_SHA); e.chmodSync(tmpB, 493) } catch (x) { console.log("[faces] download", x); try { e.unlinkSync(tmpB) } catch (y) {} }
             // نتأكد إنه بيشتغل قبل ما نعتمده
             if (e.existsSync(tmpB)) { var tr = await sbRunErr(tmpB, [], 3e4); tr.err && (console.log("[faces] prebuilt fails", tr.err), e.unlinkSync(tmpB)) }
         }
         if (!e.existsSync(tmpB) && sc) {
-            msg && msg("بجهّز كاشف الأشخاص (مرة وحدة، حوالي دقيقة)…");
+            msg && msg("جارٍ تجهيز كاشف الأشخاص (مرة واحدة، حوالي دقيقة)…");
             var sw = r.join(n.tmpdir(), "sb_faces_" + Date.now() + ".swift");
             e.writeFileSync(sw, SB_FACES_SRC, "utf8");
             try { await thumbExec(sc, ["-O", sw, "-o", tmpB], 6e5) } catch (x) { console.log("[faces] swiftc", x) } finally { try { e.unlinkSync(sw) } catch (x) {} }
@@ -4455,22 +4455,22 @@
         } catch (x) { return "" }
     }
     var SB_ENGINES = [{
-        id: "ffmpeg", name: "ffmpeg", need: "أساسي", size: "win32" === process.platform ? "~150 ميغا" : "~30 ميغا", use: "قص الفيديو، تحويله لبريمير، استخراج الصوت للتفريغ، لقطة الثمبنيل",
+        id: "ffmpeg", name: "ffmpeg", need: "أساسي", size: "win32" === process.platform ? "~150 ميغا" : "~30 ميغا", use: "قص الفيديو وتحويله لبريمير، واستخراج الصوت للتفريغ، والتقاط صورة الثمبنيل",
         check: async function() { var ff = ffFind(); if (!ff) return { ok: !1 }; var v = await sbExecOk(ff, ["-version"]); return { ok: !0, note: v ? v.split("\n")[0].replace(/^ffmpeg version\s*/i, "").split(" ")[0] : "" } },
         install: function(msg) { return ffInstall(msg) }
     }, {
-        id: "ytdlp", name: "yt-dlp", need: "أساسي", size: "~35 ميغا", use: "تنزيل الفيديو من يوتيوب، فيسبوك، إكس، إنستغرام، تيك توك، تيليغرام",
+        id: "ytdlp", name: "yt-dlp", need: "أساسي", size: "~35 ميغا", use: "تنزيل الفيديو من يوتيوب وفيسبوك وإكس وإنستغرام وتيك توك وتيليغرام",
         // بتتحدّث لحالها: كل ٢٤ ساعة بالخلفية، وقبل التنزيل إذا صارلها يومين، ولما يفشل تنزيل بتتحدّث وبتعيد المحاولة
         // أي نسخة شغّالة بتكفي: السريعة (مجلد) أو الملف الواحد أو نسخة النظام — قبل كان يفحص الملف الواحد بس،
         // فلما تكون السريعة موجودة كان التنزيل يخلص «100%» بلا ما ينزّل شي والأداة تضل ❌
         check: async function() {
             var L = [ytFast(), _t, "/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"].filter(function(x) { return x && e.existsSync(x) });
-            for (var k = 0; k < L.length; k++) { var v = await sbExecOk(L[k], ["--version"]); if (v) return { ok: !0, note: v + " — بتتحدّث لحالها كل يوم" } }
+            for (var k = 0; k < L.length; k++) { var v = await sbExecOk(L[k], ["--version"]); if (v) return { ok: !0, note: v + " · تتحدّث تلقائياً كل يوم" } }
             return { ok: !1 }
         },
         install: async function(msg) {
             if ((await this.check()).ok) return;
-            msg("بنزّل أداة التنزيل…");
+            msg("جارٍ تنزيل أداة التنزيل…");
             // ملف قديم/خربان موجود بيخلّي Lt يرجع بدون تنزيل — منشيله ومننزّل من جديد
             try { e.existsSync(_t) && e.unlinkSync(_t) } catch (x) {}
             await Lt(!0);
@@ -4485,11 +4485,11 @@
             var hit = sbPyFind();
             if (hit) return { ok: !0, note: "Python " + hit.ver };
             var other = "win32" === process.platform ? "" : sbPyNewest();
-            return { ok: !1, note: other ? "اللي عندك (" + r.basename(other).replace("python", "") + ") ما بيمشي مع المحركات — رح أنزّل 3.12 جنبه" : "" }
+            return { ok: !1, note: other ? "النسخة المثبّتة (" + r.basename(other).replace("python", "") + ") غير متوافقة مع المحركات، وستُنزَّل نسخة 3.12 بجانبها" : "" }
         },
         install: async function(msg) { await sbPyGet(msg) }
     }, {
-        id: "engine", dep: ["python"], name: "محرك التعرّف على الكلام (Whisper / stable-ts)", need: "أساسي للمطابقة والاقتباس", size: "win32" === process.platform ? "~2.6 غيغا" : "~1.3 غيغا", use: "بيسمع الفيديو وبيعطي وقت كل كلمة — مطابقة الفيديوغراف وترجمة الاقتباس",
+        id: "engine", dep: ["python"], name: "محرك التعرّف على الكلام (Whisper / stable-ts)", need: "أساسي للمطابقة والاقتباس", size: "win32" === process.platform ? "~2.6 غيغا" : "~1.3 غيغا", use: "يستمع إلى الفيديو ويحدّد توقيت كل كلمة، لمطابقة الفيديوغراف وترجمة الاقتباس",
         check: async function() {
             this.lastSt = null;
             var k = K(); if (!k) return { ok: !1 };
@@ -4497,26 +4497,26 @@
             // وجود الملف ما بيكفي: لو التثبيت انقطع أو بايثون انحدّث بتضل stable-ts موجودة وما بتشتغل. منجرّب نستورد المكتبة (مرة بالجلسة)
             if (!window.__sbEngRan) {
                 var py = r.join(r.dirname(k), "win32" === process.platform ? "python.exe" : "python"), v = await sbExecOk(py, ["-c", "import stable_whisper"], 9e4);
-                if (null === v) return this.lastSt = { ok: !1, broken: !0, note: "المحرك موجود بس خربان — دوس «إعادة التثبيت»" };
+                if (null === v) return this.lastSt = { ok: !1, broken: !0, note: "المحرك مثبّت لكنه لا يعمل، اضغط «إعادة التثبيت»" };
                 window.__sbEngRan = !0
             }
             return { ok: !0, note: mlx ? "مع تسريع MLX" : "" }
         },
         install: async function(msg) {
-            if (c.busy) throw new Error("الإضافة مشغولة بشغلة تانية — استنّى تخلص وارجع اكبس.");
+            if (c.busy) throw new Error("الإضافة مشغولة بمهمة أخرى، انتظر انتهاءها ثم أعد المحاولة.");
             var force = !!(this.lastSt && this.lastSt.broken);
-            msg("بثبّت المحرك (ممكن ياخد ٥–١٠ دقايق)…");
+            msg("جارٍ تثبيت المحرك (قد يستغرق ٥–١٠ دقائق)…");
             c.busy = !0, ut();
             try { await ttCore(msg, force) } finally { c.busy = !1, ut() }
         }
     }, {
-        id: "whisper", kind: "ai", dep: ["engine", "ffmpeg"], name: "نموذج اللغة Whisper large-v3", need: "أساسي للمطابقة والاقتباس", size: "~3 غيغا", use: "النموذج اللي بيفهم الكلام (مرة وحدة)",
+        id: "whisper", kind: "ai", dep: ["engine", "ffmpeg"], name: "نموذج اللغة Whisper large-v3", need: "أساسي للمطابقة والاقتباس", size: "~3 غيغا", use: "النموذج الذي يتعرّف على الكلام، ويُنزَّل مرة واحدة",
         check: async function() {
             // ويندوز: Whisper العادي بيحفظ النموذج بـ ~/.cache/whisper
             // لازم الملف الكبير نفسه (~3 غيغا) يكون كامل، مش بس المجلد
             // ماك Intel (أو لما MLX ما انركّب): Whisper العادي متل ويندوز — النموذج بـ ~/.cache/whisper
-            if (!sbEngMlx()) { var wf = r.join(n.homedir(), ".cache", "whisper", "large-v3.pt"), ws = 0; try { ws = e.statSync(wf).size } catch (x) {} return { ok: ws > 2.8e9, note: ws && ws <= 2.8e9 ? "نزل جزء بس — كمّل التنزيل" : "" } }
-            var wb = sbWeightBytes(SB_WHISPER_DIR); return { ok: wb > 2e9, note: wb && wb <= 2e9 ? "نزل جزء بس — كمّل التنزيل" : "" }
+            if (!sbEngMlx()) { var wf = r.join(n.homedir(), ".cache", "whisper", "large-v3.pt"), ws = 0; try { ws = e.statSync(wf).size } catch (x) {} return { ok: ws > 2.8e9, note: ws && ws <= 2.8e9 ? "اكتمل جزء من التنزيل فقط، اضغط «تنزيل» لإكماله" : "" } }
+            var wb = sbWeightBytes(SB_WHISPER_DIR); return { ok: wb > 2e9, note: wb && wb <= 2e9 ? "اكتمل جزء من التنزيل فقط، اضغط «تنزيل» لإكماله" : "" }
         },
         install: async function(msg) {
             var k = K();
@@ -4525,41 +4525,41 @@
             if (!ff) throw new Error("نزّل ffmpeg أولاً.");
             var tmp = r.join(n.tmpdir(), "sb_warm_" + Date.now()), wav = tmp + ".wav", js = tmp + ".json";
             await thumbExec(ff, ["-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "1", wav], 3e4);
-            msg("بنزّل نموذج اللغة (~3 جيجا) — ممكن ياخد كم دقيقة…");
-            try { await nt(k, wav, null, js, "large-v3", function(pc) { msg("بنزّل نموذج اللغة… " + pc) }, sbEngMlx(), null, 36e5, "auto") } finally {
+            msg("جارٍ تنزيل نموذج اللغة (~3 غيغا)، وقد يستغرق بضع دقائق…");
+            try { await nt(k, wav, null, js, "large-v3", function(pc) { msg("جارٍ تنزيل نموذج اللغة… " + pc) }, sbEngMlx(), null, 36e5, "auto") } finally {
                 try { e.unlinkSync(wav), e.unlinkSync(js) } catch (x) {}
             }
         }
     }, {
-        id: "mms", kind: "ai", vgOnly: !0, dep: ["python"], name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", size: "~2.3 غيغا", use: "توقيت أدق للكلمات بالفيديوغراف",
-        check: async function() { var py = mmsPaths().python; if (!e.existsSync(py)) return { ok: !1, note: "darwin" === process.platform ? "" : "التنزيل التلقائي على الماك بس" }; return { ok: null !== await sbExecOk(py, ["-c", "import torch, torchaudio, uroman, soundfile"], 6e4) } },
+        id: "mms", kind: "ai", vgOnly: !0, dep: ["python"], name: "نموذج المحاذاة الدقيقة (Meta MMS)", need: "اختياري", size: "~2.3 غيغا", use: "توقيت أدق للكلمات في الفيديوغراف",
+        check: async function() { var py = mmsPaths().python; if (!e.existsSync(py)) return { ok: !1, note: "darwin" === process.platform ? "" : "التنزيل التلقائي متاح على الماك فقط" }; return { ok: null !== await sbExecOk(py, ["-c", "import torch, torchaudio, uroman, soundfile"], 6e4) } },
         install: function() { return installMMS() }, macInstall: !0
     }, {
-        id: "qwear", kind: "ai", dep: ["python", "ffmpeg"], size: "win32" === process.platform ? "~5 غيغا" : "~8 غيغا", name: "الأذن التانية (Qwen3-ASR)", need: "win32" === process.platform ? "اختياري — للاقتباس (على المعالج أبطأ)" : "للاقتباس — بيتأكد من التفريغ والتوقيت", use: "بيسمع كلام ضيف الاقتباس مرة تانية وبيقارن مع Whisper — بيشيل الهلوسة وبيطلّع أماكن الشك للمراجعة (مرة وحدة)",
+        id: "qwear", kind: "ai", dep: ["python", "ffmpeg"], size: "win32" === process.platform ? "~5 غيغا" : "~8 غيغا", name: "الأذن الثانية (Qwen3-ASR)", need: "win32" === process.platform ? "اختياري للاقتباس" : "للاقتباس", use: "يستمع إلى كلام ضيف الاقتباس مرة ثانية ويقارنه بنتيجة Whisper، فيصحّح أخطاء التفريغ ويحدّد المواضع غير المؤكدة للمراجعة" + ("win32" === process.platform ? " (أبطأ على المعالج)" : ""),
         check: async function() { return { ok: qwReady() } },
         install: function(msg) { return qwInstall(msg) }
     }, {
-        id: "faces", kind: "ai", size: "~1 ميغا", name: "win32" === process.platform ? "كاشف الوجوه (Windows)" : "كاشف الأشخاص (macOS Vision)", need: "للثمبنيل وتتبّع الوجه بالاقتباس", use: "لما يكون باللقطة كذا شخص، بيلاقي المتحدث وبيسنتره",
+        id: "faces", kind: "ai", size: "~1 ميغا", name: "win32" === process.platform ? "كاشف الوجوه (Windows)" : "كاشف الأشخاص (macOS Vision)", need: "للثمبنيل وتتبّع الوجه في الاقتباس", use: "عند وجود أكثر من شخص في اللقطة، يحدّد المتحدث ويضعه في منتصف الكادر",
         check: async function() {
-            if ("win32" === process.platform) return { ok: !!sbFacesPs1(), note: "مدمج بويندوز 10/11 — وجوه بس" };
-            return sbFacesCur() ? { ok: !0 } : e.existsSync(SB_FACES_BIN) ? { ok: !1, note: "في نسخة أحدث — دوس تنزيل" } : { ok: !1, note: "arm64" === process.arch || sbFacesSwiftc() ? "" : "بدها أدوات المطوّر: xcode-select --install" }
+            if ("win32" === process.platform) return { ok: !!sbFacesPs1(), note: "مدمج في ويندوز 10/11 (للوجوه فقط)" };
+            return sbFacesCur() ? { ok: !0 } : e.existsSync(SB_FACES_BIN) ? { ok: !1, note: "تتوفر نسخة أحدث، اضغط «تنزيل»" } : { ok: !1, note: "arm64" === process.arch || sbFacesSwiftc() ? "" : "يتطلب أدوات المطوّر من آبل: xcode-select --install" }
         },
         install: function(msg) { return sbFacesBuild(msg) }, macInstall: !0
     }, {
-        id: "track", dep: ["python"], name: "أداة التتبّع (OpenCV)", need: "أساسي للتتبّع", size: "~80 ميغا", use: "تتبّع العناصر، تثبيت الكاميرا",
-        check: async function() { var N = window.__sbNetEng; if (!N) return { ok: !1, note: "افتح تبويب «شبكات» مرة وارجع" }; return { ok: !!await N.check() } },
+        id: "track", dep: ["python"], name: "أداة التتبّع (OpenCV)", need: "أساسي للتتبّع", size: "~80 ميغا", use: "تتبّع العناصر وتثبيت حركة الكاميرا",
+        check: async function() { var N = window.__sbNetEng; if (!N) return { ok: !1, note: "افتح تبويب «شبكات» مرة ثم عد إلى هنا" }; return { ok: !!await N.check() } },
         install: async function(msg) {
             var N = window.__sbNetEng;
-            if (!N) throw new Error("افتح تبويب «شبكات» مرة وارجع.");
-            msg("بثبّت أداة التتبّع (OpenCV ~50 ميغا)…");
-            if (!await N.install()) throw new Error("ما اكتمل تثبيت أداة التتبّع — التفاصيل بتبويب «شبكات».")
+            if (!N) throw new Error("افتح تبويب «شبكات» مرة ثم عد إلى هنا.");
+            msg("جارٍ تثبيت أداة التتبّع (OpenCV ~50 ميغا)…");
+            if (!await N.install()) throw new Error("لم يكتمل تثبيت أداة التتبّع، والتفاصيل في تبويب «شبكات».")
         }
     }, {
         id: "ps", name: "Adobe Photoshop", need: "للثمبنيل", use: "بناء الثمبنيل من القالب",
         check: async function() { var ps = sbPsApp(); return { ok: !!ps, note: ps.replace(/^Adobe Photoshop\s*/i, "") } }
     }, {
-        id: "gemini", kind: "key", name: "مفتاح Gemini", need: "اختياري", use: "الفحص الذكي للاقتباس (بيسمع ويقارن مع الترجمة)",
-        field: "sb.geminikey", fieldPh: "الصق مفتاح Gemini API هون",
+        id: "gemini", kind: "key", name: "مفتاح Gemini", need: "اختياري", use: "الفحص الذكي للاقتباس: يستمع إلى الصوت ويقارنه بالترجمة",
+        field: "sb.geminikey", fieldPh: "الصق مفتاح Gemini API هنا",
         check: async function() { return { ok: !!String(p("sb.geminikey", "")).trim(), note: String(p("sb.geminikey", "")).trim() ? "محفوظ" : "" } }
     }];
     // قياس نسبة التنزيل من حجم اللي انكتب عالقرص (للأدوات اللي ما بتطبع نسبة)
@@ -4615,11 +4615,11 @@
         var box = document.createElement("div");
         box.id = "eng-modal", box.className = "sbe-overlay", box.setAttribute("dir", "rtl");
         box.innerHTML = '<div class="sbe-card" role="dialog" aria-labelledby="sbe-title">' +
-            '<div class="sbe-head"><div><h2 id="sbe-title">الأدوات والنماذج</h2><p class="muted">كل اللي بتحتاجه الإضافة على هالجهاز. الناقص إله زر تنزيل، وكل شي بينزل لحاله بلا كلمة سر.</p></div><button type="button" class="sbe-x" id="eng-close" title="إغلاق" aria-label="إغلاق">✕</button></div>' +
-            '<div class="sbe-sum" id="eng-sum"><div class="muted">بفحص الجهاز…</div></div>' +
+            '<div class="sbe-head"><div><h2 id="sbe-title">الأدوات والنماذج</h2><p class="muted">كل ما تحتاجه الإضافة على هذا الجهاز. لكل عنصر ناقص زر تنزيل، والتثبيت تلقائي ولا يتطلب كلمة سر.</p></div><button type="button" class="sbe-x" id="eng-close" title="إغلاق" aria-label="إغلاق">✕</button></div>' +
+            '<div class="sbe-sum" id="eng-sum"><div class="muted">جارٍ فحص الجهاز…</div></div>' +
             '<div id="eng-list" class="sbe-list"></div>' +
             '<div id="eng-msg" class="sbe-msg" aria-live="polite"></div>' +
-            '<div class="sbe-foot"><button type="button" id="eng-re" class="pill">↻ افحص من جديد</button><button type="button" id="eng-close2" class="pill sbe-ghost">إغلاق</button></div></div>';
+            '<div class="sbe-foot"><button type="button" id="eng-re" class="pill">↻ إعادة الفحص</button><button type="button" id="eng-close2" class="pill sbe-ghost">إغلاق</button></div></div>';
         document.body.appendChild(box);
         // النافذة ممكن تتسكّر وهي لسا بتفحص أو بتنزّل: بعدها منكتب على عنصر وهمي بدل ما يطلع خطأ
         var $ = function(x) { return box.isConnected && document.getElementById(x) || (x === "eng-all" ? null : document.createElement("div")) },
@@ -4630,13 +4630,13 @@
                 // شريط الأداة الشغّالة جوّا سطرها
                 if (P.ix > -1) {
                     var el = $("eng-prog-" + P.ix), one = null == P.pc ? null : Math.max(0, Math.min(100, P.pc));
-                    el.innerHTML = busy && P.name ? '<div class="sbe-prow"><span>' + sbEsc2(P.got || P.line || "جاري التنزيل…") + "</span><b>" + (null == one ? "" : one + "%") + '</b></div><div class="pbar' + (null == one ? " busy" : "") + '"><div class="pbar-fill" style="width:' + (null == one ? "" : one + "%") + '"></div></div>' : ""
+                    el.innerHTML = busy && P.name ? '<div class="sbe-prow"><span>' + sbEsc2(P.got || P.line || "جارٍ التنزيل…") + "</span><b>" + (null == one ? "" : one + "%") + '</b></div><div class="pbar' + (null == one ? " busy" : "") + '"><div class="pbar-fill" style="width:' + (null == one ? "" : one + "%") + '"></div></div>' : ""
                 }
                 // وبالملخص فوق: الكل
                 var sm = $("eng-sum-run");
                 if (busy && P.n > 1) {
                     var all = Math.round(100 * ((P.i - 1) + (P.pc || 0) / 100) / P.n);
-                    sm.innerHTML = '<div class="sbe-prow"><span>جاري ' + P.i + " من " + P.n + ": " + sbEsc2(P.name) + "</span><b>" + all + '%</b></div><div class="pbar"><div class="pbar-fill" style="width:' + all + '%"></div></div>'
+                    sm.innerHTML = '<div class="sbe-prow"><span>جارٍ ' + P.i + " من " + P.n + ": " + sbEsc2(P.name) + "</span><b>" + all + '%</b></div><div class="pbar"><div class="pbar-fill" style="width:' + all + '%"></div></div>'
                 } else sm.innerHTML = ""
             },
             msg = function(t, bad) {
@@ -4648,13 +4648,13 @@
             },
             // بيشغّل تنزيل أداة وهو بيقيس النسبة من الحجم إذا الأداة ما بتطبع نسبة
             runOne = async function(rw, i, n) {
-                if (window.__sbEngRunning) throw new Error("في تنزيل شغّال بالخلفية («" + window.__sbEngRunning + "») — استنّى يخلص.");
+                if (window.__sbEngRunning) throw new Error("يوجد تنزيل قيد التشغيل في الخلفية («" + window.__sbEngRunning + "»)، انتظر انتهاءه.");
                 window.__sbEngRunning = rw.eng.name;
                 P = { i: i, n: n, pc: null, name: rw.eng.name, ix: rows.indexOf(rw), got: "", line: "" };
                 var rowEl = $("eng-row-" + P.ix);
                 rowEl.classList && rowEl.classList.add("is-run");
                 var b0 = rowEl.querySelector && rowEl.querySelector(".sbe-act button");
-                b0 && (b0.disabled = !0, b0.textContent = "جاري…");
+                b0 && (b0.disabled = !0, b0.textContent = "جارٍ…");
                 bar();
                 var sz = SB_ENG_SIZE[rw.eng.id] && SB_ENG_SIZE[rw.eng.id](), base = sz ? await sbDirBytes(sz[0]) : 0, tm = null;
                 var m0 = msg; msg = function(t, bad) { var keep = P.pc; m0(t, bad), sz && (P.pc = keep, bar()) }; // النسبة من الحجم الكلي، مش من نسبة كل ملف صغير
@@ -4662,7 +4662,7 @@
                 sz && (tm = setInterval(async function() {
                     if (walking) return; walking = !0;
                     var got = await sbDirBytes(sz[0]) - base; walking = !1;
-                    got > 0 && (P.pc = Math.min(99, Math.round(100 * got / sz[1])), P.got = "نزل " + sbMB(got) + " من ~" + sbMB(sz[1]), bar())
+                    got > 0 && (P.pc = Math.min(99, Math.round(100 * got / sz[1])), P.got = "تم تنزيل " + sbMB(got) + " من ~" + sbMB(sz[1]), bar())
                 }, 3000));
                 // مراقب التعليق: أي برنامج بيشغّله التنزيل (pip / brew / Python / النموذج) منسجّله، وكل ما يطبع شي أو يكبر
                 // الحجم = في حركة. ٤ دقايق بلا حركة (٦ للمحرك) ← منسكّره ومنعيد المحاولة (لحد ٣ مرات، بيكمّل من وين وقف)
@@ -4678,7 +4678,7 @@
                 dog = setInterval(function() {
                     P.got && P.got !== lastGot && (lastGot = P.got, poke());
                     if (Date.now() - live < LIMIT || stalled) return;
-                    stalled = !0, f("🔧 " + rw.eng.name + ": علّق " + Math.round(LIMIT / 6e4) + " دقايق بلا حركة — بوقفه وبعيد", "w");
+                    stalled = !0, f("🔧 " + rw.eng.name + ": توقّف " + Math.round(LIMIT / 6e4) + " دقائق دون تقدّم، ستُعاد المحاولة", "w");
                     kids.forEach(function(ch) { try { ch.kill("SIGKILL") } catch (x) {} })
                 }, 15e3);
                 try {
@@ -4686,13 +4686,13 @@
                         stalled = !1, poke();
                         try { await rw.eng.install(msg); break }
                         catch (err) {
-                            if (!stalled || att >= 3) throw stalled ? new Error("علّق " + att + " مرات — جرّب نت تاني أو بعدين") : err;
-                            m0("علّق التنزيل — بعيد المحاولة (" + (att + 1) + " من 3)، بيكمّل من وين وقف…")
+                            if (!stalled || att >= 3) throw stalled ? new Error("توقّف التنزيل " + att + " مرات، جرّب اتصالاً آخر أو أعد المحاولة لاحقاً") : err;
+                            m0("توقّف التنزيل، جارٍ إعادة المحاولة (" + (att + 1) + " من 3) من حيث توقّف…")
                         }
                     }
                     // ما منكتب ١٠٠٪ إلا إذا الفحص أكّد إنها فعلاً صارت موجودة وشغّالة
                     var ck = await rw.eng.check(); rw.st = ck;
-                    if (!ck.ok) throw new Error("ما اكتمل «" + rw.eng.name + "»" + (ck.note ? " — " + ck.note : "") + " — شوف السجل تحت أو اكبس «افحص من جديد»");
+                    if (!ck.ok) throw new Error("لم يكتمل تثبيت «" + rw.eng.name + "»" + (ck.note ? "، " + ck.note : "") + ". راجع السجل أو اضغط «إعادة الفحص»");
                     P.pc = 100, bar()
                 } finally { tm && clearInterval(tm), clearInterval(dog), a.spawn = sp0, a.execFile = ef0, msg = m0, window.__sbEngRunning = "" }
             },
@@ -4705,10 +4705,10 @@
                 if (E.field) act = '<span class="sbe-key"><input type="password" data-field="' + ix + '" placeholder="' + sbEsc2(E.fieldPh) + '" dir="ltr"><button type="button" class="sbe-btn" data-fsave="' + ix + '">حفظ</button></span>';
                 else if (!ok && E.manual) act = '<button type="button" class="sbe-btn sbe-line" data-copy="' + ix + '">' + (/^ms-windows-store:|^https?:/.test(E.manual) ? "↗ صفحة التنزيل" : "نسخ أمر التنزيل") + "</button>";
                 else if (can && rw.st.broken) act = '<button type="button" class="sbe-btn sbe-warn" data-eng="' + ix + '">إعادة التثبيت</button>';
-                else if (can && !ok) act = dm ? '<button type="button" class="sbe-btn sbe-wait" disabled title="بينزل بعد «' + sbEsc2(dm) + '»">بعد ' + sbEsc2(dm.split(" (")[0]) + "</button>" : '<button type="button" class="sbe-btn" data-eng="' + ix + '">⬇ تنزيل' + (E.size ? '<small>' + sbEsc2(E.size) + "</small>" : "") + "</button>";
+                else if (can && !ok) act = dm ? '<button type="button" class="sbe-btn sbe-wait" disabled title="يُنزَّل بعد «' + sbEsc2(dm) + '»">بعد ' + sbEsc2(dm.split(" (")[0]) + "</button>" : '<button type="button" class="sbe-btn" data-eng="' + ix + '">⬇ تنزيل' + (E.size ? '<small>' + sbEsc2(E.size) + "</small>" : "") + "</button>";
                 else if (ok) act = '<span class="sbe-ready">جاهز</span>';
-                else if (!can && E.install && E.macInstall) act = '<span class="sbe-na">على الماك بس</span>';
-                else if (info) act = '<span class="sbe-na">مش موجود</span>';
+                else if (!can && E.install && E.macInstall) act = '<span class="sbe-na">على الماك فقط</span>';
+                else if (info) act = '<span class="sbe-na">غير مثبّت</span>';
                 return '<div class="sbe-row ' + st + '" id="eng-row-' + ix + '"><div class="sbe-ic" aria-hidden="true">' + (ok ? "✓" : "is-miss" === st ? "!" : "–") + "</div>" +
                     '<div class="sbe-main"><div class="sbe-name">' + sbEsc2(E.name) + ' <span class="sbe-tag' + (opt || info ? "" : " sbe-tag-req") + '">' + sbEsc2(opt ? "اختياري" : info ? E.need : "أساسي") + '</span></div>' +
                     '<div class="sbe-desc">' + sbEsc2(E.use) + "</div>" +
@@ -4730,16 +4730,16 @@
                 var part = rows.map(function(rw, ix) { return [rw, ix] }).filter(function(q) { return (q[0].eng.kind && q[0].eng.kind !== "file" ? q[0].eng.kind : "tool") === g[0] });
                 if (!part.length) return;
                 var okN = part.filter(function(q) { return q[0].st.ok }).length;
-                html += '<div class="sbe-group"><div class="sbe-gh"><span>' + g[1] + "</span><span>" + okN + " من " + part.length + " جاهز</span></div>" + part.map(function(q) { return rowHtml(q[0], q[1]) }).join("") + "</div>"
+                html += '<div class="sbe-group"><div class="sbe-gh"><span>' + g[1] + "</span><span>" + okN + " من " + part.length + " جاهزة</span></div>" + part.map(function(q) { return rowHtml(q[0], q[1]) }).join("") + "</div>"
             });
             $("eng-list").innerHTML = html;
-            $("eng-sum").innerHTML = '<div class="sbe-sum-top"><div class="sbe-sum-txt"><b>' + (miss.length ? "ناقص " + miss.length + " من الأساسيات" : "كل الأساسي جاهز ✓") + '</b><span class="muted">' + done0 + " من " + need.length + " جاهز</span></div>" +
-                (todo.length ? '<button type="button" class="pill primary" id="eng-all">⬇ نزّل كل الناقص (' + todo.length + ")</button>" : "") + "</div>" +
+            $("eng-sum").innerHTML = '<div class="sbe-sum-top"><div class="sbe-sum-txt"><b>' + (miss.length ? "ينقص " + miss.length + " من العناصر الأساسية" : "جميع العناصر الأساسية جاهزة ✓") + '</b><span class="muted">' + done0 + " من " + need.length + " جاهزة</span></div>" +
+                (todo.length ? '<button type="button" class="pill primary" id="eng-all">⬇ تنزيل كل الناقص (' + todo.length + ")</button>" : "") + "</div>" +
                 '<div class="pbar sbe-sum-bar' + (miss.length ? "" : " is-done") + '"><div class="pbar-fill" style="width:' + (need.length ? Math.round(100 * done0 / need.length) : 100) + '%"></div></div><div id="eng-sum-run"></div>';
             // كل الناقص الأساسي واحد ورا التاني بالترتيب؛ اللي بيعتمد على شي فشل منتخطاه، وبالآخر ملخص
             $("eng-all") && ($("eng-all").onclick = async function() {
                 if (busy) return;
-                busy = !0, this.disabled = !0, this.textContent = "جاري التنزيل…";
+                busy = !0, this.disabled = !0, this.textContent = "جارٍ التنزيل…";
                 [].forEach.call($("eng-list").querySelectorAll("[data-eng]"), function(b) { b.disabled = !0 });
                 var okL = [], badL = [], k0 = 0;
                 try {
@@ -4747,7 +4747,7 @@
                         var rw = todo[q];
                         k0++;
                         var dm2 = (rw.eng.dep || []).filter(function(d) { return byId[d] && !byId[d].st.ok })[0];
-                        if (dm2) { badL.push(rw.eng.name + " (بدها «" + byId[dm2].eng.name + "» أول)"); f("🔧 " + rw.eng.name + ": بدها «" + byId[dm2].eng.name + "» أول", "e"); continue }
+                        if (dm2) { badL.push(rw.eng.name + " (يتطلب «" + byId[dm2].eng.name + "» أولاً)"); f("🔧 " + rw.eng.name + ": يتطلب «" + byId[dm2].eng.name + "» أولاً", "e"); continue }
                         try {
                             await runOne(rw, k0, todo.length);
                             okL.push(rw.eng.name), f("🔧 " + rw.eng.name + ": تم", "ok");
@@ -4762,16 +4762,16 @@
                 } finally {
                     busy = !1;
                     await render();
-                    badL.length ? msg("نزل " + okL.length + "، وما نزل " + badL.length + ": " + badL.join(" · "), !0) : msg("✓ خلص تنزيل الناقص (" + okL.length + ")")
+                    badL.length ? msg("اكتمل " + okL.length + "، ولم يكتمل " + badL.length + ": " + badL.join(" · "), !0) : msg("✓ اكتمل تنزيل كل الناقص (" + okL.length + ")")
                 }
             });
             [].forEach.call($("eng-list").querySelectorAll("[data-eng]"), function(b) {
                 b.onclick = async function() {
                     if (busy) return;
                     var rw = rows[+b.getAttribute("data-eng")];
-                    busy = !0, $("eng-all") && ($("eng-all").disabled = !0), msg("جاري: " + rw.eng.name + "…");
+                    busy = !0, $("eng-all") && ($("eng-all").disabled = !0), msg("جارٍ: " + rw.eng.name + "…");
                     var okD = !1, er = "";
-                    try { await runOne(rw, 1, 1), okD = !0, f("🔧 " + rw.eng.name + ": تم", "ok") } catch (err) { er = _sbFlat(err.message || err), f("🔧 " + rw.eng.name + ": " + er, "e") } finally { busy = !1, await render(), okD ? msg("✓ خلص: " + rw.eng.name) : msg(er, !0) }
+                    try { await runOne(rw, 1, 1), okD = !0, f("🔧 " + rw.eng.name + ": تم", "ok") } catch (err) { er = _sbFlat(err.message || err), f("🔧 " + rw.eng.name + ": " + er, "e") } finally { busy = !1, await render(), okD ? msg("✓ اكتمل: " + rw.eng.name) : msg(er, !0) }
                 }
             });
             [].forEach.call($("eng-list").querySelectorAll("[data-field]"), function(inp) {
@@ -4781,7 +4781,7 @@
                     var v = inp.value.trim();
                     h(rw.eng.field, v);
                     var q = i("q-geminikey"); q && (q.value = v);
-                    render().then(function() { msg(v ? "✓ انحفظ المفتاح" : "انمسح المفتاح") })
+                    render().then(function() { msg(v ? "✓ تم حفظ المفتاح" : "تم حذف المفتاح") })
                 };
                 inp.onkeydown = function(ev) { "Enter" === ev.key && save() };
                 $("eng-list").querySelector('[data-fsave="' + inp.getAttribute("data-field") + '"]').onclick = save
@@ -4789,14 +4789,14 @@
             [].forEach.call($("eng-list").querySelectorAll("[data-copy]"), function(b) {
                 b.onclick = function() {
                     var rw = rows[+b.getAttribute("data-copy")];
-                    if (/^ms-windows-store:|^https?:/.test(rw.eng.manual)) { try { Ct(rw.eng.manual) } catch (x) {} return void msg("فتحتلك صفحة التنزيل — نزّل وارجع اضغط «افحص من جديد».") }
-                    sbCopyText(rw.eng.manual), msg("نسخت الأمر — افتح Terminal والصقه.")
+                    if (/^ms-windows-store:|^https?:/.test(rw.eng.manual)) { try { Ct(rw.eng.manual) } catch (x) {} return void msg("فُتحت صفحة التنزيل. بعد التنزيل اضغط «إعادة الفحص».") }
+                    sbCopyText(rw.eng.manual), msg("تم نسخ الأمر. افتح Terminal والصقه.")
                 }
             });
             // نافذة قديمة تسكّرت وتنزيلها لسا شغّال: منوقّف الأزرار هون لحد ما يخلص
             if (window.__sbEngRunning && !busy) {
                 [].forEach.call(box.querySelectorAll("[data-eng], #eng-all"), function(b) { b.disabled = !0 });
-                msg("جاري تنزيل «" + window.__sbEngRunning + "» بالخلفية — اكبس «افحص من جديد» بعد شوي.")
+                msg("جارٍ تنزيل «" + window.__sbEngRunning + "» في الخلفية. اضغط «إعادة الفحص» بعد قليل.")
             }
             return miss.length
         };
@@ -4814,7 +4814,7 @@
         setTimeout(async function() {
             try {
                 var rows = await sbEnginesStatus(), miss = rows.filter(sbEngNeeded).map(function(rw) { return rw.eng.name });
-                miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ناقص " + miss.length + ")", bt.classList.add("sbe-missing"), f("🧰 ناقص على هالجهاز: " + miss.join("، ") + " — افتح الإعدادات ⚙️ واضغط «🧰 الأدوات والنماذج» لتنزيلهم.", "w"));
+                miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ينقص " + miss.length + ")", bt.classList.add("sbe-missing"), f("🧰 ناقص على هالجهاز: " + miss.join("، ") + " — افتح الإعدادات ⚙️ واضغط «🧰 الأدوات والنماذج» لتنزيلهم.", "w"));
                 // ناقص شي أساسي ← منفتحله نافذة المحركات لحالها (مرة باليوم) فيها زر تنزيل لكل ناقص
                 var today = (new Date).toISOString().slice(0, 10);
                 miss.length && p("sb.eng.nag", "") !== today && !c.busy && !document.getElementById("eng-modal") && !document.getElementById("day-modal") && (h("sb.eng.nag", today), sbEnginesPopup())
