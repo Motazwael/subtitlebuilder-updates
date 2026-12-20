@@ -139,6 +139,32 @@ function sbd_build(specJson) {
       var GT = gt ? seq.audioTracks[0] : seq.videoTracks[0];
       for (var gi2 = 0; gi2 < GT.clips.numItems - 1; gi2++) { var c0 = GT.clips[gi2], c1 = GT.clips[gi2 + 1], d0 = c1.start.seconds - c0.end.seconds; if (d0 > 0.001 && d0 < 0.5) { try { var te = new Time(); te.ticks = String(c1.start.ticks); c0.end = te; gapN++; } catch (eg) {} } }
     }
+    // 4ب) الصوت: قطعة وحدة لكل مقطع (هوك أو تايم كود)، والفيديو بس بينقص على اللقطات/اللي بيحكي.
+    // منفك ربط الصوت عن الفيديو، منشيل صوت القطع التانية بالمقطع، ومنمد صوت أول قطعة لآخر المقطع
+    // (القطع ورا بعض بالفيديو الأصلي، فالصوت الممدود هو نفسه بلا ولا قص).
+    var A1 = seq.audioTracks[0], audN = 0, unl = false, mine = [];
+    for (var ui = 0; ui < spec.pieces.length; ui++) {
+      var uv = _sdAt(V1, spec.pieces[ui].at), ua = _sdAt(A1, spec.pieces[ui].at);
+      uv && mine.push(uv); ua && mine.push(ua);
+    }
+    try {
+      for (var us = 0; us < mine.length; us++) mine[us].setSelected(true, us === mine.length - 1);
+      seq.unlinkSelection(); unl = true;
+      for (us = 0; us < mine.length; us++) { try { mine[us].setSelected(false, us === mine.length - 1); } catch (eds) {} }
+    } catch (eU) { log.push('فك ربط الصوت: ' + eU); }
+    if (unl) {
+      var grp = {}, order = [];
+      for (var gp = 0; gp < spec.pieces.length; gp++) { var Pr = spec.pieces[gp], rk = String(Pr.r != null ? Pr.r : gp); grp[rk] || (grp[rk] = [], order.push(rk)); grp[rk].push(Pr); }
+      for (var go = 0; go < order.length; go++) {
+        var G = grp[order[go]]; if (G.length < 2) continue;
+        var a0 = _sdAt(A1, G[0].at), aL = _sdAt(A1, G[G.length - 1].at);
+        if (!a0 || !aL) continue;
+        var endT = new Time(); endT.ticks = String(aL.end.ticks);
+        var ok = true;
+        for (var gr = G.length - 1; gr >= 1; gr--) { var ax = _sdAt(A1, G[gr].at); if (ax) { try { ax.remove(false, false); } catch (erm) { ok = false; } } }
+        try { a0.end = endT; audN++; } catch (eend) { log.push('مد الصوت: ' + eend); }
+      }
+    }
     // 5) زينة الهوك: التدرّج (gr.png) لآخر الهوك، الموسيقى لآخر الهوك + شوي، الفلاش وصوت الكاميرا على حدود الهوكات
     seq = app.project.activeSequence;
     var end = Number(spec.end), hookEnd = Number(spec.hookEnd);
@@ -214,7 +240,7 @@ function sbd_build(specJson) {
       nc && _sdMgSet(nc, { 'الإسم': N.name, 'الاسم': N.name, 'الصفة': N.title || '' }) && mgN++;
     }
     try { seq.setInPoint(0); seq.setOutPoint(end); } catch (eio) {}
-    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, mg: mgN, log: log });
+    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, mg: mgN, log: log });
   } catch (e) { return _sbJson({ ok: false, error: String(e) + ' @' + (e.line || ''), log: log }); }
 }
 

@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=5
+// SB_DEB_V=6
 (function (root) {
     "use strict";
 
@@ -283,17 +283,18 @@
         var scale = o.scale || 177.78, k = (D.w || 1920) * scale / 100 / (o.seqW || 1080);
         var pos = function (x) { return +(0.5 + (0.5 - x) * k).toFixed(4); };
         var pieces = [], hl = [], bounds = [], t = 0;
+        var rid = 0;
         function addRange(a, b, R, v) { // R = نتيجة المحرك لهالمدى: لقطات، v = رقم الفيديو (لما يكون فيديو لكل ضيف)
             var shots = (R && R.shots || []).filter(function (s) { return s.t1 > a + .04 && s.t0 < b - .04; });
             shots.length || (shots = [{ t0: a, t1: b, static: true, x: .5, keys: [] }]);
-            var out = [];
+            var out = [], r = rid++;   // r = رقم المقطع: صوته بيضل قطعة وحدة، والفيديو بينقص على اللقطات
             shots.forEach(function (s) {
                 // كله على الفريمات، عشان ما يضل فراغ فريم بين القطع
                 var sa = fr(Math.max(a, s.t0)), sb = fr(Math.min(b, s.t1));
                 if (sb - sa < 1 / fps) return;
                 // كيفريمات المحرك بتوقيت من أول اللقطة ← بتوقيت الفيديو الأصلي
                 var keys = (s.static ? [] : (s.keys || []).map(function (q) { return [s.t0 + q[0], q[1]]; }).filter(function (q) { return q[0] >= sa - .5 && q[0] <= sb + .5; })).map(function (q) { return [+q[0].toFixed(3), pos(q[1])]; });
-                var P = { at: fr(t), a: sa, b: sb, keys: keys.length > 1 ? keys : [], pos: pos(s.x != null ? s.x : .5), spk: s.spk, v: v || 0 };
+                var P = { at: fr(t), a: sa, b: sb, keys: keys.length > 1 ? keys : [], pos: pos(s.x != null ? s.x : .5), spk: s.spk, v: v || 0, r: r };
                 pieces.push(P); out.push(P); t = fr(t + (sb - sa));
             });
             return out;
