@@ -453,7 +453,8 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 .sbt-pv #th-fr { max-width:none; } /* الإظهار والإخفاء inline من الكود (display بالـ CSS كان يخبّيها وقت الزوم فتطلع شاشة سودا) */
 #th-mk, #th-gd { position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none; }
 #th-mk { z-index:1; } #th-gd { z-index:2; }
-#th-mk i { position:absolute; background:#39ff14; opacity:.85; }
+/* المقياس الفسفوري بشكل القالب: نص كبسولة (طرف يمين مدوّر وطرف يسار مستقيم لازق بأول حرف) */
+#th-mk i { position:absolute; background:#2cf01a; border-radius:0 999px 999px 0; }
 #th-gd i { position:absolute; }
 #th-gd i.is-h { left:0; right:0; height:0; border-top:1px solid #ff1f1f; }
 #th-gd i.is-v { top:0; bottom:0; width:0; border-left:1px solid #ff1f1f; }
