@@ -5,15 +5,16 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=28
+// SB_THUMB_V=29
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
   var P = null, log = [], resFile = null, doc = null, GUIDES = null;
   var BOARD = 'Thumbnail story 01'; // اللوحة: الستوري (طولي) أو HD (يوتيوب عرضي) حسب P.board
-  var SQ_RESTORE = null;
+  var SQ_RESTORE = null, TPL_TMP = null; // TPL_TMP: نسخة مؤقتة من القالب (لما الفتح المباشر فشل) — بتنمسح بالآخر
   function done(o) {
     try { if (SQ_RESTORE) SQ_RESTORE(); } catch (eR) {}
+    try { if (TPL_TMP && TPL_TMP.exists) TPL_TMP.remove(); } catch (eT) {}
     o.log = log;
     if (GUIDES) o.guides = GUIDES;
     if (resFile) { resFile.encoding = 'UTF-8'; resFile.open('w'); resFile.write(json(o)); resFile.close(); }
@@ -299,8 +300,17 @@
         var lc = new File(Folder.temp.fsName + '/sb_thumb_tpl_' + new Date().getTime() + '.psd');
         var copied = false; try { copied = tf.copy(lc.fsName) && lc.exists && lc.length > 1000; } catch (eCp) {}
         if (copied) { try { orig = app.open(lc); } catch (eOpen2) { orig = null; } }
-        if (!orig) throw new Error('الفوتوشوب ما قدر يفتح قالب الثمبنيل «' + tf.name + '» (حجمه ' + Math.round((tf.length || 0) / 1048576) + ' ميغا). ' +
-          'إذا القالب على Google Drive أو OneDrive تأكد إنه منزّل عالجهاز (Available offline)، أو انسخه لمجلد عالجهاز واختاره من «تغيير القالب». الخطأ: ' + eOpen);
+        if (!orig) { try { lc.exists && lc.remove(); } catch (eRm) {} lc = null; }
+        if (orig && lc) TPL_TMP = lc;
+        if (!orig) {
+          // الاسم بسكربت الفوتوشوب بيجي مرمّز (%20 بدل المسافة) — منفكّه، ومنعطي الحجم بالكيلو حتى ملف صغير/فاضي ما يطلع «0 ميغا»
+          var tlen = Number(tf.length) || 0, tnm = tf.name; try { tnm = decodeURI(tf.name); } catch (eDn) {}
+          var tsz = tlen < 1024 ? tlen + ' بايت' : tlen < 1048576 ? Math.round(tlen / 1024) + ' كيلو' : (Math.round(tlen / 104857.6) / 10) + ' ميغا';
+          throw new Error('الفوتوشوب ما قدر يفتح قالب الثمبنيل «' + tnm + '» (حجمه ' + tsz + ').' +
+            (tlen < 1024 ? ' الملف فاضي أو خربان على هالمسار — حط نسخة سليمة منه واختارها من «تغيير القالب».' :
+              ' إذا القالب على Google Drive أو OneDrive أو هارد خارجي تأكد إنه منزّل عالجهاز (Available offline)، أو انسخه لمجلد عالجهاز واختاره من «تغيير القالب».') +
+            ' المسار: ' + tf.fsName + ' — الخطأ: ' + eOpen);
+        }
       }
     }
     app.activeDocument = orig;
