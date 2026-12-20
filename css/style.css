@@ -606,3 +606,6 @@ select option:disabled { color:#7d8496; }
 #view-dl .sbd-save-tx span { font-size:11.5px; color:var(--muted); }
 #view-dl .sbd-save-act { display:flex; gap:6px; flex-wrap:wrap; }
 #view-dl .sbd-save-act .pill { padding:6px 14px; font-size:12px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#view-dl .sbd-urlbar { display:flex; align-items:center; gap:8px; margin:6px 0 8px; }
+#view-dl .sbd-urlbar .sbd-hint { flex:1; min-width:0; margin:0 2px; }
+#view-dl .sbd-urlbar .sbe-btn { flex:none; min-width:0; padding:4px 12px; font-size:11.5px; }

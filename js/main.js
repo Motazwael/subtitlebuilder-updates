@@ -10481,7 +10481,7 @@
             '<div class="sbd-hero-tx"><h2>تحميل الفيديوهات والصور</h2><p>الصق رابطًا أو أكثر، وسأعرض لك ما يحتويه كل رابط مع زر تحميل بجانب كل عنصر.</p></div></div>' +
             '<section class="step sbd-step"><div class="num">١</div><div class="body"><h2>الروابط <span id="dl-count" class="sbd-badge" hidden></span></h2>' +
             '<textarea id="dl-urls" dir="ltr" rows="5" placeholder="https://…"></textarea>' +
-            '<p class="sbd-hint">رابط في كل سطر، أو الصق النص كاملًا وسأستخرج الروابط منه.</p>' +
+            '<div class="sbd-urlbar"><p class="sbd-hint">رابط في كل سطر، أو الصق النص كاملًا وسأستخرج الروابط منه.</p><button id="dl-clear" type="button" class="sbe-btn sbe-line" hidden>مسح الروابط</button></div>' +
             '<div class="sbd-sites"><span>يوتيوب</span><span>جوجل درايف</span><span>فيسبوك</span><span>إكس</span><span>تيك توك</span><span>إنستغرام</span><span>تيليغرام</span><span>روابط مباشرة للصور والفيديو</span></div></div></section>' +
             '<section class="step sbd-step"><div class="num">٢</div><div class="body"><h2>الخيارات</h2>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>أعلى جودة متوفرة</b><span>حتى 4K، والتحميل أبطأ والملفات أكبر</span></div><label class="sbd-sw" title="أعلى جودة متوفرة"><input type="checkbox" id="dl-hq"><i></i></label></div>' +
@@ -10781,6 +10781,7 @@
             });
             var bd = i("dl-count");
             bd.hidden = !urls.length, bd.textContent = urls.length ? cnt(urls.length, "link") : "";
+            i("dl-clear").hidden = !urls.length && !list.querySelector(".sbd-post");
             emptyUi()
         };
         // أول ما تلصق/تكتب روابط: بنقرا كل منشور لحاله وبنعرض شو فيه (اللي انقرا قبل ما بينعاد)
@@ -10802,6 +10803,14 @@
         };
         var scT = null;
         i("dl-urls").addEventListener("input", function() { clearTimeout(scT), scT = setTimeout(doScan, 600) });
+        // «مسح الروابط»: بيفضّي المربع والقائمة. التحميلات الشغّالة ما بتنقطع: سطرها بيضل (باهت) لحد ما يخلص
+        i("dl-clear").onclick = function() {
+            clearTimeout(scT), i("dl-urls").value = "", i("dl-sum").hidden = !0, i("dl-sum").textContent = "";
+            syncCards([]);
+            var run = Object.keys(cards).length;
+            run && f("مُسحت الروابط، وستكمل التحميلات الجارية حتى تنتهي.", "w");
+            i("dl-urls").focus()
+        };
         emptyUi();
         // «تحميل كل الروابط»: متل قبل — عنصر واحد من كل رابط (الأول)، بدون ما يستنى القراءة. سطره هو نفس سطر البطاقة
         i("dl-go").onclick = async function() {
