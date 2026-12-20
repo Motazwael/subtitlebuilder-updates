@@ -321,24 +321,21 @@ function sbd_build(specJson) {
       var useRev = qIn > 0 && qOut - Number(spec.q.at) > qIn + 0.5;
       var qc = place('AJ - Question', hlTrackA, spec.q.at, useRev ? qOut : qEnd); qFill(qc); toBlue(qc, 'AJ - Question');
       if (useRev && qc) {
-        var qr = place('AJ - Question', hlTrackA, qOut, qEnd); qFill(qr); toBlue(qr, 'AJ - Question');
-        var revOk = false, revHow = '';
+        // متل المونتير: نسخة كاملة الطول من الموقرت بآخره، منقص أول qIn منها (حركة الدخول بس) بنست، ومنعكس النست.
+        // (عكس الموقرت القصير مباشرة بيطلع غلط: الموقرت القصير بيضغط حركته، وبريمير بيقول إنه انعكس وهو ما بيبين صح)
+        var qL = qEnd - Number(spec.q.at), qr = place('AJ - Question', hlTrackA, qOut, qOut + qL); qFill(qr); toBlue(qr, 'AJ - Question');
+        var revOk = false;
         if (qr) {
-          revOk = _sdReverseAt(hlTrackA, qOut, log);
-          revOk && (revHow = 'مباشرة');
-          // الموقرت نفسه ما بينعكس؟ متل ما بيعمل المونتير: منحط النسخة بسيكونس صغيرة (نست) ومنعكس النست
+          var nest = _sdNestAt(seq, hlTrackA, qOut, qEnd, seqTpf, log);
+          seq = app.project.activeSequence;
+          if (nest) revOk = _sdReverseAt(hlTrackA, qOut, log);
           if (!revOk) {
-            var nest = _sdNestAt(seq, hlTrackA, qOut, qEnd, seqTpf, log);
-            seq = app.project.activeSequence;
-            if (nest) { revOk = _sdReverseAt(hlTrackA, qOut, log); revOk && (revHow = 'بنست'); }
-            if (!revOk && nest) { var nc0 = _sdAt(seq.videoTracks[hlTrackA], qOut); try { nc0 && nc0.remove(false, false); } catch (enr) {} }
-          }
-          // ما زبط العكس؟ منرجّع السؤال قطعة وحدة متل قبل
-          if (!revOk) {
-            var qr2 = _sdAt(seq.videoTracks[hlTrackA], qOut); try { qr2 && qr2.remove(false, false); } catch (erm2) {}
-            var qc2 = _sdAt(seq.videoTracks[hlTrackA], Number(spec.q.at)); try { qc2 && (qc2.end = _sdTk(qEnd, seqTpf)); } catch (ee2) {}
+            // ما زبط؟ منشيل اللي حطيناه ومنرجّع السؤال قطعة وحدة متل القالب
+            var V = seq.videoTracks[hlTrackA];
+            for (var rc = V.clips.numItems - 1; rc >= 0; rc--) { var xc = V.clips[rc]; if (xc.start.seconds > qOut - 0.02 && xc.start.seconds < qOut + 0.02) { try { xc.remove(false, false); } catch (erm2) {} } }
+            var qc2 = _sdAt(V, Number(spec.q.at)); try { qc2 && (qc2.end = _sdTk(qEnd, seqTpf)); } catch (ee2) {}
             log.push('ما قدرت أعكس حركة السؤال، فخليته قطعة وحدة متل القالب');
-          } else log.push('حركة السؤال بآخره معكوسة (' + revHow + ')');
+          } else log.push('حركة السؤال بآخره: حركة الدخول بنست معكوس');
         }
       }
     }
