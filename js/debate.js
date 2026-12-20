@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=16
+// SB_DEB_V=17
 (function (root) {
     "use strict";
 
@@ -244,20 +244,17 @@
     // بيرجع {hooks:[{a,b,lines:[{text,s}]}], ranges:[{a,b}], warn:[]}
     // سطور الهوك على الشاشة: بعض المحررين بيكتبوا الهوك كله بسطر واحد، فمنقسمه لسطور قصيرة
     // (متل ما بيكتبها المونتير) عشان كل سطر يبيّن مع كلام الضيف، مش الهوك كله مرة وحدة
-    // سطر الهوك على الشاشة كلمة أو كلمتين بس (متل شغل المونتير)، وكل سطر بيبيّن مع كلام الضيف.
-    // كلمتين إذا مجموعهم قصير، وإلا الكلمة لحالها؛ وما منكمّل بعد فاصلة أو نقطة
-    var HL_MAX = 13;
+    // سطر الهوك على الشاشة كلمة وحدة (سطرين فوق بعض: «الحالة / الوحيدة»)، وكل سطر بيبيّن مع كلام الضيف.
+    // كلمة قصيرة (في، من، أن، لا…) بتنضم للكلمة اللي بعدها، فالسطر ما بيصير أكتر من كلمتين
+    var HL_MAX = 12;
     function splitHook(lines) {
-        var out = [];
-        lines.forEach(function (l) {
-            var ws = String(l).split(/\s+/).filter(Boolean), cur = [];
-            ws.forEach(function (w) {
-                if (cur.length === 1 && !/[،,.؟?!:؛]$/.test(cur[0]) && (cur[0] + " " + w).length <= HL_MAX) { cur.push(w); out.push(cur.join(" ")); cur = []; return; }
-                cur.length && out.push(cur.join(" "));
-                cur = [w];
-            });
-            cur.length && out.push(cur.join(" "));
-        });
+        var out = [], ws = [];
+        lines.forEach(function (l) { ws = ws.concat(String(l).split(/\s+/).filter(Boolean)); });
+        for (var i = 0; i < ws.length; i++) {
+            var w = ws[i], nx = ws[i + 1], bare = w.replace(/[^\u0600-\u06FFA-Za-z0-9]/g, "");
+            if (nx && bare.length <= 3 && !/[،,.؟?!:؛]$/.test(w) && (w + " " + nx).length <= HL_MAX) { out.push(w + " " + nx); i++; }
+            else out.push(w);
+        }
         return out;
     }
     function locate(S, Wraw) {
