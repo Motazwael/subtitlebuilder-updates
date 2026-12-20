@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=4
+// SB_DEB_V=5
 (function (root) {
     "use strict";
 
@@ -337,7 +337,7 @@
             }
         });
         pieces.forEach(function (P) { delete P.spk; });
-        return { tpl: o.tpl, name: o.name || S.title, video: o.video, videos: o.videos || [o.video], scale: scale, pieces: pieces, bounds: bounds, hookEnd: hookEnd, end: t, hl: hl, q: q, names: names };
+        return { tpl: o.tpl, name: o.name || S.title, fps: fps, video: o.video, videos: o.videos || [o.video], scale: scale, pieces: pieces, bounds: bounds, hookEnd: hookEnd, end: t, hl: hl, q: q, names: names };
     }
 
     var API = { parse: parse, tsec: tsec, locate: locate, norm: norm, plan: plan };

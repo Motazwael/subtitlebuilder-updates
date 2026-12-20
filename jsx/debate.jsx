@@ -1,5 +1,12 @@
 // «نقاش الساعة» — بناء السيكونس من سيكونس القالب بالمشروع المفتوح (بيستعمل دوال host.jsx: _sbJson, _sbSetAny, _sbRootBin)
 function _sdT(sec) { var t = new Time(); t.seconds = sec; return t; }
+// وقت على حدود فريم بالضبط (ticks صحيحة). t.seconds بأرقام عشرية متل 32.52 بيطلع أقل بشعرة،
+// وبريمير بيقرّبها لتحت فبتبلّش القطعة قبل القص بفريم (فريم من اللقطة اللي قبلها بموضع اللقطة الجديدة)
+function _sdTk(sec, tpf) {
+  var t = new Time();
+  if (tpf > 0) t.ticks = String(Math.round(Number(sec) * 254016000000 / tpf) * tpf); else t.seconds = sec;
+  return t;
+}
 function _sdSeqById(id) { for (var i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].sequenceID) === String(id)) return app.project.sequences[i]; return null; }
 function _sdFind(root, name, type) {
   for (var i = 0; i < root.children.numItems; i++) {
@@ -94,16 +101,19 @@ function sbd_build(specJson) {
       if (!vit) return _sbJson({ ok: false, error: 'تعذّر استيراد الفيديو: ' + vf.name, seqId: seqId });
       vids.push(vit);
     }
-    var vid = vids[0];
+    var vid = vids[0], vidName = {};
+    for (var vn = 0; vn < vids.length; vn++) vidName[String(vids[vn].name)] = 1;
     // 4) القطع على V1 (صوتها على A1)، كل قطعة بالـ Scale تبع القالب وكيفريمات الموضع على اللي بيحكي
     var V1 = seq.videoTracks[0], placed = 0, keyN = 0;
+    var srcTpf = spec.fps > 0 ? Math.round(254016000000 / Number(spec.fps)) : 0, seqTpf = 0;
+    try { seqTpf = Number(seq.timebase) || 0; } catch (etb) {}
     for (var pi = 0; pi < spec.pieces.length; pi++) {
       var P = spec.pieces[pi];
       vid = vids[P.v && P.v < vids.length ? P.v : 0];
       try {
         try { vid.clearInPoint(4); vid.clearOutPoint(4); } catch (e4) {}
-        vid.setOutPoint(_sdT(P.b), 4); vid.setInPoint(_sdT(P.a), 4); vid.setOutPoint(_sdT(P.b), 4);
-        V1.overwriteClip(vid, _sdT(P.at));
+        vid.setOutPoint(_sdTk(P.b, srcTpf), 4); vid.setInPoint(_sdTk(P.a, srcTpf), 4); vid.setOutPoint(_sdTk(P.b, srcTpf), 4);
+        V1.overwriteClip(vid, _sdTk(P.at, seqTpf));
         var got = _sdAt(V1, P.at);
         if (!got) { log.push('قطعة ' + pi + ' ما نزلت'); continue; }
         placed++;
@@ -127,7 +137,7 @@ function sbd_build(specJson) {
     var gapN = 0;
     for (var gt = 0; gt < 2; gt++) {
       var GT = gt ? seq.audioTracks[0] : seq.videoTracks[0];
-      for (var gi2 = 0; gi2 < GT.clips.numItems - 1; gi2++) { var c0 = GT.clips[gi2], c1 = GT.clips[gi2 + 1], d0 = c1.start.seconds - c0.end.seconds; if (d0 > 0.001 && d0 < 0.5) { try { c0.end = _sdT(c1.start.seconds); gapN++; } catch (eg) {} } }
+      for (var gi2 = 0; gi2 < GT.clips.numItems - 1; gi2++) { var c0 = GT.clips[gi2], c1 = GT.clips[gi2 + 1], d0 = c1.start.seconds - c0.end.seconds; if (d0 > 0.001 && d0 < 0.5) { try { var te = new Time(); te.ticks = String(c1.start.ticks); c0.end = te; gapN++; } catch (eg) {} } }
     }
     // 5) زينة الهوك: التدرّج (gr.png) لآخر الهوك، الموسيقى لآخر الهوك + شوي، الفلاش وصوت الكاميرا على حدود الهوكات
     seq = app.project.activeSequence;
@@ -142,7 +152,7 @@ function sbd_build(specJson) {
       var nm = String(cl.name), s = cl.start.seconds, e = cl.end.seconds;
       if (nm === 'GRADING *LOCKED*' || nm === 'Logo AJA') { try { cl.end = _sdT(end); } catch (x) {} return; }
       if (/^gr\.png$/i.test(nm)) { try { cl.end = _sdT(hookEnd); } catch (x) {} return; }
-      if (kind === 'a' && nm !== String(vid.name) && /\.(mp4|wav|mp3|aif+)$/i.test(nm) && !/camera|shutter/i.test(nm) && s < 0.05 && e > 5) { try { cl.end = _sdT(hookEnd + 1.0); } catch (x) {} return; }
+      if (kind === 'a' && !vidName[nm] && /\.(mp4|wav|mp3|aif+)$/i.test(nm) && !/camera|shutter/i.test(nm) && s < 0.05 && e > 5) { try { cl.end = _sdT(hookEnd + 1.0); } catch (x) {} return; }
       if (e - s < 1.2 && (nm === 'Adjustment Layer' || nm === 'Color Matte' || /camera|shutter/i.test(nm))) {
         var mid = (s + e) / 2, g = null;
         for (var gi = 0; gi < groups.length; gi++) if (Math.abs(groups[gi].mid - mid) < 0.6) g = groups[gi];
@@ -178,7 +188,7 @@ function sbd_build(specJson) {
     function place(name, trackIdx, s, e) {
       var T = tplItems[name]; if (!T) { log.push('ما لقيت «' + name + '» بسيكونس القالب'); return null; }
       var tr = seq.videoTracks[trackIdx];
-      tr.overwriteClip(T.item, _sdT(s));
+      tr.overwriteClip(T.item, _sdTk(s, seqTpf));
       var c = _sdAt(tr, s); if (!c) return null;
       // القيم (اللون والحجم والموضع) من نفس الموقرت بالقالب
       try {
@@ -187,7 +197,7 @@ function sbd_build(specJson) {
         var mo0 = _sdMotion(T.clip), mo1 = _sdMotion(c);
         if (mo0 && mo1) for (var k2 = 0; k2 < mo0.properties.numItems && k2 < mo1.properties.numItems; k2++) { try { mo1.properties[k2].setValue(mo0.properties[k2].getValue(), true); } catch (x) {} }
       } catch (ex) {}
-      try { c.end = _sdT(e); } catch (x) {}
+      try { c.end = _sdTk(e, seqTpf); } catch (x) {}
       return c;
     }
     var hlTrackA = tplItems['AJ _Highlight 05'] ? tplItems['AJ _Highlight 05'].track : 4, mgN = 0;
