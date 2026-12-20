@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=22
+// SB_DEB_V=23
 (function (root) {
     "use strict";
 
@@ -336,10 +336,11 @@
         L.ranges.forEach(function (r, i) { body = body.concat(addRange(r.a, r.b, D.ranges[nh + i], r.v)); });
         // السؤال: على أول قطعة طويلة كفاية بعد الهوك (ما بيقطع على قطعتين)
         // طول موقرت السؤال ٦ ثواني و١٤ فريم، وحركة دخوله ثانية و١٣ فريم (من علي) — بيتحسبوا بفريمات السيكونس ببريمير
+        // نهاية السؤال المعكوسة ألغيناها بطلب علي (المونتير بيعملها)؛ Q_IN بيضل للرجوع
         var Q_LEN = [6, 14], Q_IN = [1, 17], QD = Q_LEN[0] + Q_LEN[1] / 25, q = null, busy = [];
         for (var bi = 0; bi < body.length && S.title; bi++) {
             var P = body[bi], len = P.b - P.a;
-            if (len >= QD + .6) { var qa = fr(P.at + Math.min(1.0, len - QD - .3)); q = { text: S.title, at: qa, end: fr(qa + QD), len: Q_LEN, intro: o.qIntro != null ? o.qIntro : Q_IN }; busy.push([q.at, q.end]); break; }
+            if (len >= QD + .6) { var qa = fr(P.at + Math.min(1.0, len - QD - .3)); q = { text: S.title, at: qa, end: fr(qa + QD), len: Q_LEN, intro: o.qIntro != null ? o.qIntro : 0 }; busy.push([q.at, q.end]); break; }
         }
         // اسم الضيف: أول ما يبيّن بلقطة طويلة كفاية، وما بيتداخل مع السؤال
         var ND = 5.05, names = [];
