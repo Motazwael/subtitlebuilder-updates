@@ -217,8 +217,9 @@ func docItem(d tg.DocumentClass, msg int) *item {
 			it.Dur = float64(z.Duration)
 		case *tg.DocumentAttributeFilename:
 			it.Name = z.FileName
-			if e := filepath.Ext(z.FileName); e != "" {
-				it.ext = e
+			// الامتداد من اسم الملف على تيليغرام: حروف وأرقام بس (سطر جديد أو «:» كانوا يخربوا المسار وسطر FILE)
+			if e := filepath.Ext(z.FileName); regexp.MustCompile(`^\.[A-Za-z0-9]{1,8}$`).MatchString(e) {
+				it.ext = strings.ToLower(e)
 			}
 		}
 	}
@@ -462,7 +463,13 @@ func run(ctx context.Context, args []string) error {
 		for _, it := range pick {
 			base := fmt.Sprintf("tg-%s-%d-%d", safe(chName), it.Msg, it.I+1)
 			if it.Name != "" {
-				base += "-" + safe(strings.TrimSuffix(it.Name, filepath.Ext(it.Name)))
+				nm := safe(strings.TrimSuffix(it.Name, filepath.Ext(it.Name)))
+				// حد الماك ٢٥٥ بايت لاسم الملف: الأسماء العربي الطويلة كانت تفشل
+				for len(nm) > 120 {
+					r := []rune(nm)
+					nm = string(r[:len(r)-1])
+				}
+				base += "-" + nm
 			}
 			fp := filepath.Join(args[3], base+it.ext)
 			if st, err := os.Stat(fp); err == nil && (it.Size == 0 || st.Size() == it.Size) {
