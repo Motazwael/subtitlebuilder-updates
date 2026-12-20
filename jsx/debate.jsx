@@ -51,6 +51,42 @@ function _sdMgColor(ti, idx) {
   }
   return false;
 }
+// عكس الكليب اللي بيبلّش عند sec على التراك (QE). سرعة 1 = 100% (متل net.jsx)، والتأكد من isSpeedReversed
+function _sdReverseAt(trackIdx, sec, log) {
+  var seq = app.project.activeSequence, clip = _sdAt(seq.videoTracks[trackIdx], sec);
+  if (!clip) return false;
+  var isRev = function () { var c = _sdAt(app.project.activeSequence.videoTracks[trackIdx], sec); try { return !!(c && c.isSpeedReversed()); } catch (e) { return false; } };
+  try {
+    app.enableQE();
+    var qt = qe.project.getActiveSequence().getVideoTrackAt(trackIdx), qi = null;
+    for (var k = 0; k < qt.numItems; k++) { var it = qt.getItemAt(k); if (String(it.type) === 'Clip' && Math.abs(it.start.secs - sec) < 0.05) qi = it; }
+    if (!qi) return false;
+    try { qi.setSpeed(1, '', true, false, false); } catch (e1) { log && log.length < 30 && log.push('عكس: ' + e1); }
+    if (isRev()) return true;
+    try { qi.setReverse(true); } catch (e2) {}
+    return isRev();
+  } catch (e) { log && log.push('عكس: ' + e); return false; }
+}
+// نست: الكليب اللي من a لـ b على التراك بسيكونس صغيرة، ومنحطها مكانه
+function _sdNestAt(seq, trackIdx, a, b, tpf, log) {
+  var seqId = String(seq.sequenceID), saved = [], i, sub = null;
+  try {
+    for (i = 0; i < seq.videoTracks.numTracks; i++) { var vt = seq.videoTracks[i]; saved.push([vt, vt.isTargeted()]); vt.setTargeted(i === trackIdx, true); }
+    for (i = 0; i < seq.audioTracks.numTracks; i++) { var at = seq.audioTracks[i]; saved.push([at, at.isTargeted()]); at.setTargeted(false, true); }
+    seq.setInPoint(_sdTk(a, tpf).seconds); seq.setOutPoint(_sdTk(b, tpf).seconds);
+    sub = seq.createSubsequence(false);
+  } catch (e) { log.push('نست السؤال: ' + e); }
+  for (i = 0; i < saved.length; i++) { try { saved[i][0].setTargeted(saved[i][1], true); } catch (e2) {} }
+  try { app.project.openSequence(seqId); } catch (e3) {}
+  seq = app.project.activeSequence;
+  if (!sub) return null;
+  try { sub.name = 'نقاش الساعة - نهاية السؤال'; } catch (e4) {}
+  var old = _sdAt(seq.videoTracks[trackIdx], a); try { old && old.remove(false, false); } catch (e5) {}
+  try { seq.videoTracks[trackIdx].overwriteClip(sub.projectItem, _sdTk(a, tpf)); } catch (e6) { log.push('نست السؤال: ' + e6); return null; }
+  var c = _sdAt(seq.videoTracks[trackIdx], a);
+  if (c) { try { c.end = _sdTk(b, tpf); } catch (e7) {} }
+  return c;
+}
 function _sdTemplateSeq(name) {
   for (var i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].name) === name) return app.project.sequences[i];
   return null;
@@ -260,11 +296,15 @@ function sbd_build(specJson) {
       return c;
     }
     var hlTrackA = tplItems['AJ _Highlight 05'] ? tplItems['AJ _Highlight 05'].track : 4, mgN = 0;
+    // موضع الصف الأول من الهايلايت بالقالب
+    var hlX = 0.5, hlY = 0.5;
+    try { var hm = _sdMotion(tplItems['AJ _Highlight 05'].clip), hv = _sdParam(hm, ['Position', 'الموضع'], 0).getValue(); if (hv && hv.length > 1 && Number(hv[1]) > 0.2 && Number(hv[1]) < 0.8) { hlX = Number(hv[0]); hlY = Number(hv[1]); } } catch (ehp) {}
     // الصف التاني بتراك فوق الأول (نفس القالب)
     for (var h = 0; h < (spec.hl || []).length; h++) {
       var H = spec.hl[h], trk = H.row === 2 ? hlTrackA + 1 : hlTrackA, c1 = place('AJ _Highlight 05', trk, H.at, H.end);
       if (!c1) continue;
-      if (H.row === 2) { var mo2 = _sdMotion(c1), p2 = mo2 && _sdParam(mo2, ['Position', 'الموضع'], 0); try { p2.setValue([0.5, 0.5526], true); } catch (x) {} }
+      // الصف التاني تحت الأول بمسافة واضحة (كانت 0.0526 من ارتفاع الشاشة وطلعت لازقة)
+      if (H.row === 2) { var mo2 = _sdMotion(c1), p2 = mo2 && _sdParam(mo2, ['Position', 'الموضع'], 0); try { p2.setValue([hlX, hlY + 0.072], true); } catch (x) {} }
       _sdMgSet(c1, { 'Text': H.text, 'النص': H.text }) && mgN++;
     }
     // السؤال: حركة الدخول بأوله، وبآخره نفس الحركة بالعكس (نسخة تانية من الموقرت = أول qIntro ثانية منه، معكوسة)
@@ -282,20 +322,23 @@ function sbd_build(specJson) {
       var qc = place('AJ - Question', hlTrackA, spec.q.at, useRev ? qOut : qEnd); qFill(qc); toBlue(qc, 'AJ - Question');
       if (useRev && qc) {
         var qr = place('AJ - Question', hlTrackA, qOut, qEnd); qFill(qr); toBlue(qr, 'AJ - Question');
-        var revOk = false;
+        var revOk = false, revHow = '';
         if (qr) {
-          try {
-            app.enableQE();
-            var qsq = qe.project.getActiveSequence(), qtr = qsq.getVideoTrackAt(hlTrackA);
-            for (var qi2 = 0; qi2 < qtr.numItems && !revOk; qi2++) {
-              var qit = qtr.getItemAt(qi2);
-              if (String(qit.type) !== 'Clip' || Math.abs(qit.start.secs - qOut) > 0.05) continue;
-              try { qit.setReverse(true); revOk = true; } catch (er1) {}
-              if (!revOk) { try { qit.setSpeed(100, '', true, false, false); revOk = true; } catch (er2) { log.push('عكس السؤال: ' + er2); } }
-            }
-          } catch (eqe) { log.push('عكس السؤال: ' + eqe); }
+          revOk = _sdReverseAt(hlTrackA, qOut, log);
+          revOk && (revHow = 'مباشرة');
+          // الموقرت نفسه ما بينعكس؟ متل ما بيعمل المونتير: منحط النسخة بسيكونس صغيرة (نست) ومنعكس النست
+          if (!revOk) {
+            var nest = _sdNestAt(seq, hlTrackA, qOut, qEnd, seqTpf, log);
+            seq = app.project.activeSequence;
+            if (nest) { revOk = _sdReverseAt(hlTrackA, qOut, log); revOk && (revHow = 'بنست'); }
+            if (!revOk && nest) { var nc0 = _sdAt(seq.videoTracks[hlTrackA], qOut); try { nc0 && nc0.remove(false, false); } catch (enr) {} }
+          }
           // ما زبط العكس؟ منرجّع السؤال قطعة وحدة متل قبل
-          if (!revOk) { try { qr.remove(false, false); } catch (erm2) {} try { qc.end = _sdTk(qEnd, seqTpf); } catch (ee2) {} log.push('ما قدرت أعكس حركة السؤال، فخليته متل القالب'); }
+          if (!revOk) {
+            var qr2 = _sdAt(seq.videoTracks[hlTrackA], qOut); try { qr2 && qr2.remove(false, false); } catch (erm2) {}
+            var qc2 = _sdAt(seq.videoTracks[hlTrackA], Number(spec.q.at)); try { qc2 && (qc2.end = _sdTk(qEnd, seqTpf)); } catch (ee2) {}
+            log.push('ما قدرت أعكس حركة السؤال، فخليته قطعة وحدة متل القالب');
+          } else log.push('حركة السؤال بآخره معكوسة (' + revHow + ')');
         }
       }
     }
