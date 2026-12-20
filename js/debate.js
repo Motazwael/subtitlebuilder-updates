@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=29
+// SB_DEB_V=30
 (function (root) {
     "use strict";
 
@@ -516,7 +516,18 @@
         '<details id="sdb-logw" class="sdb-logw" hidden open><summary>السجل</summary><div id="sdb-log"></div></details>';
     function summary() {
         var x = D.parse($("sdb-script").value); S.script = x;
-        x.url && !$("sdb-url").value && !(S.localFiles && S.localFiles.length) && ($("sdb-url").value = x.videos.length > 1 ? x.videos.map(function (v) { return v.url; }).join("  ") : x.url);
+        // سكربت جديد (عنوان أو رابط غير)؟ منبدّل الرابط اللي كنا عبّيناه من السكربت القديم، ومنفضّي الملفات المختارة
+        // ونتيجة التحليل، عشان ما نشتغل على فيديو السكربت القديم
+        var newUrl = x.videos.length > 1 ? x.videos.map(function (v) { return v.url; }).join("  ") : (x.url || ""), key = (x.title || "") + "|" + newUrl;
+        if (S.lastKey !== undefined && key !== S.lastKey) {
+            var uv = $("sdb-url").value.trim();
+            if (newUrl || !uv || uv === S.autoUrl || (S.localFiles && S.localFiles.length)) { $("sdb-url").value = ""; S.localFiles = null; }
+            S.L = S.R = null; S.videos = []; S.video = null; S.tpl = null;
+            $("sdb-ppl").innerHTML = ""; $("sdb-pplw").hidden = true; $("sdb-build").disabled = true; setStep(3, ""); setStep(4, "");
+        }
+        S.lastKey = key;
+        if (newUrl && !$("sdb-url").value && !(S.localFiles && S.localFiles.length)) { $("sdb-url").value = newUrl; S.autoUrl = newUrl; }
+        vidReady();
         var box = $("sdb-sum"), t = $("sdb-script").value.trim();
         if (!t) { box.hidden = true; setStep(1, ""); return; }
         var chip = function (txt, miss, cls) { return '<span class="sdb-chip' + (miss ? " is-miss" : "") + (cls ? " " + cls : "") + '">' + h(txt) + "</span>"; };
