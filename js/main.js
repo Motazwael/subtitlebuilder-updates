@@ -4816,27 +4816,25 @@
         $("eng-re").onclick = function() { busy || (msg(""), render()) };
         render()
     }
-    // نافذة «أدوات ناقصة»: نفس شكل نافذة التحديث (window.__sbNotice من updater.js). «تنزيل الناقص» بيفتح
-    // قائمة «الأدوات والنماذج» وبيبدأ «تنزيل كل الناقص» بنفسه. «لاحقاً» بيخبيها لنفس القائمة لحد ما يتسكّر بريمير.
-    function sbMissNotice(missRows, preview, key) {
-        var names = missRows.map(function(rw) { return rw.eng.name }), shown = names.slice(0, 6);
-        names.length > 6 && shown.push("و" + (names.length - 6) + " عناصر أخرى");
-        window.__sbNotice({
-            icon: "🧰", title: preview ? "معاينة نافذة الأدوات الناقصة" : "بعض الأدوات غير مثبّتة",
-            badge: names.length + (names.length === 1 ? " عنصر" : names.length === 2 ? " عنصران" : names.length <= 10 ? " عناصر" : " عنصراً"),
-            text: "تحتاج الإضافة إلى ما يلي على هذا الجهاز لتعمل كل ميزاتها:", items: shown,
-            meta: "يجري التنزيل والتثبيت تلقائياً، ولا يتطلب كلمة سر.",
-            goLabel: preview ? "حسناً" : "تنزيل الناقص", laterLabel: "لاحقاً",
-            laterKey: preview ? null : "__sbMissLater", laterVal: key,
-            onGo: preview ? null : function(ctx) {
-                ctx.close(), sbEnginesPopup();
-                var n0 = 0, iv = setInterval(function() {
-                    var b0 = document.getElementById("eng-all");
-                    if (b0 && !b0.disabled) return clearInterval(iv), b0.click();
-                    ++n0 > 40 && clearInterval(iv)
-                }, 250)
+    // «تنزيل الناقص» من نافذة البداية: بيفتح قائمة «الأدوات والنماذج» وبيبدأ «تنزيل كل الناقص» بنفسه
+    // id = أداة وحدة (زر «تنزيل» بسطرها)، بدونه = «تنزيل الكل»
+    function sbMissGo(id) {
+        sbEnginesPopup();
+        var name = id && (SB_ENGINES.filter(function(x) { return x.id === id })[0] || {}).name;
+        var n0 = 0, iv = setInterval(function() {
+            if (name) {
+                var hit = [].filter.call(document.querySelectorAll("#eng-modal .sbe-row"), function(rw) { var nm = rw.querySelector(".sbe-name"); return nm && nm.textContent.indexOf(name) === 0 })[0];
+                if (hit) {
+                    var b1 = hit.querySelector("[data-eng]:not([disabled]), [data-copy], [data-field]");
+                    clearInterval(iv), hit.scrollIntoView && hit.scrollIntoView({ block: "center" });
+                    return void (b1 && (b1.matches("[data-field]") ? b1.focus() : b1.click()))
+                }
+            } else {
+                var b0 = document.getElementById("eng-all");
+                if (b0 && !b0.disabled) return clearInterval(iv), b0.click()
             }
-        })
+            ++n0 > 40 && clearInterval(iv)
+        }, 250)
     }
     function sbEnginesButton() {
         if (document.getElementById("eng-open")) return;
@@ -4845,9 +4843,9 @@
         if (!host) return;
         var bt = document.createElement("button");
         bt.id = "eng-open", bt.type = "button", bt.className = "link", bt.textContent = "🧰 الأدوات والنماذج", bt.style.cssText = "white-space:nowrap", host.insertBefore(bt, gear || upd);
-        // Shift + نقرة = معاينة نافذة «أدوات ناقصة»
+        // Shift + نقرة = معاينة نافذة البداية (التحديث + الأدوات الناقصة)
         bt.onclick = function(ev) {
-            if (ev && ev.shiftKey && window.__sbNotice) return void sbEnginesStatus().then(function(rows) { var m = rows.filter(sbEngNeeded); sbMissNotice(m.length ? m : rows.slice(0, 3), !0) });
+            if (ev && ev.shiftKey && window.__sbStartupPreview) return void sbEnginesStatus().then(function(rows) { var m = rows.filter(sbEngNeeded); window.__sbStartupPreview((m.length ? m : rows.slice(0, 3)).map(function(rw) { return { id: rw.eng.id, name: rw.eng.name, size: rw.eng.size || "", mode: sbEngCanInstall(rw.eng) ? "auto" : rw.eng.field ? "key" : "manual" } })) });
             sbEnginesPopup()
         };
         // فحص صامت عند الفتح: إذا في شي أساسي ناقص منكتب بالسجل
@@ -4857,15 +4855,17 @@
                 miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ينقص " + miss.length + ")", bt.classList.add("sbe-missing"), f("🧰 ناقص على هالجهاز: " + miss.join("، ") + " — افتح الإعدادات ⚙️ واضغط «🧰 الأدوات والنماذج» لتنزيلهم.", "w"));
                 // ناقص شي أساسي ← منفتحله نافذة المحركات لحالها (مرة باليوم) فيها زر تنزيل لكل ناقص
                 var today = (new Date).toISOString().slice(0, 10);
-                if (miss.length && window.__sbNotice) {
-                    // نافذة صغيرة بهوية الإضافة (بعد نافذة التحديث إن وُجدت — ما بيتكدّسوا)
-                    for (var w0 = 0; w0 < 20 && !window.__sbUpdDone; w0++) await new Promise(function(rs) { setTimeout(rs, 500) });
-                    var missRows = rows.filter(sbEngNeeded), key = missRows.map(function(rw) { return rw.eng.id }).sort().join(",");
+                var skip0 = {}; try { skip0 = global.__sbMissSkip || {} } catch (x1) {}
+                var missRows = rows.filter(sbEngNeeded).filter(function(rw) { return !skip0[rw.eng.id] }), key = missRows.map(function(rw) { return rw.eng.id }).sort().join(",");
+                var items = missRows.map(function(rw) { return { id: rw.eng.id, name: rw.eng.name, size: rw.eng.size || "", mode: sbEngCanInstall(rw.eng) ? "auto" : rw.eng.field ? "key" : "manual" } });
+                window.__sbMissLast = items;
+                if (window.__sbStartupMiss) {
+                    // نافذة البداية الموحّدة (updater.js): قسم التحديث + قسم الأدوات الناقصة بنافذة وحدة
                     var later0 = null; try { later0 = global.__sbMissLater } catch (x0) {}
-                    later0 !== key && !document.getElementById("eng-modal") && sbMissNotice(missRows, !1, key)
+                    window.__sbStartupMiss(items.length && later0 !== key && !document.getElementById("eng-modal") ? { items: items, key: key, go: sbMissGo } : null)
                 } else miss.length && p("sb.eng.nag", "") !== today && !c.busy && !document.getElementById("eng-modal") && !document.getElementById("day-modal") && (h("sb.eng.nag", today), sbEnginesPopup())
             } catch (x) {}
-        }, 2500)
+        }, 600)
     }
     setTimeout(sbEnginesButton, 300);
 

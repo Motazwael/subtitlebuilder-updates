@@ -75,7 +75,7 @@
             "#upd-pop .ux{position:absolute;top:12px;left:12px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:13px;cursor:pointer;line-height:1}" +
             "#upd-pop .ux:hover{background:rgba(255,255,255,.3)}" +
             "#upd-pop .ub{padding:14px 18px 6px;font-size:13px;line-height:1.7}" +
-            "#upd-pop .un{white-space:pre-line;color:var(--text,#f4f5f7)}#upd-pop .ul{margin:6px 0 0;padding-inline-start:18px;font-size:12px}#upd-pop .ul li{margin:2px 0}" +
+            "#upd-pop .un{white-space:pre-line;color:var(--text,#f4f5f7)}#upd-pop .ul{margin:6px 0 0;padding-inline-start:18px;font-size:12px}#upd-pop .usx{padding:12px 14px 0;display:flex;flex-direction:column;gap:10px;max-height:60vh;overflow:auto}#upd-pop .usec{background:var(--card2,#232833);border:1px solid var(--line,#2f3542);border-radius:14px;padding:12px;font-size:13px;line-height:1.7}#upd-pop .ust{display:flex;align-items:center;gap:8px;margin-bottom:4px}#upd-pop .ust b{font-size:14px;color:#fff}#upd-pop .usi{font-size:16px}#upd-pop .usb{margin-inline-start:auto;font-size:11px;font-weight:700;padding:1px 9px;border-radius:999px;background:rgba(16,70,229,.25);color:var(--accent-t,#7fa2ff);direction:ltr}#upd-pop .usec .p{width:100%;margin-top:10px;padding:8px 14px;border-radius:999px;font:inherit;font-weight:700;cursor:pointer;border:0;background:var(--accent,#1046e5);color:#fff;box-shadow:0 4px 14px rgba(16,70,229,.35)}#upd-pop .usec .p:disabled{opacity:.5;cursor:default}#upd-pop .urows{display:flex;flex-direction:column;gap:6px;margin-top:8px}#upd-pop .urow{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--card,#1a1e26);border:1px solid var(--line,#2f3542);border-radius:12px}#upd-pop .urt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.4}#upd-pop .urt b{font-size:12.5px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#upd-pop .urt small{font-size:10.5px;color:var(--muted,#8c94a4)}#upd-pop .urow .ud{flex:none;padding:4px 12px;border-radius:999px;border:0;background:var(--accent,#1046e5);color:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer}#upd-pop .urow .uk{flex:none;width:24px;height:24px;border-radius:50%;border:1px solid var(--line,#2f3542);background:transparent;color:var(--muted,#8c94a4);cursor:pointer;font-size:11px;line-height:1}#upd-pop .urow .uk:hover{color:#fff;border-color:var(--accent,#1046e5)}#upd-pop .ul li{margin:2px 0}" +
             "#upd-pop .um{margin-top:6px;font-size:11px;color:var(--muted,#8c94a4)}" +
             "#upd-pop .us{min-height:18px;margin-top:8px;font-size:12px;color:var(--muted,#8c94a4)}#upd-pop .us.e{color:var(--err,#ff6b6b)}#upd-pop .us.ok{color:var(--ok,#3dd68c)}" +
             "#upd-pop .ubar{height:5px;margin-top:8px;border-radius:3px;background:var(--card2,#232833);overflow:hidden}#upd-pop .ubar i{display:block;height:100%;width:40%;background:var(--accent,#1046e5);border-radius:3px;animation:upd-slide 1.1s ease-in-out infinite alternate}" +
@@ -94,7 +94,7 @@
         if (later && o && o.laterKey) { try { global[o.laterKey] = o.laterVal; } catch (e) {} }
         if (popEl && popEl.parentNode) popEl.parentNode.removeChild(popEl);
         popEl = null;
-        var nx = popQueue.shift(); nx && setTimeout(function () { notice(nx); }, 400);
+        var nx = popQueue.shift(); nx && setTimeout(function () { nx.__st ? startupNotice.apply(null, nx.__st) : notice(nx); }, 400);
     }
     function notice(o) {
         if (!document.body) return;
@@ -154,6 +154,119 @@
         var g = null; try { g = global.__sbUpdLater; } catch (e) {}
         return !popEl && g !== ver;
     }
+
+    // ---------------------------------------------------------------- نافذة البداية الموحّدة
+    // عند فتح الأداة: نافذة واحدة فيها قسم التحديث (إن وُجد) وقسم الأدوات الناقصة (إن وُجد)، لكل قسم زرّه،
+    // و«لاحقاً» واحدة للاثنين. تظهر حين ينتهي الفحصان (أو بعد ١٢ ثانية بما هو جاهز).
+    var SU = { upd: undefined, miss: undefined, shown: false };
+    function suTry(force) {
+        if (SU.shown) return;
+        if (!force && (SU.upd === undefined || SU.miss === undefined)) return;
+        SU.shown = true;
+        if (SU.upd || SU.miss) startupNotice(SU.upd || null, SU.miss || null, false);
+    }
+    function suUpd(v) {
+        if (!SU.shown) { SU.upd = v; suTry(false); }
+        else if (v) popShow(v.data, v.run, false);   // فحص دوري لاحق وجد إصداراً أحدث
+    }
+    window.__sbStartupMiss = function (m) {
+        if (!SU.shown) { SU.miss = m || null; suTry(false); }
+        else if (m) startupNotice(null, m, false);
+    };
+    setTimeout(function () { suTry(true); }, 12000);
+    function startupNotice(u, m, preview) {
+        if (!document.body) return;
+        if (popEl) { popQueue.push({ __st: [u, m, preview] }); return; }
+        popCss();
+        var d = document.createElement("div"); d.id = "upd-pop";
+        var both = u && m;
+        d.innerHTML = '<div class="uc" role="dialog" aria-modal="true"><div class="uh"><button class="ux" title="إغلاق">✕</button>' +
+            '<div class="ui"></div><h3></h3><span class="uv"></span></div><div class="usx"></div>' +
+            '<div class="ua"><button class="l">لاحقاً</button></div></div>';
+        var q = function (c) { return d.querySelector(c); };
+        q(".ui").textContent = u ? "⬆" : "🧰";
+        q("h3").textContent = (preview ? "معاينة: " : "") + (both ? "تحديث وأدوات بانتظارك" : u ? "يتوفّر تحديث جديد" : "بعض الأدوات غير مثبّتة");
+        if (u && !both) q(".uv").textContent = "v" + u.data.version; else q(".uv").remove();
+        var wrap = q(".usx"), working = false, x = q(".ux"), later = q(".l");
+        var lockAll = function (v) { [].forEach.call(d.querySelectorAll("button"), function (b) { b.disabled = v; }); };
+        function section(icon, title, badge, text, items, meta, goLabel, onGo) {
+            var s = document.createElement("div"); s.className = "usec";
+            s.innerHTML = '<div class="ust"><span class="usi"></span><b></b><span class="usb"></span></div><div class="un"></div><ul class="ul"></ul><div class="um"></div><div class="us"></div><button class="p"></button>';
+            var g = function (c) { return s.querySelector(c); };
+            g(".usi").textContent = icon; g("b").textContent = title; g(".usb").textContent = badge || ""; badge || g(".usb").remove();
+            g(".un").textContent = text || ""; text || g(".un").remove();
+            (items || []).forEach(function (t) { var li = document.createElement("li"); li.textContent = t; g(".ul").appendChild(li); });
+            (items || []).length || g(".ul").remove();
+            g(".um").textContent = meta || ""; meta || g(".um").remove();
+            var btn = g(".p"), msg = g(".us"), bar = null;
+            btn.textContent = goLabel;
+            var ctx = {
+                busy: function (t) { working = true; lockAll(true); msg.className = "us"; msg.textContent = t || ""; if (!bar) { bar = document.createElement("div"); bar.className = "ubar"; bar.innerHTML = "<i></i>"; msg.parentNode.insertBefore(bar, btn); } },
+                fail: function (t, retry) { working = false; lockAll(false); if (bar) bar.remove(); bar = null; msg.className = "us e"; msg.textContent = t || ""; if (retry) btn.textContent = retry; },
+                ok: function (t) { if (bar) bar.remove(); bar = null; msg.className = "us ok"; msg.textContent = t || ""; },
+                close: function () { working = false; close(false); }
+            };
+            btn.onclick = function () { if (working) return; if (preview) return close(false); onGo(ctx); };
+            wrap.appendChild(s);
+        }
+        if (u) section("⬆", "تحديث جديد", both ? "v" + u.data.version : "", u.data.notes ? String(u.data.notes) : "تحسينات وإصلاحات.", null,
+            "إصدارك الحالي: " + localVer + ". يستغرق التحديث ثوانيَ، ثم تُعاد تهيئة الأداة تلقائياً.", "حدّث الآن", function (ctx) {
+                ctx.busy("جارٍ تنزيل التحديث…");
+                u.run(function (err) {
+                    if (err) return ctx.fail("تعذّر التحديث: " + (err.message || err), "أعد المحاولة");
+                    ctx.ok("✓ تم التحديث إلى الإصدار " + u.data.version + "، جارٍ إعادة التشغيل…");
+                });
+            });
+        if (m) {
+            // كل أداة ناقصة بسطر لحالها: «تنزيل» لها وحدها، و✕ لتجاهلها بهالجلسة؛ وتحت «تنزيل الكل»
+            var its = m.items || (m.names || []).map(function (nm) { return { name: nm, mode: "auto" }; });
+            var allAuto = its.every(function (it) { return it.mode === "auto"; });
+            var ms = document.createElement("div"); ms.className = "usec";
+            ms.innerHTML = '<div class="ust"><span class="usi">🧰</span><b>أدوات غير مثبّتة</b><span class="usb"></span></div>' +
+                '<div class="un">تحتاج الإضافة إلى ما يلي على هذا الجهاز لتعمل كل ميزاتها:</div><div class="urows"></div>' +
+                (allAuto ? '<div class="um">يجري التنزيل والتثبيت تلقائياً، ولا يتطلب كلمة سر.</div>' : '') + '<button class="p"></button>';
+            var rowsEl = ms.querySelector(".urows"), allBtn = ms.querySelector(".p"), badgeEl = ms.querySelector(".usb");
+            var cnt = function () { var k = rowsEl.children.length; badgeEl.textContent = k + (k === 1 ? " عنصر" : k === 2 ? " عنصران" : k <= 10 ? " عناصر" : " عنصراً"); allBtn.textContent = k > 1 ? "تنزيل الكل (" + k + ")" : "تنزيل"; allBtn.hidden = k < 2; };
+            its.forEach(function (it) {
+                var r = document.createElement("div"); r.className = "urow";
+                r.innerHTML = '<div class="urt"><b></b><small></small></div><button class="ud">تنزيل</button><button class="uk" title="تجاهل هذه الأداة الآن">✕</button>';
+                r.querySelector("b").textContent = it.name;
+                var note = it.mode === "manual" ? "تثبيت يدوي، وقد يتطلب كلمة سر الجهاز" : it.mode === "key" ? "يتطلب إدخال مفتاح" : (it.size || "");
+                if (!allAuto && it.mode === "auto") note = (it.size ? it.size + " · " : "") + "تلقائي دون كلمة سر";
+                r.querySelector("small").textContent = note;
+                r.querySelector(".ud").textContent = it.mode === "key" ? "إدخال" : "تنزيل";
+                r.querySelector(".ud").onclick = function () { if (preview) return close(false); close(false); m.go && m.go(it.id || null); };
+                r.querySelector(".uk").onclick = function () {
+                    if (!preview) { try { (global.__sbMissSkip = global.__sbMissSkip || {})[it.id || it.name] = 1; } catch (e) {} }
+                    r.remove(); cnt();
+                    if (!rowsEl.children.length) { ms.remove(); if (!wrap.children.length) close(false); }
+                };
+                rowsEl.appendChild(r);
+            });
+            allBtn.onclick = function () { if (preview) return close(false); close(false); m.go && m.go(null); };
+            cnt(); wrap.appendChild(ms);
+        }
+        function close(isLater) {
+            if (isLater && !preview) {
+                try { if (u) global.__sbUpdLater = u.data.version; if (m) global.__sbMissLater = m.key; } catch (e) {}
+            }
+            if (d.parentNode) d.parentNode.removeChild(d);
+            popEl = null;
+            var nx = popQueue.shift();
+            nx && setTimeout(function () { nx.__st ? startupNotice.apply(null, nx.__st) : notice(nx); }, 400);
+        }
+        var dismiss = function () { if (!working) close(true); };
+        later.onclick = dismiss; x.onclick = dismiss;
+        d.addEventListener("mousedown", function (e) { if (e.target === d) dismiss(); });
+        d.addEventListener("keydown", function (e) { if (e.key === "Escape") dismiss(); });
+        document.body.appendChild(d); popEl = d;
+        setTimeout(function () { try { d.querySelector(".p").focus(); } catch (e) {} }, 50);
+    }
+    // معاينة النافذة بالقسمين (Shift + «تحقق من تحديث» أو Shift + «🧰 الأدوات والنماذج»)
+    window.__sbStartupPreview = function (names) {
+        startupNotice({ data: { version: localVer, notes: "هكذا يظهر قسم التحديث عند صدور إصدار جديد." }, run: null },
+            { items: (names && names.length ? names : ["ffmpeg", "نموذج Whisper"]).map(function (nm) { return typeof nm === "string" ? { name: nm, mode: "auto" } : nm; }), key: "", go: null }, true);
+    };
 
     function cmpVer(a, b) {
         var pa = String(a).split(".").map(Number), pb = String(b).split(".").map(Number), n = Math.max(pa.length, pb.length);
@@ -329,10 +442,10 @@
         resolveBase(function (fetchBase) {
             fetchText(fetchBase + "version.json?t=" + Date.now(), function (err, text) {
                 setTimeout(function () { window.__sbUpdDone = true; }, 300);   // main.js بيستنى هالإشارة قبل نافذة «أدوات ناقصة»
-                if (err) { say("تعذّر الاتصال بخادم التحديثات.", "w"); return; }
+                if (err) { suUpd(null); say("تعذّر الاتصال بخادم التحديثات.", "w"); return; }
                 var data;
-                try { data = JSON.parse(text); } catch (e) { say("ملف إصدار غير صالح على الخادم.", "w"); return; }
-                if (!data || !data.version) { say("ملف إصدار ناقص على الخادم.", "w"); return; }
+                try { data = JSON.parse(text); } catch (e) { suUpd(null); say("ملف إصدار غير صالح على الخادم.", "w"); return; }
+                if (!data || !data.version) { suUpd(null); say("ملف إصدار ناقص على الخادم.", "w"); return; }
                 // ملفات جديدة مذكورة بـ version.json (مثلاً jsx/thumb_ps.jsx) — بنضيفها للقائمة حتى تنزل كمان
                 if (data.files && data.files.length) data.files.forEach(function (f) {
                     f = String(f || "");
@@ -363,8 +476,9 @@
                         goBtn.hidden = false;
                         goBtn.onclick = function () { runUpdate(null); };
                     }
-                    if (popWanted(data.version)) popShow(data, runUpdate, false);
+                    suUpd(popWanted(data.version) ? { data: data, run: runUpdate } : null);
                 } else {
+                    suUpd(null);
                     dot.hidden = true;
                     if (goBtn) goBtn.hidden = true;
                     if (showUpToDate) say("عندك آخر إصدار (" + localVer + ").", "ok");
@@ -379,12 +493,12 @@
     var checkBtn = el("upd-check");
     if (checkBtn) checkBtn.onclick = function (e) {
         // Shift + نقرة = معاينة نافذة التحديث (دون تحديث)
-        if (e && e.shiftKey) return popShow({ version: localVer, notes: "هكذا تظهر النافذة عند صدور إصدار جديد." }, null, true);
+        if (e && e.shiftKey) return window.__sbStartupPreview(window.__sbMissLast || null);
         check(true);
     };
 
     getExtRoot(function (root) {
-        if (!root) { window.__sbUpdDone = true; return; } // فحص صامت فشل عند فتح اللوحة — رح نعيد المحاولة لما يضغط الزر يدوياً
+        if (!root) { window.__sbUpdDone = true; suUpd(null); return; } // فحص صامت فشل عند فتح اللوحة — رح نعيد المحاولة لما يضغط الزر يدوياً
         extRoot = root;
         stateFile = extRoot + "/update-state.json";
         localVer = readState();
