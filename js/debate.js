@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=14
+// SB_DEB_V=16
 (function (root) {
     "use strict";
 
@@ -244,21 +244,20 @@
     // بيرجع {hooks:[{a,b,lines:[{text,s}]}], ranges:[{a,b}], warn:[]}
     // سطور الهوك على الشاشة: بعض المحررين بيكتبوا الهوك كله بسطر واحد، فمنقسمه لسطور قصيرة
     // (متل ما بيكتبها المونتير) عشان كل سطر يبيّن مع كلام الضيف، مش الهوك كله مرة وحدة
-    var HL_MAX = 28;
+    // سطر الهوك على الشاشة كلمة أو كلمتين بس (متل شغل المونتير)، وكل سطر بيبيّن مع كلام الضيف.
+    // كلمتين إذا مجموعهم قصير، وإلا الكلمة لحالها؛ وما منكمّل بعد فاصلة أو نقطة
+    var HL_MAX = 13;
     function splitHook(lines) {
-        if (lines.every(function (l) { return l.length <= HL_MAX + 6; })) return lines;
         var out = [];
         lines.forEach(function (l) {
-            var ws = l.split(/\s+/).filter(Boolean), cur = "";
+            var ws = String(l).split(/\s+/).filter(Boolean), cur = [];
             ws.forEach(function (w) {
-                if (cur && (cur + " " + w).length > HL_MAX) { out.push(cur); cur = w; }
-                else cur = cur ? cur + " " + w : w;
-                if (/[،,.؟?!:؛]$/.test(w) && cur.length >= 12) { out.push(cur); cur = ""; }
+                if (cur.length === 1 && !/[،,.؟?!:؛]$/.test(cur[0]) && (cur[0] + " " + w).length <= HL_MAX) { cur.push(w); out.push(cur.join(" ")); cur = []; return; }
+                cur.length && out.push(cur.join(" "));
+                cur = [w];
             });
-            cur && out.push(cur);
+            cur.length && out.push(cur.join(" "));
         });
-        // كلمة وحدة لحالها بآخر سطر؟ منرجعها للسطر اللي قبله
-        if (out.length > 1 && out[out.length - 1].split(" ").length === 1) { var lw = out.pop(); out[out.length - 1] += " " + lw; }
         return out;
     }
     function locate(S, Wraw) {
@@ -593,17 +592,19 @@
     // موقرتات نقاش الساعة من مكتبة الموظف (لما ما تكون بالقالب أو بتطلع أوفلاين): بالاسم بفولدر القالب،
     // ومكتبة الإضافة، وفولدرات Motion Graphics Templates تبع أدوبي
     var MG_NAMES = ["AJ _Highlight 05", "AJ - Question", "AJ - Name", "AJ - Split Screen"];
-    function mgKey(n) { return String(n || "").replace(/\.mogrt$/i, "").replace(/[\s_\-–—.]+/g, "").toLowerCase(); }
+    // اسم الموقرت للمطابقة: بلا الامتداد، وبلا رقم الوقت اللي بتحطه مكتبة الإضافة قدّام النسخة («1734…_AJ - Question»)
+    function mgKey(n) { return String(n || "").replace(/\.mogrt$/i, "").replace(/^\d{9,}_/, "").replace(/[\s_\-–—.]+/g, "").toLowerCase(); }
+    var RED_RE = /red|now|[اأ]حمر|الان|الآن/i, BLUE_RE = /blue|[اأآ]زرق/i;
     function findMogrts() {
         var home = os.homedir(), roots = [TPL_DIR, path.join(home, ".subtitlebuilder", "mogrt")];
         if (IS_WIN) { var ad = process.env.APPDATA || path.join(home, "AppData", "Roaming"); roots.push(path.join(ad, "Adobe", "Common", "Motion Graphics Templates"), path.join(ad, "Adobe", "Common", "Essential Graphics")); }
         else roots.push(path.join(home, "Library", "Application Support", "Adobe", "Common", "Motion Graphics Templates"), path.join(home, "Library", "Application Support", "Adobe", "Common", "Essential Graphics"));
-        var want = {}, out = {}, lib = [];
-        MG_NAMES.forEach(function (n) { want[mgKey(n)] = n; });
+        var cands = [], lib = [];
         try { lib = JSON.parse(localStorage.getItem("sb.lib") || "[]"); } catch (e) {}
         (lib || []).forEach(function (m) {
             if (!m || !m.file) return;
-            var k = want[mgKey(m.name)]; if (k && !out[k] && fs.existsSync(m.file)) out[k] = m.file;
+            try { if (!fs.existsSync(m.file)) return; } catch (e) { return; }
+            [m.name, path.basename(m.file), m.src && path.basename(m.src)].forEach(function (n) { n && cands.push({ k: mgKey(n), raw: String(n), f: m.file, lib: m }); });
             roots.push(path.dirname(m.file));
         });
         function walk(d, depth, seen) {
@@ -612,12 +613,39 @@
             a.forEach(function (f) {
                 var fp = path.join(d, f), st0; try { st0 = fs.statSync(fp); } catch (e) { return; }
                 if (st0.isDirectory()) { /^(__MACOSX|\.)/.test(f) || walk(fp, depth + 1, seen); return; }
-                var k = mgKey(f);
-                if (/\.mogrt$/i.test(f) && want[k] && !out[want[k]]) out[want[k]] = fp;
+                /\.mogrt$/i.test(f) && !/^\._/.test(f) && cands.push({ k: mgKey(f), raw: f, f: fp });
             });
         }
         var seen = {}; roots.forEach(function (r) { walk(r, 0, seen); });
+        // بالاسم بالظبط أولًا، وإلا اسم فيه الاسم المطلوب (بلا نسخ الأحمر/«الآن»، والأزرق أولًا)
+        var out = {}, info = {};
+        MG_NAMES.forEach(function (n) {
+            var k = mgKey(n), hit = cands.filter(function (c) { return c.k === k; })[0];
+            if (!hit) {
+                var near = cands.filter(function (c) { return c.k.indexOf(k) >= 0 && !RED_RE.test(c.raw); });
+                near.sort(function (x, y) { return (BLUE_RE.test(y.raw) ? 1 : 0) - (BLUE_RE.test(x.raw) ? 1 : 0) || x.k.length - y.k.length; });
+                hit = near[0];
+            }
+            if (hit) { out[n] = hit.f; info[n] = hit; }
+        });
+        out.__info = info;
         return out;
+    }
+    // رقم خيار الأزرق بقائمة «اللون» جوّا الموقرت (من مكتبة الإضافة، وإلا من definition.json تبع الملف)
+    function readDef(f) {
+        return new Promise(function (res) {
+            var cb = function (e, o) { try { res(e ? null : JSON.parse(String(o).replace(/^\uFEFF/, ""))); } catch (x) { res(null); } };
+            try { IS_WIN ? cp.execFile("tar", ["-xOf", f, "definition.json"], { maxBuffer: 3e7 }, cb) : cp.execFile("unzip", ["-p", f, "definition.json"], { maxBuffer: 3e7 }, cb); } catch (e) { res(null); }
+        });
+    }
+    function strOf(t) { try { return t.strDB[0].str; } catch (e) { return typeof t === "string" ? t : ""; } }
+    async function blueIdx(hit) {
+        var menus = hit && hit.lib && hit.lib.menus;
+        if (!menus && hit) { var d = await readDef(hit.f); menus = d ? (d.clientControls || []).filter(function (c) { return c.type === 13; }).map(function (c) { return { label: strOf(c.uiName), options: (c.menucontent || []).map(strOf) }; }) : null; }
+        var m = (menus || []).filter(function (x) { return /^\s*اللون|colou?r/i.test(String(x.label || "")); })[0];
+        if (!m) return -1;
+        for (var i = 0; i < m.options.length; i++) if (BLUE_RE.test(m.options[i])) return i;
+        return -1;
     }
     async function analyze() {
         try {
@@ -758,7 +786,9 @@
                 if (!S.tpl || !S.tpl[idn]) continue;
                 st("جارٍ بناء سيكونس " + IDN[idn] + "…", "run");
                 var spec = D.plan(S.script, S.L, S.R, who, { tpl: S.tpl[idn], video: S.video, videos: S.videos, name: S.script.title + " - " + IDN[idn] });
-                spec.mogrts = findMogrts();
+                var mf = findMogrts(), inf = mf.__info; delete mf.__info;
+                spec.mogrts = mf; spec.blue = {};
+                for (var bn of ["AJ - Name", "AJ - Question"]) spec.blue[bn] = inf[bn] ? await blueIdx(inf[bn]) : -1;
                 var r = await jsx("sbd_build", JSON.stringify(spec), 600000);
                 if (!r.ok) throw new Error(r.error);
                 log("«" + r.name + "»: " + r.placed + " مقطعًا، و" + r.mg + " قالب نص" + (r.mgLib ? " (" + r.mgLib + " من مكتبة الموقرتات)" : ""), "ok");

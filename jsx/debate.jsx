@@ -40,6 +40,17 @@ function _sdMgSet(ti, vals) { // vals: {اسم الخاصية: نص}
   }
   return n;
 }
+// قائمة «اللون» جوّا الموقرت (رقم خيار)
+function _sdMgColor(ti, idx) {
+  var m = null; try { m = ti.getMGTComponent(); } catch (e) {}
+  if (!m) return false;
+  for (var k = 0; k < m.properties.numItems; k++) {
+    var p = m.properties[k], dn = '', raw = '';
+    try { dn = String(p.displayName); raw = String(p.getValue()); } catch (e1) { continue; }
+    if (/^\s*اللون|colou?r/i.test(dn) && /^-?\d+$/.test(raw)) { try { p.setValue(Number(idx), true); return true; } catch (e2) { return false; } }
+  }
+  return false;
+}
 function _sdTemplateSeq(name) {
   for (var i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].name) === name) return app.project.sequences[i];
   return null;
@@ -65,7 +76,13 @@ function sbd_build(specJson) {
         if (!tplItems[nm0] || (tplItems[nm0].off && !off0)) tplItems[nm0] = { item: cl0.projectItem, track: t0, clip: cl0, off: off0, dur: cl0.end.seconds - cl0.start.seconds };
       }
     }
-    var MGF = spec.mogrts || {}, mgLib = 0;
+    var MGF = spec.mogrts || {}, mgLib = 0, BLUE = spec.blue || {}, blueN = 0, blueWarn = {};
+    // الاسم والسؤال دايمًا بالأزرق (مش الأحمر)
+    function toBlue(c, name) {
+      if (!c) return;
+      var bi = BLUE[name] != null && BLUE[name] >= 0 ? BLUE[name] : 1;
+      if (_sdMgColor(c, bi)) { blueN++; if (!(BLUE[name] >= 0) && !blueWarn[name]) { blueWarn[name] = 1; log.push('لم أقرأ خيارات اللون في «' + name + '»، فاخترت الخيار الثاني (الأزرق عادةً). راجعه.'); } }
+    }
     try { srcPath = String(tpl.videoTracks[0].clips[0].projectItem.getMediaPath()); } catch (es) {}
     // 1) نسخة من القالب
     var before = {}, i;
@@ -262,9 +279,9 @@ function sbd_build(specJson) {
       var toSec = function (v) { return (v && v.length === 2) ? Number(v[0]) + Number(v[1]) / Math.round(sFps) : Number(v) || 0; };
       var qIn = toSec(spec.q.intro), qEnd = spec.q.len ? Number(spec.q.at) + toSec(spec.q.len) : Number(spec.q.end), qOut = qEnd - qIn;
       var useRev = qIn > 0 && qOut - Number(spec.q.at) > qIn + 0.5;
-      var qc = place('AJ - Question', hlTrackA, spec.q.at, useRev ? qOut : qEnd); qFill(qc);
+      var qc = place('AJ - Question', hlTrackA, spec.q.at, useRev ? qOut : qEnd); qFill(qc); toBlue(qc, 'AJ - Question');
       if (useRev && qc) {
-        var qr = place('AJ - Question', hlTrackA, qOut, qEnd); qFill(qr);
+        var qr = place('AJ - Question', hlTrackA, qOut, qEnd); qFill(qr); toBlue(qr, 'AJ - Question');
         var revOk = false;
         if (qr) {
           try {
@@ -285,6 +302,7 @@ function sbd_build(specJson) {
     for (var nn = 0; nn < (spec.names || []).length; nn++) {
       var N = spec.names[nn], nc = place('AJ - Name', hlTrackA, N.at, N.end);
       nc && _sdMgSet(nc, { 'الإسم': N.name, 'الاسم': N.name, 'الصفة': N.title || '' }) && mgN++;
+      toBlue(nc, 'AJ - Name');
     }
     // تقسيم الشاشة: بمكان فاضي آخر السيكونس (بعد آخر الفيديو) جاهز يسحبه المونتير لمكانه
     var spl = 0;
@@ -293,7 +311,7 @@ function sbd_build(specJson) {
       place('AJ - Split Screen', hlTrackA, end, end + sd) && (spl = 1);
     }
     try { seq.setInPoint(0); seq.setOutPoint(end); } catch (eio) {}
-    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, mg: mgN, mgLib: mgLib, split: spl, log: log });
+    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, mg: mgN, mgLib: mgLib, blue: blueN, split: spl, log: log });
   } catch (e) { return _sbJson({ ok: false, error: String(e) + ' @' + (e.line || ''), log: log }); }
 }
 
