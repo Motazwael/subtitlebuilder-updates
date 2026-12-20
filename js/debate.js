@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=7
+// SB_DEB_V=8
 (function (root) {
     "use strict";
 
@@ -242,17 +242,36 @@
         return Math.max(0, c);
     }
     // بيرجع {hooks:[{a,b,lines:[{text,s}]}], ranges:[{a,b}], warn:[]}
+    // سطور الهوك على الشاشة: بعض المحررين بيكتبوا الهوك كله بسطر واحد، فمنقسمه لسطور قصيرة
+    // (متل ما بيكتبها المونتير) عشان كل سطر يبيّن مع كلام الضيف، مش الهوك كله مرة وحدة
+    var HL_MAX = 28;
+    function splitHook(lines) {
+        if (lines.every(function (l) { return l.length <= HL_MAX + 6; })) return lines;
+        var out = [];
+        lines.forEach(function (l) {
+            var ws = l.split(/\s+/).filter(Boolean), cur = "";
+            ws.forEach(function (w) {
+                if (cur && (cur + " " + w).length > HL_MAX) { out.push(cur); cur = w; }
+                else cur = cur ? cur + " " + w : w;
+                if (/[،,.؟?!:؛]$/.test(w) && cur.length >= 12) { out.push(cur); cur = ""; }
+            });
+            cur && out.push(cur);
+        });
+        // كلمة وحدة لحالها بآخر سطر؟ منرجعها للسطر اللي قبله
+        if (out.length > 1 && out[out.length - 1].split(" ").length === 1) { var lw = out.pop(); out[out.length - 1] += " " + lw; }
+        return out;
+    }
     function locate(S, Wraw) {
         var W = Wraw.map(function (w) { return { n: norm(w.t), t: w.t, s: w.s, e: w.e }; }).filter(function (w) { return w.n; });
         var out = { hooks: [], ranges: [], warn: [] };
         S.hooks.forEach(function (h, hi) {
-            var T = words(h.text), f = findSeq(W, T, h.t, 3, 8);
-            if (!f) { out.warn.push("الهوك " + ((h.n != null ? h.n : hi) + 1) + ": لم أسمع بدايته قرب " + h.t + " ث، فوضعته حسب الوقت المكتوب"); out.hooks.push({ a: h.t, b: h.t1 || h.t + 8, lines: h.lines.map(function (x) { return { text: x, s: null }; }), guess: true, v: h.v || 0 }); return; }
+            var T = words(h.text), f = findSeq(W, T, h.t, 3, 8), HLn = splitHook(h.lines);
+            if (!f) { out.warn.push("الهوك " + ((h.n != null ? h.n : hi) + 1) + ": لم أسمع بدايته قرب " + h.t + " ث، فوضعته حسب الوقت المكتوب"); out.hooks.push({ a: h.t, b: h.t1 || h.t + 8, lines: HLn.map(function (x) { return { text: x, s: null }; }), guess: true, v: h.v || 0 }); return; }
             var wk = walk(W, f.k, T);
             wk.got < .7 * T.length && out.warn.push("الهوك " + ((h.n != null ? h.n : hi) + 1) + ": سمعت " + wk.got + " من " + T.length + " كلمة فقط");
             var a = cutBefore(W, f.k), b = cutAfter(W, wk.last >= 0 ? wk.last : f.k);
             // وقت كل سطر من أسطر الهوك (السطر بيبيّن مع أول كلمة فيه)
-            var q = f.k, lines = h.lines.map(function (ln) {
+            var q = f.k, lines = HLn.map(function (ln) {
                 var LT = words(ln), s = null;
                 for (var z = q; z < W.length && z <= (wk.last >= 0 ? wk.last : q) + 1; z++) if (LT[0] && sim(W[z].n, LT[0])) { s = W[z].s; q = z + LT.length; break; }
                 return { text: ln, s: s };
