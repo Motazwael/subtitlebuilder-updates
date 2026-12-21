@@ -59,8 +59,8 @@
     // ===== مربع الخطوات: كل تاب إله رسائله (اللي بيصير بالخلفية بتاب تاني ما بيظهر هون) =====
     var SB_LOGS = {};
     function sbLogShown() {
-        var d = i("view-dl"), nt = i("view-net");
-        return d && !d.hidden ? "dl" : nt && !nt.hidden ? "net" : p("sb.mode", "vg")
+        var d = i("view-dl"), nt = i("view-net"), vx = i("view-vgx");
+        return d && !d.hidden ? "dl" : nt && !nt.hidden ? "net" : vx && !vx.hidden ? "vgx" : p("sb.mode", "vg")
     }
     // صاحب الرسالة لما ما حدا حدّده: التاب الرئيسي الحالي (التحميل والشبكات بيحددوا تابهم صراحة)
     function sbLogOwner() { var k = sbLogShown(); return "dl" === k || "net" === k ? p("sb.mode", "vg") : k }
@@ -1976,7 +1976,8 @@
             s = t.length;
         if (n.forEach(function(n) {
                 var i = n.lines.join(" ").length,
-                    l = Math.min(n.dur || Math.min(Math.max(i / 14, 3), 40), Math.max(3, d("o-guestmax", 10)));
+                    // مدة المقابلة المكتوبة بالسكربت (من - إلى) بتنفتح كاملة؛ الحد الأقصى بس للتقدير من طول النص
+                    l = n.dur ? Math.min(n.dur, 90) : Math.min(Math.max(i / 14, 3), 40, Math.max(3, d("o-guestmax", 10)));
                 l += .6;
                 var u = n.pos,
                     f = u > 0 ? t[u - 1].e : 0,
@@ -8188,8 +8189,9 @@
         var fr = function(x) { return Math.round(x * fps) / fps },
             capW = w(p("sb.capmg", "")), capY = w(p("sb.capmg2", "")) || capW, nmE = w(p("sb.namemg", ""));
         if (!capW && !capY) return void f("القصة: في مقابلة بس ما في موقرت سبتايتل مختار بإعدادات الفيديوغراف — ما نزلت ترجمتها.", "w");
-        var cc = i("o-capcolor") ? i("o-capcolor").value : p("sb.capcolor", "split"), yel = "white" !== cc,
-            ci = capW ? xt(capW) : -1, mg = ci >= 0 ? capW : yel ? capY : capW,
+        // القصة القصيرة: سبتايتل الضيف أبيض دايماً (ما في تعليق صوتي يتميّز عنه)
+        var yel = !1,
+            ci = capW ? xt(capW) : -1, mg = ci >= 0 ? capW : capW || capY,
             mn = ci >= 0 ? capW.menus.map(function(m0, k) { return k === ci ? yel ? 1 : 0 : Math.max(0, (parseInt(m0.def, 10) || 1) - 1) }) : A(mg, 1),
             QMX = Math.max(12, Math.min(40, parseInt(p("sb.qmaxc", "24"), 10) || 24)),
             qOpt = { maxChars: QMX, maxWords: Math.max(3, Math.round(QMX / 4.6)), target: Math.round(QMX * .72) },
@@ -8256,6 +8258,74 @@
         sbStoryTplPopulate()
     }
     try { sbStoryInit() } catch (x) {}
+
+    // ===== جسر تاب «فيديوغراف» الجديد (js/vgx.js): بيقرا السكربت بقارئه (vgparse.js) وبيبني بمحرك الفيديوغراف والقصة الموجودين =====
+    window.__sbVgx = {
+        log: function(t, k) { f(t, k, "vgx") },
+        fetchDoc: async function(url) {
+            var id = SubGDoc.docId(url);
+            if (!id) throw new Error("هاد مش رابط Google Docs.");
+            var r0 = await Ut("https://docs.google.com/document/d/" + id + "/export?format=html", 0);
+            if (200 !== r0.status || /accounts\.google\.com|ServiceLogin|signin/i.test(r0.url + r0.body.slice(0, 3e3))) throw new Error("المستند خاص. خلّي المشاركة «أي حدا معه الرابط» وجرّب كمان مرة.");
+            return r0.body
+        },
+        pickFile: function(title, exts) { var x = b(!1, title, exts); return x ? x[0] : "" },
+        audioPath: function() { return c.audio || "" },
+        setAudio: function(pth) { Y(pth) },
+        // فيديوغراف: النص والمصادر والضيوف بيروحوا مباشرة لحالة الفيديوغراف (بلا ما يرجع يقراهم القارئ القديم)، وبعدين «نفّذ»
+        runVg: async function(d) {
+            if (c.busy) throw new Error("في عملية شغّالة، استنى تخلص.");
+            if (!d.audio || !e.existsSync(d.audio)) throw new Error("اختر ملف التعليق الصوتي أولاً.");
+            var parts = [], sources = [], inserts = [], wc = 0;
+            d.items.forEach(function(it) {
+                if ("vo" === it.kind) {
+                    var tx = it.lines.join("\n").trim();
+                    if (!tx) return;
+                    var w0 = wc;
+                    parts.push(tx), wc = g(parts.join("\n\n")).length;
+                    if (it.src && wc > w0) {
+                        var last = sources[sources.length - 1];
+                        last && last.label === it.src && last.w1 === w0 - 1 ? last.w1 = wc - 1 : sources.push({ w0: w0, w1: wc - 1, label: it.src })
+                    }
+                } else if ("guest" === it.kind) {
+                    var m0 = it.mats && it.mats[0] || {}, du = null != m0.tin && null != m0.tout && m0.tout > m0.tin ? m0.tout - m0.tin : 0;
+                    inserts.push({ pos: wc, lines: it.lines.slice(), name: it.guest && it.guest.name || "", title: it.guest && it.guest.title || "", tcs: du ? [m0.tin, m0.tout] : [], dur: du })
+                }
+            });
+            if (!parts.length) throw new Error("ما في نص تعليق صوتي بالسكربت.");
+            var text = parts.join("\n\n");
+            ee("vg"), Y(d.audio);
+            c.raw = text, h("sb.raw", text), c.text = text, h("sb.text", text), c.sources = sources, c.inserts = inserts, c.guests = [];
+            c.marks = [], h("sb.marks", c.marks), c.times = null, c.blocks = [], c.extrasDone = !1;
+            i("text") && (i("text").value = text);
+            try { R(), G(), ct(), ut() } catch (x) {}
+            var hg = i("o-hasguest"), want = inserts.some(function(x) { return x.name });
+            hg && hg.checked !== want && (hg.checked = want, hg.dispatchEvent(new Event("change")));
+            f("الفيديوغراف: " + g(text).length + " كلمة تعليق · " + sources.length + " مصدر · " + inserts.length + " ضيف.", "ok");
+            await i("magic").onclick()
+        },
+        // القصة القصيرة: السكربت المرتب بيروح لتاب القصة، ومنبني إذا القالب مختار
+        runStory: async function(txt, build) {
+            try { window.__sbVgx.hideMe && window.__sbVgx.hideMe() } catch (x) {}
+            ee("reel");
+            try { sbStoryInit() } catch (x) {}
+            var ta = i("st-text");
+            if (!ta) throw new Error("تاب القصة القصيرة مش جاهز.");
+            try { sbRawTableHide("st-text") } catch (x) {}
+            ta.value = txt, h("sb.story.text", txt), h("sb.story.edits", "{}"), sbStoryParse();
+            if (build && i("st-tpl") && i("st-tpl").value) return void(await sbStoryBuild());
+            f("حطيت القصة بتاب «قصة قصيرة»: اختار سيكونس القالب ومجلد الفيديوهات واكبس «ابنِ».", "w")
+        },
+        // الخامات: نفس تنزيل الفيديوغراف (التواصل وDrive من جوّا الإضافة، الوكالات بكروم ومنلقط الملف)
+        setLinks: function(list) { VG.links = list.slice(), vgMarkDone() },
+        dlOne: function(t, btn) { btn && (VG.btn[t.url] = btn), vgDlOne(t, btn) },
+        dlAll: function(pairs) { pairs.forEach(function(x) { x[1] && (VG.btn[x[0].url] = x[1]) }), vgDlAll(pairs) },
+        attach: async function(t, fp) { await vgAttach(t, fp, !0) },
+        scan: function() { return vgScan(!1) },
+        fileOf: function(url) { var mp = vgMap(); return mp[url] && e.existsSync(mp[url]) ? mp[url] : "" },
+        open: function(u) { St(u) },
+        copy: function(t) { return Mt(t) }
+    };
 
     var te = ["vg", "reel", "raw", "quote"];
 
@@ -14188,4 +14258,12 @@
         var b = ev.target && ev.target.closest && ev.target.closest("#modes button[data-mode]");
         ev.target && ev.target.closest && ev.target.closest("#modes") && setTimeout(function () { ensure(), b && only(b) }, 0);
     }, !0);
+}();
+
+// تاب «فيديوغراف» الجديد (فيديوغراف + قصة قصيرة): القارئ vgparse.js وبعده الواجهة vgx.js
+! function() {
+    try {
+        var add = function(src, cb) { var s = document.createElement("script"); s.src = src; s.onload = cb || null; s.onerror = function() {}; document.body.appendChild(s) };
+        window.SubVGX ? add("js/vgx.js") : add("js/vgparse.js", function() { add("js/vgx.js") })
+    } catch (x) {}
 }();

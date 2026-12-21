@@ -563,7 +563,34 @@
         return interpret(model, opt);
     }
 
-    var api = { parseAny: parseAny, fromDocx: fromDocx, fromHtml: fromHtml, fromText: fromText, interpret: interpret, tcLine: tcLine, fmtTc: fmtTc, matKey: matKey, urlBroken: urlBroken, srcKnown: srcKnown };
+    // سكربت مرتب بالشكل اللي بيفهمه قارئ القصة القصيرة (story.js): رقم البلوك، النص، المصدر، الرابط، التايم كود
+    function toStoryText(out) {
+        var L = [], no = 0;
+        out.thumb && L.push("عنوان ثمبنيل", out.thumb.split(" / ").join("\n"), "");
+        out.items.forEach(function (it) {
+            if (it.kind === "skip") return;
+            if (it.kind === "trans") { L.push(String(++no), "فاصل", ""); return; }
+            L.push(String(++no));
+            if (it.kind === "guest") {
+                L.push("مقابلة");
+                L = L.concat(it.lines);
+                it.guest && it.guest.name && L.push("تعريف الضيف: " + it.guest.name + (it.guest.title ? " - " + it.guest.title : ""));
+            } else {
+                L = L.concat(it.lines);
+                it.src && L.push("المصدر: " + it.src);
+            }
+            (it.mats.length ? it.mats : [{}]).forEach(function (m, k) {
+                if (!m.url) return;
+                var u = out.mats[m.mat] ? out.mats[m.mat].url : m.url;
+                L.push(u + (m.cont ? " #متابعة" : ""));
+                m.tin != null && L.push(fmtTc(m.tin) + (m.tout != null ? " - " + fmtTc(m.tout) : ""));
+            });
+            L.push("");
+        });
+        return L.join("\n");
+    }
+
+    var api = { toStoryText: toStoryText, parseAny: parseAny, fromDocx: fromDocx, fromHtml: fromHtml, fromText: fromText, interpret: interpret, tcLine: tcLine, fmtTc: fmtTc, matKey: matKey, urlBroken: urlBroken, srcKnown: srcKnown };
     g.SubVGX = api;
     if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : this);

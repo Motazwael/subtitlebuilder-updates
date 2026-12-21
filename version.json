@@ -26,7 +26,9 @@
     "js/xalign.py",
     "js/qwen_ear.py",
     "js/debate.js",
-    "jsx/debate.jsx"
+    "jsx/debate.jsx",
+    "js/vgparse.js",
+    "js/vgx.js"
   ],
   "optionalFiles": [
     "css/kimo.css",
