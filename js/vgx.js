@@ -2,7 +2,7 @@
 // ١ المدخلات (الصوت + السكربت: رابط Google Doc أو ملف وورد أو لصق) · ٢ المراجعة (كل صف بلونه وبيتصلّح بكبسة)
 // ٣ البناء (بمحرك الفيديوغراف/القصة الموجود) · ٤ الخامات (كل خامة مرة وحدة مهما تكرر رابطها).
 // القراءة بـ vgparse.js (SubVGX)، والشغل مع بريمير عن طريق الجسر window.__sbVgx بـ main.js.
-// SB_VGX_V=1
+// SB_VGX_V=2
 (function () {
     "use strict";
     if (typeof window === "undefined" || !window.__sbVgx || !window.SubVGX || window.__sbVgxUi) return;
@@ -46,24 +46,29 @@
         "#view-vgx .vgx-sum{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 8px}",
         "#view-vgx .vgx-chip{padding:1px 10px;border-radius:999px;font-size:11px;font-weight:700;color:var(--accent-t,#7fa2ff);border:1px solid rgba(127,162,255,.35)}",
         "#view-vgx .vgx-chip.warn{color:var(--warn,#f5c451);border-color:rgba(245,196,81,.45)}",
-        "#view-vgx .vgx-list{display:flex;flex-direction:column;gap:6px;max-height:520px;overflow:auto;padding-inline-end:2px}",
-        "#view-vgx .vgx-it{position:relative;padding:8px 10px 8px 10px;padding-inline-start:14px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid var(--line,#2f3542)}",
-        "#view-vgx .vgx-it:before{content:'';position:absolute;inset-inline-start:0;top:8px;bottom:8px;width:4px;border-radius:4px;background:#7fa2ff}",
-        "#view-vgx .vgx-it.k-guest:before{background:#fabb0e}",
-        "#view-vgx .vgx-it.k-trans:before{background:#8c94a4}",
-        "#view-vgx .vgx-it.k-skip{opacity:.45}",
-        "#view-vgx .vgx-it.k-skip:before{background:transparent}",
-        "#view-vgx .vgx-it.k-trans .vgx-tx,#view-vgx .vgx-it.k-trans .vgx-f{display:none}",
-        "#view-vgx .vgx-ih{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}",
-        "#view-vgx .vgx-no{min-width:18px;font-size:11px;font-weight:800;color:var(--accent-t,#7fa2ff)}",
-        "#view-vgx .vgx-kind{height:24px;padding:0 6px;font:inherit;font-size:11.5px;border-radius:8px}",
-        "#view-vgx .vgx-mat{font-size:11px;color:var(--muted,#8c94a4);direction:ltr;unicode-bidi:isolate}",
-        "#view-vgx .vgx-flag{font-size:10.5px;font-weight:700;color:var(--warn,#f5c451)}",
+        "#view-vgx .vgx-list{max-height:560px;overflow:auto;border-radius:12px;border:1px solid var(--line,#2f3542)}",
+        "#view-vgx .vgx-tbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px}",
+        "#view-vgx .vgx-tbl th{position:sticky;top:0;z-index:1;padding:6px;font-size:11px;font-weight:800;text-align:right;color:var(--muted,#8c94a4);background:var(--card2,#232833);border-bottom:1px solid var(--line,#2f3542)}",
+        "#view-vgx .vgx-tbl td{padding:6px;vertical-align:top;border-top:1px solid var(--line,#2f3542);word-break:break-word}",
+        "#view-vgx .vgx-tbl td+td{border-inline-start:1px solid rgba(255,255,255,.06)}",
+        "#view-vgx .vgx-c0{text-align:center;box-shadow:inset -3px 0 0 #7fa2ff}",
+        "#view-vgx tr.k-guest .vgx-c0{box-shadow:inset -3px 0 0 #fabb0e}",
+        "#view-vgx tr.k-trans .vgx-c0{box-shadow:inset -3px 0 0 #8c94a4}",
+        "#view-vgx tr.k-skip{opacity:.45}",
+        "#view-vgx tr.k-skip .vgx-c0{box-shadow:none}",
+        "#view-vgx .vgx-no{font-size:11px;font-weight:800;color:var(--accent-t,#7fa2ff);margin-bottom:4px}",
+        "#view-vgx .vgx-kind{width:100%;height:22px;padding:0 2px;font:inherit;font-size:10.5px;border-radius:6px}",
+        "#view-vgx .vgx-trans{text-align:center;font-size:11.5px;color:var(--muted,#8c94a4);padding:2px}",
+        "#view-vgx .vgx-tag{display:inline-block;margin-bottom:3px;padding:0 8px;border-radius:999px;font-size:10.5px;font-weight:800;color:#1a1300;background:#fabb0e}",
+        "#view-vgx .vgx-m1{font-size:11px;color:var(--text,#f4f5f7);margin-bottom:3px}",
+        "#view-vgx .vgx-n1{font-size:11px;line-height:1.55;color:var(--muted,#8c94a4);margin-bottom:2px}",
+        "#view-vgx .vgx-mat{font-size:10.5px;color:var(--muted,#8c94a4);direction:ltr;unicode-bidi:isolate;margin-inline-start:4px}",
+        "#view-vgx .vgx-flag{margin-top:3px;font-size:10.5px;font-weight:700;color:var(--warn,#f5c451)}",
         "#view-vgx .vgx-tx{font-size:12.5px;line-height:1.75;color:var(--text,#f4f5f7);padding:2px 4px;border-radius:6px;outline:none;white-space:pre-wrap;user-select:text;-webkit-user-select:text}",
         "#view-vgx .vgx-tx:focus{background:rgba(255,255,255,.06)}",
-        "#view-vgx .vgx-it.k-guest .vgx-tx{color:#fabb0e}",
-        "#view-vgx .vgx-f{display:flex;gap:6px;margin-top:4px}",
-        "#view-vgx .vgx-f input{flex:1;min-width:0;height:26px;padding:2px 10px;font:inherit;font-size:11.5px;border-radius:999px;box-sizing:border-box}",
+        "#view-vgx tr.k-guest .vgx-tx{color:#fabb0e}",
+        "#view-vgx .vgx-f{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}",
+        "#view-vgx .vgx-f input{flex:1 1 90px;min-width:0;height:24px;padding:2px 8px;font:inherit;font-size:11px;border-radius:999px;box-sizing:border-box}",
         "#view-vgx .vgx-f input.miss{border-color:var(--warn,#f5c451)}",
         "#view-vgx .vgx-go{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:44px;font-size:14px}",
         "#view-vgx .vgx-go:disabled{opacity:.45;cursor:default}",
@@ -98,7 +103,7 @@
             '<textarea id="vgx-paste" dir="auto" placeholder="أو الصق السكربت هون (انسخ الجدول من المستند نفسه حتى تنحفظ الروابط الحقيقية والألوان)"></textarea>' +
             '<p class="vgx-hint" id="vgx-srcst"></p></div></section>' +
             '<section class="step" id="vgx-s2"><div class="num">٢</div><div class="body"><h2>المراجعة</h2>' +
-            '<div class="vgx-sum" id="vgx-sum"></div><div class="vgx-list" id="vgx-list"><p class="vgx-hint">بعد ما تجيب السكربت، كل صف بيبيّن هون بلونه: أزرق تعليق، أصفر ضيف، رمادي فاصل. صلّح النوع أو النص أو المصدر من مكانه.</p></div></div></section>' +
+            '<div class="vgx-sum" id="vgx-sum"></div><div class="vgx-list" id="vgx-list"><p class="vgx-hint" style="padding:8px">بعد ما تجيب السكربت، بيبيّن هون بجدوله نفسه: النص من أول عمود من اليمين، وجنبه الخامة والملاحظات. الشريط على يمين الصف: أزرق تعليق، أصفر ضيف، رمادي فاصل. صلّح النوع أو النص أو المصدر من مكانه.</p></div></div></section>' +
             '<section class="step" id="vgx-s3"><div class="num">٣</div><div class="body"><h2>البناء</h2>' +
             '<button type="button" class="pill primary vgx-go" id="vgx-build" disabled>✨ ابنِ على التايم لاين</button>' +
             '<p class="vgx-hint" id="vgx-bhint"></p></div></section>' +
@@ -217,21 +222,30 @@
             fl ? '<span class="vgx-chip warn">' + fl + " صف بدها نظرة</span>" : ""
         ].join("") : "";
     }
+    // المراجعة بجدول السكربت نفسه: # | النص (أول عمود من اليمين) | الخامة البصرية | ملاحظات، وبنفس تقسيم الأسطر
+    function visCell(it) {
+        var out = it.mats.map(function (m) { return '<div class="vgx-m1">' + esc(matLabel(m)) + '<span class="vgx-mat">' + esc(tcTxt(m).replace(/^ · /, " ")) + "</span>" + (m.cont ? ' <span class="vgx-mat">تكملة</span>' : "") + "</div>"; });
+        ((it.raw && it.raw.vis) || []).forEach(function (t) { /^https?:\/\//i.test(t) || V.tcLine(t) || out.push('<div class="vgx-n1">' + esc(t) + "</div>"); });
+        return out.join("");
+    }
+    function noteCell(it) { return ((it.raw && it.raw.note) || []).map(function (t) { return '<div class="vgx-n1">' + esc(t) + "</div>"; }).join(""); }
     function renderList() {
         var box = $("vgx-list");
         if (!S.res) return;
         renderSum();
-        box.innerHTML = S.res.items.map(function (it, k) {
-            var mats = it.mats.map(function (m) { return esc(matLabel(m) + tcTxt(m) + (m.cont ? " · تكملة" : "")); }).join(" ، ");
-            var flags = (it.flags || []).filter(function (f0) { return !(f0 === "ضيف بلا اسم" && it.guest && it.guest.name); }).map(function (f0) { return '<span class="vgx-flag">⚠ ' + esc(f0) + "</span>"; }).join(" ");
+        var head = '<table class="vgx-tbl"><colgroup><col style="width:38px"><col style="width:50%"><col style="width:28%"><col></colgroup><thead><tr><th>#</th><th>النص' + (S.mode === "vg" ? " والتعليق" : "") + "</th><th>الخامة البصرية</th><th>ملاحظات</th></tr></thead><tbody>";
+        box.innerHTML = head + S.res.items.map(function (it, k) {
+            var flags = (it.flags || []).filter(function (f0) { return !(f0 === "ضيف بلا اسم" && it.guest && it.guest.name); }).map(function (f0) { return '<div class="vgx-flag">⚠ ' + esc(f0) + "</div>"; }).join("");
             var kinds = Object.keys(KINDS).map(function (x) { return '<option value="' + x + '"' + (x === it.kind ? " selected" : "") + ">" + (x === "vo" && S.mode === "story" ? "نص" : KINDS[x]) + "</option>"; }).join("");
+            var no = '<td class="vgx-c0"><div class="vgx-no">' + esc(it.no || "") + '</div><select class="vgx-kind" data-f="kind" title="نوع الصف">' + kinds + "</select></td>";
+            if (it.kind === "trans") return '<tr class="vgx-it k-trans" data-k="' + k + '">' + no + '<td colspan="3" class="vgx-c1"><div class="vgx-trans">— ' + esc(it.lines.join(" ")) + " —</div></td></tr>";
             var f = it.kind === "guest" ?
                 '<div class="vgx-f"><input data-f="gname" placeholder="اسم الضيف" value="' + esc(it.guest && it.guest.name) + '"' + (it.guest && it.guest.name ? "" : ' class="miss"') + '><input data-f="gtitle" placeholder="صفته" value="' + esc(it.guest && it.guest.title) + '"></div>' :
-                it.kind === "vo" ? '<div class="vgx-f"><input data-f="src" placeholder="المصدر (اختياري)" value="' + esc(it.src) + '"></div>' : "";
-            return '<div class="vgx-it k-' + it.kind + '" data-k="' + k + '"><div class="vgx-ih"><span class="vgx-no">' + esc(it.no || "") + '</span><select class="vgx-kind" data-f="kind">' + kinds + "</select>" +
-                (mats ? '<span class="vgx-mat">' + mats + "</span>" : "") + (it.notes ? '<span class="vgx-mat" title="' + esc(it.notes) + '">📝</span>' : "") + " " + flags + "</div>" +
-                '<div class="vgx-tx" contenteditable="true" data-f="lines">' + esc(it.lines.join("\n")) + "</div>" + f + "</div>";
-        }).join("");
+                it.kind === "vo" ? '<div class="vgx-f"><input data-f="src" placeholder="المصدر" value="' + esc(it.src) + '"></div>' : "";
+            return '<tr class="vgx-it k-' + it.kind + '" data-k="' + k + '">' + no +
+                '<td class="vgx-c1">' + (it.kind === "guest" ? '<div class="vgx-tag">ضيف</div>' : "") + '<div class="vgx-tx" contenteditable="true" data-f="lines">' + esc(it.lines.join("\n")) + "</div>" + f + flags + "</td>" +
+                '<td class="vgx-c2">' + visCell(it) + '</td><td class="vgx-c3">' + noteCell(it) + "</td></tr>";
+        }).join("") + "</tbody></table>";
         [].forEach.call(box.querySelectorAll("[data-f]"), function (el) {
             var it = S.res.items[+el.closest(".vgx-it").getAttribute("data-k")], f2 = el.getAttribute("data-f");
             var save = function () {

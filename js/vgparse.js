@@ -58,7 +58,7 @@
     var ARCH_RE = /^(?:لقطات\s*|صور\s*|فيديو\s*)?(?:أرشيفية|ارشيفية|أرشيف|ارشيف|من\s*الأرشيف|archive)$/i;
     var CONT_RE = /^(?:متابعة|تابع|تكملة|يكمل|استكمال|نفسه|نفس\s*الخامة|نفس\s*اللقطة|مكرر|كمل)$/;
     // بداية ملاحظة محرر (عمود الملاحظات لما ينلصق كنص): ما بتنكتب
-    var NOTE_START = /^(?:لقطات|هذه\s*(?:ال)?لقطات|ملاحظة|ملاحظات|نستخدم|استخدم|يمكن|يُمكن|ممكن|يفضل|يُفضل|نفضل|مع\s*مراعاة|الاستفادة|التقاط|العودة|الرجوع|خذ|ناخد|اختيار|اختر|لصعوبة|ليس\s*هناك|لا\s*مشكلة|بدون\s*صوت|مع\s*الصوت|صوت\s*طبيعي|أرشيف|ارشيف)/;
+    var NOTE_START = /^(?:شوت|لقطة|مشهد|مشاهد|ومشهد|ومشاهد|المشهد|المشاهد|لقطات|هذه\s*(?:ال)?لقطات|ملاحظة|ملاحظات|نستخدم|استخدم|يمكن|يُمكن|ممكن|يفضل|يُفضل|نفضل|مع\s*مراعاة|الاستفادة|التقاط|العودة|الرجوع|خذ|ناخد|اختيار|اختر|لصعوبة|ليس\s*هناك|لا\s*مشكلة|بدون\s*صوت|مع\s*الصوت|صوت\s*طبيعي|أرشيف|ارشيف)/;
     var VIS_WORD_RE = /^(?:ذكاء\s*[اإ]صطناعي|ai|غرافيك|جرافيك|موشن(?:\s*(?:غرافيك|جرافيك))?|[اإ]نفو?[غج]رافي?ك|خريطة|خرائط|ستوك|stock|فيديو|صورة|صور)$/i;
     var SRC_LIST = [
         [/^(رويترز|رويتر|reuters)$/i, "رويترز"], [/^(فرانس\s*برس|فرانس\s*بريس|أ\s*ف\s*ب|ا\s*ف\s*ب|afp)$/i, "أ ف ب"],
@@ -71,6 +71,11 @@
         [/^(سانا|وفا|الأناضول|الاناضول|الجزيرة|العربية|سكاي\s*نيوز|يورونيوز|دويتشه\s*فيله|التايمز|التلغراف|لوموند|إندبندنت|الإندبندنت|ميدل\s*إيست\s*آي)$/i, null]
     ];
     var ORG_RE = /^(ال)?(منظمة|مفوضية|هيئة|وكالة|صحيفة|مجلة|موقع|شبكة|قناة|مركز|مرصد|المرصد|مكتب|لجنة|مجلس|وزارة|الأمم|الامم|برنامج|صندوق|اتحاد|نقابة|جمعية|مؤسسة|معهد|جامعة|الهلال|الصليب|الدفاع\s*المدني|يونيسف|اليونيسف|الأونروا|الاونروا|هيومن|أمنستي|العفو)(\s|$)/i;
+    // أول كلمة بصفة شخص (لتعريف الضيف: الاسم + الصفة تحت كلامه)
+    var ROLE_RE = /^(?:ال)?(?:وزير|وزيرة|رئيس|رئيسة|نائب|نائبة|متحدث|متحدثة|ناطق|ناطقة|مدير|مديرة|عضو|سفير|سفيرة|قائد|قائدة|أمين|امين|مسؤول|مسؤولة|ناشط|ناشطة|طالب|طالبة|صحفي|صحفية|محلل|محللة|خبير|خبيرة|أستاذ|أستاذة|استاذ|استاذة|ممثل|ممثلة|مستشار|مستشارة|مفوض|مفوضة|محافظ|عمدة|زعيم|قيادي|قيادية|مؤسس|مؤسسة|باحث|باحثة|طبيب|طبيبة|مواطن|مواطنة|نازح|نازحة|لاجئ|لاجئة|مراسل|مراسلة|كاتب|كاتبة|محامي|محامية|مزارع|مزارعة|عامل|عاملة|ضابط|جندي|ملك|أمير|شيخ|بابا|مفتي|حاكم|نقيب|منسق|منسقة|رئيس\s*وزراء|أحد|إحدى|شاهد|شاهدة|والد|والدة|شقيق|شقيقة|ابن|ابنة|زوج|زوجة|صاحب|صاحبة|مالك|مالكة|موظف|موظفة|مهندس|مهندسة|معلم|معلمة|ممرض|ممرضة|مسعف|مسعفة)(?:\s|$)/;
+    var PREP_FIRST = /^(?:في|من|على|إلى|الى|عن|مع|منذ|بعد|قبل|حتى|ثم|أو|او|لكن|لكنه|لكنها|إن|ان|أن|إنها|إنه|التي|الذي|الذين|كما|حيث|بينما|عندما|هذا|هذه|ذلك|تلك|لا|لم|لن|قد|ما)$/;
+    function nameLike(s) { var w = s.split(/\s+/); return w.length >= 2 && w.length <= 4 && !/[.,،؛:!?؟"«»()\d٠-٩%]/.test(s) && !ROLE_RE.test(s) && !PREP_FIRST.test(w[0]) && !srcKnown(s) && !ORG_RE.test(s); }
+    function titleLike(s) { return words(s) <= 9 && ROLE_RE.test(s) && !/[.!?؟]$/.test(s); }
     function srcKnown(s) {
         var t = clean(s).replace(/^[-–—•*\s]+|[:：.\s]+$/g, "");
         for (var i = 0; i < SRC_LIST.length; i++) if (SRC_LIST[i][0].test(t)) return SRC_LIST[i][1] || t;
@@ -196,7 +201,7 @@
         tops.forEach(function (o, k) { stripped = stripped.replace(o.t, "<w:p><w:r><w:t>@@TBL" + k + "@@</w:t></w:r></w:p>"); });
         docxParas(stripped, rels).forEach(function (ln) {
             var mm = /^@@TBL(\d+)@@$/.exec(ln.t);
-            if (mm) { seenTable = !0; var t = tops[+mm[1]].t; model.tables.push({ rows: children(t, "w:tr").map(function (tr) { return children(tr, "w:tc").map(function (tc) { var ls = docxParas(tc, rels); return { lines: ls, links: uniq([].concat.apply([], ls.map(function (l) { return l.links; }))) }; }); }) }); return; }
+            if (mm) { seenTable = !0; var t = tops[+mm[1]].t; model.tables.push({ rtl: /<w:bidiVisual\b(?![^>]*w:val="(?:0|false)")/.test((/<w:tblPr>[\s\S]*?<\/w:tblPr>/.exec(t) || [""])[0]), rows: children(t, "w:tr").map(function (tr) { return children(tr, "w:tc").map(function (tc) { var ls = docxParas(tc, rels); return { lines: ls, links: uniq([].concat.apply([], ls.map(function (l) { return l.links; }))) }; }); }) }); return; }
             (seenTable ? model.outside : model.before).push(ln);
         });
         return model;
@@ -258,7 +263,9 @@
                     return { lines: ls, links: uniq([].concat.apply([], ls.map(function (l) { return l.links; }))) };
                 });
             });
-            model.tables.push({ rows: rows });
+            var dirEl = t.closest("[dir]"), dir = dirEl ? String(dirEl.getAttribute("dir")).toLowerCase() : "";
+            var ar = (t.textContent.match(/[\u0600-\u06FF]/g) || []).length, la = (t.textContent.match(/[A-Za-z]/g) || []).length;
+            model.tables.push({ rtl: dir ? dir === "rtl" : ar >= la, rows: rows });
         });
         // النص اللي برّا الجداول (العنوان/الكابشن قبل، وروابط إضافية بعد)
         var body = doc.body;
@@ -284,9 +291,9 @@
         head.forEach(function (t) { t && model.before.push({ t: t, color: "", hl: "", bold: !1, links: [] }); });
         var i0 = start >= 0 ? start + 1 : 0;
         while (i0 < raw.length && /^(الخامة البصرية|خامة بصرية|المعادل البصري|الخامة|ملاحظات|ملاحظة|الملاحظات)$/.test(raw[i0])) i0++;
-        var rows = model.tables[0].rows, cur = null, phase = 0; // 0 نص، 1 بعد الرابط/التايم كود
+        var rows = model.tables[0].rows, cur = null, phase = 0, noteRun = !1; // 0 نص، 1 بعد الرابط/التايم كود
         var L = function (t) { return { t: t, color: "", hl: "", bold: !1, links: (t.match(URL_RE) || []).map(decodeGoogle) }; };
-        var newRow = function (num) { cur = [{ lines: num ? [L(num)] : [], links: [] }, { lines: [], links: [] }, { lines: [], links: [] }, { lines: [], links: [] }]; rows.push(cur); phase = 0; };
+        var newRow = function (num) { noteRun = !1; cur = [{ lines: num ? [L(num)] : [], links: [] }, { lines: [], links: [] }, { lines: [], links: [] }, { lines: [], links: [] }]; rows.push(cur); phase = 0; };
         var meta = function (t) { return isUrlLine(t) || tcLine(t) || ARCH_RE.test(t) || CONT_RE.test(t); };
         var blank = 0;
         for (var k = i0; k < raw.length; k++) {
@@ -311,9 +318,11 @@
             if (phase === 1) {
                 var lastUrl = cur[2].links[cur[2].links.length - 1] || "";
                 if (!blank && lastUrl && lastUrl.indexOf(t) >= 0) { blank = 0; continue; } // اسم قناة تيليغرام تحت رابطها
-                if (NOTE_START.test(t)) { cur[3].lines.push(L(t)); blank = 0; continue; }
+                // ملاحظة، أو سطر لاصق تحت ملاحظة (بلا فراغ) = تكملتها
+                if (NOTE_START.test(t) || noteRun && !blank) { cur[3].lines.push(L(t)); blank = 0; noteRun = !0; continue; }
                 newRow("");
             }
+            blank && cur[1].lines.length && cur[1].lines.push(L(""));
             cur[1].lines.push(L(t)); blank = 0;
         }
         rows.forEach(function (r) { r.forEach(function (c) { c.links = uniq([].concat.apply(c.links, c.lines.map(function (l) { return l.links; }))); }); });
@@ -337,41 +346,35 @@
         });
         return best;
     }
+    // الأعمدة بالترتيب من اليمين (السكربت عربي: أول خانة بالجدول هي اليمين): عمود رقم الصف (إذا موجود) بيتخطّى،
+    // وأول عمود بعده = النص والتعليق الصوتي (طلب علي ٢١ كانون الأول)، والباقي: عمود الروابط = الخامة، واللي بعده ملاحظات.
     function roles(t) {
         var ncol = 0;
         t.rows.forEach(function (r) { ncol = Math.max(ncol, r.length); });
         var R = { text: -1, vis: -1, note: -1, num: -1, headRow: -1 };
         for (var ri = 0; ri < Math.min(3, t.rows.length); ri++) {
-            var r = t.rows[ri], ht = r.map(cellText);
-            if (ht.some(function (s) { return H_TEXT.test(s); })) {
-                R.headRow = ri;
-                ht.forEach(function (s, ci) {
-                    if (H_TEXT.test(s) && R.text < 0) R.text = ci;
-                    else if (H_VIS.test(s) && R.vis < 0) R.vis = ci;
-                    else if (H_NOTE.test(s) && R.note < 0) R.note = ci;
-                    else if ((!s || H_NUM.test(s)) && R.num < 0 && ci < (R.text < 0 ? 99 : R.text)) R.num = ci;
-                });
-                break;
-            }
+            var ht = t.rows[ri].map(cellText);
+            if (ht.some(function (s) { return H_TEXT.test(s) || H_VIS.test(s) && s.length < 25; })) { R.headRow = ri; break; }
         }
-        // بلا عناوين: عمود الروابط = خامة، أطول نص عربي = نص، عمود أرقام = رقم الصف
-        if (R.text < 0 || R.vis < 0) {
-            var st = [];
-            for (var c = 0; c < ncol; c++) st.push({ links: 0, num: 0, ar: 0 });
-            t.rows.forEach(function (r) {
-                r.forEach(function (cell, ci) {
-                    var s = cellText(cell);
-                    st[ci].links += cell.links.length + ((s.match(URL_RE) || []).length);
-                    /^[\d٠-٩]{1,3}$/.test(s) && st[ci].num++;
-                    st[ci].ar += (s.match(/[\u0600-\u06FF]/g) || []).length;
-                });
+        var order = [];
+        for (var c = 0; c < ncol; c++) order.push(c);
+        t.rtl === !1 && order.reverse();
+        var body = t.rows.slice(R.headRow + 1), st = order.map(function () { return { links: 0, num: 0, full: 0 }; });
+        body.forEach(function (r) {
+            r.forEach(function (cell, ci) {
+                var s = cellText(cell);
+                if (!s && !cell.links.length) return;
+                st[ci].full++;
+                st[ci].links += cell.links.length + ((s.match(URL_RE) || []).length);
+                /^[\d٠-٩]{1,3}[.)-]?$/.test(s) && st[ci].num++;
             });
-            var by = function (k, skip) { var b = -1, bv = -1; st.forEach(function (o, ci) { if (skip.indexOf(ci) < 0 && o[k] > bv) { bv = o[k]; b = ci; } }); return bv > 0 ? b : -1; };
-            R.vis < 0 && (R.vis = by("links", [R.text]));
-            R.num < 0 && (R.num = by("num", [R.vis, R.text]));
-            R.text < 0 && (R.text = by("ar", [R.vis, R.num]));
-            if (R.note < 0) for (var c2 = 0; c2 < ncol; c2++) if ([R.text, R.vis, R.num].indexOf(c2) < 0) { R.note = c2; break; }
-        }
+        });
+        var rest = order.filter(function (ci) { var o = st[ci]; return !(o.full && o.num / o.full >= 0.6) && !(R.num < 0 && !o.full && ci === order[0] && ncol > 2); });
+        order.forEach(function (ci) { rest.indexOf(ci) < 0 && R.num < 0 && (R.num = ci); });
+        R.text = rest.length ? rest[0] : -1;
+        var others = rest.slice(1), bv = -1;
+        others.forEach(function (ci) { st[ci].links > bv && (bv = st[ci].links, R.vis = ci); });
+        others.forEach(function (ci) { ci !== R.vis && R.note < 0 && (R.note = ci); });
         return R;
     }
 
@@ -427,7 +430,7 @@
         var styleKey = function (l) { return (l.color || "") + "|" + (l.hl || ""); };
         var isSrcLine = function (ls, j) {
             var l = ls[j], s = l.t;
-            if (!s || words(s) > 6 || s.length > 45 || /[.!؟?،,:«»"]$/.test(s) || /^(في|من|على|إلى|الى|عن|مع|منذ|بعد|قبل|حتى|ثم|أو|او|و)\s/.test(s) || /^و/.test(s) && !srcKnown(s)) return "";
+            if (!s || words(s) > 6 || s.length > 45 || /[.!؟?،,:«»"]$/.test(s) || /^(في|من|على|إلى|الى|عن|مع|منذ|بعد|قبل|حتى|ثم|أو|او|و)\s/.test(s) || /^و/.test(s) && !srcKnown(s) && !ORG_RE.test(s) && !(l.color || l.hl)) return "";
             if (isUrlLine(s) || tcLine(s)) return "";
             var known = srcKnown(s);
             if (known) return known;
@@ -466,12 +469,29 @@
             var rowNo = clean(cellText(numc));
             /^[\d٠-٩]{1,3}$/.test(rowNo) && (num = +digits(rowNo));
             // فاصل/ترانزيشن
-            if (tl.length === 1 && isTrans(tl[0].t) && !links.length) { out.items.push({ kind: "trans", row: ri, no: rowNo, lines: [tl[0].t], mats: [], notes: "" }); return; }
-            var it = { kind: "vo", row: ri, no: rowNo, lines: [], src: "", srcStyled: !1, mats: [], notes: "", guest: null, archive: !1, cont: !1, flags: [] };
+            if (tl.length === 1 && isTrans(tl[0].t) && !links.length) { out.items.push({ kind: "trans", row: ri, no: rowNo, lines: [tl[0].t], mats: [], notes: "", raw: { vis: [], note: [] } }); return; }
+            var it = { kind: "vo", row: ri, no: rowNo, lines: [], src: "", srcStyled: !1, mats: [], notes: "", guest: null, archive: !1, cont: !1, flags: [],
+                // خانات الصف متل ما هي بالسكربت (للعرض بجدول)
+                raw: { vis: vc.lines.map(function (l) { return l.t; }).filter(Boolean), note: nc.lines.map(function (l) { return l.t; }).filter(Boolean) } };
             // ---- خانة النص: ضيف؟ مصدر؟
-            var insAt = -1;
+            var insAt = -1, gAuto = null;
             for (var j = 0; j < tl.length; j++) if (INS_RE.test(tl[j].t) && words(tl[j].t) <= 8) { insAt = j; break; }
-            if (insAt >= 0) {
+            // علامة «انسرت/مقابلة» بعمود الخامة أو الملاحظات
+            var insMeta = insAt < 0 && meta.some(function (l) { return INS_RE.test(l.t) && words(l.t) <= 6; });
+            // بلا علامة: كلام، وتحته اسم وصفة (بأي ترتيب)، ومفصولين عنه بسطر فاضي أو الكلام ملوّن غير لونهم
+            if (insAt < 0 && tl.length >= 3) {
+                var la = tl[tl.length - 2], lb = tl[tl.length - 1], pr = nameLike(la.t) && titleLike(lb.t) ? { name: la.t, title: lb.t } : titleLike(la.t) && nameLike(lb.t) ? { name: lb.t, title: la.t } : null;
+                if (pr) {
+                    var ia = tc.lines.indexOf(la), gap = ia > 0 && !tc.lines[ia - 1].t;
+                    var sp = tl.slice(0, -2), cdiff = sp.length && sp.every(function (l) { return (l.color || l.hl) && styleKey(l) !== styleKey(la) && styleKey(l) !== styleKey(lb); });
+                    (gap || cdiff || insMeta) && (gAuto = { lines: sp.map(function (l) { return l.t; }), name: pr.name, title: pr.title });
+                }
+            }
+            if (!gAuto && insMeta && insAt < 0) gAuto = { lines: tl.map(function (l) { return l.t; }), name: "", title: "" };
+            if (gAuto) {
+                it.kind = "guest", it.lines = gAuto.lines, it.guest = { name: clean(gAuto.name), title: clean(gAuto.title) };
+                !it.guest.name && it.flags.push("ضيف بلا اسم");
+            } else if (insAt >= 0) {
                 it.kind = "guest";
                 var gl = [], first = INS_RE.exec(tl[insAt].t)[1], name = "", title = "";
                 first && gl.push(first);
@@ -486,7 +506,7 @@
                 it.lines = gl;
                 it.guest = { name: clean(name), title: clean(title) };
                 // نص تعليق قبل علامة الانسرت بنفس الخانة: بيصير عنصر تعليق لحاله قبل الضيف
-                if (before.length) out.items.push({ kind: "vo", row: ri, no: rowNo, lines: before, src: "", mats: [], notes: "", flags: ["قبل الضيف بنفس الخانة"] });
+                if (before.length) out.items.push({ kind: "vo", row: ri, no: rowNo, lines: before, src: "", mats: [], notes: "", flags: ["قبل الضيف بنفس الخانة"], raw: { vis: [], note: [] } });
                 !it.guest.name && it.flags.push("ضيف بلا اسم");
             } else {
                 var ls = tl.slice();
