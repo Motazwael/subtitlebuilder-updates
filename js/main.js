@@ -10063,34 +10063,76 @@
             cb(null, j);
         });
     }
+    // استخراج متساهل: النموذج ممكن يرجّع السطر كنص، أو ككائن بمفاتيح مختلفة، أو يحط التوقيت كتايم كود "1:12".
+    function sbAiText(l) {
+        if (l == null) return "";
+        if (typeof l === "string") return l;
+        return String(l.text || l.line || l.ar || l.arabic || l.translation || l.sub || l.subtitle || l.t || l.caption || "");
+    }
+    function sbAiStart(l) {
+        if (l == null || typeof l === "string") return null;
+        var v = (l.start != null ? l.start : (l.t != null ? l.t : (l.time != null ? l.time : (l.sec != null ? l.sec : (l.timecode != null ? l.timecode : null)))));
+        if (v == null) return null;
+        if (typeof v === "number") return v;
+        var s = String(v).trim();
+        if (/^\d+(\.\d+)?$/.test(s)) return Number(s);
+        var m = s.split(/[:;.]/).map(Number);
+        if (!m.length || m.some(isNaN)) return null;
+        var sec = 0; for (var k = 0; k < m.length; k++) sec = sec * 60 + m[k];
+        return sec;
+    }
     function sbAiMapLines(arr, vid) {
         return (Array.isArray(arr) ? arr : []).map(function (l) {
-            return { start: (l && l.start != null) ? Number(l.start) : null, text: String((l && l.text) || ""), spk: String((l && l.spk) || ""), vid: vid };
+            return { start: sbAiStart(l), text: sbAiText(l).replace(/\s+/g, " ").trim(), spk: (l && typeof l === "object" && l.spk) ? String(l.spk) : "", vid: vid };
         }).filter(function (l) { return l.text; });
     }
+    // بنلاقي الأسطر وين ما كانت: top-level (بأي اسم شائع)، أو داخل clips، أو داخل sources.
+    function sbAiGatherLines(j) {
+        var tops = [j.lines, j.subtitles, j.translation, j.cues, j.text_lines];
+        for (var t = 0; t < tops.length; t++) {
+            var top = sbAiMapLines(tops[t]).map(function (l) { delete l.vid; return l; });
+            if (top.length) return { lines: top, videos: [] };
+        }
+        if (Array.isArray(j.clips) && j.clips.length) {
+            var merged = [], vids = [];
+            j.clips.forEach(function (cl, k) {
+                vids.push({ vid: k + 1, url: String((cl && cl.link) || ""), source: String((cl && cl.source) || ""), guest: (cl && cl.guestName) ? { name: cl.guestName, title: String(cl.guestTitle || "") } : null });
+                sbAiMapLines(cl && (cl.lines || cl.subtitles || cl.translation), k + 1).forEach(function (l) { merged.push(l); });
+            });
+            if (merged.length) return { lines: merged, videos: j.clips.length > 1 ? vids : [] };
+        }
+        if (Array.isArray(j.sources)) {
+            var m2 = [];
+            j.sources.forEach(function (s0) { if (s0 && typeof s0 === "object") sbAiMapLines(s0.lines || s0.subtitles || s0.translation).forEach(function (l) { delete l.vid; m2.push(l); }); });
+            if (m2.length) return { lines: m2, videos: [] };
+        }
+        return { lines: [], videos: [] };
+    }
+    function sbAiSourceText(j) {
+        if (j.source) return String(j.source);
+        if (Array.isArray(j.sources)) return j.sources.map(function (s0) { return typeof s0 === "string" ? s0 : String((s0 && (s0.source || s0.name)) || ""); }).filter(Boolean).join("\n");
+        return "";
+    }
     function sbAiApply(j) {
+        try { window.__sbAiLast = j; } catch (e0) {} // لتشخيص لو طلع 0 سطر
+        var g = sbAiGatherLines(j);
         var q = {
             title: String(j.title || ""), subtitle: String(j.subtitle || ""),
-            source: String(j.source || (Array.isArray(j.sources) ? j.sources.join("\n") : "")),
+            source: sbAiSourceText(j),
             location: String(j.location || ""), guestName: String(j.guestName || ""), guestTitle: String(j.guestTitle || ""),
-            caption: String(j.caption || ""), link: "", links: [], speakers: [], guests: [], videos: [], warn: [], lines: []
+            caption: String(j.caption || ""), link: "", links: [], speakers: [], guests: [], videos: g.videos || [], warn: [], lines: g.lines || []
         };
-        if (Array.isArray(j.clips) && j.clips.length > 1) {
-            var merged = [];
-            j.clips.forEach(function (cl, k) {
-                q.videos.push({ vid: k + 1, url: String(cl.link || ""), source: String(cl.source || ""), guest: cl.guestName ? { name: cl.guestName, title: String(cl.guestTitle || "") } : null });
-                sbAiMapLines(cl.lines, k + 1).forEach(function (l) { merged.push(l); });
-            });
-            q.lines = merged;
-        } else {
-            q.lines = sbAiMapLines(j.lines, undefined).map(function (l) { delete l.vid; return l; });
-        }
         q.guestName && q.speakers.push(q.guestName);
         c.quote = q;
         sbQuoteRender(q);
         sbAiInfo(q);
-        i("q-state") && (i("q-state").textContent = "🪄 تم بالذكاء: " + q.lines.length + " سطر ترجمة.");
-        f("🪄 حلّلت بالذكاء: العنوان" + (q.guestName ? "، الضيف (" + q.guestName + ")" : "") + "، " + q.lines.length + " سطر.", "ok");
+        if (q.lines.length) {
+            i("q-state") && (i("q-state").textContent = "🪄 تم بالذكاء: " + q.lines.length + " سطر ترجمة.");
+            f("🪄 حلّلت بالذكاء: العنوان" + (q.guestName ? "، الضيف (" + q.guestName + ")" : "") + "، " + q.lines.length + " سطر.", "ok");
+        } else {
+            i("q-state") && (i("q-state").textContent = "🪄 عبّيت الحقول، بس ما طلّعت أسطر ترجمة من هالسكربت.");
+            f("🪄 عبّيت الحقول بس بلا أسطر ترجمة. تأكد إنو فوق الترجمة عنوان «السابتيتل»، أو جرّب «حلّل» العادي.", "w");
+        }
         try {
             c.quoteDl = null; c.quoteBuildWaiting = !1;
             var vu = sbQuoteVideoUrl(q);
