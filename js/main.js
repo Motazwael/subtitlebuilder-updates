@@ -10031,6 +10031,110 @@
         }
     });
 
+    // ===== 🪄 حلّل بالذكاء (AI): يرسل سكربت الاقتباس لسيرفر معتز ويملأ الحقول والأسطر تلقائياً =====
+    // مكان الإعداد الوحيد — قبل إطلاق الموظفين منبدّل التوكن بفحص الجهاز (رقم الجهاز id موجود بالطلب أصلاً).
+    var SB_AI_ENDPOINT = "https://script.google.com/macros/s/AKfycbzZ9snoIWXx8n-Wv4Ey9Nw2CwxRjFntGswEdQtj0_woAK2xgK3dDYYcDY3uB-eP0Mt6ow/exec";
+    // التوكن ما بينحفظ بالكود (الريبو عام). المونتير بيكتبه مرة بخانة «توكن AI» وبينحفظ محلياً بس.
+    // قبل إطلاق الموظفين منشيل الخانة ومنحوّل لفحص الجهاز (SB_LOCK_URL).
+    function sbAiToken() { try { return String(localStorage.getItem("sb.aiToken") || "").trim(); } catch (e) { return ""; } }
+    function sbAiHttp(method, urlStr, bodyStr, hdrs, depth, cb) {
+        if (depth > 5) return cb(new Error("تحويلات كتير"));
+        var u; try { u = require("url").parse(urlStr); } catch (e) { return cb(e); }
+        var opt = { method: method, hostname: u.hostname, path: u.path || "/", headers: hdrs || {}, timeout: 30000 };
+        if (u.port) opt.port = u.port;
+        var req = require("https").request(opt, function (res) {
+            var sc = res.statusCode;
+            if (sc >= 300 && sc < 400 && res.headers.location) { res.resume(); return sbAiHttp("GET", require("url").resolve(urlStr, res.headers.location), null, {}, depth + 1, cb); }
+            var d = ""; res.setEncoding("utf8");
+            res.on("data", function (c0) { d += c0; });
+            res.on("end", function () { cb(null, sc, d); });
+        });
+        req.on("error", cb);
+        req.on("timeout", function () { req.destroy(new Error("انتهت المهلة")); });
+        if (bodyStr) req.write(bodyStr);
+        req.end();
+    }
+    function sbAiAnalyze(script, cb) {
+        var payload = JSON.stringify({ token: sbAiToken(), id: (window.SBLock && window.SBLock.id) || "", script: script });
+        sbAiHttp("POST", SB_AI_ENDPOINT, payload, { "Content-Type": "application/json" }, 0, function (err, sc, bdy) {
+            if (err) return cb(err);
+            var j; try { j = JSON.parse(bdy); } catch (x) { return cb(new Error("رد غير صالح من السيرفر" + (sc ? " (HTTP " + sc + ")" : ""))); }
+            if (!j || j.ok !== true) return cb(new Error((j && j.error) || "فشل التحليل"));
+            cb(null, j);
+        });
+    }
+    function sbAiMapLines(arr, vid) {
+        return (Array.isArray(arr) ? arr : []).map(function (l) {
+            return { start: (l && l.start != null) ? Number(l.start) : null, text: String((l && l.text) || ""), spk: String((l && l.spk) || ""), vid: vid };
+        }).filter(function (l) { return l.text; });
+    }
+    function sbAiApply(j) {
+        var q = {
+            title: String(j.title || ""), subtitle: String(j.subtitle || ""),
+            source: String(j.source || (Array.isArray(j.sources) ? j.sources.join("\n") : "")),
+            location: String(j.location || ""), guestName: String(j.guestName || ""), guestTitle: String(j.guestTitle || ""),
+            caption: String(j.caption || ""), link: "", links: [], speakers: [], guests: [], videos: [], warn: [], lines: []
+        };
+        if (Array.isArray(j.clips) && j.clips.length > 1) {
+            var merged = [];
+            j.clips.forEach(function (cl, k) {
+                q.videos.push({ vid: k + 1, url: String(cl.link || ""), source: String(cl.source || ""), guest: cl.guestName ? { name: cl.guestName, title: String(cl.guestTitle || "") } : null });
+                sbAiMapLines(cl.lines, k + 1).forEach(function (l) { merged.push(l); });
+            });
+            q.lines = merged;
+        } else {
+            q.lines = sbAiMapLines(j.lines, undefined).map(function (l) { delete l.vid; return l; });
+        }
+        q.guestName && q.speakers.push(q.guestName);
+        c.quote = q;
+        sbQuoteRender(q);
+        sbAiInfo(q);
+        i("q-state") && (i("q-state").textContent = "🪄 تم بالذكاء: " + q.lines.length + " سطر ترجمة.");
+        f("🪄 حلّلت بالذكاء: العنوان" + (q.guestName ? "، الضيف (" + q.guestName + ")" : "") + "، " + q.lines.length + " سطر.", "ok");
+        try {
+            c.quoteDl = null; c.quoteBuildWaiting = !1;
+            var vu = sbQuoteVideoUrl(q);
+            if (vu && !((i("q-vfile") && i("q-vfile").value) || "").trim()) { c.quoteDl = sbQuoteDownload(vu, !0); c.quoteDl.catch(function () { c.quoteDl = null; }); }
+        } catch (e3) {}
+    }
+    function sbAiInfo(q) {
+        var box = i("q-ai-cap"), has = q && (q.subtitle || q.caption);
+        if (!has) { box && (box.style.display = "none"); return; }
+        if (!box) {
+            box = document.createElement("div"); box.id = "q-ai-cap";
+            box.style.cssText = "margin:6px 0;padding:8px;border:1px solid var(--line,#2f3542);border-radius:10px;font-size:12px;line-height:1.7;direction:rtl";
+            var a = i("q-lines"); a && a.parentNode ? a.parentNode.insertBefore(box, a) : document.body.appendChild(box);
+        }
+        box.style.display = "block"; box.innerHTML = "";
+        function row(label, val) { if (!val) return; var d = document.createElement("div"), b = document.createElement("b"), s = document.createElement("span"); b.textContent = label + ": "; s.setAttribute("dir", "auto"); s.textContent = val; d.appendChild(b); d.appendChild(s); box.appendChild(d); }
+        row("عنوان فرعي", q.subtitle); row("كابشن", q.caption);
+    }
+    (function () {
+        var pb = i("q-parse"); if (!pb || i("q-ai")) return;
+        var b = document.createElement("button");
+        b.id = "q-ai"; b.type = "button"; b.className = pb.className || "pill";
+        b.textContent = "🪄 حلّل بالذكاء"; b.title = "يرسل السكربت للسيرفر ويملأ العنوان والمصدر والمكان والضيف والأسطر تلقائياً";
+        pb.parentNode.insertBefore(b, pb.nextSibling);
+        var tok = document.createElement("input");
+        tok.id = "q-ai-tok"; tok.type = "text"; tok.placeholder = "توكن AI (مؤقت)";
+        tok.style.cssText = "width:120px;margin-inline-start:6px;font-size:11px";
+        try { tok.value = String(localStorage.getItem("sb.aiToken") || ""); } catch (e) {}
+        tok.oninput = function () { try { localStorage.setItem("sb.aiToken", tok.value.trim()); } catch (e) {} };
+        b.parentNode.insertBefore(tok, b.nextSibling);
+        b.onclick = function () {
+            var txt = (i("q-text") && i("q-text").value) || "";
+            if (!txt.trim()) return void f("الصق سكربت الاقتباس أولاً.", "w");
+            if (!sbAiToken()) return void f("اكتب توكن AI بالخانة جنب الزر أولاً.", "w");
+            var orig = b.textContent; b.disabled = !0; b.textContent = "… جاري التحليل";
+            i("q-state") && (i("q-state").textContent = "🪄 عم أحلّل بالذكاء الاصطناعي…");
+            sbAiAnalyze(txt, function (err, j) {
+                b.disabled = !1; b.textContent = orig;
+                if (err) { var m = String(err.message || err); i("q-state") && (i("q-state").textContent = "تعذّر: " + m); return void f("تعذّر التحليل بالذكاء: " + m, "e"); }
+                try { sbAiApply(j); } catch (e2) { f("تعذّر تطبيق الناتج: " + (e2.message || e2), "e"); }
+            });
+        };
+    })();
+
     // رابط الفيديو من حقل «اللينك» (مش رابط مستند جوجل)
     function sbQuoteVideoUrl(q) {
         var u = String(q && q.link || "").trim().split(/\s+/)[0];
