@@ -10064,10 +10064,24 @@
         });
     }
     // استخراج متساهل: النموذج ممكن يرجّع السطر كنص، أو ككائن بمفاتيح مختلفة، أو يحط التوقيت كتايم كود "1:12".
-    function sbAiText(l) {
+    function sbAiText(l, depth) {
         if (l == null) return "";
         if (typeof l === "string") return l;
-        return String(l.text || l.line || l.ar || l.arabic || l.translation || l.sub || l.subtitle || l.t || l.caption || "");
+        if (typeof l !== "object") return String(l);
+        if (depth == null) depth = 0;
+        // مفاتيح نص الترجمة الشائعة — لو القيمة نص رجّعه، ولو كائن ادخل فيه مرة وحدة
+        var keys = ["text", "line", "ar", "arabic", "arabicText", "ar_text", "translation", "sub", "subtitle", "caption", "value", "content", "t"];
+        for (var k = 0; k < keys.length; k++) {
+            var v = l[keys[k]];
+            if (typeof v === "string" && v.trim()) return v;
+            if (v && typeof v === "object" && depth < 2) { var inner = sbAiText(v, depth + 1); if (inner) return inner; }
+        }
+        // احتياط: أطول قيمة نصية فيها حروف عربية (أي شكل غير متوقّع)
+        var best = "";
+        for (var kk in l) { var vv = l[kk]; if (typeof vv === "string" && /[\u0600-\u06FF]/.test(vv) && vv.length > best.length) best = vv; }
+        if (best) return best;
+        for (var k2 in l) { if (typeof l[k2] === "string" && l[k2].trim()) return l[k2]; }
+        return ""; // أبداً ما نرجّع "[object Object]"
     }
     function sbAiStart(l) {
         if (l == null || typeof l === "string") return null;
@@ -10116,11 +10130,23 @@
     function sbAiApply(j) {
         try { window.__sbAiLast = j; } catch (e0) {} // لتشخيص لو طلع 0 سطر
         var g = sbAiGatherLines(j);
+        var fc = (Array.isArray(j.clips) && j.clips[0] && typeof j.clips[0] === "object") ? j.clips[0] : null;
+        var fs = (Array.isArray(j.sources) && j.sources[0] && typeof j.sources[0] === "object") ? j.sources[0] : null;
+        // بندوّر القيمة بالمستوى الأعلى، وإلا بأول clip/source (الحالة المفردة)، على عدة أسماء محتملة
+        function pick() {
+            var objs = [j, fc, fs];
+            for (var o = 0; o < objs.length; o++) { if (!objs[o]) continue; for (var a = 0; a < arguments.length; a++) { var v = objs[o][arguments[a]]; if (typeof v === "string" && v.trim()) return v.trim(); } }
+            return "";
+        }
         var q = {
-            title: String(j.title || ""), subtitle: String(j.subtitle || ""),
-            source: sbAiSourceText(j),
-            location: String(j.location || ""), guestName: String(j.guestName || ""), guestTitle: String(j.guestTitle || ""),
-            caption: String(j.caption || ""), link: "", links: [], speakers: [], guests: [], videos: g.videos || [], warn: [], lines: g.lines || []
+            title: pick("title", "mainTitle", "headline", "main_title"),
+            subtitle: pick("subtitle", "subTitle", "sub", "secondaryTitle"),
+            source: sbAiSourceText(j) || pick("source", "src", "channel", "account", "page"),
+            location: pick("location", "place", "city", "loc", "country"),
+            guestName: pick("guestName", "guest_name", "guest", "name", "speaker", "speakerName"),
+            guestTitle: pick("guestTitle", "guest_title", "guestRole", "role", "position", "jobTitle", "designation"),
+            caption: pick("caption", "desc", "description", "post"),
+            link: "", links: [], speakers: [], guests: [], videos: g.videos || [], warn: [], lines: g.lines || []
         };
         q.guestName && q.speakers.push(q.guestName);
         c.quote = q;
