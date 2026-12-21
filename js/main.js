@@ -10057,6 +10057,7 @@
     function sbAiAnalyze(script, cb) {
         var payload = JSON.stringify({ token: sbAiToken(), id: (window.SBLock && window.SBLock.id) || "", script: script });
         sbAiHttp("POST", SB_AI_ENDPOINT, payload, { "Content-Type": "application/json" }, 0, function (err, sc, bdy) {
+            try { if (bdy != null) window.__sbAiRaw = String(bdy); } catch (e) {}
             if (err) return cb(err);
             var j; try { j = JSON.parse(bdy); } catch (x) { return cb(new Error("رد غير صالح من السيرفر" + (sc ? " (HTTP " + sc + ")" : ""))); }
             if (!j || j.ok !== true) return cb(new Error((j && j.error) || "فشل التحليل"));
@@ -10189,6 +10190,22 @@
         try { tok.value = String(localStorage.getItem("sb.aiToken") || ""); } catch (e) {}
         tok.oninput = function () { try { localStorage.setItem("sb.aiToken", tok.value.trim()); } catch (e) {} };
         b.parentNode.insertBefore(tok, b.nextSibling);
+        var dbg = document.createElement("button");
+        dbg.id = "q-ai-dbg"; dbg.type = "button"; dbg.className = "link"; dbg.textContent = "📋 JSON";
+        dbg.title = "انسخ/أظهر آخر رد من السيرفر (للتشخيص)"; dbg.style.cssText = "margin-inline-start:6px;font-size:11px";
+        dbg.onclick = function () {
+            var t = "";
+            try { t = window.__sbAiRaw || (window.__sbAiLast ? JSON.stringify(window.__sbAiLast) : ""); } catch (e) {}
+            if (!t) return void f("ما في رد بعد — حلّل أول.", "w");
+            var okc = !1;
+            try { var ta = document.createElement("textarea"); ta.value = t; ta.style.cssText = "position:fixed;top:0;opacity:0"; document.body.appendChild(ta); ta.focus(); ta.select(); okc = document.execCommand("copy"); document.body.removeChild(ta); } catch (e) {}
+            var box = i("q-ai-cap");
+            if (!box) { box = document.createElement("div"); box.id = "q-ai-cap"; var a = i("q-lines"); a && a.parentNode ? a.parentNode.insertBefore(box, a) : document.body.appendChild(box); }
+            box.style.cssText = "margin:6px 0;padding:8px;border:1px solid var(--line,#2f3542);border-radius:10px;direction:ltr;text-align:left;display:block";
+            box.innerHTML = ""; var pre = document.createElement("pre"); pre.style.cssText = "max-height:170px;overflow:auto;font-size:10px;white-space:pre-wrap;margin:0"; pre.textContent = t; box.appendChild(pre);
+            f(okc ? "نسخت الـ JSON — الصقه بالشات (أو صوّر الصندوق)." : "ظهر الـ JSON بالصندوق — صوّره وابعته.", "ok");
+        };
+        b.parentNode.insertBefore(dbg, tok.nextSibling);
         b.onclick = function () {
             var txt = (i("q-text") && i("q-text").value) || "";
             if (!txt.trim()) return void f("الصق سكربت الاقتباس أولاً.", "w");
