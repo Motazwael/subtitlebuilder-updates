@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=31
+// SB_DEB_V=32
 (function (root) {
     "use strict";
 
@@ -378,7 +378,30 @@
     var TRK = path.join(root, "js", "sbtrack.py");
     var STS = path.join(os.homedir(), "collectpro-env", IS_WIN ? "Scripts" : "bin", IS_WIN ? "stable-ts.exe" : "stable-ts");
     var FF = (IS_WIN ? [path.join(os.homedir(), ".subtitlebuilder", "bin", "ff", "ffmpeg.exe")] : ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", path.join(os.homedir(), ".subtitlebuilder", "bin", "ff", "ffmpeg")]).filter(function (x) { try { return fs.existsSync(x); } catch (e) { return false; } })[0] || "ffmpeg";
-    var YT = path.join(os.homedir(), ".subtitlebuilder", "bin", IS_WIN ? "yt-dlp.exe" : "yt-dlp");
+    // yt-dlp: الإضافة صارت تنزّل النسخة السريعة (مجلد yt-dlp-fast) بدل الملف الواحد bin/yt-dlp، فمنفتّش على كل الأماكن
+    function ytBin() {
+        var B = path.join(os.homedir(), ".subtitlebuilder", "bin"), F = path.join(B, "yt-dlp-fast");
+        var ex = function (q) { try { return fs.existsSync(q); } catch (e) { return false; } };
+        var L = [ex(path.join(F, "_internal")) ? path.join(F, IS_WIN ? "yt-dlp.exe" : "yt-dlp_macos") : "", path.join(B, IS_WIN ? "yt-dlp.exe" : "yt-dlp")]
+            .concat(IS_WIN ? [] : ["/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp", path.join(os.homedir(), ".local", "bin", "yt-dlp")]);
+        for (var i = 0; i < L.length; i++) if (L[i] && ex(L[i])) return L[i];
+        return "";
+    }
+    // مسار ملف محلي: نافذة «اختر ملف» ببعض نسخ بريمير على ماك بترجّع المسار مشفّر (file://… و%20 و%D9…) لما يكون فيه عربي أو فراغات
+    function fsPath(p) {
+        p = String(p == null ? "" : p).trim();
+        if (!p) return p;
+        var ex = function (q) { try { return fs.existsSync(q); } catch (e) { return false; } };
+        if (ex(p)) return p;
+        var q = p.replace(/^file:(\/\/(localhost)?)?/i, "");
+        if (/%[0-9a-f]{2}/i.test(q)) { try { q = decodeURIComponent(q); } catch (e) { try { q = decodeURI(q); } catch (e2) {} } }
+        IS_WIN && /^\/[a-zA-Z]:/.test(q) && (q = q.slice(1));
+        IS_WIN && (q = q.replace(/\//g, "\\"));
+        if (ex(q)) return q;
+        try { if (ex(q.normalize("NFC"))) return q.normalize("NFC"); if (ex(q.normalize("NFD"))) return q.normalize("NFD"); } catch (e3) {}
+        return q;
+    }
+    function isLocal(u) { u = String(u || "").trim(); return /^file:/i.test(u) || /^\/(Users|Volumes|private|tmp|home)\//.test(u) || /^[a-zA-Z]:[\\\/]/.test(u) || /^\\\\/.test(u); }
     var TPL = { now: "نقاش الساعة الآن", main: "نقاش الساعة" }, IDN = { now: "الآن", main: "الرئيسية" };
     // قالب «نقاش الساعة» (بروجكت + ملفاته) على درايف: بينزل مرة وحدة لهون، وبينستورد لأي مشروع مفتوح ما فيه القالب.
     // لو حدا حط القالب بهالفولدر بإيده (ملف .prproj وملفاته) منستعمله بلا تنزيل.
@@ -558,6 +581,8 @@
     function videoList() {
         var x = S.script || { videos: [] }, n = Math.max(1, x.videos.length);
         if (S.localFiles && S.localFiles.length) return S.localFiles.slice(0, n).map(function (f) { return { file: f }; });
+        var u0 = $("sdb-url").value.trim();
+        if (n === 1 && isLocal(u0)) return [{ file: fsPath(u0) }];
         if (n > 1) return x.videos.map(function (v) { return { url: v.url, g: v.g }; });
         var u = $("sdb-url").value.trim();
         return u ? [{ url: u }] : [];
@@ -574,9 +599,51 @@
         if (!id) throw new Error("الرابط ليس رابط درايف معروفًا.");
         var out = path.join(dir, "drive_" + id + ".mp4");
         if (fs.existsSync(out) && fs.statSync(out).size > 1e6) return out;
-        st("جارٍ تنزيل الفيديو" + (S.vtag || "") + "…", "run");
-        await run(YT, ["--ffmpeg-location", path.dirname(FF), "--newline", "-o", out, "https://drive.google.com/file/d/" + id + "/view"], function (l) { var m = /(\d+(?:\.\d+)?)%/.exec(l); m && st("جارٍ تنزيل الفيديو" + (S.vtag || "") + "… " + m[1] + "%", "run"); });
-        return out;
+        var lbl = "جارٍ تنزيل الفيديو" + (S.vtag || "") + "…";
+        st(lbl, "run");
+        // تنزيل مباشر من درايف (ما بيحتاج أي أداة)، وyt-dlp احتياط بس إذا موجود على الجهاز
+        try { await driveGet(id, out, function (pc) { st(lbl + " " + pc + "%", "run"); }); return out; }
+        catch (e1) {
+            var yt = ytBin();
+            if (!yt) throw e1;
+            log("التنزيل المباشر من درايف ما زبط (" + String(e1.message || e1).slice(0, 120) + ")، بجرّب yt-dlp", "e");
+            try { fs.unlinkSync(out); } catch (e2) {}
+            await run(yt, ["--ffmpeg-location", path.dirname(FF), "--newline", "-o", out, "https://drive.google.com/file/d/" + id + "/view"], function (l) { var m = /(\d+(?:\.\d+)?)%/.exec(l); m && st(lbl + " " + m[1] + "%", "run"); });
+            return out;
+        }
+    }
+    // ملف درايف مشارك «أي شخص لديه الرابط»: صفحة التحذير تبع الملفات الكبيرة منتجاوزها بالكوكيز ورمز التأكيد
+    function driveGet(id, dst, onPct) {
+        return new Promise(function (res, rej) {
+            var https = require("https"), U = require("url"), cookies = [], tmp = dst + ".part";
+            function get(u, hops) {
+                if (hops > 8) return rej(new Error("جوجل درايف: تحويلات كثيرة"));
+                var req = https.get(u, { headers: { "User-Agent": "Mozilla/5.0", Cookie: cookies.join("; ") } }, function (r) {
+                    (r.headers["set-cookie"] || []).forEach(function (c) { cookies.push(String(c).split(";")[0]); });
+                    if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) { r.resume(); return get(U.resolve(u, r.headers.location), hops + 1); }
+                    if (r.statusCode !== 200) { r.resume(); return rej(new Error("جوجل درايف: HTTP " + r.statusCode)); }
+                    if (/text\/html/i.test(r.headers["content-type"] || "")) {
+                        var body = "";
+                        r.setEncoding("utf8"); r.on("data", function (c) { body.length < 2e6 && (body += c); });
+                        r.on("end", function () {
+                            var dl = /"downloadUrl":"([^"]+)"/.exec(body), cf = /name="confirm"\s+value="([^"]+)"/.exec(body) || /confirm=([0-9A-Za-z_-]+)/.exec(body), uu = /name="uuid"\s+value="([^"]+)"/.exec(body);
+                            if (dl) return get(dl[1].replace(/\\u003d/g, "=").replace(/\\u0026/g, "&").replace(/\\\//g, "/"), hops + 1);
+                            if (cf) return get("https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=" + cf[1] + (uu ? "&uuid=" + uu[1] : ""), hops + 1);
+                            rej(new Error(/permission|not found|access|quota|exceeded/i.test(body) ? "جوجل درايف: الملف غير متاح، تأكّد أن المشاركة «أي شخص لديه الرابط»." : "جوجل درايف رجّع صفحة بدل الفيديو."));
+                        });
+                        return;
+                    }
+                    var tot = +r.headers["content-length"] || 0, got = 0, last = -1, ws = fs.createWriteStream(tmp);
+                    var fail = function (x) { try { ws.destroy(); } catch (e) {} try { fs.unlinkSync(tmp); } catch (e2) {} rej(x || new Error("جوجل درايف: انقطع التنزيل")); };
+                    r.on("data", function (c) { got += c.length; if (tot) { var pc = Math.min(99, Math.floor(100 * got / tot)); pc !== last && (last = pc, onPct && onPct(pc)); } });
+                    r.on("error", fail); r.on("aborted", function () { fail(); }); ws.on("error", fail);
+                    r.pipe(ws); ws.on("finish", function () { ws.close(function () { try { fs.renameSync(tmp, dst); res(dst); } catch (e3) { rej(e3); } }); });
+                });
+                req.setTimeout(120000, function () { req.destroy(new Error("جوجل درايف: انتهت المهلة")); });
+                req.on("error", rej);
+            }
+            get("https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t", 0);
+        });
     }
     // ------------------------------------------------------------ قالب نقاش الساعة مع الأداة
     function findPrproj(d, depth) {
@@ -751,7 +818,9 @@
             S.videos = [];
             for (var vi = 0; vi < nv; vi++) {
                 S.vtag = nv > 1 ? " " + (vi + 1) + " من " + nv : "";
-                var vid = VL[vi].file || await getVideo(dir, VL[vi].url); S.videos.push(vid);
+                var vid = VL[vi].file ? fsPath(VL[vi].file) : await getVideo(dir, VL[vi].url);
+                if (VL[vi].file && !fs.existsSync(vid)) throw new Error("ما لقيت ملف الفيديو على الجهاز: " + vid);
+                S.videos.push(vid);
                 log("الفيديو" + S.vtag + ": " + path.basename(vid), "ok");
                 // الهوكات والمقاطع اللي من هالفيديو بس
                 var sub = { hooks: x.hooks.filter(function (h) { return (nv > 1 ? h.v : 0) === vi; }), ranges: x.ranges.filter(function (r) { return (nv > 1 ? r.v : 0) === vi; }) };
@@ -890,7 +959,7 @@
         $("sdb-file").addEventListener("click", function () {
             // فيديو واحد، أو فيديو لكل ضيف بنفس ترتيب السكربت (الضيف الأول أولاً)
             var r = window.cep.fs.showOpenDialog(true, false, "اختر فيديو النقاش (أو فيديو لكل ضيف بالترتيب)", "", ["mp4", "mov", "mxf", "mkv", "m4v"]);
-            r && r.data && r.data.length && (S.localFiles = r.data.slice().sort(), $("sdb-url").value = S.localFiles.map(function (f) { return path.basename(f); }).join("، "), vidReady());
+            r && r.data && r.data.length && (S.localFiles = r.data.map(fsPath).sort(), $("sdb-url").value = S.localFiles.map(function (f) { return path.basename(f); }).join("، "), vidReady());
         });
         $("sdb-url").addEventListener("input", function () { S.localFiles = null; vidReady(); });
         $("sdb-go").addEventListener("click", analyze);
