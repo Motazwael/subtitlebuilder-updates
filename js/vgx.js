@@ -67,6 +67,13 @@
         "#view-vgx .vgx-tx{font-size:12.5px;line-height:1.75;color:var(--text,#f4f5f7);padding:2px 4px;border-radius:6px;outline:none;white-space:pre-wrap;user-select:text;-webkit-user-select:text}",
         "#view-vgx .vgx-tx:focus{background:rgba(255,255,255,.06)}",
         "#view-vgx tr.k-guest .vgx-tx{color:#fabb0e}",
+        "#view-vgx .vgx-ln{display:flex;gap:6px;align-items:flex-start;padding:1px 0}",
+        "#view-vgx .vgx-ln+.vgx-ln{border-top:1px dashed rgba(255,255,255,.07)}",
+        "#view-vgx .vgx-ln .vgx-tx{flex:1;min-width:0}",
+        "#view-vgx .vgx-mg{flex:0 0 112px;max-width:112px;font-size:11px;padding:2px 4px;border-radius:6px;background:var(--card2,#232833);color:var(--muted,#8c94a4);border:1px solid var(--line,#2f3542)}",
+        "#view-vgx .vgx-mg.on{color:var(--text,#f4f5f7);border-color:#1046e5;background:rgba(16,70,229,.18)}",
+        "#view-vgx .vgx-mg.sub{color:var(--text,#f4f5f7)}",
+        "#view-vgx .vgx-mgbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 6px;font-size:11.5px;color:var(--muted,#8c94a4)}",
         "#view-vgx .vgx-f{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}",
         "#view-vgx .vgx-f input{flex:1 1 90px;min-width:0;height:24px;padding:2px 8px;font:inherit;font-size:11px;border-radius:999px;box-sizing:border-box}",
         "#view-vgx .vgx-f input.miss{border-color:var(--warn,#f5c451)}",
@@ -120,7 +127,7 @@
             view.hidden = !1, lsSet("sb.vgx.on", "1");
         };
         var hide = function () { view.hidden = !0, btn.classList.remove("on"), lsSet("sb.vgx.on", "0"); };
-        B.hideMe = hide;
+        B.hideMe = hide, B.showMe = show;
         btn.addEventListener("click", show);
         var hook = function () { [].forEach.call(modes.querySelectorAll("button"), function (b) { b === btn || b.vgxHook || (b.vgxHook = 1, b.addEventListener("click", hide)); }); };
         hook(), new MutationObserver(hook).observe(modes, { childList: !0 });
@@ -229,12 +236,38 @@
         return out.join("");
     }
     function noteCell(it) { return ((it.raw && it.raw.note) || []).map(function (t) { return '<div class="vgx-n1">' + esc(t) + "</div>"; }).join(""); }
+    // الموقرت لكل سطر (فيديوغراف): «تلقائي» = الأداة بتختار، «سبتايتل» = سبتايتل بس، أو موقرت بعينه
+    function mogrts() { try { return B.mogrts() || []; } catch (x) { return []; } }
+    function mgOptions(cur) {
+        var L = mogrts(), grp = function (lbl, a) { return a.length ? '<optgroup label="' + lbl + '">' + a.map(function (t) { return '<option value="' + esc(t.id) + '"' + (t.id === cur ? " selected" : "") + ">" + esc(t.name) + "</option>"; }).join("") + "</optgroup>" : ""; };
+        var known = !cur || cur === "sub" || L.some(function (t) { return t.id === cur; });
+        return '<option value=""' + (cur ? "" : " selected") + '>✨ تلقائي</option><option value="sub"' + (cur === "sub" ? " selected" : "") + ">سبتايتل</option>" +
+            (known ? "" : '<option value="' + esc(cur) + '" selected>(موقرت مش بالمكتبة)</option>') +
+            grp("★ المفضلة", L.filter(function (t) { return t.fav; })) + grp("نصوص وهايلايت", L.filter(function (t) { return !t.fav && t.tx; })) + grp("الباقي", L.filter(function (t) { return !t.fav && !t.tx; }));
+    }
+    function mgClass(v) { return "vgx-mg" + (v === "sub" ? " sub" : v ? " on" : ""); }
+    function textCell(it) {
+        if (!(S.mode === "vg" && it.kind === "vo")) return '<div class="vgx-tx" contenteditable="true" data-f="lines">' + esc(it.lines.join("\n")) + "</div>";
+        it.mg = it.mg || [];
+        return it.lines.map(function (ln, j) {
+            var v = it.mg[j] || "";
+            return '<div class="vgx-ln"><div class="vgx-tx" contenteditable="true" data-f="line" data-j="' + j + '">' + esc(ln) + '</div><select class="' + mgClass(v) + '" data-f="mg" data-j="' + j + '" title="الموقرت لهالسطر">' + mgOptions(v) + "</select></div>";
+        }).join("");
+    }
+    function mgBar() {
+        if (S.mode !== "vg" || !S.res || !S.res.items.some(function (x) { return x.kind === "vo"; })) return "";
+        var n = 0;
+        S.res.items.forEach(function (x) { x.kind === "vo" && (x.mg || []).forEach(function (v, j) { v && j < x.lines.length && n++; }); });
+        return '<div class="vgx-mgbar"><span>الموقرت لكل سطر: اختار من القائمة جنب السطر. اللي بتتركه «تلقائي» بتختارله الأداة.' + (mogrts().length ? "" : " (مكتبة الموقرتات لسا ما انقرت، افتح تاب الفيديوغراف القديم مرة أو امسح مجلد القوالب.)") + "</span>" +
+            (n ? '<button type="button" class="pill" id="vgx-mgclr">↺ رجّع الكل تلقائي (' + n + ")</button>" : "") +
+            '<button type="button" class="pill" id="vgx-mgsub">كله سبتايتل</button></div>';
+    }
     function renderList() {
         var box = $("vgx-list");
         if (!S.res) return;
         renderSum();
         var head = '<table class="vgx-tbl"><colgroup><col style="width:38px"><col style="width:50%"><col style="width:28%"><col></colgroup><thead><tr><th>#</th><th>النص' + (S.mode === "vg" ? " والتعليق" : "") + "</th><th>الخامة البصرية</th><th>ملاحظات</th></tr></thead><tbody>";
-        box.innerHTML = head + S.res.items.map(function (it, k) {
+        box.innerHTML = mgBar() + head + S.res.items.map(function (it, k) {
             var flags = (it.flags || []).filter(function (f0) { return !(f0 === "ضيف بلا اسم" && it.guest && it.guest.name); }).map(function (f0) { return '<div class="vgx-flag">⚠ ' + esc(f0) + "</div>"; }).join("");
             var kinds = Object.keys(KINDS).map(function (x) { return '<option value="' + x + '"' + (x === it.kind ? " selected" : "") + ">" + (x === "vo" && S.mode === "story" ? "نص" : KINDS[x]) + "</option>"; }).join("");
             var no = '<td class="vgx-c0"><div class="vgx-no">' + esc(it.no || "") + '</div><select class="vgx-kind" data-f="kind" title="نوع الصف">' + kinds + "</select></td>";
@@ -243,9 +276,16 @@
                 '<div class="vgx-f"><input data-f="gname" placeholder="اسم الضيف" value="' + esc(it.guest && it.guest.name) + '"' + (it.guest && it.guest.name ? "" : ' class="miss"') + '><input data-f="gtitle" placeholder="صفته" value="' + esc(it.guest && it.guest.title) + '"></div>' :
                 it.kind === "vo" ? '<div class="vgx-f"><input data-f="src" placeholder="المصدر" value="' + esc(it.src) + '"></div>' : "";
             return '<tr class="vgx-it k-' + it.kind + '" data-k="' + k + '">' + no +
-                '<td class="vgx-c1">' + (it.kind === "guest" ? '<div class="vgx-tag">ضيف</div>' : "") + '<div class="vgx-tx" contenteditable="true" data-f="lines">' + esc(it.lines.join("\n")) + "</div>" + f + flags + "</td>" +
+                '<td class="vgx-c1">' + (it.kind === "guest" ? '<div class="vgx-tag">ضيف</div>' : "") + textCell(it) + f + flags + "</td>" +
                 '<td class="vgx-c2">' + visCell(it) + '</td><td class="vgx-c3">' + noteCell(it) + "</td></tr>";
         }).join("") + "</tbody></table>";
+        var clr = $("vgx-mgclr"), allSub = $("vgx-mgsub");
+        clr && (clr.onclick = function () { S.res.items.forEach(function (x) { x.mg = []; }); renderList(); });
+        allSub && (allSub.onclick = function () { S.res.items.forEach(function (x) { x.kind === "vo" && (x.mg = x.lines.map(function () { return "sub"; })); }); renderList(); });
+        // المكتبة بتنقرا بعد ما يفتح التاب أحياناً: أول ما تفتح القائمة منعبّيها من جديد
+        [].forEach.call(box.querySelectorAll('select[data-f="mg"]'), function (el) {
+            el.addEventListener("mousedown", function () { el.options.length <= 2 && mogrts().length && (el.innerHTML = mgOptions(el.value)); });
+        });
         [].forEach.call(box.querySelectorAll("[data-f]"), function (el) {
             var it = S.res.items[+el.closest(".vgx-it").getAttribute("data-k")], f2 = el.getAttribute("data-f");
             var save = function () {
@@ -254,12 +294,22 @@
                     it.kind === "guest" && !it.guest && (it.guest = { name: "", title: "" });
                     return renderList(), hintBuild();
                 }
+                if (f2 === "mg") return it.mg = it.mg || [], it.mg[+el.getAttribute("data-j")] = el.value, void renderList();
+                if (f2 === "line") {
+                    // سطر انقسم (Enter) أو انمسح: منحدّث الأسطر ومنخلي موقرت السطر مع أول جزء
+                    var j = +el.getAttribute("data-j"), nw = el.innerText.split(/\n/).map(function (s) { return s.trim(); }).filter(Boolean), mg = it.mg || [];
+                    if (nw.length === 1 && nw[0] === it.lines[j]) return;
+                    it.lines.splice.apply(it.lines, [j, 1].concat(nw));
+                    mg.splice.apply(mg, [j, 1].concat(nw.map(function () { return mg[j] || ""; })));
+                    it.mg = mg;
+                    return void renderList();
+                }
                 if (f2 === "lines") it.lines = el.innerText.split(/\n/).map(function (s) { return s.trim(); }).filter(Boolean);
                 else if (f2 === "src") it.src = el.value.trim();
                 else if (f2 === "gname") it.guest.name = el.value.trim(), el.classList.toggle("miss", !it.guest.name), renderSum();
                 else if (f2 === "gtitle") it.guest.title = el.value.trim();
             };
-            el.addEventListener(f2 === "kind" ? "change" : f2 === "lines" ? "blur" : "input", save);
+            el.addEventListener(f2 === "kind" || f2 === "mg" ? "change" : f2 === "lines" || f2 === "line" ? "blur" : "input", save);
         });
         hintBuild();
     }

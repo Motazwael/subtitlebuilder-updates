@@ -63,7 +63,7 @@
         return d && !d.hidden ? "dl" : nt && !nt.hidden ? "net" : vx && !vx.hidden ? "vgx" : p("sb.mode", "vg")
     }
     // صاحب الرسالة لما ما حدا حدّده: التاب الرئيسي الحالي (التحميل والشبكات بيحددوا تابهم صراحة)
-    function sbLogOwner() { var k = sbLogShown(); return "dl" === k || "net" === k ? p("sb.mode", "vg") : k }
+    function sbLogOwner() { if (window.__sbLogTab) return window.__sbLogTab; var k = sbLogShown(); return "dl" === k || "net" === k ? p("sb.mode", "vg") : k }
     function sbLogRender() {
         var L = i("log");
         if (!L) return;
@@ -8273,16 +8273,27 @@
         audioPath: function() { return c.audio || "" },
         setAudio: function(pth) { Y(pth) },
         // فيديوغراف: النص والمصادر والضيوف بيروحوا مباشرة لحالة الفيديوغراف (بلا ما يرجع يقراهم القارئ القديم)، وبعدين «نفّذ»
+        // الموقرتات اللي بتنفع لسطر نص (كل شي غير السبتايتل)
+        mogrts: function() {
+            var TX = /highlight|text|number|question|quote|underline|word|strap|line|سؤال/i;
+            return l.filter(function(t) { return "caption" !== t.kind && t.name }).map(function(t) { return { id: t.id, name: t.name, fav: !!t.fav, tx: TX.test(t.name) } })
+        },
         runVg: async function(d) {
-            if (c.busy) throw new Error("في عملية شغّالة، استنى تخلص.");
-            if (!d.audio || !e.existsSync(d.audio)) throw new Error("اختر ملف التعليق الصوتي أولاً.");
-            var parts = [], sources = [], inserts = [], wc = 0;
+            if (c.busy) throw new Error("في عملية شغّالة بالإضافة، استنى تخلص.");
+            if (!d.audio || !e.existsSync(d.audio)) throw new Error("ملف التعليق الصوتي مش موجود. اختره من جديد بالخطوة ١.");
+            if (!(i("o-novo") && i("o-novo").checked) && !K()) throw new Error("محرك المطابقة (stable-ts) مش مثبّت على هالجهاز، فما بقدر طابق. ثبّته من «الأدوات والنماذج» وارجع ابنِ.");
+            var parts = [], sources = [], inserts = [], wc = 0, picks = [];
             d.items.forEach(function(it) {
                 if ("vo" === it.kind) {
-                    var tx = it.lines.join("\n").trim();
-                    if (!tx) return;
+                    var base = parts.length ? parts.join("\n\n").length + 2 : 0, off = 0, ls = [];
+                    (it.lines || []).forEach(function(ln, j) {
+                        ln = String(ln || "").replace(/\s+/g, " ").trim();
+                        if (!ln) return;
+                        picks.push({ s: base + off, e: base + off + ln.length, v: it.mg && it.mg[j] || "" }), ls.push(ln), off += ln.length + 1
+                    });
+                    if (!ls.length) return;
                     var w0 = wc;
-                    parts.push(tx), wc = g(parts.join("\n\n")).length;
+                    parts.push(ls.join("\n")), wc = g(parts.join("\n\n")).length;
                     if (it.src && wc > w0) {
                         var last = sources[sources.length - 1];
                         last && last.label === it.src && last.w1 === w0 - 1 ? last.w1 = wc - 1 : sources.push({ w0: w0, w1: wc - 1, label: it.src })
@@ -8293,16 +8304,44 @@
                 }
             });
             if (!parts.length) throw new Error("ما في نص تعليق صوتي بالسكربت.");
-            var text = parts.join("\n\n");
-            ee("vg"), Y(d.audio);
-            c.raw = text, h("sb.raw", text), c.text = text, h("sb.text", text), c.sources = sources, c.inserts = inserts, c.guests = [];
-            c.marks = [], h("sb.marks", c.marks), c.times = null, c.blocks = [], c.extrasDone = !1;
-            i("text") && (i("text").value = text);
-            try { R(), G(), ct(), ut() } catch (x) {}
-            var hg = i("o-hasguest"), want = inserts.some(function(x) { return x.name });
-            hg && hg.checked !== want && (hg.checked = want, hg.dispatchEvent(new Event("change")));
-            f("الفيديوغراف: " + g(text).length + " كلمة تعليق · " + sources.length + " مصدر · " + inserts.length + " ضيف.", "ok");
-            await i("magic").onclick()
+            var text = parts.join("\n\n"), oldHow = p("sb.vghow", "auto");
+            // كل رسائل البناء بتطلع بسجل هالتاب، والتاب بيضل قدامك
+            window.__sbLogTab = "vgx";
+            try {
+                ee("vg"), window.__sbVgx.showMe && window.__sbVgx.showMe(), Y(d.audio);
+                c.raw = text, h("sb.raw", text), c.text = text, h("sb.text", text), c.sources = sources, c.inserts = inserts, c.guests = [];
+                c.marks = [], c.times = null, c.blocks = [], c.extrasDone = !1;
+                i("text") && (i("text").value = text);
+                try { R(), G(), ct(), ut() } catch (x) {}
+                var hg = i("o-hasguest"), want = inserts.some(function(x) { return x.name });
+                hg && hg.checked !== want && (hg.checked = want, hg.dispatchEvent(new Event("change")));
+                // الموقرت لكل سطر: اللي اخترته بيدك بينحط زي ما هو، «سبتايتل» بيضل سبتايتل، و«تلقائي» بتختارله الأداة
+                var HOLD = "__vgx_hold", nAuto = 0, nSub = 0, nPick = 0, anyAuto = picks.some(function(x) { return !x.v || !("sub" === x.v || w(x.v)) });
+                picks.forEach(function(x) { x.v && ("sub" === x.v || w(x.v)) && c.marks.push({ start: x.s, end: x.e, mg: HOLD }) });
+                if (anyAuto) try { nAuto = autoMarks() || 0 } catch (err) { f("تعذّر اختيار الموقرتات التلقائية: " + (err && err.message || err) + " — اللي ما اخترتله بينزل سبتايتل.", "w") }
+                var own = [];
+                picks.forEach(function(x) {
+                    if ("sub" === x.v) return void nSub++;
+                    if (!x.v || !w(x.v)) return;
+                    nPick++;
+                    var pv = own[own.length - 1];
+                    pv && pv.mg === x.v && "\n" === text.slice(pv.end, x.s) ? pv.end = x.e : own.push({ start: x.s, end: x.e, mg: x.v })
+                });
+                c.marks = c.marks.filter(function(m) { return m.mg !== HOLD }).concat(own).sort(function(a, b) { return a.start - b.start }), h("sb.marks", c.marks);
+                try { R(), G(), it(), ut() } catch (x) {}
+                f("الفيديوغراف: " + g(text).length + " كلمة تعليق · " + sources.length + " مصدر · " + inserts.length + " ضيف.", "ok");
+                f("الموقرتات: " + (nPick ? nPick + " سطر اخترتله بإيدك · " : "") + (anyAuto ? nAuto + " موقرت تلقائي · " : "") + (nSub ? nSub + " سطر سبتايتل · " : "") + "المجموع " + lt().length + " موقرت، والباقي سبتايتل.", "ok");
+                // «أنا بختار» عشان «نفّذ» يستخدم هالموقرتات ولا يعيد يختار
+                h("sb.vghow", "pick");
+                await i("magic").onclick();
+                if (!c.times) {
+                    f("ليش ما طابق؟ الصوت: " + (c.audio && e.existsSync(c.audio) ? r.basename(c.audio) : "مش موجود") + " · النص: " + g(c.text || "").length + " كلمة · المحرك: " + (K() ? "موجود" : "مش مثبّت") + (c.busy ? " · الإضافة كانت مشغولة" : "") + ".", "e");
+                    var LG = (window.__sbLog || []).slice(-10);
+                    LG.length && f("آخر رسائل الإضافة:\n" + LG.join("\n"), "w")
+                }
+            } finally {
+                h("sb.vghow", oldHow), window.__sbLogTab = ""
+            }
         },
         // القصة القصيرة: السكربت المرتب بيروح لتاب القصة، ومنبني إذا القالب مختار
         runStory: async function(txt, build) {
