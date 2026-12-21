@@ -10040,7 +10040,7 @@
     function sbAiHttp(method, urlStr, bodyStr, hdrs, depth, cb) {
         if (depth > 5) return cb(new Error("تحويلات كتير"));
         var u; try { u = require("url").parse(urlStr); } catch (e) { return cb(e); }
-        var opt = { method: method, hostname: u.hostname, path: u.path || "/", headers: hdrs || {}, timeout: 30000 };
+        var opt = { method: method, hostname: u.hostname, path: u.path || "/", headers: hdrs || {}, timeout: 120000 };
         if (u.port) opt.port = u.port;
         var req = require("https").request(opt, function (res) {
             var sc = res.statusCode;
@@ -10054,15 +10054,33 @@
         if (bodyStr) req.write(bodyStr);
         req.end();
     }
+    function sbAiTransient(e) { return e && /ECONNRESET|ETIMEDOUT|EPIPE|ECONNREFUSED|EAI_AGAIN|socket hang ?up|hang ?up|aborted|network|انتهت المهلة|reset/i.test(String(e.message || e)); }
     function sbAiAnalyze(script, cb) {
         var payload = JSON.stringify({ token: sbAiToken(), id: (window.SBLock && window.SBLock.id) || "", script: script });
-        sbAiHttp("POST", SB_AI_ENDPOINT, payload, { "Content-Type": "application/json" }, 0, function (err, sc, bdy) {
-            try { if (bdy != null) window.__sbAiRaw = String(bdy); } catch (e) {}
-            if (err) return cb(err);
-            var j; try { j = JSON.parse(bdy); } catch (x) { return cb(new Error("رد غير صالح من السيرفر" + (sc ? " (HTTP " + sc + ")" : ""))); }
-            if (!j || j.ok !== true) return cb(new Error((j && j.error) || "فشل التحليل"));
-            cb(null, j);
-        });
+        var tries = 0, MAX = 3;
+        (function go() {
+            tries++;
+            sbAiHttp("POST", SB_AI_ENDPOINT, payload, { "Content-Type": "application/json" }, 0, function (err, sc, bdy) {
+                try { if (bdy != null) window.__sbAiRaw = String(bdy); } catch (e) {}
+                if (err) {
+                    if (sbAiTransient(err) && tries < MAX) return void setTimeout(go, 1500 * tries); // قطع شبكة مؤقت — نعيد المحاولة
+                    return cb(err);
+                }
+                var j; try { j = JSON.parse(bdy); } catch (x) {
+                    if (tries < MAX && (!bdy || /^\s*</.test(String(bdy)))) return void setTimeout(go, 1500 * tries); // صفحة HTML/رد فاضي مؤقت
+                    return cb(new Error("رد غير صالح من السيرفر" + (sc ? " (HTTP " + sc + ")" : "")));
+                }
+                if (!j || j.ok !== true) return cb(new Error((j && j.error) || "فشل التحليل"));
+                cb(null, j);
+            });
+        })();
+    }
+    // أول رابط فيديو بالسكربت (مش مستند جوجل) — عشان ننزّل الفيديو بالخلفية متل «حلّل»
+    function sbAiFirstVideoUrl(txt) {
+        var m = String(txt || "").match(/https?:\/\/[^\s<>"'،)\]]+/gi);
+        if (!m) return "";
+        for (var k = 0; k < m.length; k++) { if (!/docs\.google\.com\/document/i.test(m[k])) return m[k]; }
+        return "";
     }
     // استخراج متساهل: النموذج ممكن يرجّع السطر كنص، أو ككائن بمفاتيح مختلفة، أو يحط التوقيت كتايم كود "1:12".
     function sbAiText(l, depth) {
@@ -10161,9 +10179,17 @@
             f("🪄 عبّيت الحقول بس بلا أسطر ترجمة. تأكد إنو فوق الترجمة عنوان «السابتيتل»، أو جرّب «حلّل» العادي.", "w");
         }
         try {
-            c.quoteDl = null; c.quoteBuildWaiting = !1;
+            // رابط الفيديو: من ناتج الـ AI، أو أول clip، أو أول رابط بالسكربت — عشان ننزّل الفيديو بالخلفية متل «حلّل»
+            var scriptText = (i("q-text") && i("q-text").value) || "";
+            var mainLink = pick("link", "url", "videoLink", "video", "videoUrl") || ((q.videos[0] && q.videos[0].url) || "") || sbAiFirstVideoUrl(scriptText);
+            if (mainLink) { q.link = mainLink; q.links = [mainLink]; }
+            c.quoteDl = null; c.quoteBuildWaiting = !1; c.quoteDlX = {};
+            var vfileSet = ((i("q-vfile") && i("q-vfile").value) || "").trim();
             var vu = sbQuoteVideoUrl(q);
-            if (vu && !((i("q-vfile") && i("q-vfile").value) || "").trim()) { c.quoteDl = sbQuoteDownload(vu, !0); c.quoteDl.catch(function () { c.quoteDl = null; }); }
+            if (vu && !vfileSet) { c.quoteDl = sbQuoteDownload(vu, !0); c.quoteDl && c.quoteDl.catch && c.quoteDl.catch(function () { c.quoteDl = null; }); }
+            if (q.videos && q.videos.length > 1 && !vfileSet) {
+                q.videos.slice(1).forEach(function (v) { if (!v || !v.url) return; var pr = sbQuoteDownload(v.url, !0, !0); c.quoteDlX[v.vid] = pr; pr && pr.catch && pr.catch(function () { c.quoteDlX[v.vid] = null; }); });
+            }
         } catch (e3) {}
     }
     function sbAiInfo(q) {
