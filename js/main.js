@@ -6425,6 +6425,95 @@
         var e = String(t || "").trim();
         return /(^|\/\/)(www\.)?(t|telegram)\.me\//i.test(e) && !/[?&]embed=/.test(e) && (e += (e.indexOf("?") < 0 ? "?" : "&") + "embed=1&mode=tme"), /instagram\.com/i.test(e) && (e = e.split("?")[0]), e
     }
+    // ===== إنستغرام بدون حساب ولا كوكيز: صفحة التضمين العامة (/embed/captioned) فيها رابط الفيديو المباشر =====
+    // بتشتغل لأي منشور عام (ريل/منشور/أكتر من فيديو). الخاص أو الممنوع تضمينه: منرجع لـ yt-dlp بحساب المتصفح
+    function sbIgCode(u) {
+        var m0 = /^https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]{5,})/i.exec(String(u || "").trim());
+        return m0 && "audio" !== m0[1] ? m0[1] : ""
+    }
+    function sbIgParse(html, code) {
+        var m0 = /"contextJSON":("(?:[^"\\]|\\.)*")/.exec(String(html || "")), d = null;
+        try { d = m0 && JSON.parse(JSON.parse(m0[1])) } catch (x) {}
+        var g0 = d && d.gql_data, md = g0 && (g0.shortcode_media || g0.xdt_shortcode_media);
+        if (!md || md.shortcode && md.shortcode !== code) throw new Error("المنشور خاص أو محذوف، أو صاحبه مانع عرضه برّا إنستغرام");
+        var ed = md.edge_sidecar_to_children && md.edge_sidecar_to_children.edges, nd = ed && ed.length ? ed.map(function(q) { return q.node || {} }) : [md];
+        var vids = nd.filter(function(q) { return /^https:\/\//.test(q.video_url || "") }).map(function(q) { return { url: q.video_url, dur: +q.video_duration || 0 } });
+        if (!vids.length) throw new Error(nd.some(function(q) { return q.is_video }) ? "إنستغرام ما عرض رابط الفيديو بدون حساب" : "المنشور صور بس، ما فيه فيديو");
+        return { user: String(md.owner && md.owner.username || "instagram").replace(/[^\w.]/g, ""), vids: vids }
+    }
+    async function sbIgInfo(u) {
+        var code = sbIgCode(u);
+        if (!code) throw new Error("رابط إنستغرام مش لمنشور أو ريل");
+        var rs = await Ut("https://www.instagram.com/p/" + code + "/embed/captioned/", 0);
+        if (200 !== rs.status) throw new Error("HTTP " + rs.status);
+        var d = sbIgParse(rs.body, code);
+        return d.code = code, d
+    }
+    // cut = {from,to,ff,k}: بيرجّع {file, cut:true} إذا انقص، وإلا الفيديو كامل
+    async function sbIgGet(u, dir, idx, say, stEl, cut) {
+        say && say("جاري التنزيل… إنستغرام");
+        var d = await sbIgInfo(u), v0 = d.vids[(idx || 1) - 1];
+        if (!v0) throw new Error("المنشور فيه " + d.vids.length + " فيديو بس");
+        var base = r.join(dir, "Video by " + d.user + "-" + d.code + (idx > 1 ? "-" + idx : "")), full = base + ".mp4";
+        if (cut && v0.dur && cut.from >= v0.dur) cut = null;
+        cut && cut.ff && (full = base + ".full.mp4");
+        await At(v0.url, full, 0, function(pc) { say && say("جاري التنزيل… إنستغرام — " + pc + "٪"), sbDlBar(stEl, pc) });
+        if (!cut || !cut.ff) return { file: full, cut: !1 };
+        say && say("أقصّ المقطع…");
+        var out = base + cut.k + ".mp4";
+        try {
+            await new Promise(function(ok, no) {
+                a.execFile(cut.ff, ["-v", "error", "-y", "-ss", String(cut.from), "-i", full].concat(null != cut.to ? ["-t", String(cut.to - cut.from)] : [], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]), { timeout: 6e5, windowsHide: !0 }, function(er) { er ? no(er) : ok() })
+            });
+            if (!(e.statSync(out).size > 1e3)) throw new Error("ملف فاضي");
+            try { e.unlinkSync(full) } catch (x) {}
+            return { file: out, cut: !0 }
+        } catch (x) {
+            try { e.unlinkSync(out) } catch (y) {}
+            return e.renameSync(full, base + ".mp4"), { file: base + ".mp4", cut: !1 }
+        }
+    }
+    // أعلى جودة لإنستغرام: yt-dlp (بحساب المتصفح إن وجد) بيشوف نسخ أعلى من الطريق المباشر. إنستغرام أحياناً بيعلّق الاتصال،
+    // فمعه ٢٥ ثانية كلها ليبلّش التنزيل، وإلا منكمّل بالطريق المباشر، ومنتخطّاه ١٥ دقيقة عشان ما يتأخر كل فيديو
+    var sbIgSkip = 0;
+    async function sbIgHi(bin, S, args, u, say, stEl, errs) {
+        if (Date.now() < sbIgSkip) return null;
+        var end = Date.now() + 25e3;
+        for (var q = 0; q < S.length; q++) {
+            var left = end - Date.now();
+            if (left < 2e3) break;
+            say && say("جاري التنزيل… إنستغرام");
+            var got = await new Promise(function(ok) {
+                var cp, out = "", er = "", late = !1, tm = null, fin = function(v) { clearTimeout(tm), ok(v) };
+                try { cp = a.spawn(bin, ["--progress", "--newline", "--socket-timeout", "10", "--retries", "1", "--extractor-retries", "0"].concat(S[q][1], args, [u]), { env: Object.assign({}, process.env, { PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (process.env.PATH || "") }), windowsHide: !0 }) } catch (x) { return ok({ err: String(x.message || x) }) }
+                tm = setTimeout(function() { late = !0; try { cp.kill() } catch (x) {} setTimeout(function() { try { cp.kill("SIGKILL") } catch (x) {} fin({ err: "تأخّر الرد", late: !0 }) }, 1500) }, left);
+                cp.stdout.on("data", function(d) {
+                    out += d;
+                    var pc = /\[download\]\s+([\d.]+)%/.exec(String(d));
+                    pc && !late && (clearTimeout(tm), tm = setTimeout(function() { try { cp.kill("SIGKILL") } catch (x) {} }, 9e5), say && say("جاري التنزيل… إنستغرام — " + Math.round(+pc[1]) + "٪"), sbDlBar(stEl, +pc[1]))
+                });
+                cp.stderr.on("data", function(d) { er += d });
+                cp.on("error", function(x) { fin({ err: String(x.message || x) }) });
+                cp.on("close", function(code) {
+                    var fp = out.split(/\r|\n/).map(function(z) { return z.trim() }).filter(function(z) { return z && !/^\[/.test(z) && e.existsSync(z) }).pop();
+                    fin(0 === code && fp ? { file: fp } : late ? { err: "تأخّر الرد", late: !0 } : { err: er.split("\n").filter(Boolean).slice(-1)[0] || "code " + code, late: late })
+                })
+            });
+            if (got.file) return got.file;
+            errs && errs.push(S[q][0] + ": " + String(got.err).slice(0, 200));
+            if (got.late || /timed? ?out|timeout/i.test(got.err)) { sbIgSkip = Date.now() + 9e5; break }
+        }
+        return null
+    }
+    // أخطاء «ما في متصفح كذا» مش مفيدة للمستخدم: منخليها بس إذا ما في غيرها
+    function sbIgMsg(M) {
+        var z = (M.filter(function(q) { return /^إنستغرام المباشر: /.test(q) })[0] || "").replace(/^إنستغرام المباشر: /, "");
+        return "ما قدرت أنزّل الفيديو من إنستغرام: " + (/HTTP|ENOTFOUND|ECONN|ETIMEDOUT|المهلة|انقطع/.test(z) ? "الموقع ما رد، جرّب بعد شوي" : z || "الموقع ما رد، جرّب بعد شوي")
+    }
+    function sbDlErrs(M) {
+        var z = M.filter(function(q) { return !/could not find .*cookies database/i.test(q) });
+        return z.length ? z : M
+    }
     async function Pt(t, e, n, a, stEl) {
         var i, o = String(t || ""),
             s = "",
@@ -6666,6 +6755,7 @@
                     o("جاري التنزيل… تيلجرام (حسابك)");
                     w = await tgDownload(t.url, dlDir, function(pc) { o("جاري التنزيل… تيلجرام (حسابك) — " + pc + "٪"), sbDlBar(a, pc) })
                 } catch (tgE) { b.push("تيلجرام (حسابك): " + String(tgE.message || tgE).slice(0, 200)), w = null }
+                if (null == w && sbIgCode(t.url)) try { w = await sbIgHi(s, g, Bt(ffp, !0).concat(["--no-playlist", "--no-warnings", "-o", r.join(dlDir, "%(title).50B-%(id)s.%(ext)s"), "--print", "after_move:filepath"]), Ot(t.url), o, a, b) || (await sbIgGet(t.url, dlDir, 1, o, a)).file } catch (ig0) { w = null, b.push("إنستغرام المباشر: " + String(ig0.message || ig0).slice(0, 160)) }
                 for (var k = 0; k < g.length && null == w; k++) {
                     o("جاري التنزيل… " + plat + ("بملف الكوكيز" === g[k][0] ? " (بملف الكوكيز)" : ""));
                     try {
@@ -6699,7 +6789,7 @@
                     } catch (t) {
                         b.push("بديل: " + String(t.message || t).slice(0, 160))
                     }
-                    if (!y) throw new Error(b.join(" | "));
+                    if (!y) throw new Error(sbIgCode(t.url) ? sbIgMsg(b) : sbDlErrs(b).join(" | "));
                     w = y
                 }
                 var E = w.split("\n").map(function(t) {
@@ -9466,6 +9556,18 @@
                 a("جاري التنزيل… " + plat2);
                 C = await sbYtFast(v, S[0][1], Ot(t.url), x, s, toSec, E[E.indexOf("-o") + 1], t.hq, y, a, t._st)
             } catch (fe) { C = null, console.log("[yt-fast]", fe && fe.message), sbDlBar(t._st, 0, !0) }
+            // إنستغرام: دايماً كامل وبأعلى جودة. المدى المكتوب بالسكربت بينطبّق بالتايم لاين. بس زر «تحميل جزء» بتاب التحميل بيقصّ
+            if (null == C && sbIgCode(t.url)) {
+                var igCut = l && t.lane ? { from: s, to: toSec, ff: x, k: k } : null, igE = Bt(x, !0).concat(["--playlist-items", String(y), "--no-warnings", "-o", r.join(b, "%(title).50B-%(id)s" + (y > 1 ? "-" + y : "") + ".%(ext)s"), "--print", "after_move:filepath"]);
+                l = !1, sbDlSecDur = 0;
+                if (!igCut) C = await sbIgHi(v, S, igE, Ot(t.url), a, t._st, M);
+                if (null == C) try {
+                    var g1 = await sbIgGet(t.url, b, y, a, t._st, igCut);
+                    C = g1.file, l = g1.cut
+                } catch (ig0) { C = null, M.push("إنستغرام المباشر: " + String(ig0.message || ig0).slice(0, 160)) }
+                // علّق الاتصال؟ إعادة نفس المحاولات بلا فايدة (كل وحدة ٢٠ ثانية)
+                null == C && (E = igE, Date.now() < sbIgSkip && (S = []))
+            }
             for (var _ = 0; _ < S.length && null == C; _++) {
                 a("جاري التنزيل… " + plat2 + ("بملف الكوكيز" === S[_][0] ? " (بملف الكوكيز)" : ""));
                 try {
@@ -9521,9 +9623,10 @@
                     M.push("بديل: " + String(t.message || t).slice(0, 160))
                 }
                 if (!A) {
-                    var joined = M.join(" | "),
+                    var joined = sbDlErrs(M).join(" | "),
                         hasCookieFile2 = !!(i("raw-cookies") && i("raw-cookies").value || p("sb.cookies", "")).trim();
                     if (/instagram\.com|facebook\.com|fb\.watch/i.test(t.url) && !hasCookieFile2 && /sign in|login|rate-?limit|429|403|private|restricted|consent|cookies|not available|unable to extract|HTTP Error 4\d\d/i.test(joined)) joined += " — إنستغرام/فيسبوك غالباً بيحتاج تسجيل دخول لتنزيل هذا الفيديو. جرّب إضافة متصفح مثل «Get cookies.txt LOCALLY» لتصدير ملف cookies.txt وحدّده من حقل «ملف كوكيز».";
+                    sbIgCode(t.url) && (console.log("[ig]", M.join(" | ")), joined = sbIgMsg(M));
                     modalShown = !0, sbDlBar(t._st, 0, !0), showFail(onManualPick);
                     throw new Error(joined)
                 }
@@ -11242,6 +11345,10 @@
             try { return await sbTgScan(url) } catch (x) { if (/ما لقيت المنشور/.test(x.message)) throw x }
         }
         if (/\.(jpe?g|png|webp|gif|mp4|mov|m4v|webm)(\?|$)/i.test(url)) return { items: [{ kind: /\.(mp4|mov|m4v|webm)/i.test(url) ? "video" : "photo", dur: 0, title: r.basename(url.split("?")[0]), url: url, pi: 1 }], note: "" };
+        if (sbIgCode(url)) try {
+            var ig = await sbIgInfo(url);
+            return { items: ig.vids.map(function(q, z) { return { kind: "video", dur: q.dur, title: "Video by " + ig.user, url: url, pi: z + 1 } }), note: "" }
+        } catch (x) { console.log("[ig]", x && x.message) }
         return await sbYtScan(url)
     }
     // أيقونة التحميل: سهم بخط ناعم فوق صينية مدوّرة (بتاخد لون النص — بتصير بيضا لما التاب مختار)
