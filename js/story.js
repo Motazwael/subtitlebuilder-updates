@@ -7,7 +7,9 @@
     var URL_RE = /^https?:\/\/\S+/i,
         TC_RE = /^(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?$/,
         // ملاحظات المحرر (عمود «ملاحظات» لما ينلصق كنص عادي): ما بتنكتب على الشاشة
-        NOTE_RE = /^(لصعوبة|يمكن|يُمكن|ممكن|التقاط|العودة|الرجوع|استخدام|نستخدم|استخدم|خذ|ناخد|ناخذ|مع مراعاة|اختيار|اختر|تصوير|لقطة|لقطات|صورة من|صور من|الاستفادة|يفضل|يُفضل|نفضل|مراعاة|انتبه|ملاحظة\s*:)/,
+        NOTE_RE = /^(لصعوبة|يمكن|يُمكن|ممكن|التقاط|العودة|الرجوع|استخدام|نستخدم|استخدم|خذ|ناخد|ناخذ|مع مراعاة|اختيار|اختر|تصوير|لقطة|لقطات|صورة من|صور من|الاستفادة|يفضل|يُفضل|نفضل|مراعاة|انتبه|ملاحظة\s*:|(?:الرجاء|رجاء|يرجى|من فضلك)(?:\s|$)|ووضع\s|\d+\s*(?:ثواني|ثانية|ثوان)(?:\s|$)|(?:حذف|احذف|إزالة|ازالة)\s+(?:ال)?(?:لوغو|لوجو|شعار))/,
+        // «إنسيرت» لحاله بسطر = لقطة فيديو بصوتها بدون نص على الشاشة
+        INSERT_RE = /^(?:إنسيرت|انسيرت|إنسرت|انسرت|insert)\s*[:：]?$/i,
         // تعريف الضيف تحت كلامه: «الاسم: …» / «الصفة: …» / «تعريف الضيف: الاسم - الصفة»
         GUEST_RE = /^(تعريف(\s*الضيف|\s*المتحدث)?|الضيف|المتحدث|الاسم|اسم\s*الضيف)\s*[:：]\s*(.+)$/,
         GTITLE_RE = /^(الصفة|صفته|صفتها|المنصب|التعريف)\s*[:：]\s*(.+)$/,
@@ -36,6 +38,7 @@
             [/^(التايمز|ذا\s*تايمز|the\s*times)$/i, "التايمز"],
             [/^(تلغراف|التلغراف|telegraph)$/i, "التلغراف"],
             [/^(الأناضول|الاناضول|anadolu)$/i, "الأناضول"],
+            [/^(الوكالة\s*الوطنية\s*للإعلام(\s*اللبنانية)?|الوكالة\s*الوطنية\s*للاعلام(\s*اللبنانية)?)$/i, "الوكالة الوطنية للإعلام"],
             [/^(لايت\s*هاوس\s*ريبورتس|لايتهاوس\s*ريبورتس|lighthouse\s*reports)$/i, "لايت هاوس ريبورتس"],
             [/^(مواقع\s*التواصل(\s*الاجتماعي)?|منصة\s*إكس|إكس|تلغرام|تيليغرام)$/i, null]
         ];
@@ -233,6 +236,7 @@
             if (NUM_RE.test(toEn(s))) { blk = { n: parseInt(toEn(s), 10), segs: [], skip: false }; out.blocks.push(blk); seg = null; continue; }
             if (!blk) continue;
             if (SKIP_RE.test(s)) { blk.skip = true; continue; }
+            if (INSERT_RE.test(s) && !blk.segs.length) { newSeg().insert = true; continue; }
             if (INT_RE.test(s)) { blk.int = true; continue; }
             var gm = GUEST_RE.exec(s), gt = GTITLE_RE.exec(s);
             if (gm || gt) {
@@ -244,7 +248,13 @@
                 }
                 continue;
             }
-            if (NOTE_RE.test(s) && blk.segs.length) { (seg || blk.segs[blk.segs.length - 1]).notes.push(s); blk.noteLast = true; continue; }
+            if (NOTE_RE.test(s) && blk.segs.length) {
+                var nsg = seg || blk.segs[blk.segs.length - 1], nd = /^(\d+)\s*(?:ثواني|ثانية|ثوان)(?:\s|$)/.exec(toEn(s)), ns = /^(?:ووضع|وضع|ضع)\s+(?:قناة\s+|موقع\s+|صحيفة\s+)?(.+?)\s+(?:كمصدر|مصدر)$/.exec(s);
+                nsg.notes.push(s), blk.noteLast = !0;
+                nd && (nsg.durHint = +nd[1]);
+                ns && !nsg.src && (nsg.src = ns[1].trim());
+                continue
+            }
             var srcLn = /^(?:ال)?مصدر\s*[:：]\s*(.+)$/.exec(s);
             if (srcLn && seg && seg.lines.length && !seg.url) { seg.src = srcLn[1].trim(); continue; }
             if (URL_RE.test(s)) {
@@ -281,7 +291,7 @@
             var lastU = "";
             out.blocks.forEach(function (b) { b.segs.forEach(function (x) { if (x.url) lastU = x.url; else if (lastU && x.lines.length) { x.url = lastU; x.share = true; } }); });
         }
-        var alt = 0, brk = false, prevMain = "";
+        var alt = 0, brk = false, prevMain = "", lastU = "";
         out.blocks.forEach(function (b) {
             // مقابلة: البلوك اللي قبله بيخلص بـ«:» («والرئيس أحمد الشرع يعلق بتأثر:») أو مكتوب «مقابلة»
             var m0 = b.segs.filter(function (x) { return x.lines.length; })[0];
@@ -290,7 +300,11 @@
             // «فاصل»: ما بينكتب، بس النص اللي بعده بيبلّش بفلاش الانتقال تبع القالب
             if (b.skip && !b.segs.some(function (x) { return x.lines.length; })) { brk = true; return; }
             b.segs.forEach(function (x, k) {
-                if (!x.lines.length) return;
+                if (!x.lines.length && !(x.insert && x.url)) return;
+                // نص بلا رابط وإله تايم كود = بيكمّل الفيديو اللي قبله (نفس الرابط من وين المحرر حدد)
+                if (!x.url && x.tc != null && lastU) { x.url = lastU; x.inherited = !0 }
+                x.url && !x.inherited && (lastU = x.url);
+                if (x.insert) { x.role = "int"; x.guest = null; x.text = ""; x.agency = agency(x.url); x.keys = urlKeys(x.url); brk && (x.brk = !0, brk = !1); out.segs.push(x); return }
                 x.role = k === 0 ? (b.int ? "int" : alt++ % 2 === 0 ? "strap" : "line") : "hl";
                 if (k === 0 && b.int) { x.guest = b.guest && b.guest.name ? b.guest : null; x.lines = x.lines.map(function (l) { return l.replace(/^[«"“]+|[»"”]+$/g, ""); }); }
                 x.agency = x.url ? agency(x.url) : "";
@@ -300,6 +314,8 @@
                 if (brk) { x.brk = true; brk = false; }
                 out.segs.push(x);
             });
+            // «ترانزيشن» بعد نص البلوك = فلاش الانتقال قبل البلوك اللي بعده
+            b.skip && b.segs.some(function (x) { return x.lines.length }) && (brk = true);
         });
         return out;
     }

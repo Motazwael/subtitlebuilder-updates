@@ -3888,7 +3888,7 @@
     }
     // توسيع الصورة بـ Generative Fill بالفوتوشوب: الفراغ حوالين الصورة (بالحجم والمكان اللي اختاره المستخدم) بيتعبّى،
     // والنتيجة بتصير هي صورة الثمبنيل بحجم الأرتبورد. الأصلية بتنحفظ عشان «↩ الأصلية» يرجّعها.
-    async function thumbExpand(rect, aw, ah, msg) {
+    async function thumbExpand(rect, aw, ah, msg, extra) {
         var last = {};
         try { last = JSON.parse(p(TL(), "{}")) || {} } catch (t) {}
         if (!last.frame || !e.existsSync(last.frame)) throw new Error("لا توجد صورة لتوسيعها — أنشئ الثمبنيل أولًا");
@@ -3899,7 +3899,7 @@
         // الصورة الحالية ممكن تكون موسّعة من قبل — منوسّع منها هي (هي اللي عم يشوفها المستخدم)
         var out = r.join(kd, "expanded_" + Date.now() + ".jpg");
         msg("🪄 الفوتوشوب يوسّع الصورة بالذكاء الاصطناعي… (عادةً ٢٠–٤٠ ثانية)");
-        var res = await thumbPSCall({ frame: last.frame, expand: { aw: aw, ah: ah, rect: rect, out: out } }, tmp, msg);
+        var res = await thumbPSCall({ frame: last.frame, expand: Object.assign({ aw: aw, ah: ah, rect: rect, out: out }, extra || {}) }, tmp, msg);
         try {
             var lf = r.join(n.homedir(), ".subtitlebuilder", "thumb", "last-log.txt"), old0 = "";
             try { old0 = e.readFileSync(lf, "utf8").slice(-2e4) } catch (x) {}
@@ -4139,12 +4139,14 @@
             '<textarea id="th-lines" hidden></textarea><div id="th-rows" class="sbt-rows"></div>' +
             '<div class="th-ver" role="group" aria-label="الهوية"><button id="th-vb" type="button" title="الهوية الرئيسية (أزرق)"><i class="dot"></i>الرئيسية</button><button id="th-vr" type="button" title="هوية «الآن» (أحمر)"><i class="dot"></i>الآن</button><input type="checkbox" id="th-now" hidden></div></div>' +
             '<div id="th-ed" class="sbt-stage">' +
-            '<div id="th-pv" class="sbt-pv" tabindex="0" title="اسحب لتحريك الصورة، والعجلة للتكبير، والأسهم للتحريك الدقيق"><img id="th-res" draggable="false" alt="" style="left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fr" draggable="false" alt="" style="display:none;max-width:none"><div id="th-mk"></div><div id="th-pvn"></div></div>' +
+            '<div id="th-pv" class="sbt-pv" tabindex="0" title="اسحب لتحريك الصورة، والعجلة للتكبير، والأسهم للتحريك الدقيق"><img id="th-res" draggable="false" alt="" style="left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fg" draggable="false" alt="" style="display:none;max-width:none"><img id="th-fr" draggable="false" alt="" style="display:none;max-width:none"><div id="th-mk"></div><div id="th-sl"></div><div id="th-pvn"></div></div>' +
             '<div class="sbt-tools"><div class="sbt-tool-h"><b>الصورة</b><span id="th-edn" class="muted"></span></div>' +
             '<div class="sbt-zoom"><button class="pill sbt-ib" id="th-zm" type="button" title="تصغير" aria-label="تصغير">−</button><input type="range" id="th-z" dir="ltr" min="100" max="300" step="1" value="100" aria-label="التكبير"><button class="pill sbt-ib" id="th-zp" type="button" title="تكبير" aria-label="تكبير">+</button><span id="th-zv">100%</span></div>' +
             '<div class="sbt-pad" dir="ltr"><span></span><button class="pill sbt-ib" id="th-up" type="button" title="إلى الأعلى" aria-label="إلى الأعلى">↑</button><span></span><button class="pill sbt-ib" id="th-lt" type="button" title="إلى اليسار" aria-label="إلى اليسار">←</button><button class="pill sbt-ib" id="th-ctr" type="button" title="إرجاع آخر موضع محفوظ" aria-label="إرجاع">↺</button><button class="pill sbt-ib" id="th-rt" type="button" title="إلى اليمين" aria-label="إلى اليمين">→</button><span></span><button class="pill sbt-ib" id="th-dn" type="button" title="إلى الأسفل" aria-label="إلى الأسفل">↓</button><span></span></div>' +
             '<label class="chk" id="th-gdl" title="خطوط الإرشاد (Guides) من قالب الفوتوشوب: حدود الأمان للصورة والنصوص"><input type="checkbox" id="th-gdon"> حدود الأمان</label>' +
             '<div class="sbt-gx"><button class="pill" id="th-gx" type="button" disabled title="صغّر الصورة حتى يظهر فراغ ثم اضغط: يملأ الفوتوشوب الفراغ بالذكاء الاصطناعي (Generative Fill، يستهلك رصيدًا من حساب Adobe). إن تعذّر ذلك يملؤه بـ Content-Aware">🪄 توسيع الصورة</button><button class="pill sbe-ghost" id="th-gxu" type="button" style="display:none" title="إرجاع الصورة كما كانت قبل التوسيع">↩ الأصلية</button></div>' +
+            '<div class="sbt-gx"><button class="pill" id="th-er" type="button" disabled title="حدّد منطقة بالسحب على الصورة: إما يحذف اللي فيها (شي زيادة، شعار، شخص) أو يولّد مكانها اللي توصفه — بالذكاء الاصطناعي بالفوتوشوب">🧽 حدّد منطقة (حذف أو توليد)</button></div>' +
+            '<div id="th-erbox" class="sbt-er" hidden><span class="muted">اسحب على الصورة لتحديد المنطقة (ممكن أكتر من مربع)</span><input id="th-prm" type="text" dir="rtl" placeholder="اتركه فاضي = حذف. أو اوصف اللي بدك ينحط مكانها"><div class="sbt-gx"><button class="pill primary" id="th-ergo" type="button">🧽 احذف المحدّد</button><button class="pill" id="th-erx" type="button">مسح التحديد</button></div></div>' +
             '<div id="th-vars" class="sbt-vars" hidden><span class="sbt-vars-h">نتائج التوسيع — اختر واحدة:</span><div class="sbt-vars-list"></div></div></div></div>' +
             '<div class="sbt-status"><div id="th-msg" class="sbt-msg" role="status" aria-live="polite"></div><div class="pbar" id="th-bar"><div class="pbar-fill"></div></div></div>' +
             '<div class="sbt-actions"><button class="pill" id="th-prev" type="button" disabled title="ينشئ الثمبنيل في الفوتوشوب لتراه، دون حفظ">👁️ معاينة</button><button class="pill primary" id="th-apply" type="button" disabled>💾 حفظ الثمبنيل</button></div>' +
@@ -4206,6 +4208,23 @@
             return out
         };
         var BUSY = !1, ED = null;
+        // ===== 🧽 تحديد منطقة (حذف أو توليد): مربعات بإحداثيات الثمبنيل =====
+        var SELM = !1, SELR = [], selDrag = null;
+        var selPt = function(ev) { var bb = $("th-pv").getBoundingClientRect(), k = ED.aw / bb.width; return [Math.max(0, Math.min(ED.aw, (ev.clientX - bb.left) * k)), Math.max(0, Math.min(ED.ah, (ev.clientY - bb.top) * k))] };
+        var selPaint = function() {
+            var sl = $("th-sl"); if (!sl) return;
+            sl.innerHTML = "";
+            if (!ED) return;
+            (selDrag && selDrag.r ? SELR.concat([selDrag.r]) : SELR).forEach(function(q) {
+                var d0 = document.createElement("i");
+                d0.style.left = 100 * q.l / ED.aw + "%", d0.style.top = 100 * q.t / ED.ah + "%", d0.style.width = 100 * q.w / ED.aw + "%", d0.style.height = 100 * q.h / ED.ah + "%";
+                sl.appendChild(d0)
+            })
+        };
+        var selDown = function(ev) { ev.preventDefault(), selDrag = { a: selPt(ev), r: null } };
+        var selMove = function(ev) { if (!selDrag || !ED) return; var p0 = selPt(ev), a0 = selDrag.a; selDrag.r = { l: Math.min(a0[0], p0[0]), t: Math.min(a0[1], p0[1]), w: Math.abs(p0[0] - a0[0]), h: Math.abs(p0[1] - a0[1]) }, selPaint() };
+        var selUp = function() { var q = selDrag && selDrag.r; selDrag = null, q && q.w > 6 && q.h > 6 && SELR.push(q), selPaint(), selShow && selShow() };
+        var selShow = null;
         // أي تعديل بالخانات أو اللون ← المعاينة بتتحدّث لحالها بعد ما توقف كتابة شوي
         var autoT = null, autoPrev = function() {
             clearTimeout(autoT), autoT = setTimeout(function() {
@@ -4288,7 +4307,7 @@
             var pv = $("th-pv"), z0 = THUMB_HD ? pvSize(1920, 1080) : pvSize(1080, 1920);
             pv.style.width = z0.bw + "px", pv.style.height = z0.bh + "px", $("th-res").removeAttribute("src"), $("th-fr").style.display = "none", $("th-res").style.display = "none", $("th-mk").innerHTML = "";
             $("th-pvn").textContent = t || (BUSY ? "جارٍ تجهيز الثمبنيل…" : "لا توجد معاينة بعد"), $("th-pvn").className = "is-warn", $("th-edn").textContent = "", $("th-apply").disabled = $("th-prev").disabled = BUSY;
-            $("th-gx").disabled = !0, busyUI();
+            $("th-gx").disabled = !0, $("th-er").disabled = !0, SELM = !1, SELR = [], busyUI();
             try { edGuides() } catch (t) {}
         };
         var edLast = function() { var L = {}; try { L = JSON.parse(p(TL(), "{}")) || {} } catch (t) {} return L };
@@ -4313,6 +4332,14 @@
             if (!ED) return;
             var k = ED.bw / ED.aw, R = ED.r, fr = $("th-fr");
             fr.style.left = R.l * k + "px", fr.style.top = R.t * k + "px", fr.style.width = R.w * k + "px", fr.style.height = R.h * k + "px";
+            // الجزء اللي طلع برّا الثمبنيل: باهت (شبح) عشان تشوفه، والمقصوص ما بيدخل بالنتيجة
+            var fg = $("th-fg"), q0 = function(v, lim) { return Math.max(0, v - (lim || 0)) * k + "px" }, lim = .3 * Math.max(ED.aw, ED.ah);
+            fr.style.clipPath = "inset(" + [q0(-R.t), q0(R.l + R.w - ED.aw), q0(R.t + R.h - ED.ah), q0(-R.l)].join(" ") + ")";
+            fg.src !== fr.src && (fg.src = fr.src), fg.style.left = fr.style.left, fg.style.top = fr.style.top, fg.style.width = fr.style.width, fg.style.height = fr.style.height;
+            fg.style.clipPath = "inset(" + [q0(-R.t, lim), q0(R.l + R.w - ED.aw, lim), q0(R.t + R.h - ED.ah, lim), q0(-R.l, lim)].join(" ") + ")";
+            var dirty0 = JSON.stringify(R) !== JSON.stringify(ED.saved);
+            fg.style.display = dirty0 ? "block" : "none", $("th-pv").classList.toggle("is-out", dirty0);
+            $("th-er").disabled = !!ED.busy || BUSY;
             var dirty = JSON.stringify(R) !== JSON.stringify(ED.saved), unsaved = dirty || ED.draft, gap = edGap();
             fr.style.display = dirty ? "block" : "none", $("th-res").style.display = dirty ? "none" : "block", $("th-mk").style.display = dirty ? "none" : "";
             $("th-pvn").textContent = ED.busy ? ("prev" === ED.busy ? "جارٍ تحديث المعاينة…" : "جارٍ الحفظ…") : gap ? "يوجد فراغ — اضغط «🪄 توسيع الصورة» أو كبّر الصورة" : dirty ? "ستتحدّث المعاينة بعد لحظة…" : ED.draft ? "معاينة — لم تُحفظ بعد" : "✔ محفوظ";
@@ -4326,12 +4353,13 @@
         var edClamp = function() {
             var R = ED.r;
             R.w = Math.max(ED.wmin, Math.min(ED.wmax, R.w)), R.h = R.w / ED.ar;
-            // أكبر من الثمبنيل (بهالاتجاه): ما في فراغ. أصغر (للتوسيع بالذكاء الاصطناعي): بتضل جوّا الثمبنيل
-            R.l = R.w >= ED.aw ? Math.min(0, Math.max(ED.aw - R.w, R.l)) : Math.max(0, Math.min(ED.aw - R.w, R.l));
-            R.t = R.h >= ED.ah ? Math.min(0, Math.max(ED.ah - R.h, R.t)) : Math.max(0, Math.min(ED.ah - R.h, R.t))
+            // الصورة حرّة: بتقدر تطلع برّا حدود الثمبنيل (تقصّ جزء منها) والفراغ اللي بيظهر بيتعبّى بـ «🪄 توسيع الصورة».
+            // الحد الوحيد: يضل ربعها على الأقل ظاهر جوّا الثمبنيل عشان ما تضيع
+            var mw = .25 * ED.aw, mh = .25 * ED.ah;
+            R.l = Math.max(mw - R.w, Math.min(ED.aw - mw, R.l)), R.t = Math.max(mh - R.h, Math.min(ED.ah - mh, R.t))
         };
         // فراغ حقيقي (بكسلين وأكثر) — أقل من هيك بيختفي بالتقريب وكان التوسيع يفشل «ما في فراغ»
-        var edGap = function() { return !!ED && (ED.r.w < ED.aw - 2 || ED.r.h < ED.ah - 2) };
+        var edGap = function() { return !!ED && (ED.r.l > 2 || ED.r.t > 2 || ED.r.l + ED.r.w < ED.aw - 2 || ED.r.t + ED.r.h < ED.ah - 2) };
         // الفراغ بيوقف المعاينة/الحفظ بس إذا المستخدم حرّك/كبّر الصورة — إذا هي نفس مكان النسخة الحالية (مثلاً بس غيّر اللون أو العنوان) منعيد الرسم عادي
         var edMoved = function() { return !!ED && JSON.stringify(edCmp(ED.r)) !== JSON.stringify(ED.saved) };
         var edZoom = function(w, cx, cy) {
@@ -4385,9 +4413,9 @@
         };
         (function() {
             var pv = $("th-pv"), drag = null;
-            pv.onmousedown = function(ev) { if (!ED) return; ev.preventDefault(), pv.focus(), drag = { x: ev.clientX, y: ev.clientY }, pv.classList.add("is-drag") };
-            var mv = function(ev) { if (!drag || !ED) return; var k = ED.aw / ED.bw; edMove((ev.clientX - drag.x) * k, (ev.clientY - drag.y) * k), drag = { x: ev.clientX, y: ev.clientY } },
-                up = function() { drag = null, pv.classList.remove("is-drag") };
+            pv.onmousedown = function(ev) { if (!ED) return; if (SELM) return selDown(ev); ev.preventDefault(), pv.focus(), drag = { x: ev.clientX, y: ev.clientY }, pv.classList.add("is-drag") };
+            var mv = function(ev) { if (selDrag) return selMove(ev); if (!drag || !ED) return; var k = ED.aw / ED.bw; edMove((ev.clientX - drag.x) * k, (ev.clientY - drag.y) * k), drag = { x: ev.clientX, y: ev.clientY } },
+                up = function() { selDrag && selUp(), drag = null, pv.classList.remove("is-drag") };
             box.addEventListener("mousemove", mv), box.addEventListener("mouseup", up), box.addEventListener("mouseleave", up);
             pv.onwheel = function(ev) {
                 if (!ED) return;
@@ -4470,7 +4498,7 @@
                 clearTimeout(autoRT), ED.busy = "prev", edDraw(), $("th-pvn").textContent = "🪄 جارٍ التوسيع…";
                 var R = edCmp(ED.r);
                 try {
-                    var xr = await thumbExpand({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, Math.round(ED.aw), Math.round(ED.ah), msg);
+                    var xr = await thumbExpand({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, Math.round(ED.aw), Math.round(ED.ah), msg, { prompt: String($("th-prm") && $("th-prm").value || "").trim() });
                     showVars(xr.variants, xr.variants && xr.variants[0]);
                     msg("🪄 تم التوسيع — جارٍ تجهيز المعاينة…");
                     await thumbApplyRect({ l: 0, t: 0, w: Math.round(ED.aw), h: Math.round(ED.ah) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked, preview: !0 });
@@ -4480,6 +4508,35 @@
                     msg(String(err.message || err), !0), f("🪄 توسيع الصورة: " + (err.message || err), "e"), ED && (ED.busy = !1, edDraw())
                 }
             };
+            // 🧽 المنطقة المحدّدة: حذف (بدون وصف) أو توليد (مع وصف) بالـ Generative Fill — بنفس مسار التوسيع (نتائج ٣ + «↩ الأصلية»)
+            selShow = function() {
+                $("th-er").classList.toggle("is-hot", SELM), $("th-erbox").hidden = !SELM, $("th-pv").classList.toggle("is-sel", SELM);
+                var pr = String($("th-prm").value || "").trim();
+                $("th-ergo").textContent = (pr ? "🪄 ولّد بالمنطقة" : "🧽 احذف المحدّد") + (SELR.length ? " (" + SELR.length + ")" : ""), $("th-ergo").disabled = !SELR.length && !edGap();
+                selPaint()
+            };
+            $("th-er").onclick = function() { if (!ED) return; SELM = !SELM, SELM || (SELR = []), selShow(), SELM && msg("🧽 اسحب على الصورة لتحديد المنطقة، ثم اضغط «احذف المحدّد» (أو اكتب وصفًا لما تريده مكانها).") };
+            $("th-erx").onclick = function() { SELR = [], selShow() };
+            $("th-prm").oninput = function() { selShow() };
+            $("th-ergo").onclick = async function() {
+                if (BUSY || !ED || ED.busy || !SELR.length && !edGap()) return;
+                var lines = getLines();
+                if (!check(lines)) return;
+                var pr = String($("th-prm").value || "").trim();
+                clearTimeout(autoRT), ED.busy = "prev", edDraw(), $("th-pvn").textContent = pr ? "🪄 جارٍ التوليد…" : "🧽 جارٍ الحذف…";
+                var R = edCmp(ED.r), sel = SELR.map(function(q) { return { l: Math.round(q.l), t: Math.round(q.t), w: Math.round(q.w), h: Math.round(q.h) } });
+                try {
+                    var xr = await thumbExpand({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, Math.round(ED.aw), Math.round(ED.ah), msg, { sel: sel, prompt: pr, grow: pr ? 8 : 12, noFallback: !1 });
+                    showVars(xr.variants, xr.variants && xr.variants[0]);
+                    msg("🧽 تمّ — جارٍ تجهيز المعاينة…");
+                    await thumbApplyRect({ l: 0, t: 0, w: Math.round(ED.aw), h: Math.round(ED.ah) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked, preview: !0 });
+                    "caf" === xr.how ? (msg("⚠️ " + (xr.gfError || "لم ينجح Generative Fill") + " — استعملت Content-Aware (بدون ذكاء اصطناعي). إن لم تعجبك النتيجة اضغط «↩ الأصلية».", !0)) : msg("🧽 جاهز — اختر من النتائج إن أردت، ثم «💾 حفظ الثمبنيل»");
+                    SELR = [], SELM = !1, syncSplit(), ED.busy = !1, await edOpen(), selShow()
+                } catch (err) {
+                    msg(String(err.message || err), !0), f("🧽 منطقة الثمبنيل: " + (err.message || err), "e"), ED && (ED.busy = !1, edDraw())
+                }
+            };
+            selShow();
             $("th-gxu").onclick = async function() {
                 if (BUSY || ED && ED.busy) return;
                 if (!thumbUnexpand()) return msg("لا توجد صورة أصلية للرجوع إليها", !0);
@@ -5569,6 +5626,36 @@
         finally { ytfBusy = !1; try { e.rmSync(tmpd, { recursive: !0, force: !0 }) } catch (x) {} }
     }
 
+    // ===== deno: مشغّل جافاسكربت لـ yt-dlp (يوتيوب بدونه بيرجع 403) =====
+    // تنزيل رسمي من github.com/denoland/deno (إصدار 2.9.10) مع فحص SHA256 من الناشر. مرة وحدة، بالخلفية، فقط إذا ما في مشغّل بالجهاز.
+    var DENO_V = "v2.9.10", DENO_SUM = {
+        "darwin-arm64": ["aarch64-apple-darwin", "ca251cc3a3e5372d6e3e45fe897f618b85b810996d23397d5c07c2581e7d0b85"],
+        "darwin-x64": ["x86_64-apple-darwin", "23cf3f22b41bed39eb3b417f75420125241a6813f82d2e13c582b3d7da54f26c"],
+        "win32-x64": ["x86_64-pc-windows-msvc", "a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d"],
+        "win32-arm64": ["aarch64-pc-windows-msvc", "e596785f62cff5b634258f31b09bb13dc4ed5d545e8a6daad387d48821ca009f"]
+    }, denoBusy = !1;
+    async function denoInstall() {
+        var key = process.platform + "-" + process.arch, A = DENO_SUM[key];
+        if (denoBusy || !A || Date.now() - (Number(p("sb.denoFailAt", "0")) || 0) < 216e5) return;
+        var W = "win32" === process.platform, dest = r.join(n.homedir(), ".subtitlebuilder", "bin", "deno" + (W ? ".exe" : ""));
+        if (e.existsSync(dest)) return;
+        denoBusy = !0;
+        var tmpd = r.join(n.tmpdir(), "sb_deno_" + Date.now()), zip = r.join(tmpd, "deno.zip");
+        try {
+            e.mkdirSync(tmpd, { recursive: !0 });
+            await At("https://github.com/denoland/deno/releases/download/" + DENO_V + "/deno-" + A[0] + ".zip", zip);
+            if (require("crypto").createHash("sha256").update(e.readFileSync(zip)).digest("hex") !== A[1]) throw new Error("checksum");
+            W ? a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + zip.replace(/'/g, "''") + "' -DestinationPath '" + tmpd.replace(/'/g, "''") + "'"], { windowsHide: !0 }) : a.execFileSync("unzip", ["-o", "-q", zip, "-d", tmpd]);
+            var exe = r.join(tmpd, "deno" + (W ? ".exe" : ""));
+            if (!e.existsSync(exe)) throw new Error("bad zip");
+            e.mkdirSync(r.dirname(dest), { recursive: !0 });
+            e.copyFileSync(exe, dest + ".part"), W || e.chmodSync(dest + ".part", 493), e.renameSync(dest + ".part", dest);
+            YT_JSR = null;
+            console.log("[deno] ready")
+        } catch (x) { h("sb.denoFailAt", String(Date.now())), console.log("[deno] failed", x && x.message || x) }
+        finally { denoBusy = !1; try { e.rmSync(tmpd, { recursive: !0, force: !0 }) } catch (x) {} }
+    }
+
     // آخر معلومات تنزيل (كم نزل من كم، السرعة، الباقي) — بيعبّيها yt-dlp أو التنزيل المباشر، وبيعرضها sbDlBar تحت الشريط
     var sbDlInfo = null;
     function sbFmtSize(b) { return !(b > 0) ? "" : b >= 1073741824 ? (b / 1073741824).toFixed(2) + " غيغا" : b >= 1048576 ? (b / 1048576).toFixed(1) + " ميغا" : Math.max(1, Math.round(b / 1024)) + " كيلو" }
@@ -5686,6 +5773,7 @@
     var sbYtUpdBusy = !1;
     async function sbYtAutoUpdate() {
         var last = Number(p("sb.ytdlpUpdatedAt", "0")) || 0, due = Date.now() - last >= 864e5;
+        ytJsRt().length || denoInstall();
         (!ytFast() || due) && ytFastInstall().then(function() { ytFast() && due && h("sb.ytdlpUpdatedAt", String(Date.now())) });
         // نسخة الملف الواحد القديمة (احتياط) بتتحدّث بـ -U
         var yb = e.existsSync(_t) ? _t : "";
@@ -5710,7 +5798,25 @@
         var pr = jt0(t, e, k), dec = function() { isYt && (sbYtRun = Math.max(0, sbYtRun - 1)) };
         return pr.then(dec, dec), pr
     }
+    // يوتيوب صار يطلب مشغّل جافاسكربت (deno أو node أو bun) مع yt-dlp وإلا الفيديو بيرجع 403 أو «Requested format is not available».
+    // منفتّش على مشغّل موجود بالجهاز ومنعطيه للأداة
+    var YT_JSR = null;
+    function ytJsRt() {
+        if (YT_JSR) return YT_JSR.a;
+        var home = n.homedir(), W = "win32" === process.platform, x = W ? ".exe" : "", cand = [
+            ["deno", r.join(home, ".subtitlebuilder", "bin", "deno" + x)], ["deno", r.join(home, ".deno", "bin", "deno" + x)],
+            ["deno", "/opt/homebrew/bin/deno"], ["deno", "/usr/local/bin/deno"],
+            ["node", "/opt/homebrew/bin/node"], ["node", "/usr/local/bin/node"], ["node", "/usr/bin/node"],
+            ["bun", "/opt/homebrew/bin/bun"], ["bun", "/usr/local/bin/bun"], ["bun", r.join(home, ".bun", "bin", "bun")]
+        ];
+        W && (cand = cand.concat([["node", "C:\\Program Files\\nodejs\\node.exe"], ["deno", r.join(home, ".deno", "bin", "deno.exe")]]));
+        try { (process.env.PATH || "").split(W ? ";" : ":").forEach(function(d) { d && ["deno", "node", "bun"].forEach(function(nm) { cand.push([nm, r.join(d, nm + x)]) }) }) } catch (z) {}
+        for (var i = 0; i < cand.length; i++) { try { if (e.existsSync(cand[i][1])) return (YT_JSR = { a: ["--js-runtimes", cand[i][0] + ":" + cand[i][1]] }).a } catch (z) {} }
+        return (YT_JSR = { a: [] }).a
+    }
     function jt0(t, e, k) {
+        // yt-dlp: نضيف مشغّل الجافاسكربت (لازم ليوتيوب)
+        /yt-dlp/i.test(String(t || "")) && e.indexOf("--js-runtimes") < 0 && e.indexOf("-U") < 0 && (e = ytJsRt().concat(e));
         // لو مرّرنا دالة تقدّم (k)، نستخدم spawn بدل execFile عشان نقرأ خرج yt-dlp
         // سطر سطر وهو شغّال (بدل ما ننتظر لين يخلص بالكامل) ونطلع نسبة التنزيل الحيّة
         // من سطور زي "[download]  42.3% of ..." ونبعتها لمستدعي الدالة ليحدّث شريط التقدّم.
@@ -7674,7 +7780,7 @@
     // والمصدر بموقرت المصدر تبع الفيديوغراف. الفيديو من مجلد الوكالات مقصوص حسب التايم كود.
     var ST = { rows: [], files: [], title: [] },
         ST_MEDIA = /\.(mp4|mov|mxf|m4v|avi|mkv|webm|mts|png|jpe?g|webp)$/i,
-        ST_ROLE = { strap: "ستراب", line: "تكست لاين", hl: "هايلايت", int: "مقابلة" };
+        ST_ROLE = { strap: "ستراب", line: "تكست لاين", hl: "هايلايت", int: "مقابلة / إنسيرت" };
 
     function sbStoryLoad() {
         return window.SubStory ? Promise.resolve() : new Promise(function(res) {
@@ -7876,7 +7982,7 @@
                     guest: s.guest || null, notes: (s.notes || []).join(" · ")
                 };
                 // مقابلة بدون مدة مكتوبة: وقت الكلام تقريباً (كلمتين بالثانية)
-                "int" === role0 && (row.dur = Math.max(3, Math.round(txt.split(/\s+/).length / 2 * 10) / 10));
+                "int" === role0 && (row.dur = Math.max(3, Math.round(txt.split(/\s+/).length / 2 * 10) / 10)), s.durHint && !own && (row.dur = s.durHint), s.insert && (row.insert = !0);
                 // «00:28 - 00:34»: المحرر حدد طول اللقطة
                 var te = own ? mt.tcEnd : parts.length === 1 ? s.tcEnd : null;
                 own && (row.dur = Math.max(2, Math.round(row.dur / 2 * 10) / 10), pi && (row.cont = !0, txt += " #" + (pi + 1)));
@@ -7929,7 +8035,7 @@
             }, sb2.appendChild(ok2), sum.appendChild(sb2)
         }
         box.innerHTML = '<table class="st-tbl" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th>#</th><th>الموقرت</th><th>النص</th><th>المصدر</th><th>الفيديو</th><th>من</th><th>المدة</th></tr></thead><tbody>' + ST.rows.map(function(rw, k) {
-            return '<tr data-k="' + k + '" style="border-top:1px solid #444;vertical-align:top"><td class="muted">' + (rw.brk ? '<div title="فلاش الانتقال (فاصل) قبل هالنص">⚡</div>' : "") + rw.block + (rw.sub ? "." + rw.sub : "") + (rw.part ? "<br>ج" + rw.part : "") + '</td><td><select data-f="role"' + (rw.cont ? " disabled" : "") + '>' + ["strap", "line", "hl", "int"].map(function(o) { return '<option value="' + o + '"' + (o === rw.role ? " selected" : "") + ">" + ST_ROLE[o] + "</option>" }).join("") + '</select></td><td>' + (rw.cont ? '<div class="muted" title="لقطة تانية لنفس الجملة — النص اللي فوق ممدود عليها">↳ تكملة نفس النص (لقطة تانية)</div>' : '<textarea data-f="lines" dir="rtl" rows="' + Math.max(1, rw.lines.length) + '" style="width:100%;min-width:150px">' + esc(rw.lines.join("\n")) + '</textarea>') + ("int" === rw.role ? '<div class="muted" style="font-size:11px">🎙️ صوت الفيديو الأصلي + سبتايتل' + (rw.guest && rw.guest.name ? " · الاسم: " + esc(rw.guest.name) + (rw.guest.title ? " — " + esc(rw.guest.title) : "") : " · بدون اسم (ما في تعريف ضيف)") + "</div>" : "") + (rw.notes ? '<div class="muted" style="font-size:11px" title="ملاحظة المحرر — ما بتنكتب على الشاشة">📝 ' + esc(rw.notes) + "</div>" : "") + '</td><td><input data-f="src" dir="auto" style="width:80px" value="' + esc(rw.src) + '"></td><td><select data-f="file" style="max-width:150px' + (rw.suggested ? ";border:1px dashed #4ea3ff" : rw.file ? "" : ";border-color:#e0a000") + '">' + fopts(rw.file) + "</select>" + '<div class="st-dl muted" style="font-size:10px;max-width:150px">' + esc(rw.file ? "" : rw.dl || "") + "</div>" + (rw.suggested ? '<div style="font-size:10px;color:var(--accent-t)">مقترح حسب ترتيب التنزيل</div>' : "") + (rw.url ? '<div class="muted" style="font-size:10px">' + esc(rw.agency) + ("afp" === rw.agency ? " (+7ث مقدمة)" : "") + "</div>" : "") + '</td><td><input data-f="tc" dir="ltr" style="width:44px" placeholder="أي" value="' + esc(sbStoryFmt(rw.tc)) + '"></td><td><input data-f="dur" type="number" step="0.1" min="1" dir="ltr" style="width:48px" value="' + rw.dur + '"></td></tr>'
+            return '<tr data-k="' + k + '" style="border-top:1px solid #444;vertical-align:top"><td class="muted">' + (rw.brk ? '<div title="فلاش الانتقال (فاصل) قبل هالنص">⚡</div>' : "") + rw.block + (rw.sub ? "." + rw.sub : "") + (rw.part ? "<br>ج" + rw.part : "") + '</td><td><select data-f="role"' + (rw.cont ? " disabled" : "") + '>' + ["strap", "line", "hl", "int"].map(function(o) { return '<option value="' + o + '"' + (o === rw.role ? " selected" : "") + ">" + ST_ROLE[o] + "</option>" }).join("") + '</select></td><td>' + (rw.cont ? '<div class="muted" title="لقطة تانية لنفس الجملة — النص اللي فوق ممدود عليها">↳ تكملة نفس النص (لقطة تانية)</div>' : '<textarea data-f="lines" dir="rtl" rows="' + Math.max(1, rw.lines.length) + '" style="width:100%;min-width:150px">' + esc(rw.lines.join("\n")) + '</textarea>') + ("int" === rw.role ? '<div class="muted" style="font-size:11px">' + (rw.insert ? "🎬 إنسيرت: الفيديو بصوته الأصلي بدون نص على الشاشة" : "🎙️ صوت الفيديو الأصلي + سبتايتل") + (rw.guest && rw.guest.name ? " · الاسم: " + esc(rw.guest.name) + (rw.guest.title ? " — " + esc(rw.guest.title) : "") : " · بدون اسم (ما في تعريف ضيف)") + "</div>" : "") + (rw.notes ? '<div class="muted" style="font-size:11px" title="ملاحظة المحرر — ما بتنكتب على الشاشة">📝 ' + esc(rw.notes) + "</div>" : "") + '</td><td><input data-f="src" dir="auto" style="width:80px" value="' + esc(rw.src) + '"></td><td><select data-f="file" style="max-width:150px' + (rw.suggested ? ";border:1px dashed #4ea3ff" : rw.file ? "" : ";border-color:#e0a000") + '">' + fopts(rw.file) + "</select>" + '<div class="st-dl muted" style="font-size:10px;max-width:150px">' + esc(rw.file ? "" : rw.dl || "") + "</div>" + (rw.suggested ? '<div style="font-size:10px;color:var(--accent-t)">مقترح حسب ترتيب التنزيل</div>' : "") + (rw.url ? '<div class="muted" style="font-size:10px">' + esc(rw.agency) + ("afp" === rw.agency ? " (+7ث مقدمة)" : "") + "</div>" : "") + '</td><td><input data-f="tc" dir="ltr" style="width:44px" placeholder="أي" value="' + esc(sbStoryFmt(rw.tc)) + '"></td><td><input data-f="dur" type="number" step="0.1" min="1" dir="ltr" style="width:48px" value="' + rw.dur + '"></td></tr>'
         }).join("") + "</tbody></table>";
         box.querySelectorAll("[data-f]").forEach(function(el) {
             el.onchange = function() {
@@ -10926,8 +11032,8 @@
         // الملفات بتضل بالمجلد المؤقت وبيطلع فوق القائمة مربع «اختيار مكان الحفظ» لحد ما يختار =====
         var pickDir = function(title) {
             return new Promise(function(done) {
-                var start = dirOf(), fs0 = window.cep && window.cep.fs, rr = null, failed = !fs0;
-                try { fs0 && (rr = (fs0.showOpenDialogEx || fs0.showOpenDialog)(!1, !0, title, start)) } catch (x) { failed = !0 }
+                var start = dirOf(), fs0 = window.cep && window.cep.fs, rr = null, failed = !fs0 || "darwin" === process.platform; // ماك: نافذة النظام (فيها «مجلد جديد» وجانب الأماكن)، نافذة CEP ما بتخلّيك تضيف مكان
+                try { fs0 && "darwin" !== process.platform && (rr = (fs0.showOpenDialogEx || fs0.showOpenDialog)(!1, !0, title, start)) } catch (x) { failed = !0 }
                 if (rr && rr.data && rr.data[0]) return done(sbStoryDir(rr.data[0]));
                 if (!failed || "darwin" !== process.platform) return done("");
                 // نافذة CEP ما اشتغلت: نافذة الماك نفسها (العنوان والمسار وسطاء، مش جوّا نص السكربت)

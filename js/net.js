@@ -1159,7 +1159,7 @@
         var cv = $("pt-cv"); if (!cv) return;
         var cx = cv.getContext("2d"), im = PT.img;
         cx.setTransform(1, 0, 0, 1, 0, 0);
-        if (!im) { cx.fillStyle = "#000"; cx.fillRect(0, 0, cv.width, cv.height); cx.fillStyle = "#777"; cx.font = "15px sans-serif"; cx.textAlign = "center"; cx.fillText("حدد كليب الفيديو واضغط «①»", cv.width / 2, cv.height / 2); return; }
+        if (!im) { cx.fillStyle = "#000"; cx.fillRect(0, 0, cv.width, cv.height); cx.fillStyle = "#777"; cx.font = "15px sans-serif"; cx.textAlign = "center"; cx.fillText("حدد كليب الفيديو واضغط «خذ المحدّد» (١)", cv.width / 2, cv.height / 2); return; }
         // نعرض اللي على الشاشة: فريم السيكونس نفسه (إذا قدرنا نصدّره)، وإلا الجزء الباين من الفيديو.
         // الرسم فوقه (المربع، المسار…) بإحداثيات الفيديو — منحوّلها لمكانها على الشاشة.
         var sv = PT.simg ? (PT.sview || ptView()) : null, W, H, cw, ch;
@@ -1198,11 +1198,12 @@
         if (PT.poly && !ptDrag) {
             cx.beginPath(); PT.poly.forEach(function (q, i) { i ? cx.lineTo(q[0] * W, q[1] * H) : cx.moveTo(q[0] * W, q[1] * H); }); cx.closePath();
             cx.fillStyle = "rgba(255,120,30,.45)"; cx.fill(); cx.strokeStyle = "#ffb070"; cx.lineWidth = lw; cx.stroke();
-            ptPin(cx, W, H, lw);
+            ptGhost(cx, W, H, lw); ptPin(cx, W, H, lw);
             return;
         }
         var b = ptDrag ? ptDrag.box : PT.box;
         if (b) ptTarget(cx, W, H, lw, b);
+        if (b) ptGhost(cx, W, H, lw);
         if (b) ptPin(cx, W, H, lw);
     }
     var ptDrag = null;
@@ -1226,6 +1227,15 @@
         cx.lineWidth = 1.1 * lw;
         cx.beginPath(); cx.moveTo(mx - t, my); cx.lineTo(mx + t, my); cx.moveTo(mx, my - t); cx.lineTo(mx, my + t); cx.stroke();
         cx.restore();
+    }
+    // مربع «العنصر هون»: وين رح يقعد العنصر على الشي (تقريبي) — بيبيّن إنو العنصر مربوط
+    function ptGhost(cx, W, H, lw) {
+        var a = ptAnchor(), e = PT.elem; if (!a || !e) return;
+        var w = Math.min(W * 0.26, Math.max(W * 0.1, (PT.box ? PT.box[2] * W : W * 0.2) * 1.1)), h = Math.max(w * 0.42, 10 * lw), x = a[0] * W - w / 2, y = a[1] * H - h / 2;
+        cx.save(); cx.setLineDash([5 * lw, 3 * lw]); cx.lineWidth = 1.3 * lw; cx.strokeStyle = "#ffb020"; cx.fillStyle = "rgba(255,176,32,.14)";
+        cx.beginPath(); cx.rect(x, y, w, h); cx.fill(); cx.stroke(); cx.setLineDash([]);
+        cx.fillStyle = "#ffd488"; cx.font = Math.round(7 * lw) + "px sans-serif"; cx.textAlign = "center"; cx.textBaseline = "middle";
+        cx.fillText("✨ " + String(e.name || "العنصر").slice(0, 22), x + w / 2, y + h / 2); cx.restore();
     }
     function ptAnchor() {
         if (PT.place === "spot" && PT.spot) return PT.spot;
@@ -1342,7 +1352,7 @@
         if (!engineOk) return ptMsg("أداة التتبع (Python + OpenCV) مش مثبتة — ثبّتها مرة وحدة من تبويب «شبكات» (زر التثبيت) وارجع.", "e");
         if (!c.mediaW || !c.mediaH) { try { var inf = await py(["info", c.path]); c.mediaW = inf.w; c.mediaH = inf.h; } catch (e) {} }
         var t = c.inPoint + (c.playhead - c.start);
-        if (!(c.playhead >= c.start && c.playhead < c.end)) { t = c.inPoint; ptMsg("رأس التشغيل مش فوق الكليب — أخدت أول فريم. حط رأس التشغيل على الفريم اللي حطيت فيه العنصر وأعد «①».", "w"); }
+        if (!(c.playhead >= c.start && c.playhead < c.end)) { t = c.inPoint; ptMsg("رأس التشغيل مش فوق الكليب — أخدت أول فريم. حط رأس التشغيل على الفريم اللي حطيت فيه العنصر وأعد «خذ المحدّد» (١).", "w"); }
         PT.foot = c; PT.t = t; PT.box = null; PT.data = null; PT.mask = null; PT.poly = null; PT.spot = null; PT.pick = false;
         $("pt-footn").textContent = c.name + " — " + (c.mediaW || "?") + "×" + (c.mediaH || "?");
         var f = path.join(tmpDir(), "pt_" + Date.now() + ".jpg");
@@ -1391,13 +1401,13 @@
             PT.box = r.box; PT.mask = r.mask; PT.poly = r.poly; PT.data = null;
             ptDraw();
             if (PT.place === "spot") { PT.spot = null; PT.pick = true; return ptMsg("✓ تحدد الشي (البرتقالي). الآن 📍 اكبس على المكان اللي بدك العنصر يكون فيه.", "ok"); }
-            ptMsg("✓ تحدد (البرتقالي). إذا مش هو، اكبس بمكان تاني. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "الآن حدد العنصر بالتايملاين واضغط «②»."), "ok");
+            ptMsg("✓ تحدد (البرتقالي). إذا مش هو، اكبس بمكان تاني. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "الآن حدد العنصر بالتايملاين واضغط «خذ المحدّد» (٣)."), "ok");
         } finally { segBusy = false; }
     }
     async function ptElem() {
         var e = await jsx("sbn_clipInfo", { any: true });
         if (!e || !e.ok) return ptMsg(e && e.error || "تعذّر قراءة العنصر", "e");
-        if (PT.foot && (e.nodeId && e.nodeId === PT.foot.nodeId || e.track === PT.foot.track && Math.abs(e.startAbs - PT.foot.startAbs) < 0.001)) return ptMsg("هاد كليب الفيديو نفسه — حدد العنصر اللي فوقه (الكلمة/الأيقونة) واضغط «②».", "e");
+        if (PT.foot && (e.nodeId && e.nodeId === PT.foot.nodeId || e.track === PT.foot.track && Math.abs(e.startAbs - PT.foot.startAbs) < 0.001)) return ptMsg("هاد كليب الفيديو نفسه — حدد العنصر اللي فوقه (الكلمة/الأيقونة) واضغط «خذ المحدّد» (٣).", "e");
         if (!e.hasMotion || !e.pos) return ptMsg("العنصر ما عليه Motion (Position) — ما بقدر أحركه.", "e");
         PT.elem = e;
         try { var kO = "sb.pt.orig." + (e.nodeId || e.startAbs); (!e.keyed || !localStorage.getItem(kO)) && localStorage.setItem(kO, JSON.stringify({ pos: e.pos, scale: e.scale, rot: e.rot || 0 })); } catch (x) {}
@@ -1410,9 +1420,9 @@
         return s1 - s0 < 1 / (f.fps || 25) ? null : [s0, s1];
     }
     async function ptTrack() {
-        if (!PT.foot) return ptMsg("حدد كليب الفيديو واضغط «①» أول.", "w");
+        if (!PT.foot) return ptMsg("حدد كليب الفيديو واضغط «خذ المحدّد» (١) أول.", "w");
         if (!PT.box) return ptMsg("ارسم مربع حوالين الشي اللي بدك تتبعه.", "w");
-        if (!PT.elem) return ptMsg("حدد العنصر واضغط «②».", "w");
+        if (!PT.elem) return ptMsg("حدد العنصر واضغط «خذ المحدّد» (٣).", "w");
         var rg = ptRange();
         if (!rg) return ptMsg("العنصر مش فوق كليب الفيديو بالتايملاين (ما في وقت مشترك بينهم).", "e");
         if (PT.place !== "keep" && !ptVisible(ptAnchor())) return ptMsg("⚠️ المكان اللي اخترته برّا الشاشة بالسيكونس — العنصر ما رح يبيّن. اختار شي باين بالصورة.", "e");
@@ -1519,8 +1529,8 @@
         return { masks: out, exact: false };
     }
     async function ptPremMask() {
-        if (!PT.foot) return ptMsg("حدد كليب الفيديو اللي عليه الماسك واضغط «①» أول.", "w");
-        if (!PT.elem) return ptMsg("حدد العنصر واضغط «②».", "w");
+        if (!PT.foot) return ptMsg("حدد كليب الفيديو اللي عليه الماسك واضغط «خذ المحدّد» (١) أول.", "w");
+        if (!PT.elem) return ptMsg("حدد العنصر واضغط «خذ المحدّد» (٣).", "w");
         var rg = ptRange();
         if (!rg) return ptMsg("العنصر مش فوق كليب الفيديو بالتايملاين (ما في وقت مشترك بينهم).", "e");
         var pj = await jsx("sbn_projPath");
@@ -1732,7 +1742,7 @@
     }
     // ===== 🧷 تثبيت الفيديو: الحركة بالعكس على كليب الفيديو نفسه، فالشي بيضل ثابت بالكادر
     async function ptStab() {
-        if (!PT.foot) return ptMsg("حدد كليب الفيديو واضغط «①» أول.", "w");
+        if (!PT.foot) return ptMsg("حدد كليب الفيديو واضغط «خذ المحدّد» (١) أول.", "w");
         if (!PT.box) return ptMsg("ارسم مربع (أو اكبس) على الشي اللي بدك يضل ثابت.", "w");
         var f = PT.foot, out = path.join(tmpDir(), "pt_" + Date.now() + ".json"), cfgF = path.join(tmpDir(), "pt_cfg_" + Date.now() + ".json");
         fs.writeFileSync(cfgF, JSON.stringify({ video: f.path, t0: f.inPoint, t1: f.outPoint, tInit: PT.t, box: PT.box, mask: PT.mask || null, analysis: 1280, out: out }), "utf8");
@@ -1843,35 +1853,97 @@
         try { localStorage.removeItem(tfK), localStorage.removeItem(apK); } catch (x2) {}
         r && r.ok ? ptMsg("✓ رجع العنصر متل ما كان (بدون تتبع).", "ok") : ptMsg("تعذّر الإرجاع: " + (r && r.error || ""), "e");
     }
+    // ===== واجهة الخطوات: صناديق ١ الفيديو ٢ الشي ٣ العنصر — بتتلوّن حسب اللي خلص، والسطر اللي تحتها بيقول شو الخطوة الجاية =====
+    function ptHow() {
+        var how = $("pt-how"); if (!how) return;
+        var f = !!PT.foot, t = !!(PT.box || PT.poly), e = !!PT.elem, m3 = !!PT.m3, go = $("pt-go");
+        var step = !f ? 1 : !t ? 2 : !e ? 3 : 4;
+        var T = {
+            1: "حدّد <b>كليب الفيديو</b> بالتايم لاين وحط رأس التشغيل على الفريم اللي بدك تبلّش منه، بعدين اضغط «خذ المحدّد» (أو استنى، باخده لحالي).",
+            2: m3 ? "اكبس على <b>المبنى أو السطح</b> بالصورة — بيتحدد لحاله بالبرتقالي." : "اكبس على <b>الشي اللي بدك يتتبّع</b> (راس، شخص، سيارة…) بالصورة — بيتحدد لحاله. أو اسحب مربع.",
+            3: "حدّد <b>العنصر</b> (كلمة، أيقونة، صورة) بالتايم لاين ← باخده لحالي بعد ثانيتين، أو اضغط «خذ المحدّد».",
+            4: "كل شي جاهز ✓ — اضغط الزر الكبير تحت."
+        };
+        how.innerHTML = T[step];
+        [1, 2, 3].forEach(function (n) {
+            var el = $("pt-bx" + n); if (!el) return;
+            var done = n === 1 ? f : n === 2 ? t : e;
+            el.classList.toggle("ok", done); el.classList.toggle("on", step === n);
+        });
+        $("pt-tgn") && ($("pt-tgn").textContent = t ? (PT.poly ? "✓ تحدد الشي" : "✓ ارتسم المربع") : "اكبس عليه بالصورة تحت");
+        $("pt-foot") && ($("pt-foot").textContent = f ? "غيّر الكليب" : "خذ المحدّد");
+        $("pt-elem") && ($("pt-elem").textContent = e ? "غيّر العنصر" : "خذ المحدّد");
+        go && go.classList.toggle("rdy", step === 4);
+    }
+    var ptWatch = { iv: null, busy: false, last: "" };
+    // بيراقب تحديدك بالبريمير: لما تحدد عنصر جديد بيتعبّى صندوق ٣ لحاله (قراءة بس، ما بيغيّر شي)
+    function ptWatchStart() {
+        ptWatch.iv && clearInterval(ptWatch.iv);
+        var n = 0;
+        ptWatch.iv = setInterval(function () {
+            if (!$("pt-modal")) { clearInterval(ptWatch.iv); ptWatch.iv = null; return; }
+            ptHow();
+            if (ptWatch.busy || (++n % 4)) return;
+            var prog = $("pt-bar") && !$("pt-bar").hidden;
+            if (prog || !PT.foot || PT.elem) return;
+            ptWatch.busy = true;
+            jsx("sbn_clipInfo", { any: true }).then(function (e) {
+                if (!$("pt-modal") || PT.elem || !e || !e.ok) return;
+                if (e.nodeId && e.nodeId === PT.foot.nodeId || e.track === PT.foot.track && Math.abs(e.startAbs - PT.foot.startAbs) < 0.001) return;
+                var key = e.track + ":" + e.startAbs;
+                if (key === ptWatch.last) return; ptWatch.last = key;
+                if (e.hasMotion && e.pos) return ptElem();
+            }).catch(function () {}).then(function () { ptWatch.busy = false; });
+        }, 500);
+    }
     function ptOpen() {
         var old = $("pt-modal"); old && old.remove();
         PT = { foot: null, elem: null, box: null, img: null, t: null, data: null };
         var box = document.createElement("div");
         box.id = "pt-modal"; box.setAttribute("dir", "rtl");
         box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:94%;max-width:560px;max-height:94vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
-            '<h2 style="margin:0 0 6px;font-size:17px;color:var(--accent-t)">🎯 تراك عنصر</h2>' +
-            '<div style="display:flex;gap:6px;margin-bottom:8px"><button id="pt-m2" type="button" class="pill" style="flex:1;padding:8px 6px;line-height:1.4">🎯 يمشي مع شي<br><span style="font-size:11px;opacity:.75">راس، شخص، سيارة</span></button><button id="pt-m3" type="button" class="pill" style="flex:1;padding:8px 6px;line-height:1.4">📐 يلزق على سطح 3D<br><span style="font-size:11px;opacity:.75">مبنى، أرض، لافتة — بيلف ويميل مع الكاميرا</span></button></div><input type="checkbox" id="pt-3d" hidden>' +
-            '<div id="pt-how" style="font-size:12px;opacity:.85;line-height:1.7;margin-bottom:8px"></div>' +
-            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center"><button id="pt-foot" class="pill">① كليب الفيديو</button><span id="pt-footn" class="muted" style="font-size:12px"></span></div>' +
-            '<div id="pt-cvw" style="position:relative;overflow:hidden;border:1px solid #333;border-radius:6px;background:#000"><canvas id="pt-cv" width="640" height="360" style="display:block;width:100%;max-height:42vh;object-fit:contain;background:#000;cursor:crosshair;transform-origin:0 0"></canvas>' +
+        box.innerHTML = '<style>#pt-modal .ptw{background:var(--card);color:#eee;border:1px solid #444;border-radius:16px;padding:14px;width:94%;max-width:600px;max-height:94vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.55)}' +
+            '#pt-modal .pth{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}#pt-modal .pth h2{margin:0;font-size:18px;color:var(--accent-t)}' +
+            '#pt-modal .ptm{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}#pt-modal .ptm .pill{padding:8px 6px;line-height:1.4}' +
+            '#pt-modal .pt-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}' +
+            '#pt-modal .pt-bx{position:relative;display:flex;flex-direction:column;gap:5px;align-items:stretch;padding:10px 8px 8px;border:2px dashed rgba(255,255,255,.18);border-radius:12px;background:rgba(255,255,255,.03);min-height:92px;transition:border-color .2s,background .2s,box-shadow .2s}' +
+            '#pt-modal .pt-bx .n{position:absolute;top:-10px;right:10px;width:20px;height:20px;border-radius:50%;background:#444;color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}' +
+            '#pt-modal .pt-bx b{font-size:13px}#pt-modal .pt-bx .v{font-size:11px;opacity:.7;line-height:1.5;min-height:17px;word-break:break-word}#pt-modal .pt-bx .pill{padding:5px 6px;font-size:12px}' +
+            '#pt-modal .pt-bx.on{border-color:var(--accent);background:rgba(16,70,229,.12);box-shadow:0 0 0 4px rgba(16,70,229,.18);animation:ptp 1.6s ease-in-out infinite}' +
+            '#pt-modal .pt-bx.on .n{background:var(--accent)}' +
+            '#pt-modal .pt-bx.ok{border:2px solid #38e1a1;background:rgba(56,225,161,.08);animation:none;box-shadow:none}#pt-modal .pt-bx.ok .n{background:#38e1a1;color:#04261a}#pt-modal .pt-bx.ok .v{opacity:1;color:#9ff0cf}' +
+            '@keyframes ptp{50%{box-shadow:0 0 0 8px rgba(16,70,229,.06)}}' +
+            '#pt-modal #pt-how{font-size:13px;line-height:1.7;margin:2px 0 8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.05)}' +
+            '#pt-modal #pt-go{width:100%;padding:12px;font-size:15px;font-weight:800;border-radius:12px;opacity:.55}#pt-modal #pt-go.rdy{opacity:1;box-shadow:0 0 0 4px rgba(16,70,229,.28)}' +
+            '#pt-modal .pt-adv{margin-top:10px;border-top:1px dashed rgba(255,255,255,.14);padding-top:8px}#pt-modal .pt-adv summary{cursor:pointer;font-size:12px;opacity:.8}' +
+            '</style>' +
+            '<div class="ptw">' +
+            '<div class="pth"><h2>🎯 تتبّع عنصر</h2><button id="pt-close" class="link" type="button">✕ إغلاق</button></div>' +
+            '<div class="ptm"><button id="pt-m2" type="button" class="pill">🎯 يمشي مع شي<br><span style="font-size:11px;opacity:.75">راس، شخص، سيارة</span></button><button id="pt-m3" type="button" class="pill">📐 يلزق على سطح<br><span style="font-size:11px;opacity:.75">مبنى، أرض، لافتة</span></button></div><input type="checkbox" id="pt-3d" hidden>' +
+            '<div class="pt-steps">' +
+            '<div class="pt-bx" id="pt-bx1"><span class="n">١</span><b>🎬 الفيديو</b><span class="v" id="pt-footn">حدّده بالتايم لاين</span><button id="pt-foot" class="pill" type="button">خذ المحدّد</button></div>' +
+            '<div class="pt-bx" id="pt-bx2"><span class="n">٢</span><b>🎯 الشي</b><span class="v" id="pt-tgn">اكبس عليه بالصورة تحت</span></div>' +
+            '<div class="pt-bx" id="pt-bx3"><span class="n">٣</span><b>✨ العنصر</b><span class="v" id="pt-elemn">حدّده بالتايم لاين</span><button id="pt-elem" class="pill" type="button">خذ المحدّد</button></div>' +
+            '</div>' +
+            '<div id="pt-how"></div>' +
+            '<div id="pt-cvw" style="position:relative;overflow:hidden;border:1px solid #333;border-radius:10px;background:#000"><canvas id="pt-cv" width="640" height="360" style="display:block;width:100%;max-height:42vh;object-fit:contain;background:#000;cursor:crosshair;transform-origin:0 0"></canvas>' +
             '<div style="position:absolute;top:6px;left:6px;display:flex;gap:4px;direction:ltr"><button id="pt-zi" type="button" class="pill" style="padding:2px 9px" title="كبّر">＋</button><button id="pt-zo" type="button" class="pill" style="padding:2px 9px" title="صغّر">－</button><button id="pt-z0" type="button" class="pill" style="padding:2px 8px" title="رجّع الصورة كاملة" hidden>⟲</button></div></div>' +
-            '<div class="muted" style="font-size:11px;margin-top:3px">🔍 زوم: عجلة الماوس (أو ＋/－) — وللتحريك وأنت مكبّر: اسحب مع Alt أو بالزر النص</div>' +
-            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center;font-size:12px">📍 وين ينحط العنصر: <button id="pt-pl-obj" type="button" class="pill" style="padding:3px 10px">بنص الشي</button><button id="pt-pl-spot" type="button" class="pill" style="padding:3px 10px">بمكان بختاره</button><button id="pt-pl-keep" type="button" class="pill" style="padding:3px 10px">مكانه بالبريمير</button></div>' +
-            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center"><button id="pt-elem" class="pill">② العنصر اللي بيمشي</button><span id="pt-elemn" class="muted" style="font-size:12px"></span></div>' +
-            '<div id="pt-opts" style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0;align-items:center;font-size:12px">✅ طبّق: <label><input type="checkbox" id="pt-o-pos"> المكان</label><label><input type="checkbox" id="pt-o-scale"> الحجم</label><label><input type="checkbox" id="pt-o-rot"> الدوران</label><label title="بيحط الحركة على إفكت Transform مع Shutter Angle — العنصر بيتغبّش مع الحركة السريعة متل الكاميرا"><input type="checkbox" id="pt-o-blur"> 💨 موشن بلور</label></div>' +
-            '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:6px" title="صفر = لازق تماماً مع اهتزاز الكاميرا (الأحسن بالعادة). كبّرها بس إذا العنصر بيرجف لحاله">النعومة <input id="pt-sm" type="range" min="0" max="6" step="0.5" style="flex:1;direction:ltr"><span id="pt-smv" style="min-width:24px"></span></label>' +
+            '<div class="muted" style="font-size:11px;margin:3px 0 6px">🔍 زوم: عجلة الماوس (أو ＋/－) — وللتحريك وأنت مكبّر: اسحب مع Alt أو بالزر النص</div>' +
             '<div id="pt-bar" class="pbar" hidden><div id="pt-fill" class="pbar-fill"></div></div>' +
             '<div id="pt-msg" style="font-size:12px;min-height:16px;margin:6px 0"></div>' +
-            '<div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pt-go" class="pill primary">🎯 تتبّع وطبّق</button><button id="pt-pm" class="pill" title="ببريمير: Opacity ← Object Mask ← اكبس على الشي ← Track، واحفظ المشروع. هون بتاخد التتبع الجاهز (المكان والحجم) وبتطبّقه على العنصر — ما في داعي ترسم مربع">📎 من ماسك بريمير</button><button id="pt-redo" class="pill" disabled title="نفس التتبع بالخيارات الجديدة (النعومة، المكان/الحجم/الدوران، البلور) بدون ما يعيد التتبع">↻ طبّق من جديد</button><button id="pt-stab" class="pill" title="بيثبّت كليب الفيديو نفسه حوالين الشي اللي حددته (بدون عنصر) — الشي بيضل ثابت بالكادر">🧷 ثبّت الفيديو</button><button id="pt-cancel" class="pill" hidden>إلغاء</button><button id="pt-reset" class="pill" disabled>↩️ رجّع العنصر</button><button id="pt-close" class="link">إغلاق</button></div></div>';
+            '<div style="display:flex;gap:6px"><button id="pt-go" class="pill primary" type="button">🎯 ابدأ التتبّع</button><button id="pt-cancel" class="pill" type="button" hidden>إلغاء</button></div>' +
+            '<details class="pt-adv"><summary>⚙️ خيارات متقدّمة</summary>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center;font-size:12px">📍 وين ينحط العنصر: <button id="pt-pl-obj" type="button" class="pill" style="padding:3px 10px">بنص الشي</button><button id="pt-pl-spot" type="button" class="pill" style="padding:3px 10px">بمكان بختاره</button><button id="pt-pl-keep" type="button" class="pill" style="padding:3px 10px">مكانه بالبريمير</button></div>' +
+            '<div id="pt-opts" style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0;align-items:center;font-size:12px">✅ طبّق: <label><input type="checkbox" id="pt-o-pos"> المكان</label><label><input type="checkbox" id="pt-o-scale"> الحجم</label><label><input type="checkbox" id="pt-o-rot"> الدوران</label><label title="بيحط الحركة على إفكت Transform مع Shutter Angle — العنصر بيتغبّش مع الحركة السريعة متل الكاميرا"><input type="checkbox" id="pt-o-blur"> 💨 موشن بلور</label></div>' +
+            '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:8px" title="صفر = لازق تماماً مع اهتزاز الكاميرا (الأحسن بالعادة). كبّرها بس إذا العنصر بيرجف لحاله">النعومة <input id="pt-sm" type="range" min="0" max="6" step="0.5" style="flex:1;direction:ltr"><span id="pt-smv" style="min-width:24px"></span></label>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pt-pm" class="pill" type="button" title="ببريمير: Opacity ← Object Mask ← اكبس على الشي ← Track (▶)، واحفظ المشروع (Cmd+S). هون بتاخد التتبع الجاهز (المكان والحجم) وبتطبّقه على العنصر — بدون ما ترسم أو تكبس على الشي">📎 استخدم ماسك بريمير الجاهز</button><button id="pt-redo" class="pill" type="button" disabled title="نفس التتبع بالخيارات الجديدة (النعومة، المكان/الحجم/الدوران، البلور) بدون ما يعيد التتبع">↻ طبّق من جديد</button><button id="pt-stab" class="pill" type="button" title="بيثبّت كليب الفيديو نفسه حوالين الشي اللي حددته (بدون عنصر) — الشي بيضل ثابت بالكادر">🧷 ثبّت الفيديو</button><button id="pt-reset" class="pill" type="button" disabled>↩️ رجّع العنصر</button></div>' +
+            '</details></div>';
         document.body.appendChild(box);
         var setMode = function (m3) {
             $("pt-3d").checked = m3; lsSet("pt.3d", m3 ? "1" : "0"); PT.data = null;
             $("pt-m3").classList.toggle("primary", m3); $("pt-m2").classList.toggle("primary", !m3);
-            $("pt-how").innerHTML = m3
-                ? "١. حط العنصر على تراك فوق الفيديو، وخلي رأس التشغيل على الفريم اللي بدك تبلّش منه.<br>٢. حدد كليب الفيديو واضغط «①»، و<b>اكبس على المبنى</b> (أو الواجهة/الأرض) بالصورة — بيتحدد لحاله بالبرتقالي.<br>٣. حدد العنصر واضغط «②»، وبعدين «📐 ثبّت على السطح». بينحط عليه Corner Pin بيلف ويميل مع المبنى."
-                : "١. حط العنصر (كلمة، أيقونة، صورة…) على تراك فوق الفيديو، وخلي رأس التشغيل على الفريم اللي بدك تبلّش منه.<br>٢. حدد كليب الفيديو واضغط «①»، و<b>اكبس على الشي</b> (راس، سيارة…) بالصورة — بيتحدد لحاله بالبرتقالي.<br>٣. حدد العنصر واضغط «②»، وبعدين «🎯 تتبّع وطبّق».";
-            $("pt-go").textContent = m3 ? "📐 ثبّت على السطح" : "🎯 تتبّع وطبّق";
+            PT.m3 = m3; ptHow();
+            $("pt-go").textContent = m3 ? "📐 ثبّت على السطح" : "🎯 ابدأ التتبّع";
             $("pt-opts").style.display = m3 ? "none" : "flex"; $("pt-stab").hidden = m3; $("pt-pm").hidden = m3;
         };
         $("pt-m2").onclick = function () { setMode(false); }; $("pt-m3").onclick = function () { setMode(true); };
@@ -1899,9 +1971,9 @@
         var up = function () {
             if (!ptDrag) return;
             if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && !ptVisible(ptDrag.a)) { ptDrag = null; ptDraw(); return ptMsg("⚠️ هاد المكان برّا الشاشة بالسيكونس — اكبس على شي باين بالصورة.", "w"); }
-            if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && PT.pick && PT.box) { PT.spot = ptDrag.a; PT.pick = false; ptDrag = null; ptDraw(); ptMsg("✓ العنصر رح ينحط عند الدبوس 📍. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "الآن حدد العنصر واضغط «②»."), "ok"); return; }
+            if ((!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) && PT.pick && PT.box) { PT.spot = ptDrag.a; PT.pick = false; ptDrag = null; ptDraw(); ptMsg("✓ العنصر رح ينحط عند الدبوس 📍. " + (PT.elem ? "اضغط «" + $("pt-go").textContent + "»." : "الآن حدد العنصر واضغط «خذ المحدّد» (٣)."), "ok"); return; }
             if (!ptDrag.box || ptDrag.box[2] < 0.008 || ptDrag.box[3] < 0.008) { var a0 = ptDrag.a; ptDrag = null; ptDraw(); ptSeg(a0).catch(function (e) { ptMsg("خطأ: " + (e && e.message || e), "e"); }); return; }
-            if (ptDrag.box && ptDrag.box[2] > 0.008 && ptDrag.box[3] > 0.008) { PT.box = ptDrag.box; PT.mask = null; PT.poly = null; PT.data = null; if (PT.place === "spot") { PT.spot = null; PT.pick = true; ptDrag = null; ptDraw(); return ptMsg("✓ تمام. الآن 📍 اكبس على المكان اللي بدك العنصر يكون فيه.", "ok"); } ptMsg(PT.elem ? "✓ تمام — اضغط «🎯 تتبّع وطبّق»." : "✓ تمام — الآن حدد العنصر بالتايملاين واضغط «②».", "ok"); }
+            if (ptDrag.box && ptDrag.box[2] > 0.008 && ptDrag.box[3] > 0.008) { PT.box = ptDrag.box; PT.mask = null; PT.poly = null; PT.data = null; if (PT.place === "spot") { PT.spot = null; PT.pick = true; ptDrag = null; ptDraw(); return ptMsg("✓ تمام. الآن 📍 اكبس على المكان اللي بدك العنصر يكون فيه.", "ok"); } ptMsg(PT.elem ? "✓ تمام — اضغط «🎯 تتبّع وطبّق»." : "✓ تمام — الآن حدد العنصر بالتايملاين واضغط «خذ المحدّد» (٣).", "ok"); }
             ptDrag = null; ptDraw();
         };
         window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
@@ -1910,8 +1982,11 @@
         $("pt-redo").onclick = wrap(function () { return PT.stab ? ptApplyStab("") : ptApply(""); }); $("pt-reset").onclick = wrap(ptReset);
         $("pt-stab").onclick = wrap(ptStab); $("pt-pm").onclick = wrap(ptPremMask);
         $("pt-cancel").onclick = function () { PT.cancelled = true; killAll(); };
-        $("pt-close").onclick = function () { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); PZ.mv && window.removeEventListener("mousemove", PZ.mv); PZ.up && window.removeEventListener("mouseup", PZ.up); box.remove(); };
+        $("pt-close").onclick = function () { ptWatch.iv && (clearInterval(ptWatch.iv), ptWatch.iv = null); window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); PZ.mv && window.removeEventListener("mousemove", PZ.mv); PZ.up && window.removeEventListener("mouseup", PZ.up); box.remove(); };
         ptDraw();
+        ptWatchStart(); ptHow();
+        // لو في كليب فيديو محدد أصلاً بالتايم لاين: نأخذه فوراً (بدون كبسة)
+        jsx("sbn_clipInfo").then(function (c) { if ($("pt-modal") && !PT.foot && c && c.ok) return ptFoot(); }).catch(function () {});
         engineOk || checkEngine(true);
     }
     // الزر بشريط تبويب الفيديوغراف (بيبين بالواجهة المبسّطة والكاملة)

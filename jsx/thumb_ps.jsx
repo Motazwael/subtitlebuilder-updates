@@ -474,9 +474,19 @@
       executeAction(cTID('setd'), xsd, DialogModes.NO);
       doc.selection.invert();
       var hasGap = true; try { doc.selection.bounds; } catch (eNoSel) { hasGap = false; }
-      if (!hasGap) throw new Error('الصورة تغطي الثمبنيل بالكامل، فلا يوجد فراغ لتوسيعه.');
+      // مناطق حدّدها المستخدم (حذف أو توليد): بتنضاف للفراغ (إن وُجد)
+      var SELR = X.sel && X.sel.length ? X.sel : null;
+      if (!hasGap && !SELR) throw new Error('الصورة تغطي الثمبنيل بالكامل، فلا يوجد فراغ لتوسيعه.');
+      if (SELR) {
+        if (!hasGap) { try { doc.selection.deselect(); } catch (eDs0) {} }
+        for (var si = 0; si < SELR.length; si++) {
+          var sq = SELR[si];
+          doc.selection.select([[sq.l, sq.t], [sq.l + sq.w, sq.t], [sq.l + sq.w, sq.t + sq.h], [sq.l, sq.t + sq.h]], (hasGap || si > 0) ? SelectionType.EXTEND : SelectionType.REPLACE, 0, false);
+        }
+        log.push('sel rects ' + SELR.length + (X.prompt ? ' prompt' : ' remove'));
+      }
       // شوي تداخل مع حافة الصورة عشان الوصلة تطلع ناعمة
-      try { doc.selection.expand(UnitValue(8, 'px')); } catch (eEx) {}
+      try { doc.selection.expand(UnitValue(X.grow > 0 ? X.grow : 8, 'px')); } catch (eEx) {}
       var g = new ActionDescriptor(), gr = new ActionReference();
       gr.putEnumerated(cTID('Dcmn'), cTID('Ordn'), cTID('Trgt')); g.putReference(cTID('null'), gr);
       g.putString(sTID('prompt'), X.prompt || ''); g.putString(sTID('serviceID'), 'clio'); g.putString(sTID('workflow'), 'in_painting');
