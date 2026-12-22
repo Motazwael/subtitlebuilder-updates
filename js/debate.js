@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=33
+// SB_DEB_V=34
 (function (root) {
     "use strict";
 
@@ -428,7 +428,7 @@
         return { tpl: o.tpl, name: o.name || S.title, fps: fps, video: o.video, videos: o.videos || [o.video], scale: scale, pieces: pieces, bounds: bounds, hookEnd: hookEnd, end: t, hl: hl, q: q, names: names };
     }
 
-    var API = { parse: parse, fromAI: fromAI, sameAs: sameAs, tsec: tsec, locate: locate, norm: norm, plan: plan };
+    var API = { digits: digits, parse: parse, fromAI: fromAI, sameAs: sameAs, tsec: tsec, locate: locate, norm: norm, plan: plan };
     root.SBDebate = Object.assign(root.SBDebate || {}, API);
     if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : this);
@@ -707,7 +707,7 @@
             if (!parts.length) throw new Error("لم أجد فيديو في مجلد درايف، تأكّد أنه مشارك مع «أي شخص لديه الرابط».");
             var pick = parts[0];
             if (num) {
-                var nm = function (q) { return digits(q.name).replace(/\.[^.]+$/, "").trim(); }, re1 = new RegExp("(^|\\D)0*" + num + "(\\D|$)");
+                var nm = function (q) { return D.digits(q.name).replace(/\.[^.]+$/, "").trim(); }, re1 = new RegExp("(^|\\D)0*" + num + "(\\D|$)");
                 pick = parts.filter(function (q) { return nm(q).replace(/^0+/, "") === String(num); })[0] || parts.filter(function (q) { return re1.test(nm(q)); })[0];
                 if (!pick) throw new Error("ما لقيت الفيديو رقم " + num + " في مجلد درايف. الموجود: " + parts.map(function (q) { return q.name; }).join("، "));
             }
