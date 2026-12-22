@@ -212,10 +212,11 @@
             cur = blank(),
             field = null,
             buf = [],
-            pendPick = null, pendZoom = !1;
+            pendPick = null, pendZoom = !1,
+            linkAt = null; // رقم الرابط اللي التوقيت مكتوب جنبه أو تحته (بخانة اللينك) — null = توقيت عام
 
         function pushRange(fr, to) {
-            cur.ranges.push([fr, to, pendPick, pendZoom]), pendPick = null, pendZoom = !1;
+            cur.ranges.push([fr, to, pendPick, pendZoom, linkAt]), pendPick = null, pendZoom = !1;
             if (null == cur.from) cur.from = fr, cur.to = to
         }
 
@@ -225,7 +226,7 @@
         function setTo(to) {
             for (var k = cur.ranges.length - 1; k >= 0; k--) {
                 var rr = cur.ranges[k];
-                if (null != rr[0] && null == rr[1]) {
+                if (null != rr[0] && null == rr[1] && rr[4] === linkAt) {
                     if (to <= rr[0]) return !1;
                     rr[1] = to, 0 === k && cur.from === rr[0] && (cur.to = to);
                     return !0
@@ -273,7 +274,7 @@
                     cur.ranges.forEach(function (rr) {
                         if (rr[2]) { last = rr[2]; out.push(rr); return }
                         var pk = null != rr[0] ? last || (1 === uniq.length ? uniq[0] : null) : null;
-                        pk ? (used[pk] = 1, out.push([rr[0], rr[1], pk])) : out.push(rr)
+                        pk ? (used[pk] = 1, out.push([rr[0], rr[1], pk, rr[3], rr[4]])) : out.push(rr)
                     });
                     cur.ranges = out.filter(function (rr) { return !(rr[2] && null == rr[0] && used[rr[2]]) });
                     cur.ranges.length && (cur.from = cur.ranges[0][0], cur.to = cur.ranges[0][1])
@@ -292,8 +293,18 @@
                     var ix = cur.urlIdx[ui] || ui + 1;
                     return cur.srcBy[ix] || cur.source
                 };
-                rangeList.forEach(function (rr) {
-                    urlList.forEach(function (u, ui) {
+                // أكتر من رابط: كل رابط بياخد التوقيت المكتوب جنبه أو تحته هو بس، والترتيب متل ترتيب الروابط بالسكربت.
+                // التوقيت العام (بخانة «التوقيت» أو قبل أول رابط) بيضل لكل رابط ما إله توقيت خاص.
+                var rangesFor = function (ui) {
+                    if (urlList.length < 2) return rangeList;
+                    var pickR = function (tag) {
+                        var all = cur.ranges.filter(function (rr) { return rr[4] === tag }), fl = all.filter(function (rr) { return null != rr[0] && null != rr[1] || rr[2] });
+                        return fl.length ? fl : all.slice(0, 1)
+                    }, own = pickR(ui), gen = own.length ? own : pickR(null);
+                    return gen.length ? gen : [[null, null]]
+                };
+                urlList.forEach(function (u, ui) {
+                    rangesFor(ui).forEach(function (rr) {
                         var clone = {};
                         for (var k in cur) if ("ranges" !== k && "urls" !== k && "urlIdx" !== k && "srcBy" !== k && "urlSrc" !== k) clone[k] = cur[k];
                         clone.source = srcFor(ui);
@@ -314,8 +325,19 @@
             // أرقام/أسماء الفيديوهات ممكن تنكتب قبل رابط الفولدر أو بعده — المهم إنه بنفس خانة اللينك
             var folderBlock = isFolderUrl(cur.url) || ls.some(function (x) { return isFolderUrl(x) });
             var pendIdx = 0;
+            // توقيت بنفس سطر الرابط («https://… 00.00 - 00.16»). رقم لحاله («1») ترقيم مش وقت
+            var inlineTime = function (s) {
+                s = norm(s).replace(/[()\[\]<>|]/g, " ").trim();
+                if (!s || dateLikeRe.test(s)) return !1;
+                if (l.test(s) || n.test(s) || nStart.test(s) || nEnd.test(s) || /^\d{1,3}[:.]\d{2}(?:[:.]\d{2}){0,2}$/.test(s)) return b(s);
+                return rangeLikeRe.test(s) && timeLikeRe.test(s) ? (bad(s), !0) : !1
+            };
+            // المحرر كاتب التوقيت فوق كل رابط (توقيت، رابط، توقيت، رابط): وقتها كل توقيت للرابط اللي تحته
+            var seqT = ls.map(function (x) { var u0 = (t.lastIndex = 0, t.test(x)); t.lastIndex = 0; return u0 ? "u" : !dateLikeRe.test(x) && l.test(norm(x)) ? "t" : "" }).join("");
+            var above = !folderBlock && /^t+u+t[tu]*u$/.test(seqT);
             ls.forEach(function (ln, lx) {
                 if (!ln) return;
+                above && (linkAt = cur.urls.length);
                 var lab = /^\u0001(\d+)$/.exec(ln);
                 if (lab) { pendIdx = +lab[1]; return }
                 // «المصدر: X» جوّا خانة اللينك: مصدر آخر رابط انكتب فوقه
@@ -355,6 +377,14 @@
                         if ("thumb" === mode) { if (!cur.thumbUrl) cur.thumbUrl = u2 }
                         else { cur.urls.push(u2), cur.urlIdx.push(pendIdx || 0), pendIdx = 0; if (!cur.url) cur.url = u2 }
                     });
+                    if ("thumb" !== mode) {
+                        var segs = ln.split(t), base = cur.urls.length - urls.length, hit = !1;
+                        t.lastIndex = 0;
+                        for (var sg = 1; sg < segs.length; sg++) linkAt = base + sg - 1, inlineTime(segs[sg]) && (hit = !0);
+                        // مكتوب قبل الرابط بنفس السطر
+                        hit || (linkAt = base, inlineTime(segs[0]));
+                        linkAt = cur.urls.length - 1
+                    }
                     return
                 }
                 // «00:30 - 00:36 (زووم أكثر على المشهد)»: المدى بياخد علامة زووم
@@ -369,7 +399,8 @@
                 if (plainLn.length >= 4 && /[\u0600-\u06FF]/.test(plainLn) && !/^(هوك|hook|وبعدها|بعدها|ثم|بعدين|بعد ذلك|الفيديو|فيديو)$/i.test(plainLn)) cur.notes = (cur.notes ? cur.notes + "\n" : "") + ln.trim()
                 false && b(ln) // سطر وقت صريح (مدى قص) تحت خانة اللينك — أي شي تاني مش رابط ولا وقت ولا تاريخ، نتجاهله
             });
-            pendPick && pushRange(null, null) // اسم فيديو بدون مدى = الفيديو كامل
+            pendPick && pushRange(null, null); // اسم فيديو بدون مدى = الفيديو كامل
+            linkAt = null
         }
 
         var srcNoteRe = /^\s*(?:رجاء|الرجاء|يرجى|يُرجى|نرجو|ارجو|أرجو|ملاحظة|ملاحظه|تنويه|انتبه|مهم|please|note)(?:\s|[:：،,]|$)|(?:إ|ا)بقاء|طوال|طيلة|طول (?:مدة )?الفيديو|كامل الفيديو|(?:^|\s)(?:يجب|لازم|خلي|خلّي)\s/i;
