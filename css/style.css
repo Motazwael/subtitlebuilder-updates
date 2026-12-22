@@ -843,3 +843,19 @@ header .author { display:none !important; }
 .sbt-er[hidden] { display:none; }
 .sbt-er input { width:100%; box-sizing:border-box; padding:6px 8px; font-size:12px; }
 .sbt-gx #th-er.is-hot { border-color:#ff5d73; color:#fff; box-shadow:0 0 0 3px rgba(255,93,115,.25); }
+
+/* كرت تحميل مصغّر (اقتباس/خام) — نفس ستايل تاب «تحميل» */
+.sbm-card { display:flex; align-items:flex-start; gap:9px; flex:1 1 100%; width:100%; box-sizing:border-box; padding:8px 10px; margin-top:6px; background:var(--card2); border:1px solid var(--line); border-radius:12px; transition:border-color .15s, box-shadow .15s; }
+.sbm-card:not(.is-run):not(.is-ok):not(.is-err):not(.is-warn) { display:none; }
+.sbm-card.is-run { border-color:var(--accent); box-shadow:0 0 0 3px rgba(16,70,229,.18); }
+.sbm-card.is-ok { border-color:rgba(61,214,140,.4); } .sbm-card.is-err { border-color:rgba(255,107,107,.45); } .sbm-card.is-warn { border-color:rgba(245,196,81,.45); }
+.sbm-ic { flex:none; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:800; background:rgba(255,255,255,.06); color:var(--muted); }
+.sbm-card.is-run .sbm-ic { background:var(--accent); color:#fff; } .sbm-card.is-ok .sbm-ic { background:var(--ok); color:#0b1f14; } .sbm-card.is-err .sbm-ic { background:var(--err); color:#2a0b0b; } .sbm-card.is-warn .sbm-ic { background:var(--warn); color:#2a2208; }
+.sbm-main { flex:1; min-width:0; }
+.sbm-top { display:flex; align-items:center; gap:8px; }
+.sbm-plat { flex:none; max-width:45%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:1px 10px; border-radius:999px; font-size:11px; font-weight:700; color:#fff; background:var(--accent); }
+.sbm-url { flex:1; min-width:0; font-size:11px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+.sbm-main > .rc-st { display:block; font-size:11.5px; margin-top:3px; color:var(--muted); word-break:break-word; }
+.sbm-main .rc-st.ok { color:var(--ok); } .sbm-main .rc-st.e { color:var(--err); } .sbm-main .rc-st.w { color:var(--warn); }
+.sbm-main .pbar { margin-top:5px; background:rgba(255,255,255,.08); }
+.sbm-main .dlfallback { margin-top:6px; } .sbm-main .dlfallback .pill { padding:4px 12px; font-size:11.5px; }

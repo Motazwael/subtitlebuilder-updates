@@ -58,8 +58,8 @@
     // كلها بتصير «00:02 - 00:04 » بأول السطر. نهاية ناقصة («إلى 00 أي…») = بداية بس.
     var TCN = "(\\d{1,2})(?:\\s*[:.،,٫]\\s*|\\s+)(\\d{2})(?:(?:\\s*[:.،,٫]\\s*)(\\d{2}))?";
     var TC_SEP = "(?:إلى|الى|إلي|حتى|لـ|لِ|to|-|–|—|~|→|←|-->|->|<-|\\/)";
-    var TCN_RANGE_RE = new RegExp("^[\\[(«]?\\s*(?:من\\s*(?:ال)?(?:دقيقة|ثانية)?\\s*)?" + TCN + "\\s*[\\])»]?\\s*" + TC_SEP + "\\s*[\\[(«]?\\s*(?:(?:ال)?(?:دقيقة|ثانية)\\s*)?(\\d{1,2})(?:(?:\\s*[:.،,٫]\\s*|\\s+)(\\d{2})(?:(?:\\s*[:.،,٫]\\s*)(\\d{2}))?)?\\s*[\\])»]?(?=\\s|$|[:：\\-–—])");
-    var SEC_RANGE_RE = /^[\[(«]?\s*(?:من\s*)?(?:ال)?(?:ثانية|ث)?\s*(\d{1,3})\s*(?:ث|ثانية|ثواني|s|sec)?\s*(?:إلى|الى|حتى|لـ|-|–|—|~|→|←)\s*(?:ال)?(?:ثانية|ث)?\s*(\d{1,3})\s*(?:ث|ثانية|ثواني|s|sec)\s*[\])»]?(?=\s|$|[:：\-–—])/i;
+    var TCN_RANGE_RE = new RegExp("^[\\[(«]?\\s*(?:من\\s*(?:ال)?(?:دقيقة|ثانية)?\\s*)?" + TCN + "\\s*[\\])»]?\\s*" + TC_SEP + "\\s*[\\[(«]?\\s*(?:(?:ال)?(?:دقيقة|ثانية)\\s*)?(\\d{1,2})(?:(?:\\s*[:.،,٫]\\s*|\\s+)(\\d{2})(?:(?:\\s*[:.،,٫]\\s*)(\\d{2}))?)?\\s*[\\])»]?(?=\\s|$|[:：\\-–—|｜])");
+    var SEC_RANGE_RE = /^[\[(«]?\s*(?:من\s*)?(?:ال)?(?:ثانية|ث)?\s*(\d{1,3})\s*(?:ث|ثانية|ثواني|s|sec)?\s*(?:إلى|الى|حتى|لـ|-|–|—|~|→|←)\s*(?:ال)?(?:ثانية|ث)?\s*(\d{1,3})\s*(?:ث|ثانية|ثواني|s|sec)\s*[\])»]?(?=\s|$|[:：\-–—|｜])/i;
     // «من الثانية 3 إلى 7» (كلمة «الثانية» قبل الرقم بدل «ث» بعده)
     var SEC_RANGE2_RE = /^[\[(«]?\s*(?:من\s*)?(?:ال)?ثانية\s*(\d{1,3})\s*(?:إلى|الى|حتى|لـ|-|–|—|~|→|←)\s*(?:ال)?(?:ثانية\s*)?(\d{1,3})\s*[\])»]?(?=\s|$|[:：\-–—])/;
     function tc2(a, b, c) { var p2 = function (x) { return ("0" + x).slice(-2); }; return c != null ? p2(a) + ":" + b + ":" + c : p2(a) + ":" + b; }
@@ -951,6 +951,47 @@
         return moved;
     }
 
-    g.SubQuote = { snapCuts: snapCuts, parse: parse, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, secondEar: secondEar, reviewCues: reviewCues };
+    // حدود المقابلة من الصوت بأي لغة: أقرب «بداية جملة» لوقت المحرر، وأقرب «نهاية جملة».
+    // W = كلمات التفريغ [{t,s,e}]، db = مستوى الصوت كل 10ms (نفس المرجع). الخرج {from,to,k0,k1} أو null
+    function sentenceSpan(W, from, to, db) {
+        W = (W || []).filter(function (w) { return w && w.e >= w.s && String(w.t || "").trim(); });
+        if (W.length < 3 || !(to > from)) return null;
+        var END = /[.!?؟。…]["'”’»)\]]*$/, WIN = 3.5;
+        // قوة الحد بين الكلمة k-1 والكلمة k: 0 = علامة نهاية جملة، 2 = سكتة واضحة بس، null = نص جملة
+        function cost(k) {
+            if (k <= 0 || k >= W.length) return 0;
+            if (END.test(String(W[k - 1].t).trim())) return 0;
+            return W[k].s - W[k - 1].e >= .35 ? 2 : null;
+        }
+        var k0 = -1, k1 = -1, b0 = 1e9, b1 = 1e9, k, c, d;
+        for (k = 0; k < W.length; k++) {
+            c = cost(k), d = Math.abs(W[k].s - from);
+            c !== null && d <= WIN && d + c < b0 && (b0 = d + c, k0 = k);
+            c = cost(k + 1), d = Math.abs(W[k].e - to);
+            c !== null && d <= WIN && d + c < b1 && (b1 = d + c, k1 = k);
+        }
+        if (k0 < 0 || k1 < 0 || k1 <= k0) return null;
+        return edges(W, k0, k1, db);
+    }
+    // الحافة الدقيقة من مستوى الصوت: Whisper بيخلّص الكلمة قبل ما يخلص صوتها فعلياً
+    function edges(W, k0, k1, db) {
+        var a = W[k0], z = W[k1], pv = W[k0 - 1], nx = W[k1 + 1], at = function (t) { return Math.max(0, Math.round(t * 100)); };
+        var lo = pv ? pv.e : 0, hi = nx ? nx.s : 1e9, s0 = Math.max(lo, a.s - .15), e0 = Math.min(hi, z.e + .3), i;
+        if (db && db.length > 50) {
+            var srt = Array.prototype.slice.call(db).sort(function (x, y) { return x - y; }), fl = srt[Math.floor(.1 * srt.length)], th = fl + .35 * (srt[Math.floor(.95 * srt.length)] - fl);
+            var sm = function (q) { var t = 0, n = 0; for (var j = q - 2; j <= q + 2; j++) j >= 0 && j < db.length && (t += db[j], n++); return n ? t / n : 0; };
+            // البداية: أهدى نقطة بين الكلمة اللي قبل وأول كلمة، والأقرب لأول كلمة لما يكون في سكتة
+            var from0 = at(Math.max(lo - .05, a.s - .4)), best = at(a.s), bv = 1e9;
+            for (i = at(a.s); i >= from0; i--) { var v = sm(i); if (v < th) { best = i, bv = v; break; } v < bv && (bv = v, best = i); }
+            s0 = bv < th ? Math.max(lo, best / 100 - .08) : best / 100;
+            // النهاية: كمّل لحد ما الصوت يسكت فعلاً (بدون ما ندخل بالكلمة اللي بعدها)
+            var lim = Math.min(db.length - 1, at(Math.min(hi - .03, z.e + .8)));
+            for (i = at(z.e - .05); i < lim && sm(i) >= th; i++);
+            e0 = Math.min(Math.max(z.e, hi - .03), Math.max(z.e, i / 100) + .1);
+        }
+        return { from: Math.round(s0 * 100) / 100, to: Math.round(e0 * 100) / 100, k0: k0, k1: k1 };
+    }
+
+    g.SubQuote = { sentenceSpan: sentenceSpan, spanEdges: edges, snapCuts: snapCuts, parse: parse, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, secondEar: secondEar, reviewCues: reviewCues };
     "undefined" != typeof module && module.exports && (module.exports = g.SubQuote);
 }("undefined" != typeof window ? window : this);

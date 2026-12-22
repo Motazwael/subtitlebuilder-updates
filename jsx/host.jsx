@@ -2173,15 +2173,27 @@ function sb_faceTrack(spec) {
     // وكل قطعة بتاخد مكانها الثابت — الضيف بالنص بكل لقطة.
     var inS = clip.inPoint.seconds, cSt = clip.start.seconds, cEn = clip.end.seconds, log = [];
     var tbS = Number(seq.timebase) / 254016000000, st = seq.getSettings();
-    var snap = function (x) { return tbS > 0 ? Math.round(x / tbS) * tbS : x; };
+    var snap = function (x) { return tbS > 0 ? Math.ceil(x / tbS - 0.02) * tbS : x; };
     var cutsT = [];
     for (var s2 = 1; s2 < spec.shots.length; s2++) {
       var tt = snap(cSt + (spec.shots[s2].from - inS));
       if (tt > cSt + 0.05 && tt < cEn - 0.05) cutsT.push(tt);
     }
+    // التقطيع التلقائي من بريمير نفسه (Scene Edit Detection) — أدق من أوقات ffmpeg وما بياخد فريم زيادة
+    var cutN = 0, premCut = false;
+    try {
+      var nBefore = tr.clips.numItems;
+      for (var tq = 0; tq < seq.videoTracks.numTracks; tq++) for (var cq = 0; cq < seq.videoTracks[tq].clips.numItems; cq++) { try { seq.videoTracks[tq].clips[cq].setSelected(false, false); } catch (eS0) {} }
+      for (var aq = 0; aq < seq.audioTracks.numTracks; aq++) for (var cq2 = 0; cq2 < seq.audioTracks[aq].clips.numItems; cq2++) { try { seq.audioTracks[aq].clips[cq2].setSelected(false, false); } catch (eS1) {} }
+      clip.setSelected(true, true);
+      seq.performSceneEditDetectionOnSelection('ApplyCuts', false, 'MediumSensitivity');
+      cutN = tr.clips.numItems - nBefore;
+      premCut = cutN > 0;
+      log.push('premiere scene detection: ' + cutN + ' cuts');
+    } catch (eSD) { log.push('scene detection unavailable: ' + eSD); }
     app.enableQE();
-    var qs = qe.project.getActiveSequence(), qt = qs ? qs.getVideoTrackAt(spec.track - 1) : null, cutN = 0;
-    for (var ci = 0; ci < cutsT.length && qt; ci++) {
+    var qs = qe.project.getActiveSequence(), qt = qs ? qs.getVideoTrackAt(spec.track - 1) : null;
+    for (var ci = 0; ci < cutsT.length && qt && !premCut; ci++) {
       try { var tc = new Time(); tc.seconds = cutsT[ci]; qt.razor(tc.getFormatted(st.videoFrameRate, st.videoDisplayFormat)); cutN++; }
       catch (eR) { log.push('razor ' + cutsT[ci] + ': ' + eR); }
     }
@@ -2190,7 +2202,7 @@ function sb_faceTrack(spec) {
     for (var c2 = 0; c2 < tr.clips.numItems; c2++) {
       var pc = tr.clips[c2], ps = pc.start.seconds;
       if (ps < cSt - 0.02 || ps > cEn - 0.02) continue;
-      var src = pc.inPoint.seconds + 0.02, si = 0;
+      var src = pc.inPoint.seconds + Math.max(0.02, (pc.outPoint.seconds - pc.inPoint.seconds) / 2), si = 0;
       for (var s3 = 0; s3 < spec.shots.length; s3++) if (spec.shots[s3].from <= src) si = s3;
       var mo2 = null, pos2 = null;
       for (var k2 = 0; k2 < pc.components.numItems; k2++) { var cp2 = pc.components[k2]; if (cp2.displayName === 'Motion' || cp2.matchName === 'AE.ADBE Motion') { mo2 = cp2; break; } }

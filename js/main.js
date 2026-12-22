@@ -4675,7 +4675,7 @@
     // اسم صالح لمجلد
     // عنوان القصة من السكربت بدون الروابط اللي ممكن تكون تحته
     function stTitleText() { return "undefined" != typeof ST && ST.title ? ST.title.filter(function(x) { return !/https?:\/\/|www\.|\.com\//i.test(x) }).join(" ").replace(/\s+/g, " ").trim() : "" }
-    function matClean(s) { return String(s || "").replace(/[\\\/:*?"<>|\r\n\t]/g, " ").replace(/[ـ]/g, "").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 70).trim() }
+    function matClean(s) { return String(s || "").replace(/[\\\/:*?"<>|\r\n\t]/g, " ").replace(/[ـ]/g, "").replace(/[\u064B-\u0652\u0655-\u065F\u0670]/g, "").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 70).trim() } // التشكيل بيطلّع اسم مجلد (مثل «أُ») ما بيقدر بريمير يفتحه على هارد exFAT، فمنشيله من اسم المجلد
     // للمقارنة: بدون تشكيل ومسافات وعلامات
     function matNorm(s) { return String(s || "").replace(/[ً-ٰٟـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/[^؀-ۿA-Za-z0-9]+/g, "").toLowerCase() }
     function matHash(s) { s = String(s || "").replace(/\s+/g, " ").trim().slice(0, 3000); if (!s) return ""; for (var hh = 5381, k = 0; k < s.length; k++) hh = (hh * 33 ^ s.charCodeAt(k)) >>> 0; return "s" + hh.toString(36) }
@@ -6457,6 +6457,7 @@
             })
         });
         if (null === s) return t;
+        if (!s) { try { e.unlinkSync(t) } catch (z) {} } // ملف تالف من محاولة فاشلة: منمسحه حتى المحاولة الجاية تنزّله من جديد (yt-dlp كان يتخطّاه لأنه موجود)
         if (!s) throw new Error("الملف المنزَّل بلا صورة (صوت فقط). جرّب رابطاً آخر أو غيّر «رقم الفيديو داخل الرابط».");
         var c = s.split(/\s+/)[0].split(",")[0].toLowerCase();
         if (/^(h264|hevc|prores|mpeg4|mjpeg|dnxhd)$/.test(c)) return t;
@@ -8900,7 +8901,7 @@
             }, q(".rc-pick").onclick = function() {
                 var t = b(!1, "اختر الفيديو", ["mp4", "mov", "m4v", "mkv", "webm"]);
                 t && t[0] && (setAll("file", t[0]), ke())
-            }, e._st = q(".rc-st");
+            }, e._st = q(".rc-st"), sbMiniCard(e._st, e.url);
             // one row per time range sharing this video
             var timesEl = q(".rc-times");
             // «احذف صوت الفيديو الأصلي»: صوت الفيديو بينشال، والموسيقى بالقالب بتضل
@@ -9169,7 +9170,7 @@
             var s = null == t.from && null != t.to ? 0 : t.from,
                 toSec = t.to,
                 // بداية بلا نهاية = من البداية لآخر الفيديو («*20-inf» عند yt-dlp)
-                l = !(!i("raw-trim") || !i("raw-trim").checked) && null != s && (null != toSec ? toSec > s : s > 0),
+                l = (t.forceCut || !(!i("raw-trim") || !i("raw-trim").checked)) && null != s && (null != toSec ? toSec > s : s > 0),
                 u = t.url + "#v" + Math.max(1, t.pi || 1) + (t.pick ? "#p" + t.pick : "") + (l ? "#" + s + "-" + (null != toSec ? toSec : "end") : "");
             // ملفات رفعها المستخدم يدوياً (زر «ارفع الفيديو من جهازك») هي الفيديو الكامل
             // بدون أي قص — حتى لو هاد العنصر إله تايم كود (from/to)، لازم نرجّع trimmed:false
@@ -10186,7 +10187,7 @@
                 try { telErr("سكربت اقتباس: صفر أسطر ترجمة", txt.slice(0, 3e3)) } catch (x) {}
             }
             // رابط فيديو باللينك ← بلّش ننزّله بالخلفية فوراً (الفيديو كامل، والمقاطع بتنقص بالتايم لاين)
-            c.quoteDl = null, c.quoteBuildWaiting = !1, sbQuoteVideoUrl(q) && !(i("q-vfile").value || "").trim() && (c.quoteDl = sbQuoteDownload(sbQuoteVideoUrl(q), !0), c.quoteDl.catch(function() { c.quoteDl = null }));
+            c.quoteDl = null, c.quoteBuildWaiting = !1, sbQuoteVideoUrl(q) && !(i("q-vfile").value || "").trim() && (c.quoteDl = sbQuoteDownload(sbQuoteVideoUrl(q), !0, void 0, sbQuoteWin(q)), c.quoteDl.catch(function() { c.quoteDl = null }));
             // اقتباس من كذا فيديو: باقي الروابط بتنزل كمان، كل واحد إله مصدره وضيفه
             c.quoteDlX = {};
             if (q.videos && q.videos.length > 1) {
@@ -10219,7 +10220,25 @@
         var u = String(q && q.link || "").trim().split(/\s+/)[0];
         return /^https?:\/\//i.test(u) && !/docs\.google\.com\/document/i.test(u) ? u : ""
     }
-    function sbQuoteDlEl() {
+    // ===== كرت تحميل مصغّر (نفس ستايل تاب «تحميل») حوالين عنصر الحالة: أيقونة ومنصّة ورابط والحالة وشريط التقدّم تحتهم =====
+    function sbMiniCard(st, url) {
+        if (!st || !st.parentNode) return st;
+        var card = st.closest ? st.closest(".sbm-card") : null;
+        if (!card) {
+            card = document.createElement("div"), card.className = "sbm-card";
+            card.innerHTML = '<div class="sbm-ic">⬇</div><div class="sbm-main"><div class="sbm-top"><span class="sbm-plat"></span><span class="sbm-url" dir="ltr"></span></div></div>';
+            st.parentNode.insertBefore(card, st), card.querySelector(".sbm-main").appendChild(st);
+            var ic = card.querySelector(".sbm-ic"), sync = function() {
+                var cl = st.className || "", tx = String(st.textContent || "").trim(), k = /(^|\s)ok(\s|$)/.test(cl) ? "is-ok" : /(^|\s)e(\s|$)/.test(cl) ? "is-err" : /(^|\s)w(\s|$)/.test(cl) ? "is-warn" : tx ? "is-run" : "";
+                card.className = "sbm-card" + (k ? " " + k : ""), ic.textContent = "is-ok" === k ? "✓" : "is-err" === k ? "!" : "is-warn" === k ? "!" : "⬇"
+            };
+            try { new MutationObserver(sync).observe(st, { attributes: !0, childList: !0, characterData: !0, subtree: !0 }) } catch (x) {}
+            sync()
+        }
+        if (url) { card.querySelector(".sbm-plat").textContent = sbPlatformName(url), card.querySelector(".sbm-url").textContent = String(url).replace(/^https?:\/\/(www\.)?/, "").slice(0, 70) }
+        return st
+    }
+    function sbQuoteDlEl(url) {
         var el = i("q-dlst");
         if (!el) {
             var row = document.createElement("div");
@@ -10228,6 +10247,7 @@
             var anchor = i("q-state") && i("q-state").closest(".actions");
             anchor ? anchor.parentNode.insertBefore(row, anchor.nextSibling) : document.body.appendChild(row)
         }
+        sbMiniCard(el, url);
         var old = el.parentNode.querySelector(".dlfallback");
         old && old.remove();
         var er = el.parentNode.querySelector(".dlerr");
@@ -10235,25 +10255,56 @@
         return el
     }
     // بينزّل فيديو الاقتباس (أو بياخد الملف اللي رفعه المستخدم) وبيستورده للمشروع وبيعبّي «اسم ملف الفيديو»
-    function sbQuoteDownload(url, silent, extra) {
-        var st = sbQuoteDlEl(), plat = sbPlatformName(url);
+    // ===== اقتباس: نزّل المقطع المطلوب بس (من بداية السكربت لنهايته + هامش) بدل الفيديو كامل =====
+    function sbQuoteWin(q) {
+        if (!q || q.hook || q.videos && q.videos.length > 1 || !q.lines || !q.lines.length) return null;
+        var a = [], b = [];
+        q.timeRange && (null != q.timeRange.from && a.push(q.timeRange.from), null != q.timeRange.to && b.push(q.timeRange.to));
+        (q.ranges || []).forEach(function(rg) { rg && (null != rg.from && a.push(rg.from), null != rg.to && b.push(rg.to)) });
+        q.lines.forEach(function(l) { null != l.start && a.push(l.start) });
+        if (!b.length) q.lines.forEach(function(l) { null != l.end && !l.estEnd && b.push(l.end) });
+        if (!a.length || !b.length) return null;
+        var from = Math.max(0, Math.floor(Math.min.apply(null, a)) - 10), to = Math.ceil(Math.max.apply(null, b)) + 10;
+        // المقطع من أول الفيديو تقريباً أو طويل جداً: ما في فايدة من القص
+        return from > 5 && to - from <= 1800 ? { from: from, to: to } : null
+    }
+    // الفيديو نزل مقصوص: منشيل بداية القص من كل أوقات السكربت وقت البناء بس (ورجّعها بعد)
+    function sbQuoteShift(q, B) {
+        if (!q || q._sb) return;
+        q._sb = { tr: q.timeRange ? { from: q.timeRange.from, to: q.timeRange.to } : null, rg: (q.ranges || []).map(function(r) { return { from: r.from, to: r.to } }), ln: q.lines.map(function(l) { return [l.start, l.end] }) };
+        var d = function(v) { return null == v ? v : v - B };
+        q.timeRange && (q.timeRange.from = d(q.timeRange.from), q.timeRange.to = d(q.timeRange.to));
+        (q.ranges || []).forEach(function(r) { r.from = d(r.from), r.to = d(r.to) });
+        q.lines.forEach(function(l) { l.start = d(l.start), l.end = d(l.end) })
+    }
+    function sbQuoteUnshift(q) {
+        var s = q && q._sb;
+        if (!s) return;
+        q.timeRange && s.tr && (q.timeRange.from = s.tr.from, q.timeRange.to = s.tr.to);
+        (q.ranges || []).forEach(function(r, k) { s.rg[k] && (r.from = s.rg[k].from, r.to = s.rg[k].to) });
+        q.lines.forEach(function(l, k) { s.ln[k] && (l.start = s.ln[k][0], l.end = s.ln[k][1]) });
+        delete q._sb
+    }
+    function sbQuoteDownload(url, silent, extra, win) {
+        var st = sbQuoteDlEl(url), plat = sbPlatformName(url), trimBase = 0;
         st.textContent = "🎬 لقيت فيديو " + ("الفيديو" === plat ? "" : plat + " ") + "باللينك — بنزّله…";
         var useFile = async function(fp) {
             var imp = await m("sb_importFile", fp, "01_Video");
             if (imp && imp.ok === !1) throw new Error("ما قدرت أستورد الملف للمشروع: " + (imp.error || ""));
             var nm = r.basename(fp);
-            extra || (i("q-vfile").value = nm), st.textContent = "✓ الفيديو جاهز بالمشروع: " + nm, st.className = "rc-st ok";
+            extra || (i("q-vfile").value = nm, c.quoteBase = { file: nm, b: trimBase }), st.textContent = "✓ الفيديو جاهز بالمشروع: " + nm, st.className = "rc-st ok";
             return nm
         };
         return new Promise(function(res, rej) {
-            var t = { url: url, from: null, to: null, pi: 1, _st: st, onPicked: function(fp) {
-                useFile(fp).then(function(nm) {
+            var t = { url: url, from: win ? win.from : null, to: win ? win.to : null, forceCut: !!win, pi: 1, _st: st, onPicked: function(fp) {
+                trimBase = 0, useFile(fp).then(function(nm) {
                     f("استخدمت الفيديو اللي رفعته: " + nm, "ok"), res(nm);
                     // كان البناء واقف على هالفيديو ← كمّله لحاله
                     !extra && c.quoteBuildWaiting && (c.quoteBuildWaiting = !1, yt(sbQuoteBuild))
                 }, function(e2) { f(String(e2.message || e2), "e") })
             } };
             Se(t, silent).then(function(rv) {
+                trimBase = win && rv.trimmed ? win.from : 0;
                 return useFile(rv.file)
             }).then(res, function(err) {
                 // الفشل: زر «ارفع الفيديو من جهازك» ظاهر جنب الحالة؛ لما يرفع، onPicked بيكمّل
@@ -10434,7 +10485,11 @@
             dm && dm[3] && +dm[4] > 0 && (srcW = Math.round(srcW * +dm[3] / +dm[4]));
             if (!srcW) return null;
             var cuts = [], mm, re = /pts_time:([\d.]+)/g;
-            while ((mm = re.exec(sc.log))) cuts.push(+mm[1]);
+            var vs0 = await new Promise(function(ok) {
+                var pr = r.join(r.dirname(ff), "win32" === process.platform ? "ffprobe.exe" : "ffprobe");
+                a.execFile(e.existsSync(pr) ? pr : "ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time:format=start_time", "-of", "default=nk=1:nw=1", path], { timeout: 2e4 }, function(er, out) { var z = String(out || "").trim().split(/\s+/).map(parseFloat), dz = z[0] - (z[1] || 0); ok(!er && dz > 0 && dz < 1 ? dz : 0) })
+            });
+            while ((mm = re.exec(sc.log))) cuts.push(+mm[1] - vs0);
             await sbRunErr(ff, ["-v", "error", "-y"].concat(span, ["-i", path, "-vf", "fps=" + FPS + ",scale=640:-2", r.join(dir, "f%04d.jpg")]), 3e5);
             var files = e.readdirSync(dir).filter(function(x) { return /^f\d+\.jpg$/.test(x) }).sort(), fr = [];
             var dets = await sbFaceDetectMany(files.map(function(x) { return r.join(dir, x) }), msg);
@@ -10979,6 +11034,7 @@
             '<div class="sbd-sites"><span>يوتيوب</span><span>جوجل درايف</span><span>فيسبوك</span><span>إكس</span><span>تيك توك</span><span>إنستغرام</span><span>تيليغرام</span><span>روابط مباشرة للصور والفيديو</span></div></div></section>' +
             '<section class="step sbd-step"><div class="num">٢</div><div class="body"><h2>الخيارات</h2>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>أعلى جودة متوفرة</b><span>حتى 4K، والتحميل أبطأ والملفات أكبر</span></div><label class="sbd-sw" title="أعلى جودة متوفرة"><input type="checkbox" id="dl-hq"><i></i></label></div>' +
+            '<div class="sbd-opt"><div class="sbd-opt-tx"><b>تحميل جزء فقط</b><span>للفيديوهات الطويلة: اكتب من وين لوين (مثلاً 10:02 و 10:46) وبينزل المقطع بس، وفارغ = الفيديو كامل</span></div><span dir="ltr" style="display:flex;gap:6px;align-items:center"><input id="dl-from" type="text" placeholder="من 0:00" style="width:78px;text-align:center"><b>–</b><input id="dl-to" type="text" placeholder="إلى 0:00" style="width:78px;text-align:center"></span></div>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>تيليغرام</b><span id="dl-tgst"></span></div><button id="dl-tg" type="button" class="sbe-btn sbe-line"></button></div>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>مكان الحفظ</b><span>أسألك أين تحفظ الملفات بعد انتهاء التحميل. آخر مكان: <bdi id="dl-dir" dir="ltr"></bdi></span></div><button id="dl-open" type="button" class="sbe-btn sbe-line">فتح المجلد</button></div>' +
             '</div></section>' +
@@ -11138,7 +11194,8 @@
             st.textContent = "جارٍ التحميل…", st.className = "rc-st", active++;
             var ok = !1;
             try {
-                var res = await Se({ url: it.url, from: null, to: null, pi: it.pi || 1, tgi: it.tgi, _st: st, outDir: dir, lane: !0, hq: i("dl-hq").checked, onPicked: function(fp) { try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {} } }, !0);
+                var dlF = oe((i("dl-from") || {}).value), dlT = oe((i("dl-to") || {}).value), dlCut = null != dlF && null != dlT && dlT > dlF || null != dlF && dlF > 0 && null == dlT,
+                    res = await Se({ url: it.url, from: dlCut ? dlF : null, to: dlCut ? dlT : null, forceCut: dlCut, pi: it.pi || 1, tgi: it.tgi, _st: st, outDir: dir, lane: !0, hq: i("dl-hq").checked, onPicked: function(fp) { try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {} } }, !0);
                 if (res && res.file) {
                     var inStage = r.join(dir, r.basename(res.file)), fp0 = e.existsSync(inStage) ? inStage : res.file, vi = await vInfo(fp0);
                     // التحويل لـ H.264 (VP9/AV1) بيصير جوا محرك التنزيل وبيطلع «….h264.mp4» — منرجّع الاسم نظيف
@@ -11468,6 +11525,49 @@
             return Math.round((from + cut) * 100) / 100
         } catch (x) { return null } finally { try { e.unlinkSync(wav) } catch (x) {} try { e.unlinkSync(js) } catch (x) {} }
     }
+    // مستوى الصوت كل 10ms من ملف wav (16k mono)
+    function sbWavDb(file) {
+        var b = e.readFileSync(file), off = 12, d0 = -1, len = 0;
+        while (off + 8 <= b.length) {
+            var id = b.toString("ascii", off, off + 4), sz = b.readUInt32LE(off + 4);
+            if ("data" === id) { d0 = off + 8, len = Math.min(sz, b.length - off - 8); break }
+            off += 8 + sz + (sz & 1)
+        }
+        if (d0 < 0) return null;
+        for (var F = 160, nf = Math.floor(len / 2 / F), db = [], x = 0; x < nf; x++) {
+            for (var acc = 0, k = 0; k < F; k++) { var v = b.readInt16LE(d0 + 2 * (x * F + k)); acc += v * v }
+            db.push(20 * Math.log10(Math.sqrt(acc / F) + 1))
+        }
+        return db
+    }
+    // بيسمع المقابلة وبيحدّد بدايتها ونهايتها من الصوت (وقت المحرر تقريبي بس). الضيف بيحكي عربي ← منطابق كلمات السكربت،
+    // وأي لغة تانية ← أقرب بداية/نهاية جملة لوقت المحرر
+    async function sbQuoteFindSpan(src, from, to, lines, bst) {
+        var eng = K();
+        src = await sbQuoteSrc(src);
+        if (!eng) return { err: "محرك التعرّف على الكلام مش منزّل" };
+        if (!src) return { err: "ما لقيت ملف الفيديو" };
+        var PAD = 8, w0 = Math.max(0, from - PAD), wav = r.join(n.tmpdir(), "sb_qspan_" + Date.now() + ".wav"), js = wav.replace(/\.wav$/, ".json");
+        try {
+            await Z(ffFind() || "ffmpeg", ["-v", "error", "-y", "-ss", String(w0), "-i", src, "-t", String(to + PAD - w0), "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", wav]);
+            var mlx = "mlx" === (i("o-engine") ? i("o-engine").value : "") && "darwin" === process.platform, say = function(pc) { bst && (bst.textContent = "بسمع المقابلة وبحدّد بدايتها ونهايتها من الصوت… " + pc) };
+            try { await nt(eng, wav, null, js, "large-v3", say, mlx, null, 6e5, "auto") } catch (x) { if (!mlx) throw x; await nt(eng, wav, null, js, "large-v3", say, !1, null, 6e5, "auto") }
+            var W = SubAlign.flatten(JSON.parse(e.readFileSync(js, "utf8"))), db = sbWavDb(wav), sp = null;
+            if (!W.length) return { err: "ما سمعت كلام بالمقطع" };
+            if (SubQuote.isArabicSpeech(W)) {
+                var A = W.map(function(w) { return sbArNorm(w.t) }), T = lines.map(function(l) { return l.text || "" }).join(" ").split(/\s+/).map(sbArNorm).filter(Boolean);
+                var sim = function(x, y) { return x === y || x.length >= 3 && y.length >= 3 && (x.indexOf(y) === 0 || y.indexOf(x) === 0 || x.slice(0, 3) === y.slice(0, 3) && Math.abs(x.length - y.length) <= 2) };
+                for (var k0 = 0; T.length >= 4 && k0 < W.length && !sp; k0++) {
+                    if (!A[k0] || !sim(A[k0], T[0])) continue;
+                    for (var j = 0, hit = 0, last = -1, k = k0; k < W.length && j < T.length; k++) for (var d = 0; A[k] && d < 5 && j + d < T.length; d++) if (sim(A[k], T[j + d])) { j += d + 1, hit++, last = k; break }
+                    hit >= .6 * T.length && j >= .85 * T.length && (sp = SubQuote.spanEdges(W, k0, last, db))
+                }
+            }
+            sp || (sp = SubQuote.sentenceSpan(W, from - w0, to - w0, db));
+            if (!sp) return { err: "ما لقيت بداية ونهاية جملة قريبة من وقت المحرر" };
+            return { from: Math.round((w0 + sp.from) * 100) / 100, to: Math.round((w0 + sp.to) * 100) / 100, first: W.slice(sp.k0, sp.k0 + 4).map(function(w) { return String(w.t).trim() }).join(" "), last: W.slice(Math.max(sp.k0, sp.k1 - 3), sp.k1 + 1).map(function(w) { return String(w.t).trim() }).join(" ") }
+        } catch (x) { return { err: _sbFlat(x.message || x) } } finally { try { e.unlinkSync(wav) } catch (x) {} try { e.unlinkSync(js) } catch (x) {} }
+    }
     function sbMediaDur(fp) {
         return new Promise(function(ok) {
             var fb = ffFind(), pr = fb ? r.join(r.dirname(fb), "win32" === process.platform ? "ffprobe.exe" : "ffprobe") : "ffprobe";
@@ -11480,7 +11580,8 @@
     // منعطي كل فيديو «مساحة وقت» لحاله (فيديو ٢ = +١٠٠٠٠٠ث) وقت البناء بس، ومنرجّع التوقيت الأصلي بعده.
     var QV_OFF = 1e5;
     async function sbQuoteBuild() {
-        var q = c.quote, qv0 = c.quoteVideo, res = await sbQuoteBuild1();
+        var q = c.quote, qv0 = c.quoteVideo, res;
+        try { res = await sbQuoteBuild1() } finally { sbQuoteUnshift(q) }
         // السكربت فيه هوك: الأداة تخطّته (بيتعمل بالإيد) — منذكّر فيه بعد البناء
         q && q.hookNote && c.quoteVideo && c.quoteVideo !== qv0 && (f("🪝 تذكير: بالسكربت في هوك ما نزّلته — اعمله بإيدك: «" + q.hookNote + "»", "w"), sbHookReminder(q.hookNote));
         return res
@@ -11513,7 +11614,7 @@
             bst.textContent = "أستنّى تنزيل الفيديو…";
             var dlTimer = null;
             try {
-                c.quoteDl || (c.quoteDl = sbQuoteDownload(sbQuoteVideoUrl(q), !1));
+                c.quoteDl || (c.quoteDl = sbQuoteDownload(sbQuoteVideoUrl(q), !1, void 0, sbQuoteWin(q)));
                 vfile = await c.quoteDl
             } catch (dlE) {
                 c.quoteBuildWaiting = !0;
@@ -11533,6 +11634,9 @@
                 return bst.textContent = "تعذّر تنزيل الفيديو " + mvv.vid + ".", void f("تعذّر تنزيل الفيديو " + mvv.vid + " (" + mvv.url + "): " + String(dlX && dlX.message || dlX).slice(0, 300) + " — نزّله وجرّب «ابنِ» كمان مرة.", "e")
             }
         }
+        // الفيديو نزل مقصوص (بس المقطع المطلوب): أوقات السكربت بتنزاح لتطابق الملف
+        var qB = !MV && c.quoteBase && c.quoteBase.b > 0 && c.quoteBase.file === vfile ? c.quoteBase.b : 0;
+        qB && (sbQuoteShift(q, qB), f("✂ نزّلت المقطع المطلوب بس من الفيديو (من " + sbQuoteMmss(qB) + ") بدل الفيديو كامل", "ok"));
         // كل مقطع بيعرف فيديوه: الملف والوقت الحقيقي فيه (بدون إزاحة «مساحة الوقت»)
         var qvOf = function(rg) { return rg && rg.vid ? rg.vid : 1 }, qvFile = function(rg) { return vFiles[qvOf(rg)] || vfile }, qvOff = function(rg) { return (qvOf(rg) - 1) * QV_OFF },
             qvR = function(x, rg) { return null == x ? x : x - qvOff(rg) };
@@ -11626,6 +11730,15 @@
             bst.textContent = "السكربت ما فيه وقت نهاية — بسمع الفيديو كله وبمشي مع السكربت لآخر كلمة…";
             var qEnd = await sbQuoteFindEnd(qvFile(ranges[0]), tFrom, tTo, q.lines, bst);
             qEnd && qEnd > tFrom + 2 ? (f("⏱ السكربت فيه وقت بداية بس — سمعت الصوت ولقيت الضيف بيخلص كلامه عند " + sbQuoteMmss(qEnd) + " (بدل التخمين " + sbQuoteMmss(tTo) + ").", "ok"), ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1) : (qEnd = await sbMediaDur(await sbQuoteSrc(qvFile(ranges[0]))), qEnd && qEnd > tFrom + 2 ? (ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1, f("⚠ السكربت فيه وقت بداية بس، وما قدرت أحدّد من الصوت وين بيخلص الضيف — أخدت الفيديو لآخره (" + sbQuoteMmss(qEnd) + ") والترجمة رح تنحط على الكلام من الصوت. قصّ الزيادة بالتايم لاين، أو اكتب النهاية بالسكربت (مثلاً «00:24 - 02:47»).", "w")) : f("⚠ السكربت فيه وقت بداية بس وما قدرت أقرأ الصوت — اكتب النهاية بالسكربت (مثلاً «00:24 - 02:47») وابنِ من جديد.", "e"))
+        }
+        // تحديد البداية والنهاية من الصوت بدل أوقات المحرر (بيغلط بثانية أحياناً)
+        if (!MV && ranges.length === 1 && !(q.hook && q.hook.start != null && q.hook.text) && ranges[0].from != null && ranges[0].to != null && ranges[0].to - ranges[0].from <= 900) {
+            bst.textContent = "بسمع المقابلة وبحدّد بدايتها ونهايتها من الصوت…";
+            var spn = await sbQuoteFindSpan(qvFile(ranges[0]), ranges[0].from, ranges[0].to, q.lines, bst), s2 = function(t) { t += qB; return Math.floor(t / 60) + ":" + ("0" + (t % 60).toFixed(1)).slice(-4) };
+            if (!spn.err && Math.abs(spn.from - ranges[0].from) <= 8 && Math.abs(spn.to - ranges[0].to) <= 8 && spn.to > spn.from + 2) {
+                f("🎧 حدّدت المقطع من الصوت: " + s2(spn.from) + " «" + spn.first + "…» لحد " + s2(spn.to) + " «…" + spn.last + "» (المحرر كاتب " + s2(ranges[0].from) + " – " + s2(ranges[0].to) + ")", "ok");
+                ranges = [{ from: spn.from, to: spn.to }], tFrom = spn.from, tTo = spn.to
+            } else f("ما قدرت أحدّد بداية ونهاية المقابلة من الصوت (" + (spn.err || "النتيجة بعيدة عن وقت المحرر") + ") — أخدت أوقات المحرر.", "w")
         }
         var vr, dur, hookDur = 0;
         if (q.hook && q.hook.start != null && q.hook.text) {
