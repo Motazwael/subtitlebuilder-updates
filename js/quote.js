@@ -933,6 +933,8 @@
         for (var k = 0; k + 1 < cues.length; k++) {
             var a = cues[k], b = cues[k + 1], t = b.start;
             if (Math.abs(a.end - t) > 0.05) continue;
+            // أول كلمة بالكابشن معروف وقتها بالحرف (ضيف عربي) ← القصّة صح، ما منسحبها على سكتة قبلها
+            if (b.wx) continue;
             // القصّة أصلاً على حد قوي ← ما منلمسها
             if (B.some(function (x) { return x.st >= 2 && Math.abs(x.t - t) <= 0.15; })) continue;
             var best = null, bs = -1e9;

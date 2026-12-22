@@ -1655,6 +1655,31 @@ function _sbRefInSeq() {
 // dB → قيمة خاصية Level بالـ API (0 dB = 0.1778)
 function _sbDbToLevel(db) { return Math.pow(10, (Number(db) - 15) / 20); }
 
+// يضبط صوت كل المقاطع اللي مصدرها واحد من هالملفات بالسيكونس النشط على db
+function sb_clipVol(paths, db) {
+  try {
+    var seq = app.project.activeSequence, set = 0, want = {}, i;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    for (i = 0; i < paths.length; i++) want[_sbNorm(paths[i])] = 1;
+    var lvl = _sbDbToLevel(db);
+    for (i = 0; i < seq.audioTracks.numTracks; i++) {
+      var tr = seq.audioTracks[i];
+      for (var c = 0; c < tr.clips.numItems; c++) {
+        var cl = tr.clips[c], mp = '', hit = 0;
+        try { mp = String(cl.projectItem.getMediaPath() || ''); } catch (e1) {}
+        if (!mp || !want[_sbNorm(mp)]) continue;
+        for (var k = 0; k < cl.components.numItems; k++) {
+          var ps = cl.components[k].properties;
+          for (var q = 0; q < ps.numItems; q++)
+            if (/^(Level|مستوى|المستوى)$/i.test(String(ps[q].displayName))) { try { ps[q].setValue(lvl, true); hit = 1; } catch (e2) {} }
+        }
+        set += hit;
+      }
+    }
+    return _sbJson({ ok: true, set: set });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
 function _sbFree(track, a, b) {
   try {
     if (track.isLocked && track.isLocked()) return false;

@@ -12175,6 +12175,13 @@
                 ftr && ftr.ok ? f("🎯 تتبّع وجه المتحدث" + (segs.length > 1 ? " (مقطع " + (fsi + 1) + ")" : "") + ": " + fsh.shots.length + " لقطة — " + fsh.shots.map(function(s0) { return Math.round(10 * (s0.from - segs[fsi].from)) / 10 + "ث " + (null == s0.fx ? "نص" : (s0.np > 1 ? "الضيف من " + s0.np : "وجه") + (s0.moving ? " (بيلحقه)" : "")) }).join("، ") + (ftr.cuts ? " — قصّيت الفيديو " + ftr.cuts + " مرّة على التايم لاين" : "") + (ftr.note ? " — " + ftr.note : "") + (ftr.log && ftr.log.length ? " (" + ftr.log.join("; ") + ")" : ""), "ok") : f("تتبّع الوجه: " + (ftr && ftr.error || "تعذّر"), "w")
             } catch (eF) { f("تتبّع الوجه: " + (eF.message || eF), "w") }
         }
+        // صوت فيديو الاقتباس دايماً ‎-6 dB (القيمة: sb.qvol)
+        try {
+            var qVol = parseFloat(p("sb.qvol", "-6")), qVp = [vr.path || ""].concat(segs.map(function(s0) { return s0.path || "" })).filter(function(z, k, A0) { return z && A0.indexOf(z) === k });
+            isFinite(qVol) || (qVol = -6);
+            var qVr = await m("sb_clipVol", qVp, qVol);
+            qVr && qVr.ok && qVr.set ? f("🔉 صوت الفيديو " + qVol + " dB" + (qVr.set > 1 ? " (" + qVr.set + " مقاطع)" : "") + ".", "ok") : f("ما قدرت أظبط صوت الفيديو على " + qVol + " dB: " + (qVr && qVr.error || "ما لقيت صوته على التايم لاين"), "w")
+        } catch (eVol) { f("صوت الفيديو: " + (eVol.message || eVol), "w") }
         c.quoteVideo = {
             path: vr.path || "",
             tFrom: tFrom || 0,
@@ -12717,7 +12724,7 @@
             if (kept.length !== nTok || kept.length !== words.length) return null;
             var known = kept.filter(Boolean).length;
             if (known < 2) return null; // حتى لو قليلة (روابط Gemini كل كم كلمة): الباقي بينقدّر بينها
-            var LEAD = .08, out = [], k = 0, st = ln.start, prevE = ln.start;
+            var LEAD = .08, out = [], k = 0, st = ln.start, prevE = ln.start, wx0 = !!((qArSpeech || usedMMS) && kept[0]);
             var startOf = function(j) {
                 if (kept[j]) return kept[j].s;
                 // تقدير: بين أقرب كلمة معروفة قبل وبعد، بنسبة الحروف
@@ -12737,11 +12744,11 @@
                     pk >= 0 && (cs = Math.max(cs, Math.min(kept[pk].e, startOf(k))));
                     cs = Math.max(st + .35, Math.min(ln.end - .35, cs));
                     if (!(cs > st)) return null;
-                    out.push({ s: st, e: cs }), st = cs
+                    out.push({ s: st, e: cs, wx: wx0 }), st = cs, wx0 = !!((qArSpeech || usedMMS) && kept[k])
                 }
                 k += nW
             }
-            out.push({ s: st, e: ln.end });
+            out.push({ s: st, e: ln.end, wx: wx0 });
             return out.every(function(o) { return o.e - o.s >= .3 }) ? out : null
         }
 
@@ -12788,7 +12795,7 @@
                 var placedW = sbChunksFromWt(ln, chunks, words);
                 if (placedW) {
                     placedW.forEach(function(pc, idx) {
-                        cues.push({ start: pc.s, end: pc.e, spk: ln.spk || "", how: ln.how, sb: 0 === idx || newPart[idx], text: cleanPunct(chunks[idx].map(function(a) { return a.join(" ") }).join(" ")) })
+                        cues.push({ start: pc.s, end: pc.e, wx: pc.wx, spk: ln.spk || "", how: ln.how, sb: 0 === idx || newPart[idx], text: cleanPunct(chunks[idx].map(function(a) { return a.join(" ") }).join(" ")) })
                     });
                     return
                 }
