@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=32
+// SB_DEB_V=33
 (function (root) {
     "use strict";
 
@@ -26,10 +26,10 @@
     var SECT = [
         ["sub", /^(?:ال)?عنوان\s*(?:ال)?فرعي/],
         ["title", /^(?:ال)?(?:ثا?مبنيل|ثمبنيل)\s*(?:و\s*)?(?:ال)?عنوان(?:\s*(?:ال)?رئيسي)?|^(?:ال)?عنوان(?:\s*(?:ال)?رئيسي)?|^(?:ال)?سؤال(?:\s*(?:ال)?رئيسي)?|^(?:ال)?ثا?مبنيل/],
-        ["src", /^(?:ال)?مصدر/], ["place", /^(?:ال)?مكان/],
+        ["src", /^(?:ال)?مصدر/], ["place", /^(?:ال)?(?:مكان|موقع)/],
         ["link", /^(?:ال)?(?:لينك|رابط|روابط|فيديو(?:هات)?)/],
-        ["notes", /^(?:ال)?ملاحظات/],
-        ["guests", /^(?:ال)?ضيوف(?:\s*(?:ال)?حلقة)?|^(?:ال)?متحدثون|^(?:ال)?مشاركون|^(?:ال)?توصيف/],
+        ["notes", /^(?:ال)?ملاحظ(?:ات|[ةه])/],
+        ["guests", /^(?:ال)?[أا]سما?ء?\s*(?:ال)?(?:ضيوف|متحدثين)|^(?:ال)?ضيوف(?:\s*(?:ال)?حلقة)?|^(?:ال)?متحدثون|^(?:ال)?مشاركون|^(?:ال)?توصيف/],
         ["caption", /^(?:ال)?كا?بشن/],
         ["subs", /^(?:ال)?سا?بتا?يتل|^(?:ال)?ترجمة/],
         ["hook", /^(?:ال)?هو+ك/],
@@ -37,6 +37,12 @@
         ["id", /^(?:ب)?(?:ال)?هوي[ةه]/],
         ["hash", /^#/]
     ];
+    // «00.05-00.12» أو «00.28-»: سطر كله أوقات بنقطة = دقيقة.ثانية
+    var DOTS = /^\s*(?:من\s*)?\d{1,2}(?:\.\d{2}){1,2}\s*(?:(?:[-–—~]+|إلى|الى)\s*(?:\d{1,2}(?:\.\d{2}){1,2})?)?\s*$/;
+    function dots(y) { return DOTS.test(y) ? y.replace(/\./g, ":") : y; }
+    // «فيديو 1» لحالها بسطر = رقم الفيديو بالمجلد
+    var VM = /^(?:ال)?فيديو\s*(?:رقم\s*)?\(?(\d{1,2}|(?:ال)?(?:أول|اول|ثاني|ثانى|ثالث|رابع|خامس|سادس))\)?\s*[:|]?$/;
+    function vnOf(y) { var m = VM.exec(y); return !m ? null : /^\d/.test(m[1]) ? +m[1] : ORD[m[1].replace(/^ال/, "")] + 1; }
     function clean(x) { return digits(x).replace(/[\u200f\u200e\u200b\u202a-\u202e\ufeff]/g, "").replace(/\u0640+/g, "").replace(/\s+/g, " ").trim(); }
     function isTime(y) { return tsec(y.replace(/^[^\d]{0,3}/, "").replace(/[^\d]{0,3}$/, "")) != null && /^\D{0,3}\d{1,2}:\d{2}(?::\d{2}){0,2}(?:[.,]\d+)?\D{0,3}$/.test(y); }
     function timeOf(y) { var m = /\d{1,2}:\d{2}(?::\d{2}){0,2}(?:[.,]\d+)?/.exec(y); return m ? tsec(m[0]) : null; }
@@ -67,12 +73,22 @@
     function nkey(n) { return String(n || "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim(); }
     function parse(txt) {
         var raw = String(txt || "").replace(/\r/g, "");
-        var L = raw.split("\n").map(clean);
+        var L = [];
+        raw.split("\n").forEach(function (x) {
+            // جدول منسوخ: «العنوان ⇥ القيمة» بنفس السطر
+            var c = x.split("\t"), a = clean(c[0]), hd = c.length > 1 && a && headOf(a);
+            if (hd && !hd.rest) { L.push(a); L.push(dots(clean(c.slice(1).join(" ")))); } else L.push(dots(clean(x)));
+        });
         var out = { title: "", ids: [], url: "", videos: [], guests: [], hooks: [], ranges: [], caption: "" };
         // نقسم السكربت لأقسام
         var secs = [], cur = { k: "top", rest: "", lines: [] };
-        L.forEach(function (x) {
+        L.forEach(function (x, li) {
             var hd = x && headOf(x);
+            // «فيديو 1» جوّا الهوك (بعده وقت وبعده كلام) = هوك من هالفيديو، مش قسم جديد
+            if (hd && cur.k === "hook" && vnOf(x) != null && (cur.num || !cur.rest && !cur.lines.some(Boolean))) {
+                var nx = L.slice(li + 1).filter(Boolean);
+                if (nx[0] && (isTime(nx[0]) || rangeOf(nx[0])) && nx[1] && !isTime(nx[1]) && !rangeOf(nx[1]) && !headOf(nx[1])) { cur.num = true; hd = null; }
+            }
             if (hd) { secs.push(cur); cur = { k: hd.k, rest: hd.rest, lines: [] }; }
             else cur.lines.push(x);
         });
@@ -138,7 +154,7 @@
             if (s.k !== "hook") return;
             var item = null, hr = s.rest && rangeOf(s.rest);
             var push = function () {
-                if (item && item.t != null && item.words.length) out.hooks.push({ t: item.t, t1: item.t1 != null && item.t1 > item.t ? item.t1 : null, lines: item.words, text: item.words.join(" "), g: item.g });
+                if (item && item.t != null && item.words.length) out.hooks.push({ t: item.t, t1: item.t1 != null && item.t1 > item.t ? item.t1 : null, lines: item.words, text: item.words.join(" "), g: item.g, vn: item.vn });
                 item = null;
             };
             var start = function (g) { push(); item = { t: null, t1: null, words: [], g: g, hdr: false, ended: false, gap: false }; };
@@ -146,6 +162,7 @@
             if (hr) { item.t = hr.t0; item.t1 = hr.t1; item.hdr = true; }
             else if (s.rest && timeOf(s.rest) != null && !gIdx(s.rest)) { item.t = timeOf(s.rest); item.hdr = true; }
             s.lines.forEach(function (y) {
+                if (s.num && vnOf(y) != null) { start(null); item.vn = vnOf(y); return; }
                 var gi = gIdx(y);
                 if (gi != null && (GM.test(y) || !item.words.length || item.ended || item.t != null)) { start(gi); return; }
                 if (!y) { if (item.words.length && item.t != null && !item.hdr) item.ended = true; else if (item.words.length) item.gap = true; return; }
@@ -162,7 +179,7 @@
         //    مع «الضيف الأول» أو اسم الضيف قبلها. منمرق على كل الأقسام إلا العنوان والهوك والكابشن والضيوف.
         secs.forEach(function (s) {
             if (/^(title|hook|caption|guests|id)$/.test(s.k)) return;
-            var lines = (s.rest ? [s.rest] : []).concat(s.lines), g = null, p = null, gap = false;
+            var lines = (s.rest ? [s.rest] : []).concat(s.lines), g = null, p = null, gap = false, n0 = out.ranges.length;
             var fin = function () { p && p.t1 != null && p.t1 > p.t0 && out.ranges.push({ t0: p.t0, w0: p.w0.join(" "), t1: p.t1, w1: p.w1.join(" "), g: p.g }); p = null; };
             for (var i = 0; i < lines.length; i++) {
                 var y = lines[i];
@@ -185,7 +202,21 @@
                 gap = true;
             }
             fin();
+            if (s.k === "link" && /^\d{1,2}$/.test(s.rest)) out.ranges.slice(n0).forEach(function (r) { r.vn = +s.rest; });
         });
+        // فيديوهات مرقّمة: مجلد فيه 1.mp4 و2.mp4 (أو رابط لكل رقم). الأرقام من الهوك ومن الأسطر تحت الرابط
+        var nums = [];
+        out.hooks.concat(out.ranges).forEach(function (h) { h.vn && nums.indexOf(h.vn) < 0 && nums.push(h.vn); });
+        var numbered = out.hooks.some(function (h) { return h.vn; }) && !out.videos.some(function (v) { return v.g != null; });
+        if (numbered) {
+            secs.forEach(function (s) { s.k === "link" && s.lines.forEach(function (y) { /^\d{1,2}$/.test(y) && +y > 0 && nums.indexOf(+y) < 0 && nums.push(+y); }); });
+            nums.sort(function (a, b) { return a - b; });
+            var src = out.videos.slice(), sameG = out.guests.length === nums.length;
+            out.videos = !src.length ? [] : nums.map(function (n, i) { return { url: (src.length > 1 ? src[n - 1] || src[0] : src[0]).url, n: n, g: sameG ? i : null }; });
+            // بلا تايم كود: الفيديوهات مقصوصة جاهزة، فكل واحد بينحط كامل (نهايته منعرفها من الملف)
+            out.ranges.length || out.videos.forEach(function (v) { out.ranges.push({ t0: 0, w0: "", t1: null, w1: "", g: null, vn: v.n, full: true }); });
+        }
+        function vNum(n) { for (var i = 0; i < out.videos.length; i++) if (out.videos[i].n === n) return i; return 0; }
         // ٥) كل هوك/مقطع لمين وبأي فيديو
         var perGuest = out.videos.filter(function (v) { return v.g != null; }).length > 1;
         function vOf(g) {
@@ -193,12 +224,50 @@
             for (var i = 0; i < out.videos.length; i++) if (out.videos[i].g === g) return i;
             return 0;
         }
-        out.hooks.forEach(function (h, i) { typeof h.g === "string" && (h.g = null); h.v = vOf(h.g); h.n = i; });
-        out.ranges.forEach(function (r, i) { typeof r.g === "string" && (r.label = r.g, r.g = gIdx(r.g)); r.v = vOf(r.g); r.n = i; });
-        if (!perGuest) out.videos = out.videos.slice(0, 1);
+        out.hooks.forEach(function (h, i) { typeof h.g === "string" && (h.g = null); h.v = numbered ? vNum(h.vn) : vOf(h.g); h.n = i; });
+        out.ranges.forEach(function (r, i) { typeof r.g === "string" && (r.label = r.g, r.g = gIdx(r.g)); r.v = numbered ? vNum(r.vn) : vOf(r.g); r.n = i; });
+        if (!perGuest && !numbered) out.videos = out.videos.slice(0, 1);
         secs.forEach(function (s) { if (s.k === "title" && !out.title) out.title = (s.rest ? [s.rest] : []).concat(s.lines).filter(function (y) { return y && !DASH.test(y); })[0] || ""; });
         secs.forEach(function (s) { if (s.k === "caption" && !out.caption) out.caption = (s.rest ? [s.rest] : []).concat(s.lines).filter(function (y) { return y && !/^#/.test(y) && !DASH.test(y); }).join(" "); });
         return out;
+    }
+
+    // ------------------------------------------------------------ جواب كلود ← نفس شكل parse
+    // R = نتيجة القارئ العادي. كل قيمة لازم تكون مكتوبة بالسكربت، وما بينقبل جواب ضيّع هوك أو مقطع أو ضيف لقاه العادي
+    function fromAI(d, raw, R) {
+        var one = function (v) { return clean(String(v == null ? "" : v).replace(/\n/g, " ")); }, T = one(raw), bad = "";
+        var val = function (v) { v = one(v); if (v && T.indexOf(v) < 0) { bad = bad || v; return ""; } return v; };
+        var tm = function (v) { v = val(v).replace(/\s*[-–—~]+$/, ""); if (!v) return null; var t = tsec(dots(v)); t == null && (bad = bad || v); return t; };
+        if (!d || !Array.isArray(d.hooks) || !Array.isArray(d.videos) || !Array.isArray(d.guests) || !Array.isArray(d.segments)) return { why: "جواب ناقص" };
+        var x = { title: val(d.title), ids: R.ids, url: "", videos: [], guests: [], hooks: [], ranges: [], caption: R.caption || val(d.caption) };
+        d.guests.forEach(function (g) { var nm = val(g.name); nm && x.guests.push({ name: nm, title: val(g.title) }); });
+        var gi = function (nm) { nm = nkey(one(nm)); for (var i = 0; nm && i < x.guests.length; i++) if (nkey(x.guests[i].name) === nm) return i; return null; };
+        d.videos.forEach(function (v) {
+            var u = val(v.url), n = parseInt(digits(val(v.number)), 10);
+            if (!/^https?:\/\//.test(u)) { bad = bad || "رابط"; return; }
+            var o = { url: u, g: gi(v.guest) }; n > 0 && (o.n = n); x.videos.push(o);
+        });
+        var vi = function (n) { n = +n || 1; if (n < 1 || n > Math.max(1, x.videos.length)) { bad = bad || "رقم فيديو " + n; return 0; } return n - 1; };
+        d.hooks.forEach(function (h, i) {
+            var L = (h.lines || []).map(val).filter(Boolean), a = tm(h.from), b = tm(h.to);
+            if (a == null || !L.length) { bad = bad || "هوك " + (i + 1); return; }
+            x.hooks.push({ t: a, t1: b != null && b > a ? b : null, lines: L, text: L.join(" "), g: gi(h.guest), v: vi(h.video), n: i });
+        });
+        d.segments.forEach(function (r, i) {
+            var a = tm(r.from), b = tm(r.to);
+            if (a == null || b == null || b <= a) { bad = bad || "مقطع " + (i + 1); return; }
+            x.ranges.push({ t0: a, w0: val(r.first_words), t1: b, w1: val(r.last_words), g: gi(r.guest), v: vi(r.video), n: i });
+        });
+        if (bad) return { why: "«" + bad.slice(0, 60) + "» مش مكتوب بالسكربت" };
+        if (!x.ranges.length) x.videos.forEach(function (v, i) { v.n && x.ranges.push({ t0: 0, w0: "", t1: null, w1: "", g: null, v: i, n: x.ranges.length, full: true }); });
+        x.url = x.videos.length ? x.videos[0].url : "";
+        var real = function (a) { return a.filter(function (r) { return !r.full; }).length; };
+        if (!x.title || !x.hooks.length || x.hooks.length < R.hooks.length || real(x.ranges) < real(R.ranges) || x.guests.length < R.guests.length || x.videos.length < R.videos.length) return { why: "الجواب ناقص عن السكربت" };
+        return { x: x };
+    }
+    function sameAs(a, b) {   // نفس الشغل؟ (العنوان والضيوف والأوقات والفيديوهات)
+        var k = function (x) { return JSON.stringify([x.title, x.guests, x.videos.map(function (v) { return [v.url, v.n || 0]; }), x.hooks.map(function (h) { return [h.t, h.t1, h.text, h.v]; }), x.ranges.map(function (r) { return [r.t0, r.full ? "" : r.t1, r.v]; })]); };
+        return k(a) === k(b);
     }
 
     // ------------------------------------------------------------ ربط السكربت بالصوت
@@ -266,6 +335,7 @@
             var wk = walk(W, f.k, T);
             wk.got < .7 * T.length && out.warn.push("الهوك " + ((h.n != null ? h.n : hi) + 1) + ": سمعت " + wk.got + " من " + T.length + " كلمة فقط");
             var a = cutBefore(W, f.k), b = cutAfter(W, wk.last >= 0 ? wk.last : f.k);
+            h.t1 != null && wk.got < .9 * T.length && h.t1 > b && (b = h.t1);   // ما سمع آخره: النهاية المكتوبة
             // وقت كل سطر من أسطر الهوك (السطر بيبيّن مع أول كلمة فيه)
             var q = f.k, lines = HLn.map(function (ln) {
                 var LT = words(ln), s = null;
@@ -358,7 +428,7 @@
         return { tpl: o.tpl, name: o.name || S.title, fps: fps, video: o.video, videos: o.videos || [o.video], scale: scale, pieces: pieces, bounds: bounds, hookEnd: hookEnd, end: t, hl: hl, q: q, names: names };
     }
 
-    var API = { parse: parse, tsec: tsec, locate: locate, norm: norm, plan: plan };
+    var API = { parse: parse, fromAI: fromAI, sameAs: sameAs, tsec: tsec, locate: locate, norm: norm, plan: plan };
     root.SBDebate = Object.assign(root.SBDebate || {}, API);
     if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : this);
@@ -457,7 +527,7 @@
             p.stdout.on("data", function (d) { out += d; String(d).split(/\r|\n/).forEach(function (l) { l && onLine && onLine(l); }); });
             p.stderr.on("data", function (d) { err += d; String(d).split(/\r|\n/).forEach(function (l) { l && onLine && onLine(l); }); });
             p.on("error", rej);
-            p.on("close", function (c) { c === 0 ? res(out) : rej(new Error((err || out).slice(-400) || ("exit " + c))); });
+            p.on("close", function (c) { c === 0 ? res(out) : rej(Object.assign(new Error((err || out).slice(-400) || ("exit " + c)), { full: err || out })); });
         });
     }
     // ------------------------------------------------------------ الشكل
@@ -537,11 +607,52 @@
         '<button id="sdb-now" type="button" class="pill danger sdb-go">حوّل إلى نسخة «الآن»</button>' +
         '<p class="sdb-hint">على السيكونس المفتوح: أنسخه باسم «الآن»، وأبدّل الشعار إلى «الآن»، وأجعل اسم الضيف والسؤال بالأحمر.</p></div></section>' +
         '<details id="sdb-logw" class="sdb-logw" hidden open><summary>السجل</summary><div id="sdb-log"></div></details>';
+    // ===== كلود بيفهم السكربت من نفس زر التحليل (المفتاح على سيرفر الأجهزة، مش هون). بيشتغل لحاله لما السيرفر يدعمه،
+    // وأي مشكلة = بتضل نتيجة القارئ العادي. للإلغاء: امسح CLAUDE_KEY من السيرفر =====
+    var AI_URL = "https://script.google.com/macros/s/AKfycbxm5RqFTRG5bfd2Bl9Lg--NOlheSj1UFZD-fknPVaeLd0iXDotcV1oXUHvRkFtQrVdY/exec", AI_MEM = {};
+    function aiNet(u0, body0, ms) {   // Apps Script: الطلب POST والرد بتحويلة GET
+        return new Promise(function (res) {
+            var done = false, end = function (v) { if (!done) { done = true; clearTimeout(tm); res(v); } }, tm = setTimeout(function () { end({ error: "تأخّر الرد" }); }, ms);
+            (function go(u, body, left) {
+                try {
+                    var U = new URL(u), data = body ? Buffer.from(body, "utf8") : null;
+                    if (U.protocol !== "https:" || !/(^|\.)(google|googleusercontent)\.com$/.test(U.hostname)) return end({ error: "رابط غير معروف" });
+                    var rq = require("https").request({ hostname: U.hostname, path: U.pathname + U.search, method: data ? "POST" : "GET", headers: data ? { "Content-Type": "text/plain;charset=utf-8", "Content-Length": data.length } : {} }, function (r) {
+                        if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && left) { r.resume(); return go(new URL(r.headers.location, u).href, null, left - 1); }
+                        var b = []; r.on("data", function (c) { b.push(c); }); r.on("end", function () { try { end(JSON.parse(Buffer.concat(b).toString("utf8"))); } catch (e) { end({ error: "السيرفر ما بيدعمه" }); } });
+                    });
+                    rq.on("error", function () { end({ error: "لا اتصال" }); }); rq.end(data || undefined);
+                } catch (e) { end({ error: "لا اتصال" }); }
+            })(u0, body0, 4);
+        });
+    }
+    function aiId() {
+        var ok = /^SB-[0-9A-F]{4}(-[0-9A-F]{4}){3}$/, L = window.SBLock;
+        if (L && ok.test(L.id || "")) return L.id;
+        try { var t = JSON.parse(fs.readFileSync(path.join(os.homedir(), ".subtitlebuilder", "device.json"), "utf8")).tok; if (ok.test(t.id)) return t.id; } catch (e) {}
+        return "";
+    }
+    async function aiScript(text, R) {
+        if (AI_MEM[text]) return;
+        st("جارٍ فهم السكربت…", "run");
+        var a = await aiNet(AI_URL + "?a=ai", null, 12000);
+        if (!a || a.ai !== true || !(a.v >= 2)) return;   // السيرفر بلا كلود: القارئ العادي بس
+        var why = "";
+        for (var lv = 1; lv <= 2; lv++) {
+            st(lv === 1 ? "كلود يقرأ السكربت ويتأكّد من الهوك والضيوف والأوقات…" : "فحص ثانٍ أدق للسكربت…", "run");
+            var q = await aiNet(AI_URL, JSON.stringify({ a: "ai", kind: "debate", id: aiId(), text: text, lv: lv }), 90000);
+            if (!q || !q.ok) { why = String(q && q.error || "لا رد"); if (q && q.error === "answer") continue; break; }
+            var m = D.fromAI(q.data, text, R);
+            if (m.x) { AI_MEM[text] = m.x; log(D.sameAs(m.x, R) ? "كلود راجع السكربت ووافق على القراءة" : "كلود صحّح قراءة السكربت، راجع الملخّص فوق", "ok"); return; }
+            why = m.why;
+        }
+        log("كلود ما زبط (" + why.slice(0, 120) + ")، كمّلت بالقارئ العادي", "e");
+    }
     function summary() {
-        var x = D.parse($("sdb-script").value); S.script = x;
+        var x = AI_MEM[$("sdb-script").value] || D.parse($("sdb-script").value); S.script = x;
         // سكربت جديد (عنوان أو رابط غير)؟ منبدّل الرابط اللي كنا عبّيناه من السكربت القديم، ومنفضّي الملفات المختارة
         // ونتيجة التحليل، عشان ما نشتغل على فيديو السكربت القديم
-        var newUrl = x.videos.length > 1 ? x.videos.map(function (v) { return v.url; }).join("  ") : (x.url || ""), key = (x.title || "") + "|" + newUrl;
+        var newUrl = x.videos.length > 1 ? x.videos.map(function (v) { return v.url; }).filter(function (u, i, a) { return a.indexOf(u) === i; }).join("  ") : (x.url || ""), key = (x.title || "") + "|" + newUrl;
         if (S.lastKey !== undefined && key !== S.lastKey) {
             var uv = $("sdb-url").value.trim();
             if (newUrl || !uv || uv === S.autoUrl || (S.localFiles && S.localFiles.length)) { $("sdb-url").value = ""; S.localFiles = null; }
@@ -556,8 +667,8 @@
         var chip = function (txt, miss, cls) { return '<span class="sdb-chip' + (miss ? " is-miss" : "") + (cls ? " " + cls : "") + '">' + h(txt) + "</span>"; };
         box.innerHTML = '<div class="sdb-sum-t">' + (x.title ? h(x.title) : '<span style="color:var(--warn,#f5c451)">لم أجد العنوان الرئيسي</span>') + "</div>" +
             '<div class="sdb-chips">' + chip("الهوية: " + x.ids.map(function (i) { return IDN[i]; }).join(" + ")) +
-            chip("هوك: " + x.hooks.length, !x.hooks.length) + chip("مقاطع: " + x.ranges.length, !x.ranges.length) +
-            (x.videos.length > 1 ? chip("فيديو لكل ضيف: " + x.videos.length) : "") +
+            chip("هوك: " + x.hooks.length, !x.hooks.length) + chip(x.ranges.length && x.ranges[0].full ? "المقاطع: الفيديوهات كاملة" : "مقاطع: " + x.ranges.length, !x.ranges.length) +
+            (x.videos.length > 1 ? chip((x.videos[0].n ? "فيديوهات: " : "فيديو لكل ضيف: ") + x.videos.length) : "") +
             (x.guests.length ? x.guests.map(function (g) { return chip(g.name, false, "is-g"); }).join("") : chip("لا ضيوف", true)) + "</div>" +
             // نصوص الهوك جاهزة للنسخ: المونتير بيعبّي موقرت الهوك بإيده
             (x.hooks.length ? '<div class="sdb-hk">' + x.hooks.map(function (hk, i) {
@@ -583,18 +694,24 @@
         if (S.localFiles && S.localFiles.length) return S.localFiles.slice(0, n).map(function (f) { return { file: f }; });
         var u0 = $("sdb-url").value.trim();
         if (n === 1 && isLocal(u0)) return [{ file: fsPath(u0) }];
-        if (n > 1) return x.videos.map(function (v) { return { url: v.url, g: v.g }; });
+        if (n > 1) return x.videos.map(function (v) { return { url: v.url, g: v.g, n: v.n }; });
         var u = $("sdb-url").value.trim();
         return u ? [{ url: u }] : [];
     }
-    async function getVideo(dir, u) {
+    async function getVideo(dir, u, num) {
         if (!u) throw new Error("أضف رابط الفيديو أو اختر ملفًا من جهازك.");
         var fid = (/folders\/([\w-]{10,})/.exec(u) || [])[1], id = (/\/file\/d\/([\w-]{10,})/.exec(u) || /[?&]id=([\w-]{10,})/.exec(u) || [])[1];
         if (fid) {
             var r = await fetch("https://drive.google.com/embeddedfolderview?id=" + fid), b = await r.text();
             var parts = b.split('class="flip-entry"').slice(1).map(function (bl) { return { id: (/id="entry-([\w-]+)"/.exec(bl) || [])[1], name: (/flip-entry-title">([^<]*)/.exec(bl) || [])[1] || "" }; }).filter(function (q) { return q.id && /\.(mp4|mov|mxf|mkv|m4v)$/i.test(q.name); });
             if (!parts.length) throw new Error("لم أجد فيديو في مجلد درايف، تأكّد أنه مشارك مع «أي شخص لديه الرابط».");
-            id = parts[0].id; log("في المجلد: " + parts[0].name);
+            var pick = parts[0];
+            if (num) {
+                var nm = function (q) { return digits(q.name).replace(/\.[^.]+$/, "").trim(); }, re1 = new RegExp("(^|\\D)0*" + num + "(\\D|$)");
+                pick = parts.filter(function (q) { return nm(q).replace(/^0+/, "") === String(num); })[0] || parts.filter(function (q) { return re1.test(nm(q)); })[0];
+                if (!pick) throw new Error("ما لقيت الفيديو رقم " + num + " في مجلد درايف. الموجود: " + parts.map(function (q) { return q.name; }).join("، "));
+            }
+            id = pick.id; log("في المجلد: " + pick.name);
         }
         if (!id) throw new Error("الرابط ليس رابط درايف معروفًا.");
         var out = path.join(dir, "drive_" + id + ".mp4");
@@ -611,6 +728,9 @@
             await run(yt, ["--ffmpeg-location", path.dirname(FF), "--newline", "-o", out, "https://drive.google.com/file/d/" + id + "/view"], function (l) { var m = /(\d+(?:\.\d+)?)%/.exec(l); m && st(lbl + " " + m[1] + "%", "run"); });
             return out;
         }
+    }
+    function vidDur(f) {   // ffmpeg -i بيكتب المدة وبيطلع بخطأ (ما في ملف خرج)، وهاد طبيعي
+        return run(FF, ["-hide_banner", "-i", f]).catch(function (e) { return String(e.full || e.message || ""); }).then(function (o) { var m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(o); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0; });
     }
     // ملف درايف مشارك «أي شخص لديه الرابط»: صفحة التحذير تبع الملفات الكبيرة منتجاوزها بالكوكيز ورمز التأكيد
     function driveGet(id, dst, onPct) {
@@ -771,7 +891,13 @@
     }
     async function analyze() {
         try {
-            summary(); var x = S.script;
+            summary(); var x = S.script, txt0 = $("sdb-script").value;
+            if (txt0.trim()) {
+                $("sdb-go").disabled = true; setStep(1, "run");
+                try { await aiScript(txt0, x); } catch (e0) { log("كلود ما زبط، كمّلت بالقارئ العادي", "e"); }
+                if ($("sdb-script").value !== txt0) throw new Error("تغيّر السكربت أثناء قراءته، اضغط الزر مرة ثانية.");
+                summary(); x = S.script;
+            }
             if (!x.title || !x.hooks.length || !x.ranges.length) throw new Error("السكربت ناقص: يلزم عنوان وهوك وتايم كود.");
             var pd = await jsx("sbd_projDir"); if (!pd.ok) throw new Error("افتح مشروعًا في بريمير واحفظه أولًا.");
             // سيكونسات القالب: بالاسم بالظبط، وإلا بأسماء قريبة («نقاش الساعة - الآن»، «نقاش الساعة الان»…).
@@ -818,10 +944,16 @@
             S.videos = [];
             for (var vi = 0; vi < nv; vi++) {
                 S.vtag = nv > 1 ? " " + (vi + 1) + " من " + nv : "";
-                var vid = VL[vi].file ? fsPath(VL[vi].file) : await getVideo(dir, VL[vi].url);
+                var vid = VL[vi].file ? fsPath(VL[vi].file) : await getVideo(dir, VL[vi].url, VL[vi].n);
                 if (VL[vi].file && !fs.existsSync(vid)) throw new Error("ما لقيت ملف الفيديو على الجهاز: " + vid);
                 S.videos.push(vid);
                 log("الفيديو" + S.vtag + ": " + path.basename(vid), "ok");
+                // «الفيديو كامل»: نهايته من الملف نفسه
+                if (x.ranges.some(function (r) { return r.full && (nv > 1 ? r.v : 0) === vi; })) {
+                    var du = await vidDur(vid);
+                    if (!du) throw new Error("ما قدرت أعرف مدة الفيديو: " + path.basename(vid));
+                    x.ranges.forEach(function (r) { r.full && (nv > 1 ? r.v : 0) === vi && (r.t1 = Math.floor((du - .04) * 25) / 25); });
+                }
                 // الهوكات والمقاطع اللي من هالفيديو بس
                 var sub = { hooks: x.hooks.filter(function (h) { return (nv > 1 ? h.v : 0) === vi; }), ranges: x.ranges.filter(function (r) { return (nv > 1 ? r.v : 0) === vi; }) };
                 if (!sub.hooks.length && !sub.ranges.length) continue;
