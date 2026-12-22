@@ -1,7 +1,7 @@
 // «نقاش الساعة» — فيديو شاشة: هوكات (موسيقى + نص بموقرت الهايلايت) وبعدين مقاطع التايم كود،
 // مقصوصة على اللقطات، واللي بيحكي دايماً بنص الشاشة. السؤال (العنوان) على أول قطعة طويلة بعد الهوك،
 // واسم كل ضيف أول ما يبيّن. البناء من سيكونس القالب المفتوح ببريمير (مشروع «نقاش الساعة»).
-// SB_DEB_V=34
+// SB_DEB_V=36
 (function (root) {
     "use strict";
 
@@ -1000,7 +1000,7 @@
                 var ranges = Lv.hooks.map(function (q) { return [q.a, q.b]; }).concat(Lv.ranges.map(function (r) { return [r.a, r.b]; }));
                 var thumbs = path.join(dir, "people_" + Date.now() + "_" + vi), cfgP = base + ".deb.json", outP = base + ".deb.out.json";
                 if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
-                fs.writeFileSync(cfgP, JSON.stringify({ video: vid, ranges: ranges, cuts: cuts, fps: sc && sc.fps > 1 ? sc.fps : 0, people: nv > 1 ? 1 : x.guests.length + 1, out: outP, thumbs: thumbs }));
+                fs.writeFileSync(cfgP, JSON.stringify({ video: vid, ranges: ranges, cuts: cuts, fps: sc && sc.fps > 1 ? sc.fps : 0, people: nv > 1 ? 4 : x.guests.length + 1, auto: nv > 1, out: outP, thumbs: thumbs }));
                 await run(PY, [TRK, "debate", cfgP], function (l) { var m = /^PROGRESS ([\d.]+)/.exec(l); m && st("جارٍ تحديد المتحدّث في كل لقطة" + S.vtag + "… " + Math.round(100 * +m[1]) + "%", "run"); });
                 var Rv = JSON.parse(fs.readFileSync(outP, "utf8")), off = people.length;
                 Rv.cutfix && log("صحّحت مكان " + Rv.cutfix + " من القطعات على أول فريم من اللقطة الجديدة" + S.vtag, "ok");
@@ -1018,13 +1018,24 @@
             log(S.R.engine === "face" ? "التتبّع بالوجه (مثل شبكات)" : "التتبّع بالمحرك القديم (تعذّر تنزيل نموذج الوجه)", S.R.engine === "face" ? "ok" : "e");
             // مين هالشخص: من السكربت لو المقطع مكتوب لمين (اسم الضيف أو «الضيف الأول»، أو فيديو الضيف)
             var vote = people.map(function () { return {}; });
+            // فيديو الضيف ممكن يبيّن فيه المذيع كمان: اسم الضيف لأكتر واحد بيحكي بالفيديو، والباقي «المذيع / تجاهل»
+            var talkers = {};
             var tally = function (list, rs, off2) {
                 list.forEach(function (it, i) {
                     var g = it.g != null ? it.g : (nv > 1 && x.videos[it.v] ? x.videos[it.v].g : null); if (g == null) return;
+                    if (it.g == null) {
+                        var tk = talkers[it.v] || (talkers[it.v] = { g: g, w: {} });
+                        ((R.ranges[off2 + i] || {}).shots || []).forEach(function (sh) { if (sh.spk != null) tk.w[sh.spk] = (tk.w[sh.spk] || 0) + (sh.t1 - sh.t0) * ((sh.talk || 0) + .02); });
+                        return;
+                    }
                     ((R.ranges[off2 + i] || {}).shots || []).forEach(function (sh) { sh.spk != null && vote[sh.spk] && (vote[sh.spk][g] = (vote[sh.spk][g] || 0) + (sh.t1 - sh.t0)); });
                 });
             };
             tally(x.hooks, R.ranges, 0); tally(x.ranges, R.ranges, x.hooks.length);
+            Object.keys(talkers).forEach(function (vk) {
+                var tk = talkers[vk], top = null; Object.keys(tk.w).forEach(function (q) { (top == null || tk.w[q] > tk.w[top]) && (top = q); });
+                top != null && vote[top] && (vote[top][tk.g] = (vote[top][tk.g] || 0) + tk.w[top]);
+            });
             var nP = people.length;
             // صور الناس واختيار الأسماء
             var box = $("sdb-ppl"), opts = x.guests.map(function (g, gi) { return '<option value="' + gi + '">' + h(g.name) + "</option>"; }).join("") + '<option value="-1">المذيع / تجاهل</option>';

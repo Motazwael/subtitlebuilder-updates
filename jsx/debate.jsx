@@ -268,12 +268,22 @@ function sbd_build(specJson) {
       }
     });
     groups.sort(function (x, y) { return x.mid - y.mid; });
+    // مرساة الفلاش = التقاء قطعتين الـAdjustment Layer (بداية التانية)، وهي اللي لازم تيجي على القَطعة بالضبط. (كانت نص أول كليب بالمجموعة، فكان الفلاش يسبق القَطعة)
+    for (var ga = 0; ga < groups.length; ga++) {
+      var als = [], lo = 1e9, hi = -1;
+      for (var gb = 0; gb < groups[ga].clips.length; gb++) {
+        var gcl = groups[ga].clips[gb], gs = gcl.start.seconds, ge = gcl.end.seconds;
+        if (String(gcl.name) === 'Adjustment Layer') als.push(gs);
+        if (String(gcl.name) === 'Adjustment Layer' || String(gcl.name) === 'Color Matte') { lo = Math.min(lo, gs); hi = Math.max(hi, ge); }
+      }
+      groups[ga].at = als.length === 2 ? Math.max(als[0], als[1]) : hi > 0 ? (lo + hi) / 2 : groups[ga].mid;
+    }
     var bounds = spec.bounds || [], fl = 0;
     // الحدود الجديدة: آخر حد بالقالب (قبل المحتوى) = آخر حد جديد، واللي قبله بالترتيب. الزايد بيتشال
     var gUse = groups.slice(Math.max(0, groups.length - bounds.length)), gDrop = groups.slice(0, Math.max(0, groups.length - bounds.length));
     for (var gd = 0; gd < gDrop.length; gd++) for (var gc = 0; gc < gDrop[gd].clips.length; gc++) try { gDrop[gd].clips[gc].remove(false, false); } catch (x) {}
     for (var gu = 0; gu < gUse.length; gu++) {
-      var off = new Time(); off.seconds = Number(bounds[gu]) - gUse[gu].mid;
+      var off = new Time(); off.seconds = Number(bounds[gu]) - gUse[gu].at;
       for (var gk = 0; gk < gUse[gu].clips.length; gk++) { try { gUse[gu].clips[gk].move(off); fl++; } catch (emv) { log.push('flash: ' + emv); } }
     }
     // ترانزشن الفلاش (Lens Blur) ما بيتحرك مع الكليبات: منشيل القديم ومنحطه على كل فلاش جديد

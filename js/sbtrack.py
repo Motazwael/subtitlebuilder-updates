@@ -2092,6 +2092,14 @@ def _haar_near(frame, px, py, fw):
         return [best[1] - best[3] / 2.0, best[2] - best[4] / 2.0, best[3], best[4]]
     except Exception: return None
 
+def _sharp(fr, b):
+    """حدّة الوجه (0..1 تقريباً) بمقاس موحّد: وجه بالفوكس ≈ ٠.٥، ووجه على شاشة مغبّشة بالخلفية ≈ ٠.٠٧."""
+    x, y, w, h = [int(v) for v in b]
+    c = fr[max(0, y):max(0, y + h), max(0, x):max(0, x + w)]
+    if w < 8 or h < 8 or not c.size: return None
+    g = cv2.cvtColor(cv2.resize(c, (96, max(8, int(96.0 * h / w))), interpolation=cv2.INTER_AREA if w > 96 else cv2.INTER_LINEAR), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    return float(cv2.Laplacian(g, cv2.CV_32F).std() / (g.std() + 4.0))
+
 def shot_speaker_face(cap, f0, f1, fps, fid, AW=640):
     """متل shot_speaker بس بمحرك الوجه: YuNet بيلاقي الوجوه (حتى الصغيرة والمايلة)، بصمة SFace بتربط نفس الشخص
     لو غاب ورجع، والتم بينقاس بنقاط الوجه نفسها. لما حدا يلف وجهه منضل ماسكينه مكانه (Haar جانبي، وإلا آخر مكان).
@@ -2134,7 +2142,7 @@ def shot_speaker_face(cap, f0, f1, fps, fid, AW=640):
                     s = max([float(np.dot(e, x)) for x in tr["emb"]] or [-1.0])
                     if s >= FACE_SIM_FAR and (tb is None or s > tb[0]): tb = (s, tr)
             if tb is not None: tb[1]["hit"] = j; used.add(j); continue
-            tr = {"pts": {}, "act": {}, "last": None, "li": -1, "hist": None, "emb": [], "hit": j, "land": {}}
+            tr = {"pts": {}, "act": {}, "last": None, "li": -1, "hist": None, "emb": [], "hit": j, "land": {}, "shp": []}
             tracks.append(tr); used.add(j)
         for tr in tracks:
             j = tr.pop("hit", None)
@@ -2144,6 +2152,9 @@ def shot_speaker_face(cap, f0, f1, fps, fid, AW=640):
                     ta = _talk(prev_g, g, b)
                     if ta is not None: tr["act"][i] = ta
                 tr["land"][i] = True
+                if i % 3 == 0 or not tr["shp"]:
+                    sv = _sharp(fr, b)
+                    if sv is not None: tr["shp"].append(sv)
                 if len(tr["emb"]) < 10 and (i % 3 == 0 or not tr["emb"]):
                     e = emb(j)
                     if e is not None: tr["emb"].append(e)
@@ -2171,6 +2182,11 @@ def shot_speaker_face(cap, f0, f1, fps, fid, AW=640):
         t["still"] = float(np.std([b[0] for b in t["pts"].values()])) < .01 * W0 and float(np.mean(list(t["act"].values()) or [0])) < .05
     big = max(t["size"] for t in tracks)
     tracks = [t for t in tracks if t["size"] >= .6 * big]
+    # وجه مغبّش بالخلفية (شاشة الاستوديو) جنب وجه كبير واضح: مش ضيف، وما منلحقه حتى لو تمه بيتحرك
+    if big >= 40 and len(tracks) > 1:
+        for t in tracks: t["sharp"] = float(np.median(t["shp"])) if t["shp"] else 0.0
+        top = max(t["sharp"] for t in tracks)
+        tracks = [t for t in tracks if t["sharp"] >= .3 * top]
     for t in tracks:
         ks = sorted(t["pts"]); full = {}
         for j in range(n):
@@ -2253,10 +2269,10 @@ def cmd_debate(cfg_path):
         for si, (a, b) in enumerate(shots):
             keys, tracks = shot_speaker_face(cap, a, b, fps, fid) if fid is not None else shot_speaker(cap, a, b, fps)
             sk, static = smooth_x(keys, view)
-            spk = None
+            spk = None; talk = 0.0
             if keys:
                 main = max(set(k[4] for k in keys), key=lambda q: sum(1 for k in keys if k[4] == q))
-                tr = tracks[main]
+                tr = tracks[main]; talk = float(np.mean(list((tr.get("act") or {}).values()) or [0.0]))
                 # لقطة واسعة (الوجوه صغيرة): كادر ثابت على اللي بيحكي، وإذا ما بيّن = على الشخص الظاهر كمستمع.
                 # ما منحسبها بالتعرّف على الناس (الوجه صغير وبيلخبط التجميع)
                 if tr.get("size", 0) < .14 * 640 * info["h"] / info["w"]:
@@ -2298,7 +2314,7 @@ def cmd_debate(cfg_path):
                     sigs.append({"crops": tr["crops"], "hist": tr.get("hist"), "f": a + mid * max(1, int(round(fps / 5.0))), "box": tr["pts"][mid]})
             out_sh.append({"t0": a / fps, "t1": (b + 1) / fps, "static": static, "faces": len(tracks),
                            "x": (float(np.mean([k[1] for k in sk])) if sk else .5), "keys": ([] if static else [[round(k[0], 3), round(k[1], 4)] for k in sk]),
-                           "spk": spk, "dis": int(getattr(scan_shots, "dis", {}).get(a, 0))})
+                           "spk": spk, "talk": round(talk, 3), "dis": int(getattr(scan_shots, "dis", {}).get(a, 0))})
             done_s = (b - f0) / fps
             progress(.95 * (base + .4 * (t1 - t0) + .6 * done_s) / tot, "بلاقي مين بيحكي")
         res.append({"t0": t0, "t1": t1, "shots": out_sh}); done += max(.1, t1 - t0)
@@ -2324,12 +2340,15 @@ def cmd_debate(cfg_path):
                     dh = cv2.compareHist(sigs[i]["hist"], sigs[j]["hist"], cv2.HISTCMP_BHATTACHARYYA) if sigs[i]["hist"] is not None and sigs[j]["hist"] is not None else .5
                     D[i, j] = D[j, i] = (d1 + d2) / 2.0 + 60 * dh
         G = [[i] for i in range(N)]
-        while len(G) > want:
+        # «auto»: فيديو لكل ضيف، وما منعرف كم شخص بيبيّن (المذيع بيسمع، ضيف تاني): منجمّع كل اللي فعلاً نفس الوجه
+        same = .6 if cfg.get("auto") and fid is not None else None
+        while len(G) > 1 and (len(G) > want or same is not None):
             best = None
             for x in range(len(G)):
                 for y in range(x + 1, len(G)):
                     d = float(np.mean([D[i, j] for i in G[x] for j in G[y]]))
                     if best is None or d < best[0]: best = (d, x, y)
+            if len(G) <= want and best[0] > same: break
             G[best[1]] += G[best[2]]; del G[best[2]]
         G.sort(key=lambda g: min(g)); lab = {}
         for gi, g in enumerate(G):
@@ -2343,8 +2362,8 @@ def cmd_debate(cfg_path):
         for r in res:
             for sh in r["shots"]:
                 if sh["spk"] is not None: sh["spk"] = lab[sh["spk"]]
-    json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "view": view, "ranges": res, "people": min(N, want), "engine": "face" if fid is not None else "classic", "cutfix": cutfix}, open(cfg["out"], "w", encoding="utf-8"), ensure_ascii=False)
-    out({"ok": True, "out": cfg["out"], "people": min(len(sigs), want), "engine": "face" if fid is not None else "classic"})
+    json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "view": view, "ranges": res, "people": len(G) if N else 0, "engine": "face" if fid is not None else "classic", "cutfix": cutfix}, open(cfg["out"], "w", encoding="utf-8"), ensure_ascii=False)
+    out({"ok": True, "out": cfg["out"], "people": len(G) if N else 0, "engine": "face" if fid is not None else "classic"})
 
 if __name__ == "__main__":
     # «إلغاء» بيبعت SIGTERM (ماك): منحوّله لخروج عادي حتى تشتغل finally وتنمسح الملفات المؤقتة
