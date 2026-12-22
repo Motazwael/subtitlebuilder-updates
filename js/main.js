@@ -289,7 +289,37 @@
         })
     }
 
+    // قراءة ملف من جوّا الموقرت (zip) بـ Node لحاله — tar على ويندوز بيفشل لما المسار فيه عربي
+    function sbZipRead(zp, name) {
+        var b = e.readFileSync(zp), q = b.length - 22;
+        while (q >= 0 && 101010256 !== b.readUInt32LE(q)) q--;
+        if (q < 0) throw new Error("zip");
+        for (var cnt = b.readUInt16LE(q + 10), c0 = b.readUInt32LE(q + 16), k0 = 0; k0 < cnt && 33639248 === b.readUInt32LE(c0); k0++) {
+            var nl = b.readUInt16LE(c0 + 28), lo = b.readUInt32LE(c0 + 42), cs = b.readUInt32LE(c0 + 20);
+            if (b.toString("utf8", c0 + 46, c0 + 46 + nl) === name) {
+                var st = lo + 30 + b.readUInt16LE(lo + 26) + b.readUInt16LE(lo + 28), raw = b.slice(st, st + cs), mt = b.readUInt16LE(c0 + 10);
+                if (0 === mt) return raw;
+                if (8 === mt) return require("zlib").inflateRawSync(raw);
+                throw new Error("zip method " + mt)
+            }
+            c0 += 46 + nl + b.readUInt16LE(c0 + 30) + b.readUInt16LE(c0 + 32)
+        }
+        throw new Error("zip: " + name)
+    }
+    // مجلدات موقرتات بريمير الأساسية (ماك أو ويندوز)
+    function sbMgRoots() {
+        var hm = n.homedir(), bs = "win32" === process.platform ? r.join(process.env.APPDATA || r.join(hm, "AppData", "Roaming"), "Adobe", "Common") : r.join(hm, "Library", "Application Support", "Adobe", "Common");
+        return [r.join(bs, "Motion Graphics Templates"), r.join(bs, "Essential Graphics")]
+    }
+    // ترتيب أيقونات موقرت «AJ - Source» كما هو بملفه — احتياط لما الملف مش موجود على الجهاز
+    var SB_SRC_ICONS = ["Ai", "Video", "Photo", "FaceBook", "Twitter X", "Instagram", "TikTok", "Youtube", "Telegram", "Truth Social", "Threads"];
+    function sbIsAjSource(nm) { return /^\s*AJ\s*-\s*Source\s*$/i.test(String(nm || "")) }
+
     function k(t, e, n) {
+        if ("win32" === process.platform) try {
+            var zb = sbZipRead(t, e);
+            return Promise.resolve(n ? zb : zb.toString("utf8"))
+        } catch (zx) {}
         return new Promise(function(r, i) {
             var o = {
                     maxBuffer: 31457280,
@@ -5792,6 +5822,95 @@
 
     // عدّاد عمليات yt-dlp الشغّالة — تبديل النسخة السريعة ما بيمسح مجلدها وهي شغّالة
     var sbYtRun = 0;
+    // ===== مقطع من يوتيوب بسرعة: بنجيب بايتات المقطع بس بـ8 خطوط مع بعض (بدل ffmpeg اللي يوتيوب بيبطّئه)، وبعدين قص دقيق =====
+    // فهرس الملف (sidx) بيقول وين كل ثانية بالبايتات. أي مشكلة = استثناء، والتنزيل بيرجع للطريقة القديمة لحاله.
+    function sbYtIndex(b) {
+        var o = 0, initEnd = 0;
+        while (o + 8 <= b.length) {
+            var sz = b.readUInt32BE(o), ty = b.toString("latin1", o + 4, o + 8);
+            if ("sidx" === ty) {
+                var q = o + 8, v = b[q], ts = b.readUInt32BE(q + 8), ept, fo;
+                q += 12;
+                v ? (ept = b.readUInt32BE(q) * 4294967296 + b.readUInt32BE(q + 4), fo = b.readUInt32BE(q + 8) * 4294967296 + b.readUInt32BE(q + 12), q += 16) : (ept = b.readUInt32BE(q), fo = b.readUInt32BE(q + 4), q += 8);
+                var cnt = b.readUInt16BE(q + 2), off = o + sz + fo, t = ept / ts, segs = [];
+                if (q += 4, q + 12 * cnt > b.length || !initEnd) throw new Error("فهرس ناقص");
+                for (var k = 0; k < cnt; k++, q += 12) {
+                    var s = b.readUInt32BE(q) & 2147483647, d = b.readUInt32BE(q + 4) / ts;
+                    segs.push({ o: off, s: s, t: t, d: d }), off += s, t += d
+                }
+                return { init: b.slice(0, initEnd), segs: segs }
+            }
+            if (sz < 8) break;
+            o += sz, "moov" === ty && (initEnd = o)
+        }
+        throw new Error("ما في فهرس")
+    }
+    function sbYtBytes(u, hd, from, to, onN, red) {
+        return new Promise(function(ok, no) {
+            var q = require("https").get(u, { headers: Object.assign({}, hd, { Range: "bytes=" + from + "-" + to }) }, function(rs) {
+                if (rs.statusCode >= 301 && rs.statusCode <= 308 && rs.headers.location && (red || 0) < 5) return rs.resume(), void sbYtBytes(new URL(rs.headers.location, u).href, hd, from, to, onN, (red || 0) + 1).then(ok, no);
+                if (206 !== rs.statusCode) return rs.resume(), void no(new Error("HTTP " + rs.statusCode));
+                var c0 = [];
+                rs.on("data", function(d) { c0.push(d), onN && onN(d.length) }), rs.on("end", function() { ok(Buffer.concat(c0)) }), rs.on("error", no), rs.on("aborted", function() { no(new Error("انقطع")) })
+            });
+            q.on("error", no), q.setTimeout(2e4, function() { q.destroy(new Error("timeout")) })
+        })
+    }
+    async function sbYtFast(bin, pre, url, ff, from, to, outTpl, hq, pi, say, el) {
+        var fmt = Bt(ff, hq), js = JSON.parse(await jt(bin, pre.concat(["-J", "--no-warnings", "--playlist-items", String(pi || 1), "-o", outTpl], fmt, [url])));
+        js.entries && (js = js.entries[0]);
+        var rf = js.requested_formats, out = js.requested_downloads && js.requested_downloads[0] && js.requested_downloads[0].filename;
+        if (!rf || 2 !== rf.length || !out || rf.some(function(x) { return "https" !== x.protocol || "mp4" !== x.ext && "m4a" !== x.ext })) throw new Error("صيغة ما بتزبط بالطريقة السريعة");
+        out = r.join(r.dirname(outTpl), r.basename(out).replace(/\.\w+$/, "") + ".mp4");
+        // يوتيوب بيفتح الرابط بعد كم ثانية (available_at)
+        var wait = Math.max(rf[0].available_at || 0, rf[1].available_at || 0) * 1e3 + 400 - Date.now();
+        wait > 0 && await new Promise(function(z) { setTimeout(z, Math.min(wait, 2e4)) });
+        var tmpd = e.mkdtempSync(r.join(n.tmpdir(), "sbyt-")), total = 0, got = 0, t0 = Date.now(), outTmp = r.join(tmpd, "o.mp4");
+        try {
+            var parts = await Promise.all(rf.map(async function(x) {
+                var ix = sbYtIndex(await sbYtBytes(x.url, x.http_headers, 0, 524287)), sg = ix.segs.filter(function(z) { return z.t + z.d > from && z.t < to });
+                if (!sg.length) throw new Error("الوقت برّا الفيديو");
+                var a0 = sg[0].o, b0 = sg[sg.length - 1].o + sg[sg.length - 1].s;
+                return total += b0 - a0, { x: x, init: ix.init, a: a0, b: b0, t: sg[0].t }
+            }));
+            var jobs = [], CH = 1048576;
+            parts.forEach(function(pt, k) {
+                pt.f = r.join(tmpd, k + ".mp4"), pt.fd = e.openSync(pt.f, "w"), e.writeSync(pt.fd, pt.init, 0, pt.init.length, 0);
+                for (var z = pt.a; z < pt.b; z += CH) jobs.push({ pt: pt, a: z, b: Math.min(pt.b, z + CH) - 1 })
+            });
+            var ji = 0, bad = null, onN = function(c1) {
+                got += c1;
+                var sp = got / Math.max(.3, (Date.now() - t0) / 1e3);
+                sbDlInfo = { got: got, total: total, speed: sp, eta: sbFmtEta((total - got) / Math.max(1, sp)), frag: "" };
+                sbDlBar(el, Math.min(100, got / total * 100))
+            };
+            try {
+                await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map(async function() {
+                    while (ji < jobs.length && !bad) {
+                        var J = jobs[ji++], bf = null;
+                        for (var tr = 0; tr < 3 && !bf; tr++) try { bf = await sbYtBytes(J.pt.x.url, J.pt.x.http_headers, J.a, J.b) } catch (x) { if (2 === tr) throw bad = x, x }
+                        if (bf.length !== J.b - J.a + 1) throw bad = new Error("قطعة ناقصة");
+                        e.writeSync(J.pt.fd, bf, 0, bf.length, J.pt.init.length + J.a - J.pt.a), onN(bf.length)
+                    }
+                }))
+            } finally { parts.forEach(function(pt) { try { e.closeSync(pt.fd) } catch (x) {} }) }
+            sbDlInfo = null, say("أقصّ المقطع بدقّة…");
+            await new Promise(function(ok, no) {
+                var er = "", cp = a.spawn(ff, ["-hide_banner", "-y", "-ss", String(Math.max(0, from - parts[0].t)), "-i", parts[0].f, "-ss", String(Math.max(0, from - parts[1].t)), "-i", parts[1].f, "-t", String(to - from), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", outTmp]);
+                cp.stderr.on("data", function(d) {
+                    er = (er + d).slice(-600);
+                    var g = /time=\s*(\d+):(\d+):([\d.]+)/.exec(String(d));
+                    g && sbDlBar(el, Math.min(100, (+g[1] * 3600 + +g[2] * 60 + +g[3]) / (to - from) * 100))
+                }), cp.on("error", no), cp.on("close", function(c1) { c1 ? no(new Error(er.slice(-200))) : ok() })
+            });
+            e.copyFileSync(outTmp, out);
+            return out
+        } finally {
+            sbDlInfo = null;
+            ["0.mp4", "1.mp4", "o.mp4"].forEach(function(z) { try { e.unlinkSync(r.join(tmpd, z)) } catch (x) {} });
+            try { e.rmdirSync(tmpd) } catch (x) {}
+        }
+    }
     function jt(t, e, k) {
         var isYt = /yt-dlp/i.test(String(t || ""));
         isYt && sbYtRun++;
@@ -8749,8 +8868,7 @@
             s = {};
         if (/\.mogrt$/i.test(a || "") && e.existsSync(a)) return a;
         for (var c = a ? r.dirname(a) : "", l = 0; l < 4 && c && "/" !== c; l++) o.push(c), c = r.dirname(c);
-        var u = n.homedir();
-        o.push(r.join(u, "Library/Application Support/Adobe/Common/Motion Graphics Templates"), r.join(u, "Library/Application Support/Adobe/Common/Essential Graphics"));
+        o = o.concat(sbMgRoots());
         var f = "";
         return o.forEach(function(t) {
             f || function t(n, a) {
@@ -8791,6 +8909,11 @@
             var a = n.items[r];
             if ("title2" === a.key || "src" === a.key) try {
                 var i = we(a.name, a.path);
+                if (!i && "src" === a.key && sbIsAjSource(a.name)) {
+                    var pf = pe(t);
+                    if (pf) for (var d0 = 0; d0 < SB_SRC_ICONS.length; d0++) if (pf[2].test(SB_SRC_ICONS[d0])) { e.icon = d0; break }
+                    continue
+                }
                 if (!i) {
                     be["warn" + a.key] || (be["warn" + a.key] = 1, f("لم أجد ملف " + a.name + ".mogrt قرب " + (a.path || "المسار") + " — أضفه لمكتبة الإضافة (زر + في الموقرتات) أو اكتب رقم اللون في الإعدادات.", "w"));
                     continue
@@ -9338,6 +9461,11 @@
                 a("جاري التنزيل… تيلجرام (حسابك)");
                 C = await tgDownload(t.url, b, function(pc) { a("جاري التنزيل… تيلجرام (حسابك) — " + pc + "٪"), sbDlBar(t._st, pc) }), l = !1
             } catch (tgE) { M.push("تيلجرام (حسابك): " + String(tgE.message || tgE).slice(0, 200)), C = null }
+            // مقطع من يوتيوب: الطريقة السريعة أول، وإذا ما زبطت منكمّل عادي
+            if (null == C && l && null != toSec && x && toSec - s <= 3600 && /youtube\.com|youtu\.be/i.test(t.url) && S[0]) try {
+                a("جاري التنزيل… " + plat2);
+                C = await sbYtFast(v, S[0][1], Ot(t.url), x, s, toSec, E[E.indexOf("-o") + 1], t.hq, y, a, t._st)
+            } catch (fe) { C = null, console.log("[yt-fast]", fe && fe.message), sbDlBar(t._st, 0, !0) }
             for (var _ = 0; _ < S.length && null == C; _++) {
                 a("جاري التنزيل… " + plat2 + ("بملف الكوكيز" === S[_][0] ? " (بملف الكوكيز)" : ""));
                 try {
@@ -9457,7 +9585,9 @@
             }
         })
     }
-    async function Ce(resumeSeqId) {
+    // «ابنِ الخام» جوّا كرت المراحل
+    function Ce(resumeSeqId) { return sbFlowRun("raw", i("raw-build"), "أبني الخام", SB_FLOW_R, "raw-bstate", function(fl) { return sbRawBuild0(resumeSeqId, fl) }) }
+    async function sbRawBuild0(resumeSeqId, fl) {
         !ne.clips.length && i("raw-url") && i("raw-url").value.trim() && !i("raw-text").value.trim() ? await Ee() : !ne.clips.length && i("raw-text").value.trim() && ye();
         var t = ne.clips.filter(function(t) {
             return t.url || t.file
@@ -9486,7 +9616,7 @@
                     o = ae(a.title) || le(a.url) || "خام";
                 r = o.replace(/[\\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
                 var rto = i("raw-tpl").options[i("raw-tpl").selectedIndex],
-                    s = await m("sb_cloneSequence", i("raw-tpl").value, o, r, rto ? String(rto.text || "") : "");
+                    s = (fl && fl.go("seq", "أنسخ القالب باسم «" + r + "»…"), await m("sb_cloneSequence", i("raw-tpl").value, o, r, rto ? String(rto.text || "") : ""));
                 // قائمة القوالب ممكن تكون من مشروع تاني (انفتح مشروع جديد): منحدّثها ومنجرب مرة كمان
                 if (s && !s.ok && /not found/i.test(s.error || "")) {
                     var tplWas = rto ? String(rto.text || "") : "";
@@ -9555,6 +9685,7 @@
                         pi: x[k].pi,
                         sub: r
                     };
+                fl && fl.go("dl", "فيديو " + (k + 1) + " من " + x.length + "…", y.file ? null : y._st);
                 try {
                     var S, C = null,
                         M = null,
@@ -9614,7 +9745,7 @@
                     $ = me(P.subtitle, d("raw-mxs", 20)),
                     q = await xe(P.url),
                     R = d("raw-blue", NaN),
-                    G = await m("sb_fillRaw", {
+                    G = await (fl && fl.go("ttl", "أعبّي العناوين على القالب…"), m)("sb_fillRaw", {
                         seqId: e,
                         sw: O.length ? Math.min(Math.max(1, d("raw-sw", 5)), O[0].dur) : Math.max(1, d("raw-sw", 5)),
                         end: B,
@@ -9653,7 +9784,7 @@
                         }) : SR && f("تعذّر إضافة المصدر الثاني: " + SR.error, "w")
                     }
                     await placeReporterOverlays(I.results, w);
-                    return i("raw-bstate") && (i("raw-bstate").textContent = ""), void f("الخام: ملأت القالب الموجود على التايم لاين (" + G.found + " عنصر) وقصصت الطبقات الطويلة على طول الفيديو.", "ok")
+                    return fl && (fl.done = ["ok", ""]), i("raw-bstate") && (i("raw-bstate").textContent = ""), void f("الخام: ملأت القالب الموجود على التايم لاين (" + G.found + " عنصر) وقصصت الطبقات الطويلة على طول الفيديو.", "ok")
                 }
                 G && !1 === G.ok ? f("تعذّر ملء القالب الموجود: " + G.error, "e") : G && G.ok && !G.found && f("لم أجد قوالب الخام بأسمائها على هذا السيكونس. الكليبات الموجودة: " + ((G.seen || []).join(" ، ") || "لا شيء"), "w");
                 var z = function(t) {
@@ -9718,7 +9849,7 @@
                         }) : f("V" + at + ": " + (it && it.error || "تعذّر وضع العناوين"), "e")
                     }
                 await placeReporterOverlays(I.results, w);
-                et || f("لم أجد قوالب الخام في المكتبة (أضفها أولاً)، وُضعت الفيديوهات فقط.", "w"), i("raw-bstate") && (i("raw-bstate").textContent = ""), f("الخام: وُضع " + nt + " فيديو" + (et ? " مع " + et + " عنصر نصي." : "."), "ok")
+                et || f("لم أجد قوالب الخام في المكتبة (أضفها أولاً)، وُضعت الفيديوهات فقط.", "w"), fl && (fl.go("ttl"), fl.done = ["ok", ""]), i("raw-bstate") && (i("raw-bstate").textContent = ""), f("الخام: وُضع " + nt + " فيديو" + (et ? " مع " + et + " عنصر نصي." : "."), "ok")
             } else f(I && I.error || "تعذّر وضع الفيديوهات.", "e")
         } else f("أضف فيديو واحداً على الأقل (رابط أو ملف).", "w")
     }
@@ -10285,6 +10416,111 @@
         q.lines.forEach(function(l, k) { s.ln[k] && (l.start = s.ln[k][0], l.end = s.ln[k][1]) });
         delete q._sb
     }
+    // ===== كرت المراحل الحي: شو عم بصير هلقيت بالترتيب (خلص ✓ / شغّال / بالدور) مع نسبة ووقت =====
+    var SB_FLOWS = {};
+    function sbFlow(id, btn, title, steps) {
+        SB_FLOWS[id] && SB_FLOWS[id].kill();
+        var act = btn && btn.parentNode, old = i("sbf-" + id);
+        old && old.remove();
+        if (!act || !act.parentNode) return null;
+        var box = document.createElement("div"), T0 = Date.now(), cur = -1, stepT = 0, src = null, over = !1, seen = {}, last = "";
+        var clock = function(ms) { var s = Math.max(0, Math.round(ms / 1e3)); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) };
+        box.id = "sbf-" + id, box.className = "sbf is-run", box.setAttribute("role", "status");
+        box.innerHTML = '<button type="button" class="sbf-hd"><span class="sbf-hi"></span><span class="sbf-ht"><b></b><small></small></span><span class="sbf-tm" dir="ltr">0:00</span></button><div class="sbf-bar"><i></i></div><ol class="sbf-ls"></ol>';
+        box.querySelector(".sbf-ht b").textContent = title;
+        var ls = box.querySelector(".sbf-ls"), sub = box.querySelector(".sbf-ht small"), bar = box.querySelector(".sbf-bar i"), tm = box.querySelector(".sbf-tm");
+        var rows = steps.map(function(s, k) {
+            var li = document.createElement("li");
+            li.innerHTML = '<span class="sbf-dot"></span><div class="sbf-tx"><div class="sbf-nm"></div><div class="sbf-dt" hidden></div><div class="sbf-pb" hidden><i></i></div></div><span class="sbf-st" dir="ltr"></span>';
+            li.querySelector(".sbf-dot").textContent = k + 1, li.querySelector(".sbf-nm").textContent = s.n, ls.appendChild(li);
+            return { el: li, dot: li.querySelector(".sbf-dot"), dt: li.querySelector(".sbf-dt"), pb: li.querySelector(".sbf-pb"), st: li.querySelector(".sbf-st") }
+        });
+        act.parentNode.insertBefore(box, act.nextSibling);
+        box.querySelector(".sbf-hd").onclick = function() { over && box.classList.toggle("is-open") };
+        var set = function(k, s) { rows[k].el.className = "is-" + s, rows[k].dot.textContent = "ok" === s ? "✓" : "err" === s ? "!" : "skip" === s ? "–" : String(k + 1) };
+        // النص الحي تحت المرحلة + النسبة (إذا موجودة بالنص أو بشريط التنزيل)
+        var note = function(t, pc) {
+            if (cur < 0) return;
+            t = String(t || "").trim(), last = t || last;
+            var w = rows[cur], g0 = /(\d{1,3})\s*[%٪]/.exec(t);
+            null == pc && g0 && (pc = +g0[1]);
+            w.dt.textContent = t, w.dt.hidden = !t;
+            w.pb.hidden = null == pc, null != pc && (w.pb.firstChild.style.width = Math.max(0, Math.min(100, pc)) + "%");
+            bar.style.width = Math.round(100 * (cur + (null != pc ? Math.min(100, pc) / 100 : .35)) / steps.length) + "%"
+        };
+        var tick = function() {
+            if (over) return;
+            if (!document.body.contains(box)) return void clearInterval(iv);
+            tm.textContent = clock(Date.now() - T0), cur >= 0 && (rows[cur].st.textContent = clock(Date.now() - stepT));
+            if (src && src.textContent) {
+                var fl = src.parentNode && src.parentNode.querySelector(".dlbar:not([hidden]) .pbar-fill"), inf = src.parentNode && src.parentNode.querySelector(".dlinfo:not([hidden])");
+                note(src.textContent + (inf && inf.textContent ? " · " + inf.textContent : ""), fl ? parseFloat(fl.style.width) || 0 : null)
+            }
+        }, iv = setInterval(tick, 500);
+        var api = {
+            go: function(key, t, el) {
+                if (over) return;
+                var k = -1;
+                steps.forEach(function(s, q) { s.k === key && (k = q) });
+                // المراحل بتمشي لقدّام بس
+                if (k < 0 || k < cur) return;
+                if (k > cur) {
+                    cur >= 0 && (set(cur, "ok"), rows[cur].dt.hidden = rows[cur].pb.hidden = !0);
+                    for (var q = cur + 1; q < k; q++) set(q, steps[q].pre ? "ok" : "skip");
+                    cur = k, stepT = Date.now(), seen[k] = 1, set(k, "run"), sub.textContent = "المرحلة " + (k + 1) + " من " + steps.length
+                }
+                src = el || null, note(t || ""), tick()
+            },
+            note: note,
+            // نص حالة من البناء: بيلاقي مرحلته لحاله، وغير هيك بيطلع تحت المرحلة الشغّالة
+            feed: function(t) {
+                if (over || !(t = String(t || "").trim())) return;
+                last = t;
+                for (var k = 0; k < steps.length; k++) if (steps[k].re && steps[k].re.test(t) && k >= cur) return api.go(steps[k].k, t, steps[k].src ? steps[k].src() : null);
+                src || note(t)
+            },
+            end: function(state, t) {
+                if (over) return;
+                over = !0, clearInterval(iv);
+                if (cur < 0) return api.kill();
+                tm.textContent = clock(Date.now() - T0), rows[cur].pb.hidden = !0, rows[cur].st.textContent = clock(Date.now() - stepT);
+                box.classList.remove("is-run"), box.classList.add("is-" + state);
+                if ("ok" === state) { set(cur, "ok"), rows[cur].dt.hidden = !0; for (var q = cur + 1; q < steps.length; q++) set(q, "skip"); bar.style.width = "100%" }
+                else set(cur, "err"), rows[cur].dt.textContent = t || last, rows[cur].dt.hidden = !(t || last);
+                box.querySelector(".sbf-ht b").textContent = "ok" === state ? "خلص البناء" : "وقف البناء";
+                sub.textContent = "ok" === state ? t || "" : steps[cur].n, "ok" === state || box.classList.add("is-open")
+            },
+            kill: function() { over = !0, clearInterval(iv), box.remove(), SB_FLOWS[id] === api && delete SB_FLOWS[id] }
+        };
+        return SB_FLOWS[id] = api
+    }
+    // البناء جوّا كرت المراحل: بيراقب سطر الحالة القديم (stId) وبيحوّله لمراحل
+    async function sbFlowRun(id, btn, title, steps, stId, run) {
+        var st = i(stId), fl = null, mo = null, errT = "";
+        try { fl = sbFlow(id, btn, title, steps) } catch (x) { console.log("[flow]", x) }
+        // السطر القديم بيختفي طول ما الكرت شغّال، إلا إذا جوّاه زر (متل «تخطّى Gemini»)
+        var sync = function() { try { fl.feed(st.textContent), st.style.display = st.children.length ? "" : "none" } catch (x) {} };
+        if (fl && st) st.textContent = "", mo = new MutationObserver(sync), mo.observe(st, { childList: !0, characterData: !0, subtree: !0 });
+        try { return await run(fl) } catch (x) { errT = String(x && x.message || x); throw x } finally {
+            mo && mo.disconnect(), st && (st.style.display = "");
+            try { fl && (errT ? fl.end("err", errT.slice(0, 220)) : fl.done ? fl.end(fl.done[0], fl.done[1]) : fl.end(st && /^تم/.test(st.textContent) ? "ok" : "err", st && st.textContent || (window.__sbLog || []).slice(-3).filter(function(x) { return / \[(e|w)\] /.test(x) }).map(function(x) { return x.replace(/^\S+ \[\w\] /, "") }).pop() || "")), st && fl && /^تم/.test(st.textContent) && (st.style.display = "none") } catch (x) {}
+        }
+    }
+    var SB_FLOW_Q = [
+        { k: "dl", n: "تنزيل الفيديو", pre: !0, re: /تنزيل الفيديو/, src: function() { return i("q-dlst") } },
+        { k: "seq", n: "تجهيز السيكونس", re: /أنسخ سيكونس/ },
+        { k: "hear", n: "سماع المقابلة وتحديد البداية والنهاية", re: /أجهّز المقطع|بسمع المقابلة|ما فيه وقت نهاية/ },
+        { k: "place", n: "وضع الفيديو على التايم لاين", re: /^أضع |أزيح باقي/ },
+        { k: "cut", n: "تقطيع المشاهد وتتبّع الوجه", re: /بتتبّع وجه/ },
+        { k: "ttl", n: "تعبئة العنوان والاسم والمصدر", re: /أعدّل الموقرتات|الهايلايت/ },
+        { k: "match", n: "مطابقة الترجمة مع كلام الضيف", re: /أسمع كلام|سكتات الضيف|^MMS|الأذن التانية|أطابق كلمات|أربط الترجمة|ترانسكربت/ },
+        { k: "subs", n: "تنزيل السبتايتل", re: /أنزّل السبتايتل|أبني تراك كابشن/ }
+    ], SB_FLOW_R = [
+        { k: "seq", n: "تجهيز السيكونس" },
+        { k: "dl", n: "تنزيل الفيديوهات" },
+        { k: "place", n: "وضع الفيديوهات على التايم لاين", re: /^أضع / },
+        { k: "ttl", n: "تعبئة العناوين والمكان والمصدر" }
+    ];
     function sbQuoteDownload(url, silent, extra, win) {
         var st = sbQuoteDlEl(url), plat = sbPlatformName(url), trimBase = 0;
         st.textContent = "🎬 لقيت فيديو " + ("الفيديو" === plat ? "" : plat + " ") + "باللينك — بنزّله…";
@@ -11016,6 +11252,23 @@
         st0.textContent = "#modes button.sb-dl-tab{display:inline-flex;align-items:center;justify-content:center;gap:6px}#modes button.sb-dl-tab .sb-dl-ic{flex:none;transition:transform .2s}#modes button.sb-dl-tab:hover .sb-dl-ic{transform:translateY(1px)}#modes button.sb-dl-tab.on .sb-dl-ic{animation:sbDlBob 1.6s ease-in-out 1}@keyframes sbDlBob{0%,100%{transform:none}40%{transform:translateY(2px)}}#view-dl .sb-ic-btn{display:inline-flex;align-items:center;gap:6px}#view-dl .sb-ic-btn .sb-dl-ic{flex:none}#view-dl h2 .sb-dl-ic{vertical-align:-2px;margin-inline-end:6px;color:var(--accent,#3b6cff)}";
         document.head.appendChild(st0)
     }();
+    // «من / إلى» بتاب التحميل ← {from,to} بالثواني أو {err}. «1:00» و«2» = من دقيقة لدقيقتين (الرقم لحاله بعد وقت بنقطتين = دقايق)
+    function sbDlSpan(a0, b0, dur) {
+        var norm = function(x) { return String(x || "").replace(/[٠-٩]/g, function(ch) { return ch.charCodeAt(0) - 1632 }).replace(/：/g, ":").trim() };
+        a0 = norm(a0), b0 = norm(b0);
+        // المدى كله بخانة وحدة: «1:00 - 2:00»
+        var rg = /^([\d:.]+)\s*(?:[-–—~]|إلى|الى|لـ?|to)\s*([\d:.]+)$/i, mm = rg.exec(a0) || !a0 && rg.exec(b0);
+        mm && (!b0 || !a0) && (a0 = mm[1], b0 = mm[2]);
+        if (!a0 && !b0) return { err: "اكتب وقت البداية والنهاية، مثلًا 1:00 و 2:00", empty: !0 };
+        var ok = /^\d+([:.]\d{1,2}){0,2}$/, from = a0 ? ok.test(a0) ? oe(a0) : null : 0, to = b0 ? ok.test(b0) ? oe(b0) : null : null;
+        if (null == from || b0 && null == to) return { err: "وقت غير مفهوم، اكتبه هكذا: 1:00" };
+        if (null != to && to <= from && /^\d+$/.test(b0) && /[:.]/.test(a0)) to *= 60;
+        if (null != to && to <= from) return { err: "وقت النهاية قبل البداية" };
+        if (dur > 0 && from >= dur) return { err: "البداية بعد نهاية الفيديو (مدته " + ie(Math.round(dur)) + ")" };
+        dur > 0 && null != to && to > dur && (to = null);
+        if (0 === from && null == to) return { err: "هذا الفيديو كامل، استعمل زر «تحميل كامل»" };
+        return { from: from, to: to }
+    }
     function sbDlTab() {
         var f = function(m0, c0) { sbF(m0, c0, "dl") };
         var modes = i("modes");
@@ -11034,7 +11287,6 @@
             '<div class="sbd-sites"><span>يوتيوب</span><span>جوجل درايف</span><span>فيسبوك</span><span>إكس</span><span>تيك توك</span><span>إنستغرام</span><span>تيليغرام</span><span>روابط مباشرة للصور والفيديو</span></div></div></section>' +
             '<section class="step sbd-step"><div class="num">٢</div><div class="body"><h2>الخيارات</h2>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>أعلى جودة متوفرة</b><span>حتى 4K، والتحميل أبطأ والملفات أكبر</span></div><label class="sbd-sw" title="أعلى جودة متوفرة"><input type="checkbox" id="dl-hq"><i></i></label></div>' +
-            '<div class="sbd-opt"><div class="sbd-opt-tx"><b>تحميل جزء فقط</b><span>للفيديوهات الطويلة: اكتب من وين لوين (مثلاً 10:02 و 10:46) وبينزل المقطع بس، وفارغ = الفيديو كامل</span></div><span dir="ltr" style="display:flex;gap:6px;align-items:center"><input id="dl-from" type="text" placeholder="من 0:00" style="width:78px;text-align:center"><b>–</b><input id="dl-to" type="text" placeholder="إلى 0:00" style="width:78px;text-align:center"></span></div>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>تيليغرام</b><span id="dl-tgst"></span></div><button id="dl-tg" type="button" class="sbe-btn sbe-line"></button></div>' +
             '<div class="sbd-opt"><div class="sbd-opt-tx"><b>مكان الحفظ</b><span>أسألك أين تحفظ الملفات بعد انتهاء التحميل. آخر مكان: <bdi id="dl-dir" dir="ltr"></bdi></span></div><button id="dl-open" type="button" class="sbe-btn sbe-line">فتح المجلد</button></div>' +
             '</div></section>' +
@@ -11194,8 +11446,8 @@
             st.textContent = "جارٍ التحميل…", st.className = "rc-st", active++;
             var ok = !1;
             try {
-                var dlF = oe((i("dl-from") || {}).value), dlT = oe((i("dl-to") || {}).value), dlCut = null != dlF && null != dlT && dlT > dlF || null != dlF && dlF > 0 && null == dlT,
-                    res = await Se({ url: it.url, from: dlCut ? dlF : null, to: dlCut ? dlT : null, forceCut: dlCut, pi: it.pi || 1, tgi: it.tgi, _st: st, outDir: dir, lane: !0, hq: i("dl-hq").checked, onPicked: function(fp) { try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {} } }, !0);
+                var dlCut = !!it.cut,
+                    res = await Se({ url: it.url, from: dlCut ? it.cut.from : null, to: dlCut ? it.cut.to : null, forceCut: dlCut, pi: it.pi || 1, tgi: it.tgi, _st: st, outDir: dir, lane: !0, hq: i("dl-hq").checked, onPicked: function(fp) { try { var to = r.join(dir, r.basename(fp)); fp !== to && e.copyFileSync(fp, to) } catch (x) {} } }, !0);
                 if (res && res.file) {
                     var inStage = r.join(dir, r.basename(res.file)), fp0 = e.existsSync(inStage) ? inStage : res.file, vi = await vInfo(fp0);
                     // التحويل لـ H.264 (VP9/AV1) بيصير جوا محرك التنزيل وبيطلع «….h264.mp4» — منرجّع الاسم نظيف
@@ -11237,7 +11489,35 @@
             var b = row.b;
             b.disabled = "run" === s || "wait" === s;
             b.className = "sbe-btn sbd-dl" + ("ok" === s ? " sbe-line" : "err" === s ? " sbe-warn" : "wait" === s ? " sbe-wait" : "");
-            b.innerHTML = "run" === s ? "جارٍ التحميل" : "wait" === s ? "في الانتظار" : "ok" === s ? "تحميل مجددًا" : "err" === s ? "إعادة المحاولة" : SB_DL_ICON + "<span>تحميل</span>"
+            b.innerHTML = "run" === s ? "جارٍ التحميل" : "wait" === s ? "في الانتظار" : "ok" === s ? "تحميل مجددًا" : "err" === s ? "إعادة المحاولة" : SB_DL_ICON + "<span>" + (row.yt ? "تحميل كامل" : "تحميل") + "</span>";
+            if (!row.yt) return;
+            row.cutB.disabled = row.cutGo.disabled = b.disabled, row.cutB.hidden = b.disabled, row.cutBox.hidden = !row.cutOn;
+            // بعد ما يخلص مقطع: زر «تحميل كامل» بيضل متل ما هو (مش «تحميل مجددًا»)
+            "ok" === s && row.it.cut && (b.className = "sbe-btn sbd-dl", b.innerHTML = SB_DL_ICON + "<span>تحميل كامل</span>")
+        };
+        var isYt = function(u) { return /(^|[\/.])(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(u || "") };
+        // فيديو يوتيوب: «اختيار وقت» (مقطع من – إلى) جنب «تحميل كامل»
+        var ytUi = function(row) {
+            var yt = isYt(row.it.url) && (!row.it.kind || "video" === row.it.kind);
+            if (!yt || row.yt) return;
+            row.yt = !0, row.cutOn = !1;
+            row.cutB = document.createElement("button"), row.cutB.type = "button", row.cutB.className = "sbe-btn sbe-line sbd-cutb", row.cutB.textContent = "✂ اختيار وقت";
+            row.b.parentNode.insertBefore(row.cutB, row.b);
+            var bx = row.cutBox = document.createElement("div");
+            bx.className = "sbd-cut", bx.hidden = !0;
+            bx.innerHTML = '<label>من <input type="text" dir="ltr" placeholder="1:00" class="sbd-cf"></label><label>إلى <input type="text" dir="ltr" placeholder="2:00" class="sbd-ct"></label><button type="button" class="sbe-btn sbd-cutgo">' + SB_DL_ICON + '<span>تحميل المقطع</span></button><div class="sbd-cutst"></div>';
+            row.main.appendChild(bx), row.cutGo = bx.querySelector(".sbd-cutgo");
+            var fi = bx.querySelector(".sbd-cf"), ti = bx.querySelector(".sbd-ct"), cs = bx.querySelector(".sbd-cutst");
+            row.span = function(show) {
+                var s0 = sbDlSpan(fi.value, ti.value, row.it.dur);
+                cs.className = "sbd-cutst" + (s0.err && (show || !s0.empty) ? " is-err" : "");
+                cs.textContent = s0.err ? s0.empty && !show ? "" : "⚠ " + s0.err : "المقطع: من " + ie(s0.from) + " إلى " + (null == s0.to ? "نهاية الفيديو" : ie(s0.to) + " (" + ie(s0.to - s0.from) + ")");
+                return s0
+            };
+            fi.oninput = ti.oninput = function() { row.span() };
+            var go = function() { if (row.running) return; var s0 = row.span(!0); s0.err || (row.it.cut = s0, runRow(row)) };
+            row.cutGo.onclick = go, fi.onkeydown = ti.onkeydown = function(ev) { "Enter" === ev.key && go() };
+            row.cutB.onclick = function() { row.cutOn = !row.cutOn, bx.hidden = !row.cutOn, row.cutB.classList.toggle("is-on", row.cutOn), row.cutOn && fi.focus() }
         };
         var rowLabel = function(row, q) {
             var it = row.it, k = KIND[it.kind] || KIND.any, nm = row.el.querySelector(".sbd-name"), tt = row.el.querySelector(".sbd-ttl");
@@ -11256,10 +11536,11 @@
             row.el.innerHTML = '<div class="sbd-ic"></div><div class="sbd-main"><div class="sbd-name"></div><div class="sbd-ttl" hidden></div><div class="rc-st"></div></div><div class="sbd-act"><button type="button" class="sbe-btn sbd-show" hidden></button><button type="button" class="sbe-btn sbd-dl"></button></div>';
             // الحالة وشريط التقدّم وأزرار «حاول مرة تانية/ارفع من جهازك» كلها بتنحط جوّا .sbd-main (sbDlBar/sbDlFallback بيستخدموا أهل الحالة)
             row.main = row.el.querySelector(".sbd-main"), row.st = row.el.querySelector(".rc-st"), row.b = row.el.querySelector(".sbd-dl"), row.show = row.el.querySelector(".sbd-show");
-            row.b.onclick = function() { runRow(row) };
+            // «إعادة المحاولة» بتعيد نفس اللي فشل (مقطع أو كامل)، غير هيك الزر = الفيديو كامل
+            row.b.onclick = function() { row.el.classList.contains("is-err") || (row.it.cut = null); runRow(row) };
             row.show.innerHTML = SB_FOLDER_ICON + "<span>إظهار في المجلد</span>", row.show.title = "يفتح المجلد ويحدّد الملف";
             row.show.onclick = function() { reveal(row.file) };
-            c.rows.push(row), c.rowsEl.appendChild(row.el), rowLabel(row, c.rows.length - 1), setRow(row, "");
+            c.rows.push(row), c.rowsEl.appendChild(row.el), rowLabel(row, c.rows.length - 1), ytUi(row), setRow(row, "");
             return row
         };
         var runRow = async function(row, batch) {
@@ -11277,6 +11558,15 @@
         // كذا سطر سوا (زر «تحميل الكل» بالبطاقة، أو «تحميل كل الروابط»): 3 بنفس الوقت والباقي بالدور
         var runAll = async function(rows, onEach) {
             rows = rows.filter(function(x) { return !x.running });
+            // «تحميل الكل»: الفيديو اللي مفتوح عنده «اختيار وقت» ومكتوب فيه وقت بينزل المقطع بس. وقت غلط = منوقف عليه بدل ما ينزل كامل
+            rows = rows.filter(function(x) {
+                x.it.cut = null;
+                if (!x.yt || !x.cutOn) return !0;
+                var s0 = x.span();
+                if (s0.empty) return !0;
+                if (s0.err) return onEach && onEach(!1), !1;
+                return x.it.cut = s0, !0
+            });
             rows.forEach(function(x) { setRow(x, "wait"), x.st.textContent = "في الانتظار…", x.st.className = "rc-st" });
             await pool(rows.map(function(x) { return function() { return runRow(x, !0).then(function(ok) { onEach && onEach(ok) }) } }), 3);
             askSave();
@@ -11581,7 +11871,7 @@
     var QV_OFF = 1e5;
     async function sbQuoteBuild() {
         var q = c.quote, qv0 = c.quoteVideo, res;
-        try { res = await sbQuoteBuild1() } finally { sbQuoteUnshift(q) }
+        try { res = await sbFlowRun("quote", i("q-build"), "أبني الاقتباس", SB_FLOW_Q, "q-bstate", function() { return sbQuoteBuild1() }) } finally { sbQuoteUnshift(q) }
         // السكربت فيه هوك: الأداة تخطّته (بيتعمل بالإيد) — منذكّر فيه بعد البناء
         q && q.hookNote && c.quoteVideo && c.quoteVideo !== qv0 && (f("🪝 تذكير: بالسكربت في هوك ما نزّلته — اعمله بإيدك: «" + q.hookNote + "»", "w"), sbHookReminder(q.hookNote));
         return res
@@ -11692,7 +11982,7 @@
         var vtrack = d("q-vtrack", 1),
             ttrack = d("q-ttrack", 10);
         if (!await ensureSeq("وضع الفيديو")) return;
-        bst.textContent = "أضع الفيديو…";
+        bst.textContent = "أجهّز المقطع…";
         // the clip's usable range: an explicit "mm:ss - mm:ss" field if the script has one, otherwise fall
         // back to the span the سابتيتل lines themselves cover (min start → max end) — a hook-variant script
         // often has no top-level range field at all.
@@ -11740,6 +12030,7 @@
                 ranges = [{ from: spn.from, to: spn.to }], tFrom = spn.from, tTo = spn.to
             } else f("ما قدرت أحدّد بداية ونهاية المقابلة من الصوت (" + (spn.err || "النتيجة بعيدة عن وقت المحرر") + ") — أخدت أوقات المحرر.", "w")
         }
+        bst.textContent = "أضع الفيديو على التايم لاين…";
         var vr, dur, hookDur = 0;
         if (q.hook && q.hook.start != null && q.hook.text) {
             bst.textContent = "أضع الهوك ثم الفيديو الرئيسي…";
@@ -11836,9 +12127,10 @@
                     var libSrc = Wt(new RegExp("^\\s*" + String(srcRes.name || "AJ - Source").replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*") + "\\s*$", "i")) || Wt(/AJ\s*-?\s*Source|مصدر/i);
                     if (!libSrc) {
                         // آخر حل: نفس الموقرت بمجلد موقرتات بريمير الأساسي
-                        var stdMg = r.join(n.homedir(), "Library", "Application Support", "Adobe", "Common", "Motion Graphics Templates", String(srcRes.name || "AJ - Source") + ".mogrt");
-                        if (!e.existsSync(stdMg)) throw eF;
-                        libSrc = { file: stdMg }
+                        var stdMg = we(String(srcRes.name || "AJ - Source"), "");
+                        if (stdMg) libSrc = { file: stdMg };
+                        else if (sbIsAjSource(srcRes.name)) libSrc = { menus: [{ label: "الأيقونة", options: SB_SRC_ICONS }] };
+                        else throw eF
                     }
                     srcInfo = libSrc.menus && libSrc.menus.length ? libSrc : await F(libSrc.file || libSrc.path, !1)
                 }
