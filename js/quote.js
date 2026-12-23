@@ -551,6 +551,155 @@
         return out;
     }
 
+    // ===== جواب كلود ← نفس شكل parse() =====
+    // كل قيمة لازم تكون مكتوبة بالسكربت، وإلا منرفض الجواب كله. اللي طلع متل القارئ العادي بيضل متل ما هو
+    // بيرجّع { q, miss:[…], lost:[…], diff:[…] } أو { why:"…" }
+    function aiLoose(v) {
+        return normDigits(String(v || "")).normalize("NFC").replace(/[\u064B-\u065F\u0670\u0640\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    }
+    // «10:02» / «00.28» / «00 28» / «1:02:03» / «00:00:15,000» / «7»
+    function aiSec(v) {
+        var t = normDigits(String(v || "")).replace(/[\[\]()«»]/g, "").trim(), m = /^(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})$/.exec(t);
+        if (m) return +m[1] * 3600 + +m[2] * 60 + +m[3] + +("0." + m[4]);
+        var p = t.split(/\s*[:.,،٫]\s*|\s+/);
+        if (!p.length || p.length > 4 || p.some(function (x) { return !/^\d{1,3}$/.test(x); })) return null;
+        return p.length === 1 ? +p[0] : tcSec(p.join(":"));
+    }
+    function fromAI(data, raw, rule) {
+        if (!data || !Array.isArray(data.lines)) return { why: "ما رجّع ترجمة" };
+        var hay = " " + aiLoose(raw) + " ", flat = normDigits(String(raw || "")).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").replace(/\s+/g, " "), bad = [], secs = {};
+        var inS = function (v) { var l = aiLoose(v); return !l || hay.indexOf(" " + l + " ") >= 0; };
+        var val = function (v) { v = String(v || "").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim(); return !v ? "" : inS(v) ? v : (bad.push(v.slice(0, 60)), ""); };
+        var tre = /\d{1,2}(?:(?:\s*[:.,،٫]\s*|\s+)\d{2,3})+/g, tm;
+        while ((tm = tre.exec(flat))) { var ps = tm[0].split(/\s*[:.,،٫]\s*|\s+/); for (var a0 = 0; a0 < ps.length; a0++) for (var b0 = a0 + 2; b0 <= Math.min(ps.length, a0 + 4); b0++) { var sv = aiSec(ps.slice(a0, b0).join(":")); sv != null && (secs[Math.floor(sv)] = 1); } }
+        var time = function (v) {
+            v = normDigits(String(v || "")).trim();
+            if (!v) return null;
+            var s0 = aiSec(v);
+            if (s0 == null) { bad.push("توقيت " + v.slice(0, 20)); return null; }
+            if (secs[Math.floor(s0)] || new RegExp("(^|\\D)" + v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\d)").test(flat)) return s0;
+            bad.push("توقيت " + v.slice(0, 20)); return null;
+        };
+        // اللي عند القارئ العادي بيضل إذا نفس الكلام (فواصل الأسطر وتنظيف اسم المنصة) أو إذا كلود تركه فاضي
+        var keep = function (v, old) { return !v || aiLoose(v) === aiLoose(old) ? old || "" : v; };
+        // «يوتيوب dohaforum» ← القارئ العادي نظّفها لـ«dohaforum»: نفس المصدر
+        var keepSrc = function (v, old) { return old && v && (" " + aiLoose(v) + " ").indexOf(" " + aiLoose(old) + " ") >= 0 ? old : keep(v, old); };
+        var out = {}, k;
+        for (k in rule) out[k] = rule[k];
+        delete out.whiteKey; delete out._sb;
+        out.title = keep(val(data.title), rule.title), out.location = keep(val(data.location), rule.location), out.caption = keep(val(data.caption), rule.caption);
+        out.guestName = keep(val(data.guest_name), rule.guestName), out.guestTitle = keep(val(data.guest_title), rule.guestTitle);
+        // الضيف تغيّر: صفة الضيف الغلط ما بتلزق بالاسم الجديد
+        if (aiLoose(out.guestName) !== aiLoose(rule.guestName) && !String(data.guest_title || "").trim()) out.guestTitle = "";
+        var hk = (data.hook || []).map(val).filter(Boolean).join(" ");
+        if (hk && !rule.hookNote && !rule.hook) out.hookNote = hk, out.hookFound = true;
+
+        // الفيديوهات
+        var vids = (data.videos || []).map(function (v) {
+            var u = String(v.url || "").trim();
+            if (!/^https?:\/\/\S+$/i.test(u) || !new RegExp(u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=$|[\\s)>\\]\"'،|])").test(flat)) { bad.push(u.slice(0, 60) || "رابط ناقص"); return null; }
+            return { url: u, source: val(v.source), guest: v.guest_name ? { name: val(v.guest_name), title: val(v.guest_title) } : null };
+        }).filter(Boolean);
+        out.source = keepSrc(val(data.source) || (vids[0] ? vids[0].source : ""), rule.source);
+        // أكتر من فيديو: الضيف الرئيسي هو ضيف الفيديو الأول، متل القارئ العادي (كل فيديو اسمه معه لحاله)
+        if (vids.length > 1 && vids[0].guest && vids[0].guest.name) out.guestName = keep(vids[0].guest.name, rule.guestName), out.guestTitle = aiLoose(out.guestName) === aiLoose(rule.guestName) ? keep(vids[0].guest.title, rule.guestTitle) : vids[0].guest.title;
+        var urls = vids.map(function (v) { return v.url; }), miss = (rule.links || []).filter(function (u) { return urls.indexOf(u) < 0; }), lost = [];
+        if (urls.length) out.links = urls, out.link = urls[0];
+
+        // المقاطع المكتوبة عند الرابط
+        var rg = (data.ranges || []).map(function (r) { var a = time(r.from), b = time(r.to); a != null && b != null && b <= a && bad.push("توقيت " + r.from + " - " + r.to); return { from: a, to: b }; }).filter(function (r) { return r.from != null; });
+        var rs = function (l) { return (l || []).map(function (r) { return r.from + "-" + r.to; }).join(); };
+        if (!rg.length && (rule.ranges || []).length) lost.push("توقيت المقطع");
+        else if (rg.length && rs(rg) !== rs(rule.ranges)) out.ranges = rg, out.timeRange = { from: rg[0].from, to: rg[rg.length - 1].to };
+
+        // السبتايتل
+        var L = data.lines.map(function (d) {
+            var tx = [], og = [];
+            (d.text || []).forEach(function (t) { t = val(t).replace(/\n/g, " "); t && (/[ء-ي]/.test(t) && !NON_AR_ARABIC_SCRIPT.test(t) ? tx : og).push(t); });
+            (d.original || []).forEach(function (t) { t = val(t).replace(/\n/g, " "); t && og.push(t); });
+            if (!tx.length) return null;
+            var o = { start: time(d.from), text: tx.join(" ").replace(/\s+/g, " ").trim() }, en = time(d.to), sp = String(d.speaker || "").trim();
+            if (en != null) { o.start != null && en <= o.start && bad.push("توقيت " + d.from + " - " + d.to); o.end = en; }
+            tx.length > 1 && (o.parts = tx), og.length && (o.orig = og.join(" "));
+            if (sp && inS(sp)) o.spk = aiLoose(sp) === aiLoose(out.guestName) || /^(?:ال)?ضيفة?$/.test(sp) ? out.guestName : sp, o.spk || delete o.spk;
+            vids.length > 1 && (o.vid = Math.min(vids.length, Math.max(1, Math.round(+d.video) || 1)));
+            return o;
+        }).filter(Boolean);
+        if (bad.length) return { why: "كتب إشي مش موجود بالسكربت: «" + bad[0] + "»" };
+        if (!L.length && (rule.lines || []).length) return { why: "ما رجّع ترجمة" };
+        // سطر بلا توقيت بعد سطر إله بداية ونهاية: تكملة لنفس الجملة، ولو المتحدث غيره بيتقاسموا الوقت
+        for (var u = 1; u < L.length; u++) {
+            var pv = L[u - 1], cu = L[u];
+            if (cu.start != null || cu.end != null || pv.start == null || pv.end == null || pv.vid !== cu.vid) continue;
+            if ((pv.spk || "") !== (cu.spk || "")) { cu.start = pv.start, cu.end = pv.end; continue; }
+            pv.parts = (pv.parts || [pv.text]).concat(cu.parts || [cu.text]), pv.text += " " + cu.text;
+            if (cu.orig) pv.orig = (pv.orig ? pv.orig + " " : "") + cu.orig;
+            L.splice(u--, 1);
+        }
+        // كم جملة بنفس المدى (كل متحدث جملة): منوزّع الوقت حسب طول الكلام، متل القارئ العادي
+        for (var i = 0; i < L.length; i++) {
+            var j = i;
+            while (j + 1 < L.length && L[i].start != null && L[i].end != null && L[j + 1].start === L[i].start && L[j + 1].end === L[i].end && L[j + 1].vid === L[i].vid) j++;
+            if (j > i) {
+                var len = function (x) { return x.text.replace(/\s+/g, "").length || 1; }, S0 = L[i].start, D0 = L[i].end - S0, tot = 0, acc = 0, z;
+                for (z = i; z <= j; z++) tot += len(L[z]);
+                for (z = i; z <= j; z++) L[z].start = S0 + D0 * acc / tot, acc += len(L[z]), L[z].end = S0 + D0 * acc / tot;
+            }
+            i = j;
+        }
+        L.forEach(function (l, n0) { if (l.start == null && n0 > 0 && L[n0 - 1].vid === l.vid) l.start = L[n0 - 1].end != null ? L[n0 - 1].end : L[n0 - 1].start; });
+        // نفس الجملة عند القارئ العادي: مناخد نصها ونصها الأصلي وتقسيمها منه، وبس الوقت بيتغيّر لو اختلف
+        var RL = rule.lines || [], used = {}, near = function (a, b) { return a == null ? b == null : b != null && Math.abs(a - b) < .05; }, timeCh = 0, spkCh = 0, origCh = 0, vidCh = 0, same = 0;
+        L = L.map(function (l) {
+            var best = -1;
+            RL.forEach(function (r, n0) { if (!used[n0] && aiLoose(r.text) === aiLoose(l.text) && (best < 0 || Math.abs((r.start || 0) - (l.start || 0)) < Math.abs((RL[best].start || 0) - (l.start || 0)))) best = n0; });
+            if (best < 0) return l;
+            used[best] = 1, same++;
+            var r0 = RL[best], o = {}, nx = RL[best + 1], x;
+            for (x in r0) o[x] = r0[x];
+            // نهاية مكتوبة بالسكربت (مش مستعارة من بداية اللي بعدها) وكلود نسيها
+            var wrote = r0.end != null && !r0.estEnd && !(nx && near(nx.start, r0.end));
+            if (l.end == null && !wrote) delete o.end, delete o.estEnd;
+            if (!near(r0.start, l.start) && l.start != null) o.start = l.start, timeCh++;
+            if (l.end != null && !near(r0.end, l.end)) o.end = l.end, delete o.estEnd, timeCh++;
+            l.orig && !o.orig && (o.orig = l.orig, origCh++);
+            var ks = function (s) { return !s || aiLoose(s) === aiLoose(out.guestName) || aiLoose(s) === aiLoose(rule.guestName) ? "" : aiLoose(s); };
+            if (l.spk && ks(l.spk) !== ks(r0.spk)) o.spk = l.spk, spkCh++;
+            else if (o.spk && rule.guestName && o.spk === rule.guestName) o.spk = out.guestName;
+            (l.vid || 1) !== (r0.vid || 1) && vidCh++;
+            l.vid ? o.vid = l.vid : delete o.vid;
+            return o;
+        });
+        // جملة عند القارئ العادي وما طلعت عند كلود بأي شكل (ممكن قسّمها أو دمجها)
+        var all = " " + L.map(function (l) { return aiLoose(l.text); }).join(" ") + " ";
+        RL.forEach(function (r, n0) { used[n0] || all.indexOf(" " + aiLoose(r.text) + " ") >= 0 || miss.push(r.text.slice(0, 60)); });
+        L.forEach(function (l, n0) {
+            if (l.end != null) return;
+            var nx = L[n0 + 1];
+            if (nx && nx.vid === l.vid && nx.start != null && (l.start == null || nx.start > l.start)) { l.end = nx.start; return; }
+            if (l.start == null) { l.end = null; return; }
+            l.end = l.start + Math.max(3, l.text.split(/\s+/).length / 2.6), l.estEnd = true;
+        });
+        out.lines = L;
+        delete out.videos;
+        if (vids.length > 1 && L.length) {
+            var old = rule.videos || [];
+            out.videos = vids.map(function (v, n0) { var ov = old.filter(function (x) { return x.url === v.url; })[0] || {}; return { vid: n0 + 1, url: v.url, source: keepSrc(v.source, ov.source) || out.source, guest: v.guest || ov.guest || null }; });
+            out.source = out.videos[0].source || out.source;
+        }
+        out.speakers = [out.guestName].concat(rule.speakers || []).filter(function (x, n0, a) { return x && a.indexOf(x) === n0; });
+        out.warn = [];
+        var diff = [], F = [["title", "العنوان"], ["source", "المصدر"], ["location", "المكان"], ["guestName", "اسم الضيف"], ["guestTitle", "صفة الضيف"], ["link", "الرابط"]];
+        F.forEach(function (f) { aiLoose(out[f[0]]) !== aiLoose(rule[f[0]]) && diff.push(f[1]); });
+        rs(out.ranges) !== rs(rule.ranges) && diff.push("توقيت المقطع");
+        var vk = function (l) { return (l || []).map(function (v) { return [v.url, aiLoose(v.source), aiLoose(v.guest && v.guest.name), aiLoose(v.guest && v.guest.title)].join("|"); }).join(); };
+        (vidCh || vk(out.videos) !== vk(rule.videos)) && diff.push("الفيديوهات");
+        out.hookNote !== rule.hookNote && diff.push("الهوك");
+        if (same !== RL.length || same !== L.length) diff.push("أسطر الترجمة (" + RL.length + " ← " + L.length + ")");
+        timeCh && diff.push("توقيت الترجمة"), spkCh && diff.push("مين بيحكي"), origCh && diff.push("النص الأصلي");
+        return { q: out, miss: miss, lost: lost, diff: diff };
+    }
+
     // ===== مطابقة الترجمة العربية مع كلام الضيف الفعلي =====
     // words: كلمات التفريغ ({t,s,e} بثواني المصدر). كل جملة إلها نص أصلي (orig) منطابقها كلمة بكلمة
     // مع التفريغ (محاذاة تسلسلية)، فبتاخد بداية أول كلمة ونهاية آخر كلمة انحكت فعلاً.
@@ -994,6 +1143,6 @@
         return { from: Math.round(s0 * 100) / 100, to: Math.round(e0 * 100) / 100, k0: k0, k1: k1 };
     }
 
-    g.SubQuote = { sentenceSpan: sentenceSpan, spanEdges: edges, snapCuts: snapCuts, parse: parse, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, secondEar: secondEar, reviewCues: reviewCues };
+    g.SubQuote = { sentenceSpan: sentenceSpan, spanEdges: edges, snapCuts: snapCuts, parse: parse, fromAI: fromAI, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, secondEar: secondEar, reviewCues: reviewCues };
     "undefined" != typeof module && module.exports && (module.exports = g.SubQuote);
 }("undefined" != typeof window ? window : this);

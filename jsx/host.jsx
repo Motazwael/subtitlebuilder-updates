@@ -1632,8 +1632,20 @@ function sb_refList() {
       }
     })(app.project.rootItem, 0);
     var inSeq = _sbRefInSeq();
-    return _sbJson({ ok: true, items: out, inSeq: inSeq });
+    return _sbJson({ ok: true, items: out, inSeq: inSeq, tracks: _sbRefTracks(inSeq[0]) });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
+// مسارات الفيديو (من فوق لتحت) لقائمة «اللاير»: [{n, free, logo}] — مكان الإحالة الحالية محسوب فاضي
+function _sbRefTracks(cur) {
+  var out = [], seq = app.project.activeSequence;
+  if (!seq) return out;
+  try {
+    var a = _sbZero(seq) + (cur ? Math.max(0, cur.at) : 7), b = a + (cur && cur.dur > 0 ? cur.dur : 8), lg = _sbLogoTrack(seq, a, b);
+    for (var i = seq.videoTracks.numTracks - 1; i >= 0; i--)
+      out.push({ n: i + 1, logo: i === lg, free: _sbRefFits(seq, i, a, b) });
+  } catch (e) {}
+  return out;
 }
 
 // كليبات الإحالة (فيديو) على السيكونس المفتوح: [{name, path, at (من بداية السيكونس), track}]
@@ -1646,7 +1658,7 @@ function _sbRefInSeq() {
     for (var c = 0; c < tr.clips.numItems; c++) {
       var cl = tr.clips[c], mp = '', nm = '';
       try { nm = String(cl.name); mp = String(cl.projectItem.getMediaPath() || ''); } catch (e1) {}
-      if (_sbIsRef(nm, mp)) out.push({ name: nm, path: mp, at: cl.start.seconds - zero, track: i + 1 });
+      if (_sbIsRef(nm, mp)) out.push({ name: nm, path: mp, at: cl.start.seconds - zero, dur: cl.end.seconds - cl.start.seconds, track: i + 1 });
     }
   }
   return out;
@@ -1680,18 +1692,40 @@ function sb_clipVol(paths, db) {
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
-function _sbFree(track, a, b) {
+function _sbFree(track, a, b, skipRef) {
   try {
     if (track.isLocked && track.isLocked()) return false;
     for (var c = 0; c < track.clips.numItems; c++) {
       var cl = track.clips[c];
-      if (cl.start.seconds < b - 0.001 && cl.end.seconds > a + 0.001) return false;
+      if (cl.start.seconds < b - 0.001 && cl.end.seconds > a + 0.001) {
+        if (skipRef) { var mp = ''; try { mp = String(cl.projectItem.getMediaPath() || ''); } catch (e1) {} if (_sbIsRef(cl.name, mp)) continue; }
+        return false;
+      }
     }
   } catch (e) { return false; }
   return true;
 }
+// مسار فيديو vi (من 0) بيوسع الإحالة؟ فاضي هو ومسار الصوت بنفس الرقم (الصوت بينزل عليه)
+function _sbRefFits(seq, vi, a, b) {
+  return _sbFree(seq.videoTracks[vi], a, b, true) && (vi >= seq.audioTracks.numTracks || _sbFree(seq.audioTracks[vi], a, b, true));
+}
 
-// ينزّل الإحالة بالثانية atSec (من بداية السيكونس) على أول مسار فيديو فاضي فوق V1 ومساره الصوتي المقابل فاضي كمان،
+// رقم أعلى مسار فيديو (من 0) عليه اللوقو بهالوقت؛ لو مش بهالوقت فأعلى مسار عليه لوقو بالسيكونس؛ لو ما في لوقو −1
+function _sbLogoTrack(seq, a, b) {
+  var any = -1;
+  for (var i = seq.videoTracks.numTracks - 1; i >= 0; i--) {
+    var cs = seq.videoTracks[i].clips;
+    for (var c = 0; c < cs.numItems; c++) {
+      var nm = ''; try { nm = String(cs[c].name); } catch (e1) {}
+      if (!/(^|[^a-z])logo([^a-z]|$)|لوقو|لوغو|لوجو|شعار/i.test(nm)) continue;
+      if (cs[c].start.seconds < b - 0.001 && cs[c].end.seconds > a + 0.001) return i;
+      if (any < 0) any = i;
+    }
+  }
+  return any;
+}
+
+// ينزّل الإحالة بالثانية atSec (من بداية السيكونس) على أول مسار فيديو فاضي فوق اللوقو ومساره الصوتي المقابل فاضي كمان،
 // وبيوطّي صوتها لـ gainDb
 function sb_refAdd(path, atSec, gainDb, prefTrack) {
   try {
@@ -1708,20 +1742,23 @@ function sb_refAdd(path, atSec, gainDb, prefTrack) {
     if (!item) return _sbJson({ ok: false, error: 'استوردت الملف بس ما لقيته بالمشروع.' });
     var zero = _sbZero(seq), at = zero + Number(atSec || 0), dur = 8;
     try { var d0 = item.getOutPoint().seconds - item.getInPoint().seconds; if (d0 > 0) dur = d0; } catch (ed) {}
-    // الإحالة دايماً على V11 (فوق كل الافكتات/الطبقات اللي ممكن تخرّب شكلها)
-    var REF_V = 11, nV = seq.videoTracks.numTracks, nA = seq.audioTracks.numTracks, vi = REF_V - 1, i;
+    // الإحالة دايماً فوق اللوقو، على أول مسار فاضي (وما بتنزل تحت V11). لو ما في مسار فاضي بنزيد واحد فوق الكل.
+    var nV0 = seq.videoTracks.numTracks, nA = seq.audioTracks.numTracks, vi = Math.max(10, _sbLogoTrack(seq, at, at + dur) + 1), i;
+    // prefTrack = لاير اختاره المستخدم (من 1). لو مش فاضي منرجع للتلقائي وما منمسح إشي
+    var pref = Number(prefTrack) || 0, prefOk = pref > 0 && pref <= nV0 && _sbRefFits(seq, pref - 1, at, at + dur);
+    if (prefOk) vi = pref - 1;
+    else while (vi < nV0 && !_sbRefFits(seq, vi, at, at + dur)) vi++;
+    while (vi < nA && !_sbFree(seq.audioTracks[vi], at, at + dur)) vi++;
     var addedV = 0;
-    if (nV < REF_V) {
-      // السيكونس فيه أقل من 11 مسار فيديو: بنزيد مسارات فيديو لحد V11 (بدون مسارات صوت)
-      try { app.enableQE(); qe.project.getActiveSequence().addTracks(REF_V - nV, nV, 0); } catch (eq) {}
-      addedV = seq.videoTracks.numTracks - nV; nV = seq.videoTracks.numTracks;
-      if (nV < REF_V) return _sbJson({ ok: false, error: 'السيكونس فيه ' + nV + ' مسارات فيديو بس وما قدرت أزيد — زيد مسارات لحد V11 وجرّب.' });
+    if (vi >= nV0) {
+      try { app.enableQE(); qe.project.getActiveSequence().addTracks(vi + 1 - nV0, nV0, 0); } catch (eq) {}
+      seq = app.project.activeSequence;
+      addedV = seq.videoTracks.numTracks - nV0;
+      if (seq.videoTracks.numTracks <= vi) return _sbJson({ ok: false, error: 'ما في مسار فاضي فوق اللوقو وما قدرت أزيد مسار — زيد مسار فيديو فوق اللوقو وجرّب.' });
     }
-    if (!_sbFree(seq.videoTracks[vi], at, at + dur)) return _sbJson({ ok: false, error: 'V11 مش فاضي عند الثانية ' + Number(atSec || 0).toFixed(1) + ' (أو مقفول). فضّيه وجرّب.' });
-    if (vi < nA && !_sbFree(seq.audioTracks[vi], at, at + dur)) return _sbJson({ ok: false, error: 'A11 مش فاضي عند الثانية ' + Number(atSec || 0).toFixed(1) + ' — صوت الإحالة بينزل عليه. فضّيه وجرّب.' });
     var vt = seq.videoTracks[vi], before = _sbClipCount(vt);
     try { vt.overwriteClip(item, at); } catch (e1) { var t = new Time(); t.seconds = at; vt.overwriteClip(item, t); }
-    if (_sbClipCount(vt) <= before) return _sbJson({ ok: false, error: 'ما نزل الكليب على V11' });
+    if (_sbClipCount(vt) <= before) return _sbJson({ ok: false, error: 'ما نزل الكليب على V' + (vi + 1) });
     var lvl = _sbDbToLevel(gainDb == null ? -10 : gainDb), set = 0, aTrack = 0;
     var gain = function () {
       for (var ia = 0; ia < seq.audioTracks.numTracks; ia++) {
@@ -1743,7 +1780,7 @@ function sb_refAdd(path, atSec, gainDb, prefTrack) {
       }
     };
     gain();
-    // لو السيكونس ما فيه A11، صوت الإحالة ما بينزل مع الصورة — بنزّله لحاله على أول مسار صوت فاضي (مش A1)
+    // لو السيكونس ما فيه مسار صوت بنفس الرقم، صوت الإحالة ما بينزل مع الصورة — بنزّله لحاله على أول مسار صوت فاضي (مش A1)
     if (!aTrack) {
       for (i = nA - 1; i >= 1 && !aTrack; i--)
         if (_sbFree(seq.audioTracks[i], at, at + dur)) {
@@ -1751,7 +1788,7 @@ function sb_refAdd(path, atSec, gainDb, prefTrack) {
           gain();
         }
     }
-    return _sbJson({ ok: true, track: REF_V, addedV: addedV, audioTrack: aTrack, gainSet: set, imported: imported, name: String(item.name), at: Number(atSec || 0), dur: dur });
+    return _sbJson({ ok: true, track: vi + 1, prefBusy: pref > 0 && !prefOk ? pref : 0, addedV: addedV, audioTrack: aTrack, gainSet: set, imported: imported, name: String(item.name), at: Number(atSec || 0), dur: dur });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
@@ -1775,15 +1812,30 @@ function sb_refRemove() {
 }
 
 // يستبدل الإحالة الموجودة بالسيكونس بملف تاني بنفس المكان والمسار (لو ما في إحالة بينزّلها بالثانية defAt)
-function sb_refReplace(path, defAt, gainDb) {
+// wantTrack: رقم اللاير اللي اختاره المستخدم، أو 0 = تلقائي (فوق اللوقو)
+function sb_refReplace(path, defAt, gainDb, wantTrack) {
   try {
     if (!app.project.activeSequence) return _sbJson({ ok: false, error: 'افتح السيكونس أولاً.' });
-    var cur = _sbRefInSeq(), at = Number(defAt == null ? 7 : defAt), tr = 0, removed = 0, oldName = '';
+    var cur = _sbRefInSeq(), at = Number(defAt == null ? 7 : defAt), removed = 0, oldName = '';
+    var sq = app.project.activeSequence, nA0 = sq.audioTracks.numTracks, oldA = -1;
     if (cur.length) {
-      at = Math.max(0, cur[0].at); tr = cur[0].track; oldName = cur[0].name;
+      for (var ia = 0; ia < nA0 && oldA < 0; ia++)
+        for (var ic = 0; ic < sq.audioTracks[ia].clips.numItems; ic++) {
+          var ac = sq.audioTracks[ia].clips[ic], ap = ''; try { ap = String(ac.projectItem.getMediaPath() || ''); } catch (ea) {}
+          if (_sbIsRef(ac.name, ap)) { oldA = ia; break; }
+        }
+      at = Math.max(0, cur[0].at); oldName = cur[0].name;
       var r = eval('(' + sb_refRemove() + ')'); removed = r && r.removed || 0;
     }
-    var res = eval('(' + sb_refAdd(path, at, gainDb, tr) + ')');
+    var res = eval('(' + sb_refAdd(path, at, gainDb, wantTrack) + ')');
+    // بريمير بيزيد مسار صوت جديد مع كل تبديل: منشيل مسار الإحالة القديم إذا ضل فاضي، حتى ما تتراكم المسارات
+    sq = app.project.activeSequence;
+    if (res.ok && oldA >= 0 && sq.audioTracks.numTracks > nA0 && sq.audioTracks[oldA].clips.numItems === 0) {
+      try {
+        app.enableQE(); qe.project.getActiveSequence().removeAudioTrack(oldA);
+        if (app.project.activeSequence.audioTracks.numTracks === nA0 && res.audioTrack > oldA + 1) res.audioTrack--;
+      } catch (eq) {}
+    }
     res.replaced = removed; res.oldName = oldName;
     return _sbJson(res);
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
