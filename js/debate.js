@@ -1143,7 +1143,7 @@
         ".sdt-fin{position:absolute;inset:0;width:100%;height:100%}",
         ".sdt-side{flex:1;min-width:270px}",
         ".sdt-g{padding:8px 10px;margin-bottom:8px;border-radius:14px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542)}",
-        ".sdt-g-h{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:12.5px;font-weight:700}.sdt-g-h b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+        ".sdt-g-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px}.sdt-g-h b{flex:1 1 100%;font-size:14px;font-weight:700;line-height:1.5;overflow-wrap:anywhere}.sdt-g-h b i{display:inline-block;margin-inline-end:7px;padding:0 9px;border-radius:999px;background:var(--line,#2f3542);font-style:normal;font-size:11px;line-height:20px;vertical-align:1px}.sdt-g-h .pill{flex:1}",
         ".sdt-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}",
         ".sdt-fr{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.sdt-fr img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;border:2px solid transparent;cursor:pointer;box-sizing:border-box}.sdt-fr img.on{border-color:var(--accent2,#3a6cff)}",
         ".sdt-ov .pill.on{background:var(--accent,#2f6bff);border-color:var(--accent,#2f6bff);color:#fff}",
@@ -1222,7 +1222,7 @@
         $("sdt-id0").classList.toggle("on", !TH.now); $("sdt-id1").classList.toggle("on", !!TH.now);
         [0, 1].forEach(function (i) {
             var s = TH.s[i], c = $("sdt-c" + i);
-            c.querySelector("b").textContent = (i ? "يمين: " : "يسار: ") + (s.name || "ضيف");
+            c.querySelector("b").innerHTML = "<i>" + (i ? "يمين" : "يسار") + "</i>" + h(s.name || "ضيف");
             c.querySelector(".fl").classList.toggle("on", !!s.flip);
             var z = c.querySelector("input"); z.disabled = !s.f; if (s.f) z.value = Math.round(s.k / s.k0() * 100);
             var fr = c.querySelector(".sdt-fr"); fr.innerHTML = "";
