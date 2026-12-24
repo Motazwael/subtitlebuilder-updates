@@ -10617,7 +10617,7 @@
         return { prj: sbTplLocal(sbTplFind(dir, sbTplOldPr()), dir), dir: dir }
     }
     // لتبويبات النقاش والشبكات
-    window.SBTpl = { pack: sbTplPack, find: sbTplFind, local: sbTplLocal };
+    window.SBTpl = { pack: sbTplPack, last: sbTplLast, find: sbTplFind, local: sbTplLocal };
     // has(name) = هاد السيكونس قالب مقبول للتبويب. بيرجّع true إذا استورد القالب، false إذا كان موجود أصلاً
     async function sbTplEnsure(has, say) {
         var chk = async function() { var L = await m("sb_listSequences"); if (!L || !L.ok) throw new Error("افتح مشروع بريمير أول (حتى لو فاضي) وجرّب كمان مرة."); return (L.list || []).some(function(x) { return has(String(x.name).trim()) }) };

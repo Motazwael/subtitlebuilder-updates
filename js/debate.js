@@ -837,11 +837,19 @@
     // اسم الموقرت للمطابقة: بلا الامتداد، وبلا رقم الوقت اللي بتحطه مكتبة الإضافة قدّام النسخة («1734…_AJ - Question»)
     function mgKey(n) { return String(n || "").replace(/\.mogrt$/i, "").replace(/^\d{9,}_/, "").replace(/[\s_\-–—.]+/g, "").toLowerCase(); }
     var RED_RE = /red|now|[اأ]حمر|الان|الآن/i, BLUE_RE = /blue|[اأآ]زرق/i;
+    // موقرتات مش موجودة بسيكونس القالب نفسه: لازم تيجي من ملف القوالب (فولدر MOGRT) أو من جهاز الموظف.
+    // ناقص واحد منهم؟ منتأكد من ملف القوالب على السيرفر (بينزل لو في نسخة أحدث) ومندوّر كمان مرة
+    async function getMogrts(say) {
+        var m = findMogrts(), miss = ["AJ _Highlight 05", "AJ - Name", "Logo AJA"].some(function (n) { return !m[n]; });
+        if (miss && window.SBTpl) { try { await window.SBTpl.pack(say); m = findMogrts(); } catch (e) { log("القوالب: " + (e.message || e), "e"); } }
+        return m;
+    }
     function findMogrts() {
-        var home = os.homedir(), roots = [TPL_DIR, path.join(home, ".subtitlebuilder", "mogrt")];
+        var home = os.homedir(), pk = window.SBTpl && SBTpl.last ? SBTpl.last() : "", roots = [TPL_DIR, path.join(home, ".subtitlebuilder", "mogrt")];
         if (IS_WIN) { var ad = process.env.APPDATA || path.join(home, "AppData", "Roaming"); roots.push(path.join(ad, "Adobe", "Common", "Motion Graphics Templates"), path.join(ad, "Adobe", "Common", "Essential Graphics")); }
         else roots.push(path.join(home, "Library", "Application Support", "Adobe", "Common", "Motion Graphics Templates"), path.join(home, "Library", "Application Support", "Adobe", "Common", "Essential Graphics"));
-        var cands = [], lib = [];
+        var cands = [], lib = [], seen = {};
+        pk && walk(path.join(pk, "MOGRT"), 0, seen);   // نسخة ملف القوالب أولًا
         try { lib = JSON.parse(localStorage.getItem("sb.lib") || "[]"); } catch (e) {}
         (lib || []).forEach(function (m) {
             if (!m || !m.file) return;
@@ -858,7 +866,7 @@
                 /\.mogrt$/i.test(f) && !/^\._/.test(f) && cands.push({ k: mgKey(f), raw: f, f: fp });
             });
         }
-        var seen = {}; roots.forEach(function (r) { walk(r, 0, seen); });
+        roots.forEach(function (r) { walk(r, 0, seen); });
         // بالاسم بالظبط أولًا، وإلا اسم فيه الاسم المطلوب (بلا نسخ الأحمر/«الآن»، والأزرق أولًا)
         var out = {}, info = {};
         MG_NAMES.forEach(function (n) {
@@ -896,7 +904,7 @@
         var b = $("sdb-now");
         try {
             b.disabled = true; st("جارٍ تحويل السيكونس إلى نسخة «الآن»…", "run");
-            var mf = findMogrts(), inf = mf.__info || {}, red = {};
+            var mf = await getMogrts(function (m) { st(m, "run"); }), inf = mf.__info || {}, red = {};
             for (var n of ["AJ - Name", "AJ - Question"]) { var ri = inf[n] ? await menuIdx(inf[n], /^\s*اللون|colou?r/i, /red|[اأ]حمر/i) : -1; red[n] = ri >= 0 ? ri : lsNum("sb.raw-red", 0); }
             var li = inf["Logo AJA"] ? await menuIdx(inf["Logo AJA"], null, /now|الآن|الان/i) : -1;
             var r = await jsx("sbd_toNow", JSON.stringify({ red: red, logo: li >= 0 ? li : lsNum("sb.raw-logoidx", 1) }), 180000);
@@ -1102,7 +1110,7 @@
                 if (!S.tpl || !S.tpl[idn]) continue;
                 st("جارٍ بناء سيكونس " + IDN[idn] + "…", "run");
                 var spec = D.plan(S.script, S.L, S.R, who, { tpl: S.tpl[idn], video: S.video, videos: S.videos, name: S.script.title + " - " + IDN[idn] });
-                var mf = findMogrts(), inf = mf.__info; delete mf.__info;
+                var mf = await getMogrts(function (m) { st(m, "run"); }), inf = mf.__info; delete mf.__info;
                 spec.mogrts = mf; spec.blue = {};
                 spec.hl = []; spec.hlKeep = true;   // الهوك: موقرته بأول التايم لاين فاضي، والمونتير بيعبّيه من الخانة بالخطوة ١
                 for (var bn of ["AJ - Name", "AJ - Question"]) spec.blue[bn] = inf[bn] ? await blueIdx(inf[bn]) : -1;
