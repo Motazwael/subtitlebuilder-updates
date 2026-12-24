@@ -10534,6 +10534,8 @@
             var dir = r.join(sbTplRoot(), "pack-" + inf.rev);
             if (e.existsSync(r.join(dir, "ok.txt"))) return dir;
             var tag = Date.now(), zip = r.join(n.tmpdir(), "sb_tpl_" + tag + ".zip"), tmp = dir + ".new" + tag, cnt = Math.ceil(inf.size / inf.part), next = 0, got = 0, buf = [];
+            // بقايا تنزيل انقطع (اللوحة تسكّرت بالنص) وصار إلها أكتر من ساعة
+            try { e.readdirSync(sbTplRoot()).forEach(function(k) { var z = /^pack-[\w-]+\.new(\d{13})$/.exec(k); z && tag - z[1] > 36e5 && e.rmSync(r.join(sbTplRoot(), k), { recursive: !0, force: !0 }) }) } catch (x) {}
             e.mkdirSync(tmp, { recursive: !0 });
             try {
                 say("أنزّل القوالب (مرة وحدة بس)… 0%");
