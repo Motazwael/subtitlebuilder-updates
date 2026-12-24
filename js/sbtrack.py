@@ -2592,6 +2592,115 @@ def cmd_debate(cfg_path):
     json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "view": view, "ranges": res, "people": len(G) if N else 0, "engine": "face" if fid is not None else "classic", "cutfix": cutfix}, open(cfg["out"], "w", encoding="utf-8"), ensure_ascii=False)
     out({"ok": True, "out": cfg["out"], "people": len(G) if N else 0, "engine": "face" if fid is not None else "classic"})
 
+# ===================================================================== ثمبنيل النقاش: أحسن لقطات لكل ضيف
+def dth_face(fid, fr, x=None):
+    """الوجه المطلوب بالفريم (أقرب واحد لـ x، وإلا الأكبر) بإحداثيات الفريم الأصلي، ولوين بيتطلع."""
+    sm, k = resize_max(fr, 1280)
+    rows = [r for r in fid.detect(sm) if r[14] >= .6]
+    if not rows: return None
+    big = max(r[2] for r in rows); rows = [r for r in rows if r[2] >= .5 * big]
+    r = min(rows, key=lambda q: abs(_fc(q)[0] / sm.shape[1] - x)) if x is not None else max(rows, key=lambda q: q[2])
+    if x is not None and abs(_fc(r)[0] / sm.shape[1] - x) > .2: return None
+    q = r[:14] / k
+    ex, ey = float(q[4] + q[6]) / 2, float(q[5] + q[7]) / 2
+    # الأنف مزاح عن نص العينين = الوجه لافف (موجب = بيتطلع ليمين الصورة)
+    d = {"box": [float(v) for v in q[:4]], "ex": ex, "ey": ey, "yaw": float((q[8] - ex) / max(1.0, q[2])), "sc": float(r[14])}
+    # العيون مفتوحة: حوالين العين في تباين (بياض وبؤبؤ)، والمسكّرة ملسا. ومنقيس وضوح الوجه
+    g = gray_of(fr).astype(np.float32); fw = float(q[2]); op = []
+    for i in (4, 6):
+        cx, cy, a, b = float(q[i]), float(q[i + 1]), fw * .11, fw * .06
+        p = g[int(max(0, cy - b)):int(cy + b), int(max(0, cx - a)):int(cx + a)]
+        if p.size > 20: op.append(float(np.percentile(p, 95) - np.percentile(p, 5)))
+    x0, y0, w, h = [int(v) for v in d["box"]]; p = g[max(0, y0):y0 + h, max(0, x0):x0 + w]
+    d["eye"] = min(op) if op else 0.0
+    d["sharp"] = float(cv2.Laplacian(cv2.resize(p, (160, 200), interpolation=cv2.INTER_AREA), cv2.CV_32F).var()) if p.size > 400 else 0.0
+    return d
+
+def cmd_dthumb(cfg_path):
+    """{items:[{video, shots:[[t0,t1,x]]} | {image}], dir, n, out} ← لكل ضيف: أحسن n لقطات (JPG بالدقة الأصلية) ومكان وجهه واتجاهه."""
+    cfg = json.load(open(cfg_path, encoding="utf-8"))
+    fm = face_models(cfg)
+    if not fm.get("det"): raise RuntimeError("تعذّر تنزيل نموذج الوجه")
+    fid = FaceID(fm["det"]); os.makedirs(cfg["dir"], exist_ok=True)
+    res = []; N = int(cfg.get("n", 6)); items = cfg["items"]
+    for gi, it in enumerate(items):
+        if it.get("image"):
+            fr = cv2.imdecode(np.fromfile(it["image"], np.uint8), cv2.IMREAD_COLOR)
+            if fr is None: raise RuntimeError("تعذّر فتح الصورة: " + os.path.basename(it["image"]))
+            p = os.path.join(cfg["dir"], "g%d_img%s.jpg" % (gi, it.get("tag", ""))); imwrite_safe(p, fr, [cv2.IMWRITE_JPEG_QUALITY, 97])
+            res.append({"frames": [dict(dth_face(fid, fr) or {}, file=p, t=None, w=fr.shape[1], h=fr.shape[0])]}); continue
+        cap = open_video(it["video"]); info = video_info(cap); fps = info["fps"]
+        sh = [s for s in it["shots"] if s[1] - s[0] >= .8] or it["shots"]
+        # ~٤٨ لقطة موزّعة على كل لقطات الضيف (اللقطة الأطول إلها أكتر)
+        tot = sum(s[1] - s[0] for s in sh) or 1.0; ts = []
+        for s in sh:
+            L = s[1] - s[0]; e = min(.35, L / 4); k = max(1, int(round(48 * L / tot)))
+            for j in range(k): ts.append((s[0] + e + (L - 2 * e) * (j + .5) / k, s[2] if len(s) > 2 else None))
+        if len(ts) > 72: ts = [ts[int(j * len(ts) / 72.0)] for j in range(72)]
+        C = []
+        for j, (t, x) in enumerate(ts):
+            seek(cap, int(round(t * fps))); ok, fr = cap.read()
+            progress((gi + j / float(len(ts))) / len(items), "")
+            if not ok: continue
+            d = dth_face(fid, fr, x)
+            if d is None or d["box"][0] < 0 or d["box"][0] + d["box"][2] > info["w"]: continue
+            d["t"] = t; C.append(d)
+        if not C: res.append({"frames": []}); continue
+        med = lambda k: float(np.median([c[k] for c in C])) or 1.0
+        mw = max(c["box"][2] for c in C); me, ms = med("eye"), med("sharp")
+        dirn = 1 if np.median([c["yaw"] for c in C]) > 0 else -1
+        for c in C:
+            y = abs(c["yaw"])
+            c["score"] = (1.2 * min(1.3, c["eye"] / me) + .8 * min(1.4, c["sharp"] / ms) + .8 * c["box"][2] / mw + .6 * c["sc"]
+                          + (.4 if .06 <= y <= .3 else 0) + (.3 if c["yaw"] * dirn > .03 else 0) - (.6 if y > .36 else 0))
+        C.sort(key=lambda c: -c["score"]); pick = []
+        for gap in (4.0, 1.5, .5):
+            for c in C:
+                if len(pick) < N and c not in pick and all(abs(c["t"] - q["t"]) >= gap for q in pick): pick.append(c)
+        out_f = []
+        for k, c in enumerate(pick):
+            seek(cap, int(round(c["t"] * fps))); ok, fr = cap.read()
+            if not ok: continue
+            p = os.path.join(cfg["dir"], "g%d_%d.jpg" % (gi, k)); imwrite_safe(p, fr, [cv2.IMWRITE_JPEG_QUALITY, 97])
+            out_f.append(dict(c, file=p, w=fr.shape[1], h=fr.shape[0]))
+        res.append({"frames": out_f}); cap.release()
+    json.dump({"ok": True, "items": res}, open(cfg["out"], "w", encoding="utf-8"))
+    out({"ok": True, "out": cfg["out"]})
+
+def cmd_dprep(cfg_path):
+    """تجهيز صورة الضيف: قلب (لو لازم)، وتكملة تحت الصورة، و«بلا توليد» = تعبئة فوق الراس بانعكاس مموّه بدل الذكاء الاصطناعي.
+    {items:[{file, flip, rect:{l,t,w,h}, W, H, src, full}]} ← src: الصورة (مقلوبة ومكمّلة لتحت)، full: كادر W×H كامل."""
+    cfg = json.load(open(cfg_path, encoding="utf-8")); res = []
+    for it in cfg["items"]:
+        im = cv2.imdecode(np.fromfile(it["file"], np.uint8), cv2.IMREAD_COLOR)
+        if im is None: raise RuntimeError("تعذّر فتح الصورة: " + os.path.basename(it["file"]))
+        if it.get("flip"): im = cv2.flip(im, 1)
+        R, W, H = it["rect"], int(it["W"]), int(it["H"]); k = R["w"] / float(im.shape[1])
+        add = int(math.ceil((H - (R["t"] + im.shape[0] * k)) / k))
+        if add > 0:
+            # تحت الستراب والتدرّج: آخر سطر من الصورة ممدود وبيغمق لتحت
+            row = cv2.GaussianBlur(im[-6:], (0, 0), 25)[-1:].astype(np.float32)
+            im = np.vstack([im, np.clip(np.repeat(row, add, 0) * np.linspace(1, .15, add)[:, None, None], 0, 255).astype(np.uint8)])
+        imwrite_safe(it["src"], im, [cv2.IMWRITE_JPEG_QUALITY, 97])
+        r = {"src": it["src"], "h": im.shape[0] * k}
+        if it.get("full"):
+            sm = cv2.resize(im, (int(round(R["w"])), int(round(im.shape[0] * k))), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
+            l, t = int(round(R["l"])), int(round(R["t"]))
+            x0, x1, y0, y1 = max(0, l), min(W, l + sm.shape[1]), max(0, t), min(H, t + sm.shape[0])
+            if x1 - x0 < 50 or y1 - y0 < 50: raise RuntimeError("الصورة خارج الكادر")
+            p = sm[y0 - t:y1 - t, x0 - l:x1 - l]; T, B, L2, R2 = y0, H - y1, x0, W - x1
+            # منعكس شريط من الخلفية اللي فوق الراس بس (حتى ما ينعكس الراس نفسه)
+            band = max(6, int(min(p.shape[0] * .12, 60))); up = p[:band]
+            if T:
+                tile = cv2.GaussianBlur(cv2.resize(up[::-1], (p.shape[1], T), interpolation=cv2.INTER_CUBIC), (0, 0), 14)
+                a = np.clip((np.arange(T) - (T - 24)) / 24.0, 0, 1)[:, None, None]
+                edge = np.repeat(p[:1], T, 0).astype(np.float32)
+                p = np.vstack([np.clip(tile * (1 - a) + edge * a, 0, 255).astype(np.uint8), p])
+            if B > 0 or L2 or R2: p = cv2.copyMakeBorder(p, 0, max(0, B), L2, R2, cv2.BORDER_REFLECT_101 if max(L2, R2) < p.shape[1] and B < p.shape[0] else cv2.BORDER_REPLICATE)
+            imwrite_safe(it["full"], p, [cv2.IMWRITE_JPEG_QUALITY, 96]); r["full"] = it["full"]
+        res.append(r)
+    out({"ok": True, "items": res})
+
 if __name__ == "__main__":
     # «إلغاء» بيبعت SIGTERM (ماك): منحوّله لخروج عادي حتى تشتغل finally وتنمسح الملفات المؤقتة
     try:
@@ -2609,6 +2718,8 @@ if __name__ == "__main__":
         elif c == "follow": cmd_follow(sys.argv[2])
         elif c == "register": cmd_register(sys.argv[2], sys.argv[3])
         elif c == "debate": cmd_debate(sys.argv[2])
+        elif c == "dthumb": cmd_dthumb(sys.argv[2])
+        elif c == "dprep": cmd_dprep(sys.argv[2])
         elif c == "samget": cmd_samget()
         elif c == "sam2get": cmd_sam2get()
         elif c == "sam2check": out({"ok": True, "ready": sam2_ready()})

@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=30
+// SB_THUMB_V=31
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -169,6 +169,7 @@
     return null;
   }
   function artboardRect(doc, ab) {
+    if (P && P.board === 'debate') return { l: 0, t: 0, r: px(doc.width), b: px(doc.height) };
     try {
       select(doc, ab);
       var r = new ActionReference(); r.putEnumerated(sTID('layer'), sTID('ordinal'), sTID('targetEnum'));
@@ -342,6 +343,37 @@
     for (var i = 0; i < ab.layers.length; i++) { var L = ab.layers[i]; if (L.name === 'photo' && L.visible) return L; }
     return null;
   }
+  // ثمبنيل النقاش: صورتين الضيفين. اليسار مقصوصة (Clipping) على شكل «الصورة الثانية»، واليمين تحتها.
+  // P.duo = [{file,l,t,w}, {file,l,t,w}] (يسار، يمين) — بمكان وحجم محسوبين من وجه كل ضيف
+  function placeDuo(doc, ab, AB) {
+    var mask = find(ab, 'الصورة الثانية'), mi = -1, i;
+    if (!mask) throw new Error('لم أجد طبقة «الصورة الثانية» في قالب النقاش.');
+    for (i = 0; i < ab.layers.length; i++) if (ab.layers[i] === mask || ab.layers[i].name === mask.name) { mi = i; break; }
+    // صور القالب القديمة: اللي فوق الشكل ومقصوصة عليه (يسار)، واللي تحته (يمين)
+    var old = [], oldR = null;
+    for (i = mi - 1; i >= 0; i--) { var U = ab.layers[i]; if (U.typename === 'ArtLayer' && U.grouped) old.push(U); else break; }
+    for (i = mi + 1; i < ab.layers.length; i++) { oldR = oldR || ab.layers[i]; old.push(ab.layers[i]); }
+    var put = function (d, anchor, where, nm) {
+      select(doc, anchor);
+      var pd = new ActionDescriptor(); pd.putPath(cTID('null'), new File(d.file)); pd.putEnumerated(cTID('FTcs'), cTID('QCSt'), cTID('Qcsa'));
+      executeAction(cTID('Plc '), pd, DialogModes.NO);
+      var id = curLayerId(), L = doc.activeLayer; L.name = nm;
+      L.move(anchor, where); L = layerById(doc, id) || L;
+      try { L.grouped = false; } catch (e0) {}
+      refreshDoc(doc);
+      var b = bnd(L), h = (b.b - b.t) * d.w / Math.max(1, b.r - b.l);
+      fitRect(L, AB, { l: d.l, t: d.t, w: d.w, h: h });
+      return id;
+    };
+    var idR = put(P.duo[1], mask, ElementPlacement.PLACEAFTER, 'ضيف يمين');
+    var idL = put(P.duo[0], mask, ElementPlacement.PLACEBEFORE, 'ضيف يسار');
+    for (i = 0; i < old.length; i++) { try { old[i].remove(); } catch (eO) { try { old[i].visible = false; } catch (eO2) {} } }
+    layerById(doc, idL);
+    var gd = new ActionDescriptor(), gr0 = new ActionReference(); gr0.putEnumerated(cTID('Lyr '), cTID('Ordn'), cTID('Trgt')); gd.putReference(cTID('null'), gr0);
+    if (!doc.activeLayer.grouped) executeAction(sTID('groupEvent'), gd, DialogModes.NO);
+    if (!doc.activeLayer.grouped) log.push('left photo not clipped');
+    log.push('duo ' + idL + ',' + idR + ' removed ' + old.length);
+  }
   // فتح القالب (نسخة الكاش المحلية من اللوحة). لو مفتوح من قبل وما حدا عدّل عليه منستخدمه فوراً بدل ما نفتحه من الديسك
   function openTpl() {
     var tf = new File(P.template), orig = null, wasOpen = false, low = function (x) { return String(x || '').toLowerCase(); };
@@ -389,6 +421,7 @@
     pf.encoding = 'UTF-8'; pf.open('r'); var raw = pf.read(); pf.close();
     P = eval('(' + raw + ')');
     if (P.board === 'hd') BOARD = 'Thumbnail HD 01';
+    if (P.board === 'debate') BOARD = 'Thumbnail story';   // ثمبنيل النقاش: مجموعة عادية مش أرتبورد
     resFile = new File(P.result);
     app.displayDialogs = DialogModes.NO;
     var prevUnits = app.preferences.rulerUnits; app.preferences.rulerUnits = Units.PIXELS;
@@ -678,6 +711,7 @@
       log.push('photo final ' + [fb.l, fb.t, fb.r, fb.b].join(',') + ' (id ' + PHID + ', am ' + amb + ', docs ' + app.documents.length + ')');
       place = { l: fb.l - SL.l, t: fb.t - SL.t, w: fb.r - fb.l, h: fb.b - fb.t, aw: aw, ah: ah };
     }
+    if (P.duo) placeDuo(doc, ab, AB);
     // ===== المنصة: أزرق (الرئيسية) أو أحمر (الآن) =====
     var gBlue = findRe(ab, /ازرق|BLUE/i), gRed = findRe(ab, /احمر|RED/i);
     var grp = P.now ? gRed : gBlue;

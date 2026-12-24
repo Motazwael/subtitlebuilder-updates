@@ -602,6 +602,9 @@
         '<p class="sdb-hint">أنسخ سيكونس القالب، وأضع المقاطع والهوك والعنوان واسم كل ضيف.</p>' +
         '<button id="sdb-now" type="button" class="pill danger sdb-go">حوّل إلى نسخة «الآن»</button>' +
         '<p class="sdb-hint">على السيكونس المفتوح: أنسخه باسم «الآن»، وأبدّل الشعار إلى «الآن»، وأجعل اسم الضيف والسؤال بالأحمر.</p></div></section>' +
+        '<section class="step" id="sdb-s5"><div class="num">٥</div><div class="body"><h2>الثمبنيل</h2>' +
+        '<button id="sdb-thumb" type="button" class="pill primary sdb-go">📸 ثمبنيل النقاش</button>' +
+        '<p class="sdb-hint">أختار أوضح لقطة لكل ضيف، وأجعلهما متقابلين، وأكتب العنوان من السكربت على قالب الثمبنيل.</p></div></section>' +
         '<details id="sdb-logw" class="sdb-logw" hidden open><summary>السجل</summary><div id="sdb-log"></div></details>';
     // ===== كلود بيفهم السكربت من نفس زر التحليل (المفتاح على سيرفر الأجهزة، مش هون). بيشتغل لحاله لما السيرفر يدعمه،
     // وأي مشكلة = بتضل نتيجة القارئ العادي. للإلغاء: امسح CLAUDE_KEY من السيرفر =====
@@ -1054,6 +1057,227 @@
         } catch (e) { setStep(4, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); window.SBNote && SBNote.fail("بناء نقاش الساعة", String(e.message || e), nBad, function () { $("sdb-build").click(); }); }
         $("sdb-build").disabled = false;
     }
+    // ============================================================ ثمبنيل النقاش
+    // صورتين الضيفين مقابل بعض على قالب «ثمبنيل النقاش»: اللقطات من الفيديو، القلب لحاله لو التنين لنفس الجهة،
+    // تكملة فوق الراس (Generative Fill أو تعبئة مموّهة)، والعنوان من السكربت.
+    var TH = null, TW = 1080, THH = 1920, TB = 1500;   // TB: لوين بتوصل صورة الضيف (تحتها التدرّج الأزرق)
+    var SIDE = [{ cx: 338, want: 1, x0: 0, x1: 592 }, { cx: 761, want: -1, x0: 527, x1: 1080 }];   // يسار، يمين (مقاسات قالب معتز)
+    var THCSS = [
+        ".sdt-ov{position:fixed;inset:0;z-index:99990;background:rgba(8,10,14,.86);overflow:auto;padding:12px}",
+        ".sdt-box{max-width:760px;margin:0 auto;padding:14px;border-radius:18px;background:var(--card,#171b22);border:1px solid var(--line,#2f3542);color:var(--text,#f4f5f7)}",
+        ".sdt-hd{display:flex;align-items:center;gap:8px;margin-bottom:10px}.sdt-hd h2{flex:1;margin:0;font-size:16px}",
+        ".sdt-main{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;justify-content:center}",
+        ".sdt-pv{position:relative;flex:none;width:252px;height:448px;border-radius:12px;overflow:hidden;background:#0b0e14;direction:ltr}",
+        ".sdt-pv.busy{opacity:.55}",
+        ".sdt-half{position:absolute;inset:0;overflow:hidden;cursor:grab}.sdt-half img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}",
+        ".sdt-half .bg{position:absolute;left:0;top:0;right:0;overflow:hidden;filter:blur(5px)}",
+        ".sdt-l{width:252px;position:sticky;top:0}",
+        ".sdt-sh{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,transparent 45%,rgba(4,10,40,.85) 72%,var(--sdt,#1046e5) 100%)}",
+        ".sdt-ln{position:absolute;inset:0;pointer-events:none;background:#d8d8d8;clip-path:polygon(54% 0,54.8% 0,47.2% 100%,46.4% 100%)}",
+        ".sdt-tt{position:absolute;left:0;right:0;top:58%;display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;direction:rtl}",
+        ".sdt-tt span{padding:3px 12px;border-radius:999px;font-weight:800;font-size:15px;background:#fff;color:#000;white-space:nowrap}.sdt-tt span:last-child{background:var(--sdt,#1046e5);color:#fff}",
+        ".sdt-fin{position:absolute;inset:0;width:100%;height:100%}",
+        ".sdt-side{flex:1;min-width:270px}",
+        ".sdt-g{padding:8px 10px;margin-bottom:8px;border-radius:14px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542)}",
+        ".sdt-g-h{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:12.5px;font-weight:700}.sdt-g-h b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+        ".sdt-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}",
+        ".sdt-fr{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.sdt-fr img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;border:2px solid transparent;cursor:pointer;box-sizing:border-box}.sdt-fr img.on{border-color:var(--accent2,#3a6cff)}",
+        ".sdt-ov .pill.on{background:var(--accent,#2f6bff);border-color:var(--accent,#2f6bff);color:#fff}",
+        ".sdt-ov textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;font-weight:700;text-align:center;resize:vertical}",
+        ".sdt-msg{margin-top:8px;font-size:12.5px;line-height:1.7;min-height:21px;color:var(--muted,#8c94a4)}.sdt-msg.ok{color:var(--ok,#3dd68c)}.sdt-msg.err{color:var(--err,#ff6b6b)}",
+        ".sdt-ov input[type=range]{flex:1;min-width:60px}"
+    ].join("");
+    function fu(p, v) { return "file://" + (IS_WIN ? "/" : "") + encodeURI(String(p).replace(/\\/g, "/")).replace(/#/g, "%23").replace(/\?/g, "%3F") + (v ? "?" + v : ""); }
+    // لقطات كل ضيف من التحليل: مين بيحكي بكل لقطة (spk) ← الضيف اللي المستخدم أكّد اسمه
+    function thShots(g) {
+        if (!S.R || !S.script) return null;
+        var who = {}, x = S.script, by = {};
+        Array.prototype.forEach.call(document.querySelectorAll("#sdb-ppl select"), function (s) { who[+s.getAttribute("data-p")] = +s.value; });
+        (S.R.ranges || []).forEach(function (r, i) {
+            var v = (i < x.hooks.length ? x.hooks[i].v : (x.ranges[i - x.hooks.length] || {}).v) || 0;
+            ((r && r.shots) || []).forEach(function (sh) { if (sh.spk != null && who[sh.spk] === g) (by[v] = by[v] || []).push([sh.t0, sh.t1, sh.x]); });
+        });
+        // الفيديو اللي فيه أكتر وقت لهالضيف
+        var best = null, len = function (L) { return L.reduce(function (a, s) { return a + s[1] - s[0]; }, 0); };
+        Object.keys(by).forEach(function (v) { if (!best || len(by[v]) > len(best.shots)) best = { video: S.videos[v] || S.video, shots: by[v] }; });
+        return best;
+    }
+    function thAuto(side, s) {   // مكان وحجم الصورة: وجه الضيف بنفس مكان وحجم الوجه بالقالب
+        var f = s.f, D0 = SIDE[side], k, ex, ey;
+        if (!f.box) { k = Math.max(TB / f.h, (D0.x1 - D0.x0) / f.w); ex = f.w / 2; ey = 660 / k; }
+        else { k = 357 / f.box[3]; ex = f.box[0] + f.box[2] / 2; ey = f.ey; }
+        if (s.flip) ex = f.w - ex;
+        s.k = k; s.l = D0.cx - ex * k; s.t = 660 - ey * k; thClamp(side, s);
+    }
+    function thClamp(side, s) {   // الصورة لازم تغطّي نصها بالعرض، والفراغ مسموح بس فوق
+        var D0 = SIDE[side], f = s.f, kmin = (D0.x1 - D0.x0) / f.w; if (s.k < kmin) s.k = kmin;
+        s.l = Math.min(D0.x0, Math.max(D0.x1 - f.w * s.k, s.l));
+        s.t = Math.max(1250 - f.h * s.k, Math.min(700, s.t));
+    }
+    function thFace() {   // مين يسار ومين يمين، ومين بينقلب، حتى يكونوا مقابل بعض
+        var a = TH.s[0], b = TH.s[1], d = function (s) { return s.f && s.f.yaw != null && Math.abs(s.f.yaw) > .04 ? (s.f.yaw > 0 ? 1 : -1) : 0; };
+        if (!TH.swapped && a.f && b.f && d(a) < 0 && d(b) > 0) { TH.s = [b, a]; }   // كل واحد أصلاً لبرا: منبدّل الجهات بدل ما نقلب التنين
+        TH.s.forEach(function (s, i) { if (s.f) { s.userFlip == null && (s.flip = d(s) !== 0 && d(s) !== SIDE[i].want); thAuto(i, s); } });
+    }
+    function thMsg(m, c) { var e = $("sdt-msg"); if (e) { e.textContent = m || ""; e.className = "sdt-msg" + (c ? " " + c : ""); } }
+    function thLines() { return $("sdt-title").value.split(/\n/).map(function (l) { return l.replace(/\s+/g, " ").trim(); }).filter(Boolean); }
+    function thDirty() { if (TH) { TH.fin = ""; thDraw(); } }
+    function thDraw() {
+        if (!TH) return;
+        var pv = $("sdt-pv"), q = 252 / TW; pv.style.setProperty("--sdt", TH.now ? "#c3122b" : "#1046e5");
+        [0, 1].forEach(function (i) {
+            var s = TH.s[i], el = $("sdt-h" + i); el.innerHTML = "";
+            if (!s.f) return;
+            var g = s.gen && s.gen.key === thKey(i) ? s.gen.pick : "";
+            if (g) { var z = new Image(); z.src = fu(g); z.style.cssText = "left:0;top:0;width:252px"; el.appendChild(z); return; }
+            if (s.t > 0) {   // فوق الراس: أعلى شريط من الصورة ممدود (نفس فكرة «بلا توليد»)
+                var bg = document.createElement("div"), bi = new Image(); bg.className = "bg"; bg.style.height = s.t * q + 6 + "px";
+                bi.src = fu(s.f.file); bi.style.cssText = "left:" + s.l * q + "px;top:0;width:" + s.f.w * s.k * q + "px;height:" + s.t * q * 14 + "px;" + (s.flip ? "transform:scaleX(-1)" : ""); bg.appendChild(bi); el.appendChild(bg);
+            }
+            var im = new Image(); im.src = fu(s.f.file); im.style.cssText = "left:" + s.l * q + "px;top:" + s.t * q + "px;width:" + s.f.w * s.k * q + "px;" + (s.flip ? "transform:scaleX(-1)" : ""); el.appendChild(im);
+        });
+        $("sdt-tt").innerHTML = thLines().map(function (l) { return "<span>" + h(l) + "</span>"; }).join("");
+        var fin = $("sdt-fin"); fin.hidden = !TH.fin; if (TH.fin) fin.src = fu(TH.fin, Date.now());
+        $("sdt-id0").classList.toggle("on", !TH.now); $("sdt-id1").classList.toggle("on", !!TH.now);
+        [0, 1].forEach(function (i) {
+            var s = TH.s[i], c = $("sdt-c" + i);
+            c.querySelector("b").textContent = (i ? "يمين: " : "يسار: ") + (s.name || "ضيف");
+            c.querySelector(".fl").classList.toggle("on", !!s.flip);
+            var z = c.querySelector("input"); z.disabled = !s.f; if (s.f) z.value = Math.round(s.k / s.k0() * 100);
+            var fr = c.querySelector(".sdt-fr"); fr.innerHTML = "";
+            (s.frames || []).forEach(function (f) { var im = new Image(); im.src = fu(f.file); im.className = f === s.f ? "on" : ""; im.onclick = function () { if (TH.busy) return; s.f = f; s.userFlip = null; TH.swapped = true; thFace(); thDirty(); }; fr.appendChild(im); });
+            var vr = c.querySelector(".vr"); vr.innerHTML = "";
+            if (s.gen && s.gen.key === thKey(i) && s.gen.all.length > 1) {
+                vr.appendChild(document.createTextNode("نتائج التوليد:"));
+                s.gen.all.forEach(function (p, n) { var b = document.createElement("button"); b.type = "button"; b.className = "pill sm" + (p === s.gen.pick ? " on" : ""); b.textContent = String(n + 1); b.onclick = function () { if (TH.busy) return; s.gen.pick = p; thDirty(); }; vr.appendChild(b); });
+            }
+        });
+    }
+    function thKey(i) { var s = TH.s[i]; return s.f ? JSON.stringify([s.f.file, !!s.flip, Math.round(s.l), Math.round(s.t), Math.round(s.k * 1e3)]) : ""; }
+    function thSlot(name, g) { return { name: name, g: g, frames: [], f: null, flip: false, userFlip: null, k: 1, l: 0, t: 0, gen: null, k0: function () { return this.f && this.f.box ? 357 / this.f.box[3] : this.f ? Math.max(TB / this.f.h, .5) : 1; } }; }
+    function thBusy(b) { TH && (TH.busy = b, $("sdt-pv").classList.toggle("busy", b), ["sdt-go", "sdt-free", "sdt-swap"].forEach(function (i) { $(i).disabled = b; })); }
+    async function thPy(cmd, cfg) {
+        if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
+        var c = path.join(TH.dir, cmd + "_" + Date.now() + ".json"); fs.writeFileSync(c, JSON.stringify(cfg));
+        var o = await run(PY, [TRK, cmd, c]); return JSON.parse(o.trim().split(/\n/).filter(function (l) { return l[0] === "{"; }).pop());
+    }
+    async function thLoad() {
+        var me = TH, items = [], map = [];
+        TH.s.forEach(function (s, i) { var q = s.g != null ? thShots(s.g) : null; if (q && q.video) { items.push({ video: q.video, shots: q.shots }); map.push(i); } });
+        if (!items.length) { thMsg("لا يوجد تحليل للفيديو بعد. حلّل الفيديو أولًا، أو اختر صورة لكل ضيف من جهازك."); return; }
+        thBusy(true); thMsg("أختار أوضح اللقطات لكل ضيف…");
+        try {
+            var o = path.join(TH.dir, "frames.json"); await thPy("dthumb", { items: items, dir: TH.dir, n: 6, out: o });
+            if (TH !== me) return;
+            var r = JSON.parse(fs.readFileSync(o, "utf8")).items, no = [];
+            r.forEach(function (it, k) { var s = TH.s[map[k]]; s.frames = it.frames; s.f = it.frames[0] || null; s.f || no.push(s.name); });
+            thFace(); thDraw();
+            thMsg(no.length ? "لم أجد وجهًا واضحًا لـ: " + no.join("، ") + ". اختر له صورة من جهازك." : "اسحب الصورة لتحريكها، واختر لقطة أخرى إن أردت.", no.length ? "err" : "");
+        } catch (e) { TH === me && thMsg(String(e.message || e), "err"); }
+        TH === me && thBusy(false);
+    }
+    async function thImage(i) {
+        var r = window.cep.fs.showOpenDialog(false, false, "اختر صورة الضيف", "", ["jpg", "jpeg", "png"]); if (!r || !r.data || !r.data.length) return;
+        var me = TH, s = TH.s[i]; thBusy(true);
+        try {
+            var o = path.join(TH.dir, "img.json"); await thPy("dthumb", { items: [{ image: fsPath(r.data[0]), tag: i + "_" + Date.now() }], dir: TH.dir, out: o });
+            if (TH !== me) return;
+            var f = JSON.parse(fs.readFileSync(o, "utf8")).items[0].frames[0]; s.frames = [f].concat(s.frames).slice(0, 9); s.f = f; s.userFlip = null; TH.swapped = true; thFace(); thDirty(); thMsg("");
+        } catch (e) { TH === me && thMsg(String(e.message || e), "err"); }
+        TH === me && thBusy(false);
+    }
+    function thTpl(ask) {
+        var t = ""; try { t = localStorage.getItem("sb.debthumbtpl") || ""; } catch (e) {}
+        t && fs.existsSync(t) || (t = window.SBThumb && SBThumb.debTpl() || "");
+        if (!ask && t) return t;
+        var r = window.cep.fs.showOpenDialog(false, false, "اختر قالب «ثمبنيل النقاش» (PSD)", "", ["psd", "psb"]);
+        if (r && r.data && r.data.length) { t = fsPath(r.data[0]); try { localStorage.setItem("sb.debthumbtpl", t); } catch (e) {} }
+        return t;
+    }
+    async function thMake(gen) {
+        if (TH.busy) return;
+        if (!window.SBThumb) return thMsg("أداة الثمبنيل غير جاهزة، أعد فتح اللوحة.", "err");
+        if (!TH.s[0].f || !TH.s[1].f) return thMsg("اختر صورة لكل ضيف أولًا.", "err");
+        var lines = thLines(); if (!lines.length) return thMsg("اكتب العنوان أولًا.", "err");
+        if (lines.length > 3) return thMsg("القالب يتسع لثلاثة أسطر فقط.", "err");
+        var tpl = thTpl(false); if (!tpl) return thMsg("اختر قالب «ثمبنيل النقاش» أولًا.", "err");
+        var me = TH, tmp = path.join(TH.dir, "ps_" + Date.now()); thBusy(true); TH.fin = ""; thDraw();
+        try {
+            thMsg("أجهّز الصورتين…");
+            var P = await thPy("dprep", { items: TH.s.map(function (s, i) { return { file: s.f.file, flip: !!s.flip, rect: { l: s.l, t: s.t, w: s.f.w * s.k, h: s.f.h * s.k }, W: TW, H: TB, src: path.join(me.dir, "src" + i + "_" + Date.now() + ".jpg"), full: path.join(me.dir, "full" + i + "_" + Date.now() + ".jpg") }; }) });
+            var duo = [], warn = "";
+            for (var i = 0; i < 2; i++) {
+                var s = me.s[i], key = thKey(i), out = P.items[i].full, has = s.gen && s.gen.key === key;
+                if (has) out = s.gen.pick;
+                else if (gen && s.t > 2) {
+                    var ex = path.join(me.dir, "gen" + i + "_" + Date.now() + ".jpg"), nm = s.name;
+                    var r = await SBThumb.call({ frame: P.items[i].src, expand: { aw: TW, ah: TB, rect: { l: s.l, t: s.t, w: s.f.w * s.k, h: P.items[i].h }, out: ex, noFallback: true } }, tmp + "_g" + i, function (m) { TH === me && thMsg(nm + ": " + m); });
+                    if (TH !== me) return;
+                    if (r.ok && fs.existsSync(ex)) { s.gen = { key: key, pick: ex, all: [] }; (r.variants || []).forEach(function (v, n) { try { var d = ex.replace(/\.jpg$/, "_v" + (n + 1) + ".jpg"); path.resolve(v) !== path.resolve(d) && fs.copyFileSync(v, d); s.gen.all.push(d); } catch (e) {} }); s.gen.all.length && (s.gen.pick = s.gen.all[0]); out = s.gen.pick; }
+                    else warn = "لم ينجح التوليد، فاستخدمت التعبئة العادية فوق الرأس. (" + String(r.error || "").slice(0, 140) + ")";
+                }
+                duo.push({ file: out, l: 0, t: 0, w: TW });
+            }
+            var base = (S.script && S.script.title || lines.join(" ")).replace(/[\\\/:*?"<>|\n\r\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
+            var home = S.video && fs.existsSync(path.dirname(S.video)) ? path.dirname(S.video) : me.dir;
+            if (path.basename(home) === "نقاش الساعة - ملفات") home = path.dirname(home);
+            var jpg = path.join(home, base + " - ثمبنيل" + (me.now ? " الآن" : "") + ".jpg"), psd = $("sdt-psd").checked ? jpg.replace(/\.jpg$/, ".psd") : "";
+            var q = { board: "debate", template: tpl, duo: duo, lines: lines, now: !!me.now, outJpg: jpg }; psd && (q.outPsd = psd);
+            var b = await SBThumb.call(q, tmp, function (m) { TH === me && thMsg(m); });
+            if (!b.ok) throw new Error(b.error || "لم يكتمل الثمبنيل");
+            if (TH !== me) return;
+            me.fin = jpg; me.jpg = jpg; thDraw(); $("sdt-open").hidden = false;
+            thMsg((warn ? warn + " " : "") + "✓ حُفظ: " + path.basename(jpg) + (psd ? " ومعه PSD" : ""), warn ? "" : "ok");
+            window.SBNote && SBNote.play && SBNote.play(warn ? "review" : "ok");
+        } catch (e) { if (TH === me) { thMsg(String(e.message || e), "err"); window.SBNote && SBNote.play && SBNote.play("fail"); } }
+        TH === me && thBusy(false);
+    }
+    function thClose() { var o = $("sdt-ov"); o && o.remove(); TH = null; }
+    function thOpen() {
+        thClose();
+        var x = S.script || {}, G = x.guests || [], dir = path.join(os.tmpdir(), "sb_dthumb_" + Date.now()); fs.mkdirSync(dir, { recursive: true });
+        TH = { dir: dir, now: !!(x.ids && x.ids.length === 1 && x.ids[0] === "now"), s: [thSlot(G[1] && G[1].name || "الضيف الثاني", G[1] ? 1 : null), thSlot(G[0] && G[0].name || "الضيف الأول", G[0] ? 0 : null)], fin: "", busy: false };
+        if (!$("sdt-css")) { var c = document.createElement("style"); c.id = "sdt-css"; c.textContent = THCSS; document.head.appendChild(c); }
+        var card = function (i) {
+            return '<div class="sdt-g" id="sdt-c' + i + '"><div class="sdt-g-h"><b></b><button type="button" class="pill sm fl">اقلب</button><button type="button" class="pill sm im">صورة من جهازك</button></div>' +
+                '<div class="sdt-fr"></div><div class="sdt-row" style="margin-top:6px;font-size:11.5px"><span>الحجم</span><input type="range" min="60" max="200" value="100"></div><div class="sdt-row vr" style="margin-top:4px;font-size:11.5px"></div></div>';
+        };
+        var o = document.createElement("div"); o.id = "sdt-ov"; o.className = "sdt-ov"; o.dir = "rtl";
+        o.innerHTML = '<div class="sdt-box"><div class="sdt-hd"><h2>ثمبنيل النقاش</h2><button type="button" class="pill sm" id="sdt-x">إغلاق</button></div><div class="sdt-main">' +
+            '<div class="sdt-l"><div class="sdt-pv" id="sdt-pv"><div class="sdt-half" id="sdt-h1" style="clip-path:polygon(54.4% 0,100% 0,100% 100%,46.8% 100%)"></div><div class="sdt-half" id="sdt-h0" style="clip-path:polygon(0 0,54.4% 0,46.8% 100%,0 100%)"></div>' +
+            '<div class="sdt-sh"></div><div class="sdt-ln"></div><div class="sdt-tt" id="sdt-tt"></div><img class="sdt-fin" id="sdt-fin" hidden></div>' +
+            '<div class="sdt-row" style="justify-content:center;margin-top:8px"><button type="button" class="pill sm" id="sdt-swap">⇄ بدّل الجهتين</button><button type="button" class="pill sm" id="sdt-id0">الرئيسية</button><button type="button" class="pill sm" id="sdt-id1">الآن</button></div>' +
+            '<button type="button" class="pill primary" id="sdt-go" style="width:100%;height:42px;margin-top:8px">✨ جهّز الثمبنيل</button>' +
+            '<div class="sdt-row" style="margin-top:8px;justify-content:center"><button type="button" class="pill sm" id="sdt-free" title="تعبئة عادية فوق الرأس بلا رصيد أدوبي">بلا توليد</button><button type="button" class="pill sm" id="sdt-tpl">القالب…</button><button type="button" class="pill sm" id="sdt-open" hidden>افتح مكانه</button><label style="font-size:12px"><input type="checkbox" id="sdt-psd"> احفظ PSD</label></div>' +
+            '<div class="sdt-msg" id="sdt-msg"></div></div>' +
+            '<div class="sdt-side"><textarea id="sdt-title" rows="3" placeholder="العنوان (سطران أو ثلاثة)"></textarea><div style="height:8px"></div>' + card(1) + card(0) +
+            '</div></div></div>';
+        document.body.appendChild(o);
+        var T = x.title || ""; $("sdt-title").value = T ? (window.SBThumb ? SBThumb.split(T) : [T]).join("\n") : "";
+        $("sdt-x").onclick = thClose; $("sdt-title").oninput = thDirty;
+        $("sdt-swap").onclick = function () { if (TH.busy) return; TH.s.reverse(); TH.swapped = true; TH.s.forEach(function (s) { s.userFlip = null; }); thFace(); thDirty(); };
+        $("sdt-id0").onclick = function () { if (!TH.busy) { TH.now = false; thDirty(); } }; $("sdt-id1").onclick = function () { if (!TH.busy) { TH.now = true; thDirty(); } };
+        $("sdt-go").onclick = function () { thMake(true); }; $("sdt-free").onclick = function () { thMake(false); };
+        $("sdt-tpl").onclick = function () { var t = thTpl(true); t && thMsg("القالب: " + path.basename(t)); };
+        $("sdt-open").onclick = function () { if (TH && TH.jpg) IS_WIN ? cp.spawn("explorer", ["/select,", TH.jpg]) : cp.spawn("open", ["-R", TH.jpg]); };
+        [0, 1].forEach(function (i) {
+            var c = $("sdt-c" + i);
+            c.querySelector(".fl").onclick = function () { var s = TH.s[i]; if (!s.f || TH.busy) return; s.l = (SIDE[i].x0 + SIDE[i].x1) - (s.l + s.f.w * s.k); s.flip = !s.flip; s.userFlip = 1; thAuto(i, s); thDirty(); };
+            c.querySelector(".im").onclick = function () { TH.busy || thImage(i); };
+            c.querySelector("input").oninput = function () {   // التكبير حوالين مركز الوجه بالقالب
+                var s = TH.s[i]; if (!s.f || TH.busy) return; var k = s.k0() * this.value / 100, r = k / s.k, cx = SIDE[i].cx, cy = 660; s.l = cx - (cx - s.l) * r; s.t = cy - (cy - s.t) * r; s.k = k; thClamp(i, s); thDirty();
+            };
+            var el = $("sdt-h" + i);
+            el.onmousedown = function (e) {
+                var s = TH.s[i]; if (!s.f || TH.busy) return; e.preventDefault();
+                var x0 = e.clientX, y0 = e.clientY, l = s.l, t = s.t, q = TW / 252;
+                var mv = function (v) { if (!TH) return; s.l = l + (v.clientX - x0) * q; s.t = t + (v.clientY - y0) * q; thClamp(i, s); thDirty(); }, up = function () { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); };
+                document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+            };
+        });
+        $("sdt-fin").onclick = function () { TH.fin = ""; thDraw(); };
+        thDraw(); thLoad();
+    }
     function mount() {
         var modes = $("modes"); if (!modes) return false;
         var sty = document.createElement("style"); sty.textContent = CSS; document.head.appendChild(sty);
@@ -1077,6 +1301,7 @@
         $("sdb-go").addEventListener("click", analyze);
         $("sdb-build").addEventListener("click", build);
         $("sdb-now").addEventListener("click", toNow);
+        $("sdb-thumb").addEventListener("click", thOpen);
         return true;
     }
     var n = 0; (function tryMount() { if (!mount() && n++ < 40) setTimeout(tryMount, 500); })();

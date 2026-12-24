@@ -3521,8 +3521,13 @@
     // ===== 📸 ثمبنيل الستوري: لقطة من البريمير ← قالب الفوتوشوب ← JPG بس =====
     var THUMB_TPL_DEF = "/Volumes/Crucial X9/الهوية الجديدة/ثمبنيل الفديوغراف + الخام/Thumbnail story + HD V03.psd";
     // القالب الافتراضي مش عالجهاز؟ منستعمل اللي نزل مع القوالب
+    // ثمبنيل النقاش (debate.js) بيستعمل نفس محرك الفوتوشوب وتقسيم العنوان
+    window.SBThumb = {
+        call: function(q, tmp, msg) { return thumbPSCall(q, tmp, msg) }, split: function(t) { return thumbSplit(t) },
+        debTpl: function() { try { var d0 = sbTplLast(), k = d0 && e.readdirSync(r.join(d0, "THUMB")).filter(function(x) { return /نقاش.*\.psd$/i.test(x) && "." !== x[0] })[0]; return k ? r.join(d0, "THUMB", k) : "" } catch (x) { return "" } }
+    };
     function sbThumbDef() {
-        try { if (!e.existsSync(THUMB_TPL_DEF)) { var d = sbTplLast(), k = d && e.readdirSync(r.join(d, "THUMB")).filter(function(x) { return /\.psd$/i.test(x) && "." !== x[0] })[0]; if (k) return r.join(d, "THUMB", k) } } catch (x) {}
+        try { if (!e.existsSync(THUMB_TPL_DEF)) { var d = sbTplLast(), k = d && e.readdirSync(r.join(d, "THUMB")).filter(function(x) { return /\.psd$/i.test(x) && "." !== x[0] && !/نقاش/.test(x) })[0]; if (k) return r.join(d, "THUMB", k) } } catch (x) {}
         return THUMB_TPL_DEF
     }
     function thumbTpl(ask) {
@@ -3669,7 +3674,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=30\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=31\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
