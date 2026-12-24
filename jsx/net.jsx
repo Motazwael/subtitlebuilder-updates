@@ -202,32 +202,40 @@ function _snTint(seq, trk, ti, box) {
     if (!ti || !ti.projectItem) return null;
     if (String(ti.name) === SN_NOHOST) return ti;
     if (box.err) return null; // أول قطعة ما زبطت: ما منكمّل على الباقي
-    // عليه إفكتات أو سرعة متغيّرة: بيضل متل ما هو عشان ما يضيع شغل
+    // عليه إفكتات: بيضل متل ما هو عشان ما يضيع شغل
     if (ti.components.numItems > 2) { box.skip = (box.skip || 0) + 1; return null; }
-    try { if (Math.abs(Number(ti.getSpeed()) - 1) > 0.001) { box.skip = (box.skip || 0) + 1; return null; } } catch (e0) {}
-    var it = ti.projectItem, a = ti.inPoint.seconds, b = ti.outPoint.seconds, st = ti.start.seconds, en = ti.end.seconds, dis = false;
+    var it = ti.projectItem, a = ti.inPoint.seconds, b = ti.outPoint.seconds, st = ti.start.seconds, en = ti.end.seconds, dis = false, sp = 1, tr = seq.videoTracks[trk], i, c = null;
     try { dis = !!ti.disabled; } catch (e1) {}
+    // شيل الديزولف بيبطّئ هالقطع شوي: منرجّع نفس السرعة بعد التلوين. (وقت البداية بالقطعة المبطّأة = وقت المصدر ÷ السرعة)
+    try { sp = Number(ti.getSpeed()); } catch (e0) {}
+    if (!(sp > 0)) { box.skip = (box.skip || 0) + 1; return null; }
+    if (Math.abs(sp - 1) <= 0.0001) sp = 1;
+    var len = en - st, srcA = a * sp, srcB = b * sp, pa = srcA, pb = sp === 1 ? srcB : srcA + len;
     if (!box.sub) {
-      var z = _snTime(0), e = _snTime(b + 1), mo = 0;
+      var mo = 0;
       try { mo = it.getOutPoint(1).seconds; } catch (e2) {}
-      if (box.maxOut && box.maxOut > b) e = _snTime(box.maxOut);
-      if (mo > e.seconds - 1) e = _snTime(mo);
-      box.sub = it.createSubClip(SN_NOHOST, z, e, 0, 1, 0);
+      box.max = Math.max(mo, box.maxOut || 0, srcB);
+      box.sub = it.createSubClip(SN_NOHOST, _snTime(0), _snTime(box.max), 0, 1, 0);
       if (!box.sub) return null;
       box.sub.setColorLabel(SN_TINT);
     }
-    box.sub.setInPoint(a, 4); box.sub.setOutPoint(b, 4);
-    seq.videoTracks[trk].overwriteClip(box.sub, st);
+    if (pb > box.max) { pa = Math.max(0, pa - (pb - box.max)); pb = box.max; }
+    box.sub.setInPoint(pa, 4); box.sub.setOutPoint(pb, 4);
+    tr.overwriteClip(box.sub, st);
     try { box.sub.clearInPoint(); box.sub.clearOutPoint(); } catch (e3) {}
-    var tr = seq.videoTracks[trk];
-    for (var i = 0; i < tr.clips.numItems; i++) {
-      var c = tr.clips[i];
-      if (Math.abs(c.start.seconds - st) > 0.005) continue;
-      // لازم نفس البداية والنهاية ونفس الصورة بالضبط، وإلا بنوقف التلوين
-      if (String(c.name) === SN_NOHOST && Math.abs(c.end.seconds - en) < 0.02 && Math.abs(c.inPoint.seconds - a) < 0.02) { try { if (dis) c.disabled = true; } catch (e4) {} box.n = (box.n || 0) + 1; return c; }
-      box.err = 'tint ' + c.start.seconds + '-' + c.end.seconds + ' in ' + c.inPoint.seconds + ' / ' + a; break;
+    function find() { tr = seq.videoTracks[trk]; for (i = 0; i < tr.clips.numItems; i++) if (Math.abs(tr.clips[i].start.seconds - st) <= 0.005) return tr.clips[i]; return null; }
+    c = find();
+    if (c && sp !== 1) {
+      app.enableQE();
+      var qt = qe.project.getActiveSequence().getVideoTrackAt(trk), qi = null;
+      for (i = 0; i < qt.numItems; i++) { var qx = qt.getItemAt(i); if (qx.type === 'Clip' && Math.abs(qx.start.secs - st) < 0.01) qi = qx; }
+      if (qi) { qi.setSpeed(sp, '', false, false, false); c = find(); if (c) { c.inPoint = _snTime(a); c.end = _snTime(en); c = find(); } }
     }
-    return null;
+    // لازم نفس البداية والنهاية والسرعة ونفس الصورة، وإلا بنوقف التلوين
+    var sp2 = 1; try { sp2 = Number(c.getSpeed()); } catch (e5) {}
+    if (c && String(c.name) === SN_NOHOST && Math.abs(c.end.seconds - en) < 0.02 && Math.abs(c.inPoint.seconds - a) < 0.05 && Math.abs(sp2 - sp) < 0.002) { try { if (dis) c.disabled = true; } catch (e4) {} box.n = (box.n || 0) + 1; return c; }
+    box.err = 'tint ' + (c ? c.start.seconds + '-' + c.end.seconds + ' in ' + c.inPoint.seconds + ' sp ' + sp2 : 'none') + ' / ' + st + '-' + en + ' in ' + a + ' sp ' + sp;
+    return c && String(c.name) === SN_NOHOST ? c : null;
   } catch (e9) { box.err = String(e9); return null; }
 }
 function _snCenter(c, pl, spec, val) {

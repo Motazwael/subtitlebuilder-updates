@@ -1094,7 +1094,7 @@
         if (!r || !r.ok) return log("فشل التطبيق: " + (r && r.error || ""), "e");
         log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + (r.pieces ? " — حدّثت كل القطع (" + r.pieces + ")" : "") + (r.dis ? " — شلت " + r.dis + " ديزولف وبطّأت الفيديو المعروض" : "") + (r.tint ? " — لوّنت " + r.tint + " مقطع بلا مذيع" : "") + ". شغّل السيكونس وتأكد.", "ok");
         r.tintErr && log("التلوين: " + r.tintErr, "w");
-        r.tintSkip && log("ما لوّنت " + r.tintSkip + " مقطع بلا مذيع لأنه عليه إفكت أو سرعة.", "w");
+        r.tintSkip && log("ما لوّنت " + r.tintSkip + " مقطع بلا مذيع لأنه عليه إفكت.", "w");
         r.razorErr && log("القص: " + r.razorErr, "w");
         r.disNote && log(/^pieces/.test(r.disNote) ? "لم يُحذف الانتقال (الديزولف): عدد القطع على الخط الزمني لا يطابق اللقطات (" + r.disNote.replace(/^pieces\s*/, "") + "). أعِد المقطع إلى أصله ثم طبّق من جديد." : "الديزولف: " + r.disNote, "w");
         r.errors && r.errors.length && log("بعض الكيفريمات ما انحطت: " + r.errors.join(" | "), "w");
