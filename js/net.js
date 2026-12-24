@@ -335,9 +335,13 @@
         "#view-net .sn-ok{color:var(--ok);font-size:12px}#view-net .sn-w{color:var(--warn);font-size:12px}#view-net .sn-e{color:var(--err);font-size:12px}" +
         "#sn-log{max-height:160px;overflow:auto;margin-top:8px;font-size:12px}#sn-log div{padding:3px 0;border-bottom:1px solid var(--line)}" +
         "#view-net .sn-hint{font-size:11px;color:var(--muted);margin:4px 0;line-height:1.6}" +
+        // العرض المختصر: بس الخطوات اللي بتلزم كل مرة
+        "#view-net.sn-simple .sn-adv,#view-net.sn-simple details.sn-shots,#view-net.sn-simple #sn-env.sn-ok,#view-net.sn-simple #sn-log div:nth-child(n+4){display:none!important}" +
+        "#view-net .sn-modebar{display:flex;justify-content:flex-end;margin:0 0 8px}" +
         "#view-net .sn-tag{display:inline-block;font-size:10px;padding:1px 8px;border-radius:999px;background:var(--card2);border:1px solid var(--line);color:var(--muted);font-weight:700}";
 
     var HTML = '' +
+        '<div class="sn-modebar"><button class="pill sm" id="sn-mode" type="button"></button></div>' +
         '<div class="step"><div class="num">٠</div><div class="body"><h2>شبكات جاهزة</h2>' +
         '<div class="sn-hint">بيعمل سيكونس جديد عمودي 1080×1920 بـ 25 فريم، فيه الفيديو واللوقو «Logo AJA» على طول الفيديو، والستراب «AJ - Text Strap» بالعنوان أول 5 ثواني (متل سيكونس الشبكات). بعدين تتبّع المذيع تحت وطبّق، واضغط «اكسبورت».</div>' +
         '<div class="sn-row"><button class="pill" id="sn-nv">اختار الفيديو</button><span id="sn-nvname" class="muted">ما اخترت فيديو</span></div>' +
@@ -353,7 +357,7 @@
         '</div></div>' +
 
         '<div class="step"><div class="num">٢</div><div class="body"><h2>حدد المذيع<span class="sn-engine" id="sn-eng" hidden></span></h2>' +
-        '<div class="sn-hint">اختر إطاراً واضحاً يظهر فيه وجه المذيع، وارسم مربعاً حول وجهه وكتفيه. تتعرّف الأداة على المذيع من وجهه، فتجده في كل اللقطات.</div>' +
+        '<div class="sn-hint sn-adv">اختر إطاراً واضحاً يظهر فيه وجه المذيع، وارسم مربعاً حول وجهه وكتفيه. تتعرّف الأداة على المذيع من وجهه، فتجده في كل اللقطات.</div>' +
         '<div class="sn-stage" id="sn-stage">' +
         '<canvas id="sn-draw" width="640" height="360"></canvas>' +
         '<div class="sn-grid"><span>الفريم</span><input type="range" id="sn-ft" min="0" max="1" step="0.04" value="0"><span class="sn-v" id="sn-ftv"></span></div>' +
@@ -361,7 +365,7 @@
         '<div class="sn-legend" id="sn-legend" hidden><span><i style="background:var(--accent)"></i>المذيع</span><span><i style="background:#4a5160"></i>دون مذيع</span><span><i style="background:#ff6b6b"></i>فُقد التتبّع</span><span><i style="background:#f5c451"></i>انتقال (ديزولف)</span></div>' +
         '<div class="sn-nav" id="sn-nav" hidden><button class="pill sm" id="sn-prev">‹ السابق</button><span id="sn-navt"></span><button class="pill sm" id="sn-next">التالي ›</button></div>' +
         '</div>' +
-        '<div class="sn-row"><button class="pill sm" id="sn-ph">الفريم عند رأس التشغيل</button>' +
+        '<div class="sn-row sn-adv"><button class="pill sm" id="sn-ph">الفريم عند رأس التشغيل</button>' +
         '<label>الدقة <select id="sn-q"><option value="480">سريع</option><option value="640">متوازن</option><option value="960">دقيق</option></select></label></div>' +
         '<div class="sn-row"><button class="pill primary" id="sn-track">ابدأ التتبع</button><button class="pill" id="sn-fix" disabled title="يعيد تتبّع اللقطة التي يقع فيها هذا الإطار بالمربع الجديد">صحّح هذه اللقطة</button><button class="pill danger" id="sn-cancel" hidden>إلغاء</button></div>' +
         '<div class="pbar" id="sn-bar" hidden><div class="pbar-fill" id="sn-bar-fill" style="width:0"></div></div>' +
@@ -369,7 +373,7 @@
         '<div id="sn-lost"></div>' +
         '</div></div>' +
 
-        '<div class="step"><div class="num">٣</div><div class="body"><h2>الإطار والحركة<button class="link" id="sn-optbtn" type="button" style="margin-inline-start:10px;font-size:12px"></button></h2>' +
+        '<div class="step sn-adv"><div class="num">٣</div><div class="body"><h2>الإطار والحركة<button class="link" id="sn-optbtn" type="button" style="margin-inline-start:10px;font-size:12px"></button></h2>' +
         '<div class="sn-prev"><canvas id="sn-full" width="480" height="270"></canvas><canvas id="sn-out" width="135" height="240"></canvas></div>' +
         '<div class="sn-grid"><button class="pill sm" id="sn-play">▶</button><input type="range" id="sn-scrub" min="0" max="1" step="0.01" value="0"><span class="sn-v" id="sn-scrubv"></span></div>' +
         '<div id="sn-opts"><div class="sn-grid">' +
@@ -386,8 +390,8 @@
         '<div class="sn-row muted" id="sn-stats"></div>' +
         '</div></div>' +
 
-        '<div class="step"><div class="num">٤</div><div class="body"><h2>تطبيق</h2>' +
-        '<div class="sn-row"><label><input type="checkbox" id="sn-razor" checked> قص الكليب بين المذيع والفيديوهات (وشيل الديزولف)</label></div>' +
+        '<div class="step"><div class="num" id="sn-num4">٤</div><div class="body"><h2>تطبيق</h2>' +
+        '<div class="sn-row sn-adv"><label><input type="checkbox" id="sn-razor" checked> قص الكليب بين المذيع والفيديوهات (وشيل الديزولف)</label></div>' +
         '<div class="sn-row" hidden><label><input type="checkbox" id="sn-dis" checked> شيل فريمات الديزولف بين اللقطات وبطّئ الفيديو المعروض بنفس المقدار (الصوت ما بيتغيّر)</label></div>' +
         '<div class="sn-row"><button class="pill primary" id="sn-apply" disabled>طبّق على الكليب</button><button class="pill" id="sn-reset" disabled>رجّع الكليب لأصله</button></div>' +
         '<div class="sn-hint">بيحط كيفريمات Position (وقيمة Scale) على الكليب نفسه. لازم يكون «Scale to Frame Size» مطفي على الكليب.</div>' +
@@ -1120,6 +1124,13 @@
         var optSet = function (show) { $("sn-opts").hidden = !show; $("sn-optbtn").textContent = show ? "إخفاء الخيارات ▴" : "إظهار الخيارات ▾"; lsSet("opts", show ? "1" : "0"); };
         optSet(ls("opts", "0") === "1");
         $("sn-optbtn").onclick = function () { optSet($("sn-opts").hidden); };
+        // «كل الخيارات» ↔ «عرض مختصر» (المختصر هو الأساس، وبنتذكّر آخر اختيار). الإعدادات المخفية بتضل شغّالة بقيمها
+        var modeSet = function (simple) {
+            $("view-net").classList.toggle("sn-simple", simple); $("sn-num4").textContent = simple ? "٣" : "٤";
+            $("sn-mode").textContent = simple ? "⚙️ كل الخيارات" : "عرض مختصر ▴"; lsSet("simple", simple ? "1" : "0");
+        };
+        modeSet(ls("simple", "1") === "1");
+        $("sn-mode").onclick = function () { modeSet(!$("view-net").classList.contains("sn-simple")); };
         $("sn-dis").checked = true;
         $("sn-dis").onchange = function () { lsSet("dis", this.checked ? "1" : "0"); };
         $("sn-nv").onclick = netPickVideo;
