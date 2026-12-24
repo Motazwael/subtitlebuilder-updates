@@ -6344,7 +6344,7 @@
         })
     }
 
-    function sbDlFallback(el, url, onPick, onRetry) {
+    function sbDlFallback(el, url, onPick, onRetry, onSkip) {
         if (!el || !el.parentNode) return;
         var wrap = el.parentNode.querySelector(".dlfallback");
         wrap || (wrap = document.createElement("div"), wrap.className = "dlfallback", el.parentNode.appendChild(wrap));
@@ -6392,8 +6392,18 @@
             } catch (errPick) {
                 sbForceRepaint(), f("تعذّر فتح نافذة اختيار الملف: " + String(errPick.message || errPick).slice(0, 200), "e")
             }
-        }, wrap.appendChild(b2)
+        }, wrap.appendChild(b2);
+        if (onSkip) {
+            var b3 = document.createElement("button");
+            b3.type = "button", b3.className = "pill sb-dl-skip", b3.textContent = "⏭ تخطي وكمّل بدون الفيديو", b3.onclick = function() {
+                if (c.busy) return void f("استنّى يخلص الشغل الحالي، وبعدين اكبس تخطي.", "w");
+                wrap.remove(), onSkip()
+            }, wrap.appendChild(b3)
+        }
     }
+    // «تخطي» من سطر الفشل: بيبلّش البناء وبيعدّي هالفيديو بلا ما يجرّبه أو يسأل عنه (مرة وحدة)
+    function sbSkipBuild(kind, url) { (c.dlSkip = {})[kind] = url, i("quote" === kind ? "q-build" : "raw-build").click() }
+    function sbSkipTake(kind) { var u = c.dlSkip && c.dlSkip[kind] || ""; c.dlSkip = null; return u }
     // نافذة منبثقة (بدل أزرار صغيرة تحت الرابط) تظهر فور تعذّر تحميل فيديو — سواء أثناء
     // التحميل التلقائي بالخلفية بعد تحليل السكربت مباشرة، أو وقت الضغط على «ابنِ الخام».
     // خيارين واضحين بس: ارفع الفيديو من جهازك، أو تخطّي ومتابعة بدون هذا الفيديو.
@@ -9432,7 +9442,8 @@
                 to: t.to,
                 _st: t._st,
                 pi: 1,
-                sub: ""
+                sub: "",
+                onSkip: function() { sbSkipBuild("raw", t.url) }
             }, !0).then(function() {
                 ok++
             }).catch(function() {}).then(function() {
@@ -9578,7 +9589,7 @@
             function showFail(onUpload, customMsg) {
                 // البناء ماسك القرار (sbAskVideo): ما منفتح نافذة من هون
                 if (t.hold) return t.hold.msg = customMsg || "", void(t.hold.fb = function() { sbDlFallback(t._st, t.url, onUpload, onRetry) });
-                silent ? sbDlFallback(t._st, t.url, onUpload, onRetry) : sbDlFailModal(t.url, onUpload, function() { sbDlFallback(t._st, t.url, onUpload, onRetry) }, customMsg)
+                silent ? sbDlFallback(t._st, t.url, onUpload, onRetry, t.onSkip) : sbDlFailModal(t.url, onUpload, function() { sbDlFallback(t._st, t.url, onUpload, onRetry) }, customMsg)
             }
             // 🔄 نفس التنزيل من جديد؛ إذا زبط بنكمّل متل ما كان رح يكمّل (نفس مسار «ارفع من جهازك»)
             function onRetry() {
@@ -9904,6 +9915,7 @@
     // «ابنِ الخام» جوّا كرت المراحل
     function Ce(resumeSeqId) { return sbFlowRun("raw", i("raw-build"), "أبني الخام", sbAiRun || !ne.clips.length && sbAiReady ? [{ k: "ai", n: "فحص السكربت" }].concat(SB_FLOW_R) : SB_FLOW_R, "raw-bstate", function(fl) { fl && fl.go("ai"); return sbRawBuild0(resumeSeqId, fl) }) }
     async function sbRawBuild0(resumeSeqId, fl) {
+        var skU = sbSkipTake("raw");
         !ne.clips.length && i("raw-url") && i("raw-url").value.trim() && !i("raw-text").value.trim() ? await Ee() : !ne.clips.length && i("raw-text").value.trim() ? await sbRawParse() : sbAiRun && await sbAiRun.pr;
         var t = ne.clips.filter(function(t) {
             return t.url || t.file
@@ -10000,6 +10012,7 @@
                 })
             });
             for (var k = 0; k < x.length; k++) {
+                if (skU && !x[k].c.file && x[k].c.url === skU) { sbNoteAdd("الفيديو " + (k + 1) + " مش عالتايم لاين، حطه بإيدك: " + skU.slice(0, 90)); continue }
                 var y = x[k].c,
                     E = {
                         url: y.url,
@@ -11131,7 +11144,7 @@
             return nm
         };
         return new Promise(function(res, rej) {
-            var t = { hold: silent ? null : {}, url: url, from: win ? win.from : null, to: win ? win.to : null, forceCut: !!win, pi: 1, _st: st, onPicked: function(fp) {
+            var t = { hold: silent ? null : {}, onSkip: function() { sbSkipBuild("quote", url) }, url: url, from: win ? win.from : null, to: win ? win.to : null, forceCut: !!win, pi: 1, _st: st, onPicked: function(fp) {
                 trimBase = 0, useFile(fp).then(function(nm) {
                     f("استخدمت الفيديو اللي رفعته: " + nm, "ok"), res(nm);
                     // كان البناء واقف على هالفيديو ← كمّله لحاله
@@ -12491,6 +12504,7 @@
     }
     async function sbQuoteBuild() {
         var q = c.quote, qv0 = c.quoteVideo, res, ai = sbAiQRun;
+        c.quoteSkipU = sbSkipTake("quote"); // بينقرا مرة وحدة وبينمسح
         try { res = await sbFlowRun("quote", i("q-build"), "أبني الاقتباس", ai ? [{ k: "ai", n: "فحص السكربت" }].concat(SB_FLOW_Q) : SB_FLOW_Q, "q-bstate", async function(fl) { ai && (fl && fl.go("ai"), await ai.pr, q = c.quote); return sbQuoteBuild1() }) } finally { sbQuoteUnshift(q) }
         // السكربت فيه هوك: الأداة تخطّته (بيتعمل بالإيد) — منذكّر فيه بعد البناء
         q && q.hookNote && c.quoteVideo && c.quoteVideo !== qv0 && (f("🪝 تذكير: بالسكربت في هوك ما نزّلته — اعمله بإيدك: «" + q.hookNote + "»", "w"), sbHookReminder(q.hookNote));
@@ -12519,16 +12533,18 @@
         // اللي عدّله المحرر بخانات «راجع البيانات» هو اللي بينزل (مش اللي انقرأ من السكربت)
         [["q-title", "title"], ["q-source", "source"], ["q-location", "location"], ["q-gname", "guestName"], ["q-gtitle", "guestTitle"]].forEach(function(z) { var el = i(z[0]); el && (q[z[1]] = String(el.value || "").trim()) });
         await matEnsure(matCur("quote"));
-        var vfile = (i("q-vfile").value || "").trim(), noVid = !1;
+        var vfile = (i("q-vfile").value || "").trim(), noVid = !1, skQ = c.quoteSkipU || "";
+        c.quoteSkipU = "";
         if (!vfile && sbQuoteVideoUrl(q)) {
             bst.textContent = "أستنّى تنزيل الفيديو…";
             var dlTimer = null;
             try {
+                if (skQ === sbQuoteVideoUrl(q)) throw 0;
                 c.quoteDl || (c.quoteDl = sbQuoteDownload(sbQuoteVideoUrl(q), !1, void 0, sbQuoteWin(q)));
                 vfile = await c.quoteDl
             } catch (dlE) {
                 c.quoteDl = null;
-                var qk = await sbQuoteAsk(sbQuoteVideoUrl(q), dlE, sbQuoteWin(q), !1, "فيديو الاقتباس", bst);
+                var qk = dlE === 0 ? "" : await sbQuoteAsk(sbQuoteVideoUrl(q), dlE, sbQuoteWin(q), !1, "فيديو الاقتباس", bst);
                 if (qk) vfile = qk;
                 else noVid = !0, sbNoteAdd("الاقتباس انبنى بلا فيديو: حط الفيديو بإيدك على V" + d("q-vtrack", 1) + " وراجع توقيت الترجمة، لأنها نازلة على توقيت السكربت");
             }
@@ -12539,11 +12555,12 @@
             var mvv = MV[mvi];
             bst.textContent = "أستنّى تنزيل الفيديو " + mvv.vid + "…";
             try {
+                if (skQ === mvv.url) throw 0;
                 (c.quoteDlX = c.quoteDlX || {})[mvv.vid] || (c.quoteDlX[mvv.vid] = sbQuoteDownload(mvv.url, !1, !0));
                 vFiles[mvv.vid] = await c.quoteDlX[mvv.vid]
             } catch (dlX) {
-                c.quoteDlX[mvv.vid] = null;
-                var qkx = await sbQuoteAsk(mvv.url, dlX, null, !0, "الفيديو " + mvv.vid, bst);
+                (c.quoteDlX = c.quoteDlX || {})[mvv.vid] = null;
+                var qkx = dlX === 0 ? "" : await sbQuoteAsk(mvv.url, dlX, null, !0, "الفيديو " + mvv.vid, bst);
                 if (qkx) { vFiles[mvv.vid] = qkx; continue }
                 vFiles[mvv.vid] = null, sbNoteAdd("الفيديو " + mvv.vid + " ما نزل، ومكانه فاضي عالتايم لاين");
                 continue;
