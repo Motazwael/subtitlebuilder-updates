@@ -2545,35 +2545,17 @@ def cmd_debate(cfg_path):
                     pick = tr if tr in big else max(big, key=lambda t: len(t["pts"]))
                     xs = sorted(k[1] for k in keys if tracks[k[4]] is pick) or sorted(k[1] for k in keys)
                     xm = float(np.clip(xs[len(xs) // 2], view / 2, 1 - view / 2))
-                    sk, static, tr = [[keys[0][0], xm]], True, {}
-                    # بمحرك الوجه: لو حكى بهاللقطة أكتر من شخص (كل واحد ≥ ٢ث)، منقسمها لقطع ثابتة، كل قطعة على اللي بيحكي
-                    # (متل قطع المونتير، بدل ما يضل الكادر على شخص واحد واللي بيحكي برا)
+                    # ما منقصّ جوّا اللقطة الواحدة أبداً (بيبيّن قطع لنفس اللقطة): كادر واحد ثابت على أكتر منطقة فيها حكي،
+                    # يعني الشباك بعرض الكادر اللي مجموع حركة التم فيه أعلى، ومركزه أقرب للي بيحكي أكتر
                     if fid is not None:
-                        segs = []
-                        for kk in keys:
-                            if not segs or segs[-1][1] != kk[4]: segs.append([kk[0], kk[4]])
-                        dur = (b + 1 - a) / fps; m = True
-                        while m and len(segs) > 1:
-                            m = False
-                            for q in range(len(segs)):
-                                e = segs[q + 1][0] if q + 1 < len(segs) else dur
-                                if e - segs[q][0] < 2.0:
-                                    if q == 0: segs[1][0] = 0.0
-                                    del segs[q]; m = True; break
-                            for q in range(len(segs) - 1, 0, -1):
-                                if segs[q][1] == segs[q - 1][1]: del segs[q]
-                        if len(segs) > 1:
-                            # الكشف متأخر شوي (تنعيم + تأكيد ~٠.٨ث) — منقدّم القص نص ثانية
-                            for q in range(1, len(segs)): segs[q][0] = max(segs[q - 1][0] + 1.0, segs[q][0] - .5)
-                            for q, (s0, ti) in enumerate(segs):
-                                s1 = segs[q + 1][0] if q + 1 < len(segs) else dur
-                                xq = sorted(kk[1] for kk in keys if kk[4] == ti and s0 - .3 <= kk[0] <= s1 + .3) or [xm]
-                                fa, fb = a + int(round(s0 * fps)), (a + int(round(s1 * fps)) - 1) if q + 1 < len(segs) else b
-                                out_sh.append({"t0": fa / fps, "t1": (fb + 1) / fps, "static": True, "faces": len(tracks),
-                                               "x": float(np.clip(xq[len(xq) // 2], view / 2, 1 - view / 2)), "keys": [], "spk": None,
-                                               "dis": int(getattr(scan_shots, "dis", {}).get(a, 0)) if q == 0 else 0})
-                            progress(.95 * (base + .4 * (t1 - t0) + .6 * (b - f0) / fps) / tot, "بلاقي مين بيحكي")
-                            continue
+                        szm = max(t["size"] for t in tracks)   # الوجه الأقرب للكاميرا قياس تمه أدق
+                        P = sorted((float(np.median([b2[0] + b2[2] / 2.0 for b2 in t["pts"].values()])) / 640.0, float(sum((t.get("act") or {}).values())) * t["size"] / szm) for t in tracks)
+                        if info["h"] > info["w"]: P = []
+                        G2 = [[q for q in P if p0[0] <= q[0] <= p0[0] + .85 * view] for p0 in P]
+                        g2 = max(G2, key=lambda g: sum(q[1] for q in g)) if G2 else []
+                        w2 = sum(q[1] for q in g2)
+                        if w2 > .5: xm = float(np.clip(sum(q[0] * q[1] for q in g2) / w2, view / 2, 1 - view / 2))
+                    sk, static, tr = [[keys[0][0], xm]], True, {}
                 if tr.get("crops"):
                     spk = len(sigs); mid = sorted(tr["pts"])[len(tr["pts"]) // 2]
                     sigs.append({"crops": tr["crops"], "hist": tr.get("hist"), "f": a + mid * max(1, int(round(fps / 5.0))), "box": tr["pts"][mid],

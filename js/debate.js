@@ -1135,6 +1135,11 @@
         ".sdt-l{width:252px;position:sticky;top:0}",
         ".sdt-tpl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.sdt-tpl.old{opacity:.45}",
         ".sdt-wt{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:3px 12px;border-radius:999px;font-size:11px;white-space:nowrap;background:rgba(0,0,0,.65);color:#fff;pointer-events:none;direction:rtl}",
+        ".sdt-l button{font:inherit;cursor:pointer}.sdt-l button:disabled{opacity:.4;cursor:default}",
+        ".sdt-seg{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-top:10px;padding:3px;border-radius:12px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542)}.sdt-seg button{height:30px;border:0;border-radius:9px;background:none;color:var(--muted,#8c94a4);font-size:12.5px;font-weight:700}.sdt-seg button.on{background:var(--accent,#2f6bff);color:#fff}",
+        "#sdt-go{display:block;width:100%;height:42px;margin:8px 0 0;border-radius:12px}",
+        ".sdt-tools{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.sdt-tools button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:50px;padding:0 2px;border-radius:12px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542);color:var(--text,#f4f5f7);font-size:11px;white-space:nowrap}.sdt-tools button:not(:disabled):hover{border-color:var(--accent2,#3a6cff)}.sdt-tools i{font-style:normal;font-size:17px;line-height:1;direction:ltr}.sdt-tools i.ps{font-size:11px;font-weight:700;line-height:15px;padding:0 4px;border:1px solid currentColor;border-radius:4px}#sdt-mansave{display:block;width:100%;height:38px;margin-top:8px;border-radius:12px;border-color:var(--ok,#3dd68c);color:var(--ok,#3dd68c)}#sdt-mansave[hidden],.sdt-ft[hidden]{display:none}",
+        ".sdt-ft{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px;margin-top:8px;font-size:12px}.sdt-ft label{display:flex;align-items:center;gap:6px;cursor:pointer}.sdt-ft button{padding:0;border:0;background:none;color:var(--accent2,#6b93ff);font-size:12px;text-decoration:underline}.sdt-ft [hidden]{display:none}",
         ".sdt-fin{position:absolute;inset:0;width:100%;height:100%}",
         ".sdt-side{flex:1;min-width:270px}",
         ".sdt-g{padding:8px 10px;margin-bottom:8px;border-radius:14px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542)}",
@@ -1239,9 +1244,9 @@
         me.ovT = setTimeout(async function go() {
             if (TH !== me) return;
             if (me.ovBusy || me.busy) { me.ovT = setTimeout(go, 400); return; }
-            var tpl = thTpl(false, true); if (!tpl) { wt.hidden = true; return thMsg("اختر قالب «ثمبنيل النقاش» من زر «القالب…».", "err"); }
             me.ovBusy = true;
             try {
+                var tpl = await thTpl(); if (TH !== me) return;
                 var tmp = path.join(me.dir, "ov_" + Date.now()), o = path.join(me.dir, "ov_" + Date.now() + ".png");
                 fs.mkdirSync(tmp, { recursive: true });
                 var r = await SBThumb.call({ board: "debate", template: tpl, overlay: o, lines: L, now: !!me.now }, tmp);
@@ -1254,7 +1259,7 @@
     }
     function thKey(i) { var s = TH.s[i]; return s.f ? JSON.stringify([s.f.file, !!s.flip, Math.round(s.l), Math.round(s.t), Math.round(s.k * 1e3)]) : ""; }
     function thSlot(name, g) { return { name: name, g: g, frames: [], f: null, flip: false, userFlip: null, k: 1, l: 0, t: 0, gen: null, k0: function () { return this.f && this.f.box ? 357 / this.f.box[3] : this.f ? Math.max(TB / this.f.h, .5) : 1; } }; }
-    function thBusy(b) { TH && (TH.busy = b, $("sdt-pv").classList.toggle("busy", b), ["sdt-go", "sdt-swap"].forEach(function (i) { $(i).disabled = b; }), thUndoUi()); }
+    function thBusy(b) { TH && (TH.busy = b, $("sdt-pv").classList.toggle("busy", b), ["sdt-go", "sdt-swap", "sdt-ps", "sdt-mansave"].forEach(function (i) { $(i).disabled = b; }), thUndoUi()); }
     async function thPy(cmd, cfg) {
         if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
         var c = path.join(TH.dir, cmd + "_" + Date.now() + ".json"); fs.writeFileSync(c, JSON.stringify(cfg));
@@ -1285,23 +1290,39 @@
         } catch (e) { TH === me && thMsg(String(e.message || e), "err"); }
         TH === me && thBusy(false);
     }
-    function thTpl(ask, quiet) {
-        var t = ""; try { t = localStorage.getItem("sb.debthumbtpl") || ""; } catch (e) {}
-        t && fs.existsSync(t) || (t = window.SBThumb && SBThumb.debTpl() || "");
-        if (!ask && (t || quiet)) return t;
-        var r = window.cep.fs.showOpenDialog(false, false, "اختر قالب «ثمبنيل النقاش» (PSD)", "", ["psd", "psb"]);
-        if (r && r.data && r.data.length) { t = fsPath(r.data[0]); try { localStorage.setItem("sb.debthumbtpl", t); } catch (e) {} }
-        return t;
+    // القالب: من ملف القوالب اللي بينزل من سيرفر الأجهزة (زي الخام)، وإلا اللي المستخدم اختاره من جهازه
+    function thTplNow() {
+        var t = window.SBThumb && SBThumb.debTpl() || ""; if (t && fs.existsSync(t)) return t;
+        try { t = localStorage.getItem("sb.debthumbtpl") || ""; } catch (e) {}
+        return t && fs.existsSync(t) ? t : "";
     }
-    async function thMake() {
+    async function thTpl() {
+        var t = thTplNow(), me = TH, why = ""; if (t) return t;
+        try { await window.SBTpl.pack(function (m) { TH === me && thMsg(m); }); t = thTplNow(); } catch (e) { why = String(e.message || e) + " "; }
+        if (t) { TH === me && (thMsg(""), $("sdt-tplw").hidden = true); return t; }
+        TH === me && ($("sdt-tplw").hidden = false);
+        throw new Error(why || "قالب ثمبنيل النقاش مش موجود بملف القوالب لسا.");
+    }
+    function thTplPick() {
+        var r = window.cep.fs.showOpenDialog(false, false, "اختر قالب «ثمبنيل النقاش» (PSD)", "", ["psd", "psb"]);
+        if (!r || !r.data || !r.data.length || !TH) return;
+        try { localStorage.setItem("sb.debthumbtpl", fsPath(r.data[0])); } catch (e) {}
+        $("sdt-tplw").hidden = true; TH.ov = {}; TH.ovLast = TH.ovBad = ""; thMsg(""); thDraw();
+    }
+    // نسخة أحدث على السيرفر؟ بتنزل بالخلفية والمعاينة بتتجدد لحالها
+    function thTplFresh() {
+        var me = TH, was = thTplNow(); if (!was || !window.SBTpl) return;
+        window.SBTpl.pack(function () {}).then(function () { if (TH === me && thTplNow() !== was) { me.ov = {}; me.ovBad = ""; thDraw(); } }).catch(function () {});
+    }
+    async function thMake(manual) {
         if (TH.busy) return;
         if (!window.SBThumb) return thMsg("أداة الثمبنيل غير جاهزة، أعد فتح اللوحة.", "err");
         if (!TH.s[0].f || !TH.s[1].f) return thMsg("اختر صورة لكل ضيف أولًا.", "err");
         var lines = thLines(); if (!lines.length) return thMsg("اكتب العنوان أولًا.", "err");
         if (lines.length > 3) return thMsg("القالب يتسع لثلاثة أسطر فقط.", "err");
-        var tpl = thTpl(false); if (!tpl) return thMsg("اختر قالب «ثمبنيل النقاش» أولًا.", "err");
         var me = TH, tmp = path.join(TH.dir, "ps_" + Date.now()); thBusy(true); TH.fin = ""; thDraw();
         try {
+            var tpl = await thTpl(); if (TH !== me) return;
             thMsg("أجهّز الصورتين…");
             var P = await thPy("dprep", { items: TH.s.map(function (s, i) { return { file: s.f.file, flip: !!s.flip, rect: { l: s.l, t: s.t, w: s.f.w * s.k, h: s.f.h * s.k }, W: TW, H: TB, src: path.join(me.dir, "src" + i + "_" + Date.now() + ".jpg"), full: path.join(me.dir, "full" + i + "_" + Date.now() + ".jpg") }; }) });
             var duo = [];
@@ -1322,14 +1343,30 @@
             var home = S.video && fs.existsSync(path.dirname(S.video)) ? path.dirname(S.video) : me.dir;
             if (path.basename(home) === "نقاش الساعة - ملفات") home = path.dirname(home);
             var jpg = path.join(home, base + " - ثمبنيل" + (me.now ? " الآن" : "") + ".jpg"), psd = $("sdt-psd").checked ? jpg.replace(/\.jpg$/, ".psd") : "";
-            var q = { board: "debate", template: tpl, duo: duo, lines: lines, now: !!me.now, outJpg: jpg }; psd && (q.outPsd = psd);
+            var q = { board: "debate", template: tpl, duo: duo, lines: lines, now: !!me.now, outJpg: jpg }; psd && !manual && (q.outPsd = psd);
+            if (manual) { var hm = new Date(); q.manual = true; q.docName = base + " - تعديل " + hm.getHours() + "." + ("0" + hm.getMinutes()).slice(-2) + "." + ("0" + hm.getSeconds()).slice(-2); }
             var b = await SBThumb.call(q, tmp, function (m) { TH === me && thMsg(m); });
             if (!b.ok) throw new Error(b.error || "لم يكتمل الثمبنيل");
+            if (manual) S.thMan = { doc: b.doc, jpg: jpg };
             if (TH !== me) return;
+            if (manual) { thDraw(); thMark(true); thManUi(); thMsg("مفتوح بالفوتوشوب. عدّل براحتك، وبعدها ارجع هون واضغط «احفظ تعديل الفوتوشوب».", "ok"); return thBusy(false); }
             me.fin = jpg; me.jpg = jpg; thDraw(); thMark(true); $("sdt-open").hidden = false;
             thMsg("✓ حُفظ: " + path.basename(jpg) + (psd ? " ومعه PSD" : ""), "ok");
             window.SBNote && SBNote.play && SBNote.play("ok");
         } catch (e) { if (TH === me) { thMsg(String(e.message || e), "err"); window.SBNote && SBNote.play && SBNote.play("fail"); } }
+        TH === me && thBusy(false);
+    }
+    function thManUi() { var b = $("sdt-mansave"); if (b) b.hidden = !S.thMan; }
+    async function thManSave() {
+        if (!TH || TH.busy || !S.thMan) return;
+        var me = TH, M = S.thMan, tmp = path.join(me.dir, "man_" + Date.now()); thBusy(true);
+        try {
+            fs.mkdirSync(tmp, { recursive: true });
+            var r = await SBThumb.call({ board: "debate", exportOpen: M.doc, outJpg: M.jpg }, tmp, function (m) { TH === me && thMsg(m); });
+            if (!r.ok) throw new Error(r.error || "لم يُحفظ التعديل");
+            if (TH !== me) return;
+            me.fin = me.jpg = M.jpg; thDraw(); $("sdt-open").hidden = false; thMsg("✓ حُفظ تعديلك: " + path.basename(M.jpg), "ok");
+        } catch (e) { TH === me && thMsg(String(e.message || e), "err"); }
         TH === me && thBusy(false);
     }
     function thClose() { var o = $("sdt-ov"); o && o.remove(); TH = null; }
@@ -1346,10 +1383,12 @@
         o.innerHTML = '<div class="sdt-box"><div class="sdt-hd"><h2>ثمبنيل النقاش</h2><button type="button" class="pill sm" id="sdt-x">إغلاق</button></div><div class="sdt-main">' +
             '<div class="sdt-l"><div class="sdt-pv" id="sdt-pv"><div class="sdt-half" id="sdt-h1" style="clip-path:polygon(54.4% 0,100% 0,100% 100%,46.8% 100%)"></div><div class="sdt-half" id="sdt-h0" style="clip-path:polygon(0 0,54.4% 0,46.8% 100%,0 100%)"></div>' +
             '<img class="sdt-tpl" id="sdt-tp" hidden><div class="sdt-wt" id="sdt-wt" hidden>جارٍ تجهيز القالب…</div><img class="sdt-fin" id="sdt-fin" hidden></div>' +
-            '<div class="sdt-row" style="justify-content:center;margin-top:8px"><button type="button" class="pill sm" id="sdt-swap">⇄ بدّل الجهتين</button><button type="button" class="pill sm" id="sdt-id0">الرئيسية</button><button type="button" class="pill sm" id="sdt-id1">الآن</button></div>' +
-            '<div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="pill primary" id="sdt-go" style="flex:1;height:42px">✨ جهّز الثمبنيل</button><button type="button" class="pill" id="sdt-undo" style="height:42px" title="يرجع آخر خطوة" disabled>↶ تراجع</button></div>' +
-            '<div class="sdt-row" style="margin-top:8px;justify-content:center"><button type="button" class="pill sm" id="sdt-tpl">القالب…</button><button type="button" class="pill sm" id="sdt-open" hidden>افتح مكانه</button><label style="font-size:12px"><input type="checkbox" id="sdt-psd"> احفظ PSD</label></div>' +
-            '<div class="sdt-msg" id="sdt-msg"></div></div>' +
+            '<div class="sdt-seg"><button type="button" id="sdt-id0">الرئيسية</button><button type="button" id="sdt-id1">الآن</button></div>' +
+            '<button type="button" class="pill primary" id="sdt-go">✨ جهّز الثمبنيل</button>' +
+            '<div class="sdt-tools"><button type="button" id="sdt-undo" title="يرجع آخر خطوة" disabled><i>↶</i>تراجع</button><button type="button" id="sdt-swap" title="بدّل الضيفين بين اليمين واليسار"><i>⇄</i>بدّل الجهتين</button><button type="button" id="sdt-ps" title="يفتح الثمبنيل بطبقاته في الفوتوشوب لتعدّله بيدك"><i class="ps">Ps</i>عدّل بالفوتوشوب</button></div>' +
+            '<button type="button" class="pill" id="sdt-mansave" hidden>احفظ تعديل الفوتوشوب</button>' +
+            '<div class="sdt-ft"><label><input type="checkbox" id="sdt-psd"> احفظ PSD كمان</label><button type="button" id="sdt-open" hidden>افتح المجلد</button></div>' +
+            '<div class="sdt-msg" id="sdt-msg"></div><div class="sdt-ft" id="sdt-tplw" hidden><button type="button" id="sdt-tpl">اختر القالب من جهازي</button></div></div>' +
             '<div class="sdt-side"><textarea id="sdt-title" rows="3" placeholder="العنوان (سطران أو ثلاثة)"></textarea><div style="height:8px"></div>' + card(1) + card(0) +
             '</div></div></div>';
         document.body.appendChild(o);
@@ -1358,7 +1397,7 @@
         $("sdt-swap").onclick = function () { if (TH.busy) return; TH.s.reverse(); TH.swapped = true; TH.s.forEach(function (s) { s.userFlip = null; }); thFace(); thDirty(); };
         $("sdt-id0").onclick = function () { if (!TH.busy) { TH.now = false; thDirty(); } }; $("sdt-id1").onclick = function () { if (!TH.busy) { TH.now = true; thDirty(); } };
         $("sdt-go").onclick = function () { thMake(); }; $("sdt-undo").onclick = thUndo;
-        $("sdt-tpl").onclick = function () { var t = thTpl(true); if (t && TH) { TH.ov = {}; TH.ovLast = TH.ovBad = ""; thMsg("القالب: " + path.basename(t)); thDirty(); } };
+        $("sdt-tpl").onclick = thTplPick; $("sdt-ps").onclick = function () { thMake(true); }; $("sdt-mansave").onclick = thManSave; thManUi();
         $("sdt-open").onclick = function () { if (TH && TH.jpg) IS_WIN ? cp.spawn("explorer", ["/select,", TH.jpg]) : cp.spawn("open", ["-R", TH.jpg]); };
         [0, 1].forEach(function (i) {
             var c = $("sdt-c" + i);
@@ -1376,7 +1415,7 @@
             };
         });
         $("sdt-fin").onclick = function () { TH.fin = ""; thDraw(); };
-        thDraw(); thMark(true); thLoad();
+        thDraw(); thMark(true); thLoad(); thTplFresh();
     }
     function mount() {
         var modes = $("modes"); if (!modes) return false;
