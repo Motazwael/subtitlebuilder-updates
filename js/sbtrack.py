@@ -7,7 +7,8 @@
 #   python sbtrack.py track <config.json>
 #   python sbtrack.py point <config.json>   (تراك عنصر بالفيديوغراف)
 # كل الإحداثيات بالمخرجات نسبية (0..1) من عرض/ارتفاع الفيديو كما يظهر (بعد التدوير).
-import sys, os, json, math
+import sys, os, json, math, collections, queue
+from concurrent.futures import ThreadPoolExecutor
 
 def out(o):
     sys.stdout.write(json.dumps(o, ensure_ascii=False) + "\n"); sys.stdout.flush()
@@ -138,8 +139,32 @@ def _l2(v):
     n = float(np.linalg.norm(v)) or 1.0
     return v / n
 
+# ---- شغل بالتوازي: قراءة الفريمات وكشف الوجه والبصمة وحركة الكاميرا بيشتغلوا مع بعض (نفس الحساب، أسرع)
+def par_workers():
+    return max(1, min(4, (os.cpu_count() or 2) // 2))
+
+def ahead(items, n):
+    """بتمشي على futures وبتضل n منها شغّالة لقدّام. لما نوقف (أو يصير خطأ) بتستنّى اللي بلّش يخلص."""
+    q = collections.deque(); it = iter(items)
+    try:
+        while True:
+            while len(q) < n:
+                f = next(it, None)
+                if f is None: break
+                q.append(f)
+            if not q: return
+            yield q.popleft().result()
+    finally:
+        for f in q:
+            try: f.result()
+            except Exception: pass
+
 class FaceID(object):
     def __init__(self, det_path, rec_path=None):
+        self.paths = (det_path, rec_path)
+        self.pre = {}          # كشف محسوب سلفاً: id الفريم ← (الفريم، up، الصورة، الصفوف، البصمات)
+        self.cur = None; self.near = None
+        self.clones = queue.Queue(); self.pool = None
         # عتبة منخفضة (٠.٤٥) عشان الوجه المايل/الجانبي قريب من مكان المذيع ينلقط؛ الوجوه البعيدة لازم ≥ ٠.٦
         self.det = cv2.FaceDetectorYN.create(det_path, "", (320, 320), 0.45, 0.3, 50)
         self.rec = None
@@ -149,9 +174,69 @@ class FaceID(object):
         self.up = 1.0          # تكبير قبل الكشف لما الوجه صغير بالكادر
         self._cache = None     # (id الصورة، الصورة المكبّرة، صفوف الكشف بإحداثياتها)
 
+    def start_pool(self, n):
+        """نسخ من الكاشف (كل خيط بدّه نسخته). البصمات إلها خيوطها، حتى ما تستنّى ورا كشف الفريمات الجاية."""
+        self.pool = ThreadPoolExecutor(n)
+        for _ in range(2 * n): self.clones.put(FaceID(*self.paths))
+
+    def detect_near(self, img, px, py, fw):
+        """كشف بمنطقة حوالين المكان المتوقع بس (بدل الكادر كله). None = المنطقة مش أصغر بكتير، اكشف عالكل."""
+        s = self.up * min(1.0, 640.0 / max(img.shape[:2]))
+        H, W = img.shape[:2]
+        n = int(math.ceil(max(160.0, 7.0 * fw * s) / 32.0)) * 32   # طول ضلع المنطقة عند الكاشف
+        side = int(round(n / s))
+        if side > W or side > H or side * side > 0.4 * W * H: return None
+        x0 = int(min(max(0, px - side / 2.0), W - side)); y0 = int(min(max(0, py - side / 2.0), H - side))
+        im = cv2.resize(img[y0:y0 + side, x0:x0 + side], (n, n), interpolation=cv2.INTER_LINEAR)
+        k = n / float(side)
+        if self.near is None: self.near = cv2.FaceDetectorYN.create(self.paths[0], "", (n, n), 0.45, 0.3, 50)
+        self.near.setInputSize((n, n))
+        try: _, f = self.near.detect(im)
+        except Exception: return None
+        out = []
+        for r in ([] if f is None else f):
+            q = r.astype(np.float32); q[:14] /= k; q[0:14:2] += x0; q[1:14:2] += y0
+            q[2] -= x0; q[3] -= y0   # العرض والارتفاع ما بينزاحوا
+            out.append(q)
+        return out
+
+    def prepare(self, img, at):
+        """بخيط تاني: كشف الوجوه بالفريم قبل ما نوصله، وبصمة أقرب وجه لمكان المذيع (at)."""
+        up = self.up; c = self.clones.get()
+        try:
+            c.up = up; rows = c.detect(img); im = c._cache[1]; raw = c._cache[2]; embs = {}
+            if c.rec is not None and rows:
+                r = min(rows, key=lambda q: math.hypot(_fc(q)[0] - at[0], _fc(q)[1] - at[1]))
+                embs[r.tobytes()] = c.embed(img, r)
+        finally: self.clones.put(c)
+        self.pre[id(img)] = (img, up, im, raw, rows, embs)
+
+    def embed_many(self, img, rows):
+        """بصمات كذا وجه بنفس الفريم، بالتوازي."""
+        c = self.cur
+        have = c[1] if c is not None and c[0] is img else {}
+        miss = [r for r in rows if r.tobytes() not in have]
+        if self.pool is None or len(miss) < 2: got = [self.embed(img, r) for r in miss]
+        else:
+            cache = self._cache
+            def one(r):
+                k = self.clones.get()
+                try: k._cache = cache; return k.embed(img, r)
+                finally: self.clones.put(k)
+            got = list(self.pool.map(one, miss))
+        new = {r.tobytes(): e for r, e in zip(miss, got)}
+        if c is not None and c[0] is img: c[1].update(new)
+        else: self.cur = (img, dict(new))
+        return [have[r.tobytes()] if r.tobytes() in have else new[r.tobytes()] for r in rows]
+
     def detect(self, img):
         """بترجع صفوف YuNet (x,y,w,h, 10 نقاط، score) بإحداثيات img."""
         # الكشف على 640 بكسل كحد أقصى (أسرع بكتير على «دقيق»)، ومنكبّر لما وجه المذيع صغير
+        p = self.pre.pop(id(img), None) if self.pre else None
+        if p is not None and p[0] is img and p[1] == self.up:
+            self._cache = (id(img), p[2], p[3]); self.cur = (img, p[5])
+            return p[4]
+        self.cur = None
         s = self.up * min(1.0, 640.0 / max(img.shape[:2]))
         im = img if abs(s - 1.0) < 1e-6 else cv2.resize(img, (int(img.shape[1] * s), int(img.shape[0] * s)), interpolation=cv2.INTER_LINEAR)
         h, w = im.shape[:2]
@@ -273,18 +358,26 @@ class FaceFollower(object):
         fid = self.fid
         # لقطة واسعة والمذيع صغير: منكبّر الفريم قبل الكشف بقدر ما الوجه صغير (وجه ~٣٦ بكسل عند الكاشف)
         dsc = min(1.0, 640.0 / max(frame.shape[:2]))
-        fid.up = min(3.0 / dsc, max(1.0, 36.0 / max(6.0, self.f[2] * dsc)))
+        # (بدرجات ربع: هيك التكبير بيضل ثابت بين الفريمات وبنقدر نكشف سلفاً)
+        fid.up = min(3.0 / dsc, max(1.0, round(4 * 36.0 / max(6.0, self.f[2] * dsc)) / 4.0))
         tiny = cv2.cvtColor(cv2.resize(frame, (64, 36), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
         tp = getattr(self, "tiny_prev", None); self.tiny_prev = tiny
         cutlike = tp is not None and float(np.abs(tiny - tp).mean()) >= 15.0   # الكادر كله اتغيّر = قطع
-        allf = fid.detect(frame)[:10]
         fx, fy, fw, fh = self.f
         px, py = fx + self.v[0], fy + self.v[1]
-        near = []
-        for r in allf:
-            cx, cy = _fc(r)
-            d = math.hypot(cx - px, cy - py) / fw
-            if d < 0.9 and 0.7 < r[2] / fw < 1.45: near.append((d, r))
+        def close(rows):
+            z = []
+            for r in rows:
+                cx, cy = _fc(r)
+                d = math.hypot(cx - px, cy - py) / fw
+                if d < 0.9 and 0.7 < r[2] / fw < 1.45: z.append((d, r))
+            return z
+        # بين فحص البصمة والتاني بيلزمنا بس الوجه اللي حوالين المكان المتوقع. لو مش وجه واحد بالزبط: الكادر كله
+        allf = None
+        if (self.n % 8 or fid.rec is None) and not cutlike:
+            allf = fid.detect_near(frame, px, py, fw); near = close(allf) if allf else []
+            if len(near) != 1: allf = None
+        if allf is None: allf = fid.detect(frame)[:10]; near = close(allf)
         near.sort(key=lambda z: z[0])
         faces = [r for r in allf if r[14] >= 0.6 or any(r is q[1] for q in near)][:8]
         if not near:
@@ -295,8 +388,13 @@ class FaceFollower(object):
             pick, sc = near[0][1], 1.0   # وجه وحيد مكان المتوقع: ما في داعي للبصمة كل فريم
         elif faces and fid.rec is not None:
             best = (-2.0, None, False, None)
-            for r in faces[:6]:
-                e = fid.embed(frame, r); s = self.gal.sim(e)
+            # الوجه الوحيد بالمكان المتوقع: منفحصه أول. إذا بصمته بتطابق بقوة، ما في داعي لبصمات باقي الناس بالكادر
+            cand = faces[:6]
+            if len(near) == 1 and any(near[0][1] is r for r in cand):
+                e0 = fid.embed_many(frame, [near[0][1]])[0]
+                if self.gal.sim(e0) >= FACE_SIM_FAR: cand = [near[0][1]]
+            for r, e in zip(cand, fid.embed_many(frame, cand)):
+                s = self.gal.sim(e)
                 cx, cy = _fc(r); isnear = math.hypot(cx - px, cy - py) / fw < 0.9
                 key = s + (0.08 if isnear else 0.0)
                 if key > best[0]: best = (key, r, isnear, (s, e))
@@ -316,7 +414,7 @@ class FaceFollower(object):
             if r is not None and (s >= FACE_SIM_FAR or (s >= FACE_SIM and isnear) or (isnear and s >= 0.25)):
                 pick, sc = r, s
                 if far: self.jumped = True; self.farn = 0
-                if 0.4 <= s <= 0.85 and self.n % 25 == 0: self.gal.add(e)
+                if 0.4 <= s <= 0.85 and self.n % 48 == 0: self.gal.add(e)   # مضاعفات ٨ = فريمات فحص البصمة
         elif near:
             pick, sc = near[0][1], 0.8
         if pick is not None:
@@ -498,8 +596,12 @@ def verify_cuts(cap, cuts, f1, fps):
         keep.append(c)
     return keep, soft
 
+TINY = {}   # فريم ← صورته الصغيرة (٢٫٣ كيلوبايت) من scan_shots
+
 def _tiny_run(cap, a0, b0, size=(64, 36)):
     """فريمات صغيرة رمادية من a0 لـ b0 (قراءة متتالية، أسرع من seek لكل فريم)."""
+    if size == (64, 36) and all(f in TINY for f in range(a0, b0 + 1)):
+        return np.array([TINY[f] for f in range(a0, b0 + 1)], np.float32)   # محفوظة من تمريرة اللقطات
     seek(cap, a0); out = []
     for f in range(a0, b0 + 1):
         ok, fr = cap.read()
@@ -616,15 +718,22 @@ def scan_shots(cap, f0, f1, fps, thumb_cb, prog):
     hist_hist, diff_hist = [], []
     ring, recent, grad, lastg = [], [], [], -999   # لكشف الديزولف الطويل (ما في قفزة وحدة كبيرة)
     total = max(1, f1 - f0 + 1)
-    for idx in range(f0, f1 + 1):
-        ok, fr = cap.read()
-        if not ok: break
+    TINY.clear()
+    nw = par_workers()
+    pool = ThreadPoolExecutor(nw); reader = ThreadPoolExecutor(1)
+    def look(idx, rf):
+        ok, fr = rf.result()
+        if not ok: return None
         thumb_cb(idx, fr)
+        TINY[idx] = cv2.cvtColor(cv2.resize(fr, (64, 36), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
         tiny, _ = resize_max(fr, 192)
         hsv = cv2.cvtColor(tiny, cv2.COLOR_BGR2HSV)
         hist = cv2.calcHist([hsv], [0, 1], None, [32, 32], [0, 180, 0, 256])
         cv2.normalize(hist, hist)
-        g = gray_of(tiny).astype(np.float32)
+        return idx, hist, gray_of(tiny).astype(np.float32)
+    for r in ahead((pool.submit(look, i, reader.submit(cap.read)) for i in range(f0, f1 + 1)), 2 * nw + 2):
+        if r is None: break
+        idx, hist, g = r
         if prevH is not None:
             corr = cv2.compareHist(prevH, hist, cv2.HISTCMP_CORREL)
             diff = float(np.mean(np.abs(g - prevG))) / 255.0
@@ -686,6 +795,9 @@ def cmd_track(cfg_path):
         imwrite_safe(p, th, [cv2.IMWRITE_JPEG_QUALITY, 80])
         thumbs.append({"t": idx / fps, "file": p})
 
+    nw = par_workers()
+    pool = ThreadPoolExecutor(nw); reader = ThreadPoolExecutor(1)
+
     # ---- اللقطات: إما جاية جاهزة (تصحيح لقطة وحدة) أو منلاقيها هلق
     only = bool(cfg.get("only"))
     if cfg.get("shots"):
@@ -738,6 +850,39 @@ def cmd_track(cfg_path):
 
     def onface(fol): return isinstance(fol, FaceFollower) and fol.on_face
 
+    pend = []
+    def motion(d, fut, W, H):
+        """حركة الكاميرا بتنحسب بخيط تاني وبتنكتب لما تخلص."""
+        pend.append((d, fut, W, H))
+        if len(pend) > 32: flush(16)
+
+    def flush(keep=0):
+        while len(pend) > keep:
+            d, fut, W, H = pend.pop(0)
+            dx, dy, _n = fut.result(); d["gx"], d["gy"] = dx / W, dy / H
+
+    def prepped(items, fol):
+        """(idx, فريم أو None) ← (idx, الفريم الصغير, رمادي)، والقراءة والكشف سابقين المتتبع بكم فريم."""
+        use = isinstance(fol, FaceFollower)
+        if use: fol.fid.pre.clear()
+        def rd():
+            ok, fr = cap.read()
+            return resize_max(fr, max_side)[0] if ok else None
+        def work(idx, sm, rf, n):
+            if rf is not None: sm = rf.result()
+            if sm is None: return None
+            g = gray_of(sm)
+            if use and n % 8 == 0: fol.fid.prepare(sm, fol.f[:2])   # فريم فحص البصمة: الكادر كله
+            return idx, sm, g
+        base = fol.n if use else 0
+        def subs():
+            for n, (idx, sm) in enumerate(items):
+                rf = reader.submit(rd) if sm is None else None
+                yield pool.submit(work, idx, sm, rf, base + 1 + n)
+        for r in ahead(subs(), 2 * nw + 2):
+            if r is None: break
+            yield r
+
     def track_shot(k, init_idx, small0, box0, face0=None):
         """يلحق المذيع جوّا لقطة وحدة بس، لقدّام ولورا من فريم البداية."""
         a, b = shots[k]
@@ -748,17 +893,14 @@ def cmd_track(cfg_path):
         res[init_idx]["gx"] = res[init_idx]["gy"] = 0.0
         g0 = gray_of(small0); gPrev = g0
         seek(cap, init_idx + 1)
-        for idx in range(init_idx + 1, b + 1):
-            ok, fr = cap.read()
-            if not ok: break
-            small, _ = resize_max(fr, max_side)
-            g = gray_of(small)
-            dx, dy, npt = gmotion(gPrev, g, fol.box)
+        for idx, small, g in prepped(((i, None) for i in range(init_idx + 1, b + 1)), fol):
+            mo = pool.submit(gmotion, gPrev, g, fol.box)
             bx, st, sc = fol.step(small)
             rec(idx, small, bx, st, sc, k, onface(fol))
             if getattr(fol, "jumped", False): jumps.add(idx)   # قطع ما انكشف: المذيع صار فجأة بمكان تاني
-            res[idx]["gx"], res[idx]["gy"] = dx / W, dy / H
+            motion(res[idx], mo, W, H)
             gPrev = g
+        flush()
         last_tpl = getattr(fol, "tplLast", None)
         if init_idx > a:
             fol = mk_fol(small0, box0, face0)
@@ -772,17 +914,16 @@ def cmd_track(cfg_path):
                     ok, fr = cap.read()
                     if not ok: break
                     buf.append(resize_max(fr, max_side)[0])
-                for j in range(len(buf) - 1, -1, -1):
-                    g = gray_of(buf[j])
-                    dx, dy, npt = gmotion(g, gNext, fol.box)
+                for j, _sm, g in prepped(((q, buf[q]) for q in range(len(buf) - 1, -1, -1)), fol):
                     nx = res.get(start + j + 1)
-                    if nx is not None and nx.get("shot") == k: nx["gx"], nx["gy"] = dx / W, dy / H
+                    if nx is not None and nx.get("shot") == k: motion(nx, pool.submit(gmotion, g, gNext, fol.box), W, H)
                     bx, st, sc = fol.step(buf[j])
                     rec(start + j, buf[j], bx, st, sc, k, onface(fol))
                     if getattr(fol, "jumped", False): jumps.add(start + j + 1)
                     res[start + j]["gx"] = res[start + j]["gy"] = 0.0
                     gNext = g
                 end = start - 1
+        flush()
         return last_tpl
 
     bx = cfg["box"]  # نسبي من الفريم الكامل، على الفريم fi
@@ -809,6 +950,7 @@ def cmd_track(cfg_path):
             face0 = face_in_box(fid, small, box0)
         if face0 is None: fid = None; face_state = "nobox"
         else: gal.add(emb(small, face0))
+    if fid is not None: fid.start_pool(nw)
     use_face_find = fid is not None and fid.rec is not None and bool(gal.e)
     shot_info = []
     for k in order:
