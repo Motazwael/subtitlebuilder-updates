@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=31
+// SB_THUMB_V=32
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -342,6 +342,14 @@
   function photoOf(ab) {
     for (var i = 0; i < ab.layers.length; i++) { var L = ab.layers[i]; if (L.name === 'photo' && L.visible) return L; }
     return null;
+  }
+  // معاينة النقاش باللوحة: القالب نفسه (ستراب، نص، لوغو، تدرّج، خط الفصل) شفاف بلا صور الضيفين، واللوحة بتحط الصور تحته
+  function hideGuests(ab) {
+    var mi = -1, i;
+    for (i = 0; i < ab.layers.length; i++) if (ab.layers[i].name === 'الصورة الثانية') { mi = i; break; }
+    if (mi < 0) throw new Error('لم أجد طبقة «الصورة الثانية» في قالب النقاش.');
+    for (i = mi - 1; i >= 0; i--) { var U = ab.layers[i]; if (U.typename === 'ArtLayer' && U.grouped) U.visible = false; else break; }
+    for (i = mi; i < ab.layers.length; i++) ab.layers[i].visible = false;
   }
   // ثمبنيل النقاش: صورتين الضيفين. اليسار مقصوصة (Clipping) على شكل «الصورة الثانية»، واليمين تحتها.
   // P.duo = [{file,l,t,w}, {file,l,t,w}] (يسار، يمين) — بمكان وحجم محسوبين من وجه كل ضيف
@@ -712,6 +720,7 @@
       place = { l: fb.l - SL.l, t: fb.t - SL.t, w: fb.r - fb.l, h: fb.b - fb.t, aw: aw, ah: ah };
     }
     if (P.duo) placeDuo(doc, ab, AB);
+    if (P.overlay) hideGuests(ab);
     // ===== المنصة: أزرق (الرئيسية) أو أحمر (الآن) =====
     var gBlue = findRe(ab, /ازرق|BLUE/i), gRed = findRe(ab, /احمر|RED/i);
     var grp = P.now ? gRed : gBlue;
@@ -977,6 +986,21 @@
       try { app.bringToFront(); } catch (eB) {}
       done({ ok: true, manual: true, doc: String(wd.name), jpg: P.outJpg, lines: n });
       return;
+    }
+    if (P.overlay) {
+      // القالب فوق أسود وفوق أبيض: من الفرق بينهم اللوحة بتطلّع الشفافية بالزبط (تصدير الفوتوشوب بيحط أبيض ورا القالب)
+      // طبقة مليانة لون بأسفل مجموعة القالب نفسها (مكان صورة الضيف اليمين)
+      var gz = ab.layers[ab.layers.length - 1]; select(doc, gz);
+      for (var oi = 0; oi < 2; oi++) {
+        var oc = new SolidColor(); oc.rgb.red = oc.rgb.green = oc.rgb.blue = oi ? 255 : 0;
+        var fd = new ActionDescriptor(), fr = new ActionReference(), fu = new ActionDescriptor(), fs0 = new ActionDescriptor(), fc = new ActionDescriptor();
+        fr.putClass(sTID('contentLayer')); fd.putReference(cTID('null'), fr);
+        fc.putDouble(cTID('Rd  '), oi ? 255 : 0); fc.putDouble(cTID('Grn '), oi ? 255 : 0); fc.putDouble(cTID('Bl  '), oi ? 255 : 0);
+        fs0.putObject(cTID('Clr '), cTID('RGBC'), fc); fu.putObject(cTID('Type'), sTID('solidColorLayer'), fs0); fd.putObject(cTID('Usng'), sTID('contentLayer'), fu);
+        executeAction(cTID('Mk  '), fd, DialogModes.NO);   // بينعمل فوق الطبقة المختارة = تحت كل طبقات القالب الظاهرة، والسابق (الأسود) بيتغطّى
+        exportJpg(doc, AB, P.overlay + (oi ? '_w' : '_b') + '.jpg');
+      }
+      app.activeDocument = doc;
     }
     if (P.outJpg) exportJpg(doc, AB, P.outJpg);
     // المعاينة: مكان المقاييس الفسفورية (لاصقة بأول حرف) — اللوحة بترسمها فوق المعاينة، بدل تصدير صورة تانية

@@ -2746,6 +2746,15 @@ def cmd_dprep(cfg_path):
         res.append(r)
     out({"ok": True, "items": res})
 
+def cmd_dover(cfg_path):
+    """القالب فوق أسود (b) وفوق أبيض (w) ← PNG شفاف مطابق: alpha = 1 − (أبيض − أسود). {base, out}"""
+    cfg = json.load(open(cfg_path, encoding="utf-8"))
+    b, w = [cv2.imdecode(np.fromfile(cfg["base"] + q, np.uint8), cv2.IMREAD_COLOR).astype(np.float32) for q in ("_b.jpg", "_w.jpg")]
+    a = np.clip(1.0 - (w - b).mean(2, keepdims=True) / 255.0, 0, 1)
+    c = np.clip(b / np.maximum(a, 1e-3), 0, 255)
+    ok, buf = cv2.imencode(".png", np.dstack([c, a * 255]).round().astype(np.uint8), [cv2.IMWRITE_PNG_COMPRESSION, 1])
+    buf.tofile(cfg["out"]); out({"ok": True, "out": cfg["out"]})
+
 if __name__ == "__main__":
     # «إلغاء» بيبعت SIGTERM (ماك): منحوّله لخروج عادي حتى تشتغل finally وتنمسح الملفات المؤقتة
     try:
@@ -2765,6 +2774,7 @@ if __name__ == "__main__":
         elif c == "debate": cmd_debate(sys.argv[2])
         elif c == "dthumb": cmd_dthumb(sys.argv[2])
         elif c == "dprep": cmd_dprep(sys.argv[2])
+        elif c == "dover": cmd_dover(sys.argv[2])
         elif c == "samget": cmd_samget()
         elif c == "sam2get": cmd_sam2get()
         elif c == "sam2check": out({"ok": True, "ready": sam2_ready()})

@@ -1131,12 +1131,10 @@
         ".sdt-pv{position:relative;flex:none;width:252px;height:448px;border-radius:12px;overflow:hidden;background:#0b0e14;direction:ltr}",
         ".sdt-pv.busy{opacity:.55}",
         ".sdt-half{position:absolute;inset:0;overflow:hidden;cursor:grab}.sdt-half img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}",
-        ".sdt-half .bg{position:absolute;left:0;top:0;right:0;overflow:hidden;filter:blur(5px)}",
+        ".sdt-gap{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:center;background:repeating-linear-gradient(45deg,#141922 0 8px,#1a202b 8px 16px);color:#8c94a4;font-size:10.5px;text-align:center;direction:rtl}",
         ".sdt-l{width:252px;position:sticky;top:0}",
-        ".sdt-sh{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,transparent 45%,rgba(4,10,40,.85) 72%,var(--sdt,#1046e5) 100%)}",
-        ".sdt-ln{position:absolute;inset:0;pointer-events:none;background:#d8d8d8;clip-path:polygon(54% 0,54.8% 0,47.2% 100%,46.4% 100%)}",
-        ".sdt-tt{position:absolute;left:0;right:0;top:58%;display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;direction:rtl}",
-        ".sdt-tt span{padding:3px 12px;border-radius:999px;font-weight:800;font-size:15px;background:#fff;color:#000;white-space:nowrap}.sdt-tt span:last-child{background:var(--sdt,#1046e5);color:#fff}",
+        ".sdt-tpl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.sdt-tpl.old{opacity:.45}",
+        ".sdt-wt{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:3px 12px;border-radius:999px;font-size:11px;white-space:nowrap;background:rgba(0,0,0,.65);color:#fff;pointer-events:none;direction:rtl}",
         ".sdt-fin{position:absolute;inset:0;width:100%;height:100%}",
         ".sdt-side{flex:1;min-width:270px}",
         ".sdt-g{padding:8px 10px;margin-bottom:8px;border-radius:14px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542)}",
@@ -1185,19 +1183,19 @@
     function thDirty() { if (TH) { TH.fin = ""; thDraw(); } }
     function thDraw() {
         if (!TH) return;
-        var pv = $("sdt-pv"), q = 252 / TW; pv.style.setProperty("--sdt", TH.now ? "#c3122b" : "#1046e5");
+        var pv = $("sdt-pv"), q = 252 / TW; 
         [0, 1].forEach(function (i) {
             var s = TH.s[i], el = $("sdt-h" + i); el.innerHTML = "";
             if (!s.f) return;
             var g = s.gen && s.gen.key === thKey(i) ? s.gen.pick : "";
             if (g) { var z = new Image(); z.src = fu(g); z.style.cssText = "left:0;top:0;width:252px"; el.appendChild(z); return; }
-            if (s.t > 0) {   // فوق الراس: أعلى شريط من الصورة ممدود (نفس فكرة «بلا توليد»)
-                var bg = document.createElement("div"), bi = new Image(); bg.className = "bg"; bg.style.height = s.t * q + 6 + "px";
-                bi.src = fu(s.f.file); bi.style.cssText = "left:" + s.l * q + "px;top:0;width:" + s.f.w * s.k * q + "px;height:" + s.t * q * 14 + "px;" + (s.flip ? "transform:scaleX(-1)" : ""); bg.appendChild(bi); el.appendChild(bg);
+            if (s.t > 2) {   // فوق الراس فاضي لحد ما الفوتوشوب يولّده (بلا بلور)
+                var gp = document.createElement("div"), D0 = SIDE[i]; gp.className = "sdt-gap"; gp.style.height = s.t * q + "px";
+                gp.innerHTML = '<span style="position:absolute;left:' + D0.x0 * q + "px;width:" + (D0.x1 - D0.x0) * q + 'px;top:50%;transform:translateY(-50%)">بيتولّد مع<br>«جهّز الثمبنيل»</span>'; el.appendChild(gp);
             }
             var im = new Image(); im.src = fu(s.f.file); im.style.cssText = "left:" + s.l * q + "px;top:" + s.t * q + "px;width:" + s.f.w * s.k * q + "px;" + (s.flip ? "transform:scaleX(-1)" : ""); el.appendChild(im);
         });
-        $("sdt-tt").innerHTML = thLines().map(function (l) { return "<span>" + h(l) + "</span>"; }).join("");
+        thOverlay();
         var fin = $("sdt-fin"); fin.hidden = !TH.fin; if (TH.fin) fin.src = fu(TH.fin, Date.now());
         $("sdt-id0").classList.toggle("on", !TH.now); $("sdt-id1").classList.toggle("on", !!TH.now);
         [0, 1].forEach(function (i) {
@@ -1214,9 +1212,32 @@
             }
         });
     }
+    // القالب الحقيقي فوق الصور بالمعاينة: الفوتوشوب بيطلّعه شفاف بنفس العنوان والهوية، فما في إشي مرسوم من عندنا
+    function thOverlay() {
+        var me = TH, L = thLines(), key = JSON.stringify([L, !!me.now]), im = $("sdt-tp"), wt = $("sdt-wt"), M = me.ov || (me.ov = {}), show = function (o) { im.hidden = !o; if (o) { im.classList.toggle("old", !M[key]); var u = fu(o); im.getAttribute("src") !== u && (im.src = u); } };
+        clearTimeout(me.ovT);
+        if (M[key]) { me.ovLast = M[key]; wt.hidden = true; return show(M[key]); }
+        show(me.ovLast); wt.hidden = !L.length;
+        if (!L.length || L.length > 3 || !window.SBThumb || me.ovBad === key) { wt.hidden = true; return; }
+        me.ovT = setTimeout(async function go() {
+            if (TH !== me) return;
+            if (me.ovBusy || me.busy) { me.ovT = setTimeout(go, 400); return; }
+            var tpl = thTpl(false, true); if (!tpl) { wt.hidden = true; return thMsg("اختر قالب «ثمبنيل النقاش» من زر «القالب…».", "err"); }
+            me.ovBusy = true;
+            try {
+                var tmp = path.join(me.dir, "ov_" + Date.now()), o = path.join(me.dir, "ov_" + Date.now() + ".png");
+                fs.mkdirSync(tmp, { recursive: true });
+                var r = await SBThumb.call({ board: "debate", template: tpl, overlay: o, lines: L, now: !!me.now }, tmp);
+                if (!r.ok) throw new Error(r.error || "لم يرجع الفوتوشوب المعاينة");
+                if (TH !== me) return;
+                await thPy("dover", { base: o, out: o }); M[key] = o;
+            } catch (e) { me.ovBad = key; TH === me && thMsg(String(e.message || e), "err"); }
+            me.ovBusy = false; TH === me && thDraw();
+        }, me.ovLast ? 900 : 50);
+    }
     function thKey(i) { var s = TH.s[i]; return s.f ? JSON.stringify([s.f.file, !!s.flip, Math.round(s.l), Math.round(s.t), Math.round(s.k * 1e3)]) : ""; }
     function thSlot(name, g) { return { name: name, g: g, frames: [], f: null, flip: false, userFlip: null, k: 1, l: 0, t: 0, gen: null, k0: function () { return this.f && this.f.box ? 357 / this.f.box[3] : this.f ? Math.max(TB / this.f.h, .5) : 1; } }; }
-    function thBusy(b) { TH && (TH.busy = b, $("sdt-pv").classList.toggle("busy", b), ["sdt-go", "sdt-free", "sdt-swap"].forEach(function (i) { $(i).disabled = b; })); }
+    function thBusy(b) { TH && (TH.busy = b, $("sdt-pv").classList.toggle("busy", b), ["sdt-go", "sdt-swap"].forEach(function (i) { $(i).disabled = b; })); }
     async function thPy(cmd, cfg) {
         if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
         var c = path.join(TH.dir, cmd + "_" + Date.now() + ".json"); fs.writeFileSync(c, JSON.stringify(cfg));
@@ -1247,15 +1268,15 @@
         } catch (e) { TH === me && thMsg(String(e.message || e), "err"); }
         TH === me && thBusy(false);
     }
-    function thTpl(ask) {
+    function thTpl(ask, quiet) {
         var t = ""; try { t = localStorage.getItem("sb.debthumbtpl") || ""; } catch (e) {}
         t && fs.existsSync(t) || (t = window.SBThumb && SBThumb.debTpl() || "");
-        if (!ask && t) return t;
+        if (!ask && (t || quiet)) return t;
         var r = window.cep.fs.showOpenDialog(false, false, "اختر قالب «ثمبنيل النقاش» (PSD)", "", ["psd", "psb"]);
         if (r && r.data && r.data.length) { t = fsPath(r.data[0]); try { localStorage.setItem("sb.debthumbtpl", t); } catch (e) {} }
         return t;
     }
-    async function thMake(gen) {
+    async function thMake() {
         if (TH.busy) return;
         if (!window.SBThumb) return thMsg("أداة الثمبنيل غير جاهزة، أعد فتح اللوحة.", "err");
         if (!TH.s[0].f || !TH.s[1].f) return thMsg("اختر صورة لكل ضيف أولًا.", "err");
@@ -1266,16 +1287,16 @@
         try {
             thMsg("أجهّز الصورتين…");
             var P = await thPy("dprep", { items: TH.s.map(function (s, i) { return { file: s.f.file, flip: !!s.flip, rect: { l: s.l, t: s.t, w: s.f.w * s.k, h: s.f.h * s.k }, W: TW, H: TB, src: path.join(me.dir, "src" + i + "_" + Date.now() + ".jpg"), full: path.join(me.dir, "full" + i + "_" + Date.now() + ".jpg") }; }) });
-            var duo = [], warn = "";
+            var duo = [];
             for (var i = 0; i < 2; i++) {
                 var s = me.s[i], key = thKey(i), out = P.items[i].full, has = s.gen && s.gen.key === key;
                 if (has) out = s.gen.pick;
-                else if (gen && s.t > 2) {
+                else if (s.t > 2) {
                     var ex = path.join(me.dir, "gen" + i + "_" + Date.now() + ".jpg"), nm = s.name;
                     var r = await SBThumb.call({ frame: P.items[i].src, expand: { aw: TW, ah: TB, rect: { l: s.l, t: s.t, w: s.f.w * s.k, h: P.items[i].h }, out: ex, noFallback: true } }, tmp + "_g" + i, function (m) { TH === me && thMsg(nm + ": " + m); });
                     if (TH !== me) return;
                     if (r.ok && fs.existsSync(ex)) { s.gen = { key: key, pick: ex, all: [] }; (r.variants || []).forEach(function (v, n) { try { var d = ex.replace(/\.jpg$/, "_v" + (n + 1) + ".jpg"); path.resolve(v) !== path.resolve(d) && fs.copyFileSync(v, d); s.gen.all.push(d); } catch (e) {} }); s.gen.all.length && (s.gen.pick = s.gen.all[0]); out = s.gen.pick; }
-                    else warn = "لم ينجح التوليد، فاستخدمت التعبئة العادية فوق الرأس. (" + String(r.error || "").slice(0, 140) + ")";
+                    else throw new Error("لم ينجح التوليد لصورة " + nm + ": " + String(r.error || "لا نتيجة").slice(0, 160) + " — جرّب مرة ثانية.");
                 }
                 duo.push({ file: out, l: 0, t: 0, w: TW });
             }
@@ -1288,8 +1309,8 @@
             if (!b.ok) throw new Error(b.error || "لم يكتمل الثمبنيل");
             if (TH !== me) return;
             me.fin = jpg; me.jpg = jpg; thDraw(); $("sdt-open").hidden = false;
-            thMsg((warn ? warn + " " : "") + "✓ حُفظ: " + path.basename(jpg) + (psd ? " ومعه PSD" : ""), warn ? "" : "ok");
-            window.SBNote && SBNote.play && SBNote.play(warn ? "review" : "ok");
+            thMsg("✓ حُفظ: " + path.basename(jpg) + (psd ? " ومعه PSD" : ""), "ok");
+            window.SBNote && SBNote.play && SBNote.play("ok");
         } catch (e) { if (TH === me) { thMsg(String(e.message || e), "err"); window.SBNote && SBNote.play && SBNote.play("fail"); } }
         TH === me && thBusy(false);
     }
@@ -1306,10 +1327,10 @@
         var o = document.createElement("div"); o.id = "sdt-ov"; o.className = "sdt-ov"; o.dir = "rtl";
         o.innerHTML = '<div class="sdt-box"><div class="sdt-hd"><h2>ثمبنيل النقاش</h2><button type="button" class="pill sm" id="sdt-x">إغلاق</button></div><div class="sdt-main">' +
             '<div class="sdt-l"><div class="sdt-pv" id="sdt-pv"><div class="sdt-half" id="sdt-h1" style="clip-path:polygon(54.4% 0,100% 0,100% 100%,46.8% 100%)"></div><div class="sdt-half" id="sdt-h0" style="clip-path:polygon(0 0,54.4% 0,46.8% 100%,0 100%)"></div>' +
-            '<div class="sdt-sh"></div><div class="sdt-ln"></div><div class="sdt-tt" id="sdt-tt"></div><img class="sdt-fin" id="sdt-fin" hidden></div>' +
+            '<img class="sdt-tpl" id="sdt-tp" hidden><div class="sdt-wt" id="sdt-wt" hidden>جارٍ تجهيز القالب…</div><img class="sdt-fin" id="sdt-fin" hidden></div>' +
             '<div class="sdt-row" style="justify-content:center;margin-top:8px"><button type="button" class="pill sm" id="sdt-swap">⇄ بدّل الجهتين</button><button type="button" class="pill sm" id="sdt-id0">الرئيسية</button><button type="button" class="pill sm" id="sdt-id1">الآن</button></div>' +
             '<button type="button" class="pill primary" id="sdt-go" style="width:100%;height:42px;margin-top:8px">✨ جهّز الثمبنيل</button>' +
-            '<div class="sdt-row" style="margin-top:8px;justify-content:center"><button type="button" class="pill sm" id="sdt-free" title="تعبئة عادية فوق الرأس بلا رصيد أدوبي">بلا توليد</button><button type="button" class="pill sm" id="sdt-tpl">القالب…</button><button type="button" class="pill sm" id="sdt-open" hidden>افتح مكانه</button><label style="font-size:12px"><input type="checkbox" id="sdt-psd"> احفظ PSD</label></div>' +
+            '<div class="sdt-row" style="margin-top:8px;justify-content:center"><button type="button" class="pill sm" id="sdt-tpl">القالب…</button><button type="button" class="pill sm" id="sdt-open" hidden>افتح مكانه</button><label style="font-size:12px"><input type="checkbox" id="sdt-psd"> احفظ PSD</label></div>' +
             '<div class="sdt-msg" id="sdt-msg"></div></div>' +
             '<div class="sdt-side"><textarea id="sdt-title" rows="3" placeholder="العنوان (سطران أو ثلاثة)"></textarea><div style="height:8px"></div>' + card(1) + card(0) +
             '</div></div></div>';
@@ -1318,8 +1339,8 @@
         $("sdt-x").onclick = thClose; $("sdt-title").oninput = thDirty;
         $("sdt-swap").onclick = function () { if (TH.busy) return; TH.s.reverse(); TH.swapped = true; TH.s.forEach(function (s) { s.userFlip = null; }); thFace(); thDirty(); };
         $("sdt-id0").onclick = function () { if (!TH.busy) { TH.now = false; thDirty(); } }; $("sdt-id1").onclick = function () { if (!TH.busy) { TH.now = true; thDirty(); } };
-        $("sdt-go").onclick = function () { thMake(true); }; $("sdt-free").onclick = function () { thMake(false); };
-        $("sdt-tpl").onclick = function () { var t = thTpl(true); t && thMsg("القالب: " + path.basename(t)); };
+        $("sdt-go").onclick = function () { thMake(); };
+        $("sdt-tpl").onclick = function () { var t = thTpl(true); if (t && TH) { TH.ov = {}; TH.ovLast = TH.ovBad = ""; thMsg("القالب: " + path.basename(t)); thDirty(); } };
         $("sdt-open").onclick = function () { if (TH && TH.jpg) IS_WIN ? cp.spawn("explorer", ["/select,", TH.jpg]) : cp.spawn("open", ["-R", TH.jpg]); };
         [0, 1].forEach(function (i) {
             var c = $("sdt-c" + i);
