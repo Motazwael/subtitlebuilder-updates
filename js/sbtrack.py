@@ -850,6 +850,42 @@ def cmd_track(cfg_path):
 
     def onface(fol): return isinstance(fol, FaceFollower) and fol.on_face
 
+    # ---- تصحيح لقطة: منحافظ على التتبع القديم وين ما كان صح، ومنبدّل بس المكان اللي ضاع حوالين فريم التصحيح
+    oldf = {}
+    if only:
+        for o in cfg.get("old") or []:
+            if o.get("cx") is not None and o.get("st") != "skip": oldf[int(round(o["t"] * fps))] = o
+
+    def rank(o): return {"lost": 0, "hold": 1}.get(o["st"], 3 if o.get("fc") else 2)
+
+    def apart(p, q, W, H):
+        return math.hypot((p["cx"] - q["cx"]) * W, (p["cy"] - q["cy"]) * H) / max(1.0, q["bw"] * W)
+
+    def keep_old(idx, k):
+        o = oldf.get(idx)
+        if o is not None: res[idx] = dict(o, shot=k, kept=1)
+
+    def merger(k, init_idx, W, H):
+        """بترجع دالة لكل فريم جديد: بتختار الأصح (القديم أو الجديد)، و True = رجعنا للتتبع القديم الصح، وقّف هون."""
+        o0 = oldf.get(init_idx)
+        z = {"agree": 0, "better": 0, "prev": o0,
+             # القديم كان «ماشي» بس على مكان غير اللي رسمه المستخدم: غلط، ما منرجعله لحد ما ينقطع
+             "wrong": o0 is not None and rank(o0) >= 2 and apart(o0, res[init_idx], W, H) > 0.35}
+        def f(idx):
+            o = oldf.get(idx)
+            if o is None: return False
+            n = res[idx]; ro, rn = rank(o), rank(n)
+            same = ro >= 2 and rn >= 2 and apart(o, n, W, H) < 0.35
+            if z["wrong"] and (ro < 2 or same or (z["prev"] is not None and apart(o, z["prev"], W, H) > 0.5)): z["wrong"] = False
+            z["prev"] = o
+            z["agree"] = z["agree"] + 1 if same else 0
+            if not z["wrong"] and ro > rn: keep_old(idx, k); z["better"] += 1
+            else:
+                z["better"] = 0
+                n["gx"], n["gy"] = o.get("gx", 0.0), o.get("gy", 0.0)
+            return z["agree"] >= 8 or z["better"] >= 25
+        return f
+
     pend = []
     def motion(d, fut, W, H):
         """حركة الكاميرا بتنحسب بخيط تاني وبتنكتب لما تخلص."""
@@ -893,7 +929,16 @@ def cmd_track(cfg_path):
         res[init_idx]["gx"] = res[init_idx]["gy"] = 0.0
         g0 = gray_of(small0); gPrev = g0
         seek(cap, init_idx + 1)
+        mrg = merger(k, init_idx, W, H) if oldf else None
         for idx, small, g in prepped(((i, None) for i in range(init_idx + 1, b + 1)), fol):
+            if mrg is not None:
+                bx, st, sc = fol.step(small)
+                rec(idx, small, bx, st, sc, k, onface(fol))
+                if getattr(fol, "jumped", False): jumps.add(idx)
+                if mrg(idx):
+                    for q in range(idx + 1, b + 1): keep_old(q, k)
+                    break
+                continue
             mo = pool.submit(gmotion, gPrev, g, fol.box)
             bx, st, sc = fol.step(small)
             rec(idx, small, bx, st, sc, k, onface(fol))
@@ -906,6 +951,7 @@ def cmd_track(cfg_path):
             fol = mk_fol(small0, box0, face0)
             gNext = g0
             end = init_idx - 1
+            mrg = merger(k, init_idx, W, H) if oldf else None
             while end >= a:
                 start = max(a, end - 119)
                 seek(cap, start)
@@ -915,6 +961,15 @@ def cmd_track(cfg_path):
                     if not ok: break
                     buf.append(resize_max(fr, max_side)[0])
                 for j, _sm, g in prepped(((q, buf[q]) for q in range(len(buf) - 1, -1, -1)), fol):
+                    if mrg is not None:
+                        bx, st, sc = fol.step(buf[j])
+                        rec(start + j, buf[j], bx, st, sc, k, onface(fol))
+                        if getattr(fol, "jumped", False): jumps.add(start + j + 1)
+                        if mrg(start + j):
+                            for q in range(a, start + j): keep_old(q, k)
+                            start = a
+                            break
+                        continue
                     nx = res.get(start + j + 1)
                     if nx is not None and nx.get("shot") == k: motion(nx, pool.submit(gmotion, g, gNext, fol.box), W, H)
                     bx, st, sc = fol.step(buf[j])
@@ -937,6 +992,10 @@ def cmd_track(cfg_path):
     # محرك الوجه: إذا في وجه جوّا المربع، منمشي عليه (أثبت بكتير). غير هيك المحرك القديم.
     fid = load_faceid(cfg); gal = Gallery(); face0 = None; used = ["csrt"]; jumps = set()
     face_state = "nomodel" if not (cfg.get("faceModels") or {}).get("det") else ("cv" if fid is None else "ok")
+    rel0 = cfg.get("rel") if only else None    # مكان المربع نسبةً للوجه بأول تتبع: التصحيح بيضل بنفس الكادر
+    if fid is not None and only:
+        for e in (cfg.get("gal") or [])[:12]: gal.e.append(np.array(e, np.float32))   # بصمات المذيع من أول تتبع
+    old0 = oldf.get(fi)
     if fid is not None:
         face0 = face_in_box(fid, small, box0)
         dsc = min(1.0, 640.0 / max(small.shape[:2]))
@@ -948,8 +1007,28 @@ def cmd_track(cfg_path):
         if face0 is not None and face0[2] * dsc * fid.up < 28:
             fid.up = min(3.0 / dsc, 40.0 / max(8.0, float(face0[2]) * dsc))   # وجه صغير: منكبّر الفريم قبل الكشف
             face0 = face_in_box(fid, small, box0)
+        guess = False
+        if face0 is None and rel0 and gal.e:
+            # الوجه مش مبيّن بفريم التصحيح (لافف راسه): منقدّر مكانه من المربع، وأول ما يبيّن الوجه منرجع نمشي عليه
+            ow = float(np.median([o["bw"] for o in oldf.values()])) * W if oldf else float(box0[2])
+            fw = ow / rel0[2]; fh = fw * 1.3
+            if oldf: fh = float(np.median([o["bh"] for o in oldf.values()])) * H / rel0[3]
+            face0 = np.zeros(15, np.float32); guess = True
+            face0[0] = box0[0] + box0[2] / 2.0 - rel0[0] * fw - fw / 2.0; face0[1] = box0[1] + box0[3] / 2.0 - rel0[1] * fh - fh / 2.0
+            face0[2], face0[3] = fw, fh
         if face0 is None: fid = None; face_state = "nobox"
-        else: gal.add(emb(small, face0))
+        else:
+            if not guess:
+                e0 = emb(small, face0)
+                if e0 is not None: gal.e.append(e0)
+            if rel0:
+                fx, fy = _fc(face0); fw, fh = float(face0[2]), float(face0[3])
+                box0 = clamp_box((fx + rel0[0] * fw - rel0[2] * fw / 2.0, fy + rel0[1] * fh - rel0[3] * fh / 2.0, rel0[2] * fw, rel0[3] * fh), W, H)
+                ref_hist = color_hist(small, box0)
+    if fid is None and old0 is not None:
+        # بلا وجه: مركز المربع من المستخدم، والحجم متل باقي اللقطة
+        bw, bh = old0["bw"] * W, old0["bh"] * H
+        box0 = clamp_box((box0[0] + box0[2] / 2.0 - bw / 2.0, box0[1] + box0[3] / 2.0 - bh / 2.0, bw, bh), W, H); ref_hist = color_hist(small, box0)
     if fid is not None: fid.start_pool(nw)
     use_face_find = fid is not None and fid.rec is not None and bool(gal.e)
     shot_info = []
@@ -1070,6 +1149,7 @@ def cmd_track(cfg_path):
     lastcd = None
     for k in keys_sorted:
         f = res[k]
+        if f.pop("kept", None): lastcd = None; continue   # من التتبع القديم: محكوم عليه من قبل
         if f.get("st") == "skip": lastcd = None; continue
         if f.get("fc"): lastcd = None; continue   # وجه المذيع نفسه مأكّد — اللبس/الإضاءة ما بيهمّوا
         if "cd" in f: lastcd = f["cd"]
@@ -1104,7 +1184,12 @@ def cmd_track(cfg_path):
         if sh["a"] in dis: sh["dis"] = round(dis[sh["a"]] / fps, 4)   # ثواني الديزولف بأول هاللقطة
     for sh in shot_info: sh["t0"], sh["t1"] = sh["a"] / fps, sh["b"] / fps
     progress(1.0)
-    json.dump({"ok": True, "fps": fps, "w": info["w"], "h": info["h"], "frames": frames, "thumbs": thumbs, "shots": shot_info, "engine": used[0]},
+    extra = {}
+    if fid is not None and face0 is not None:
+        extra["rel"] = rel0 or [float(v) for v in ((box0[0] + box0[2] / 2.0 - _fc(face0)[0]) / face0[2], (box0[1] + box0[3] / 2.0 - _fc(face0)[1]) / face0[3],
+                                box0[2] / float(face0[2]), box0[3] / float(face0[3]))]
+        extra["gal"] = [[round(float(v), 5) for v in np.ravel(e)] for e in gal.e[-12:]]
+    json.dump({**extra, "ok": True, "fps": fps, "w": info["w"], "h": info["h"], "frames": frames, "thumbs": thumbs, "shots": shot_info, "engine": used[0]},
               open(cfg["out"], "w", encoding="utf-8"))
     out({"ok": True, "out": cfg["out"], "count": len(frames), "shots": len(shot_info), "engine": used[0], "face": face_state,
          "skipped": sum(1 for x in shot_info if x["mode"] == "skip"),

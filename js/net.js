@@ -663,6 +663,11 @@
             var fpsV = S.track.fps;
             cfg.shots = S.track.shots.map(function (sh) { return [Math.round(sh.t0 * fpsV), Math.round(sh.t1 * fpsV)]; });
             cfg.only = true;
+            // المحرك بيحافظ على التتبع القديم وين ما كان صح، وبيبدّل بس المكان اللي ضاع
+            var osh = S.track.shots.filter(function (sh) { return S.boxT >= sh.t0 - 1e-3 && S.boxT <= sh.t1 + 1e-3; })[0];
+            if (osh && osh.mode !== "skip") cfg.old = S.track.frames.filter(function (f) { return f.t >= osh.t0 - 1e-3 && f.t <= osh.t1 + 1e-3; });
+            if (S.track.rel) cfg.rel = S.track.rel;
+            if (S.track.gal) cfg.gal = S.track.gal;
         }
         var cfgFile = path.join(tmpDir(), "cfg.json");
         fs.writeFileSync(cfgFile, JSON.stringify(cfg), "utf8");
@@ -684,6 +689,8 @@
                     S.track.shots.splice.apply(S.track.shots, [oi, 1].concat(ns));
                 }
                 if (data.engine === "face") S.track.engine = "face";
+                if (data.rel && !S.track.rel) S.track.rel = data.rel;
+                if (data.gal) S.track.gal = data.gal;
             } else S.track = data;
             S.thumbImgs = {};
             log("✓ اكتمل التتبّع: " + j.count + " إطار في " + Math.round((Date.now() - t) / 1000) + " ث — " + (j.shots || 1) + " لقطة" + (j.skipped ? " (" + j.skipped + " منها دون المذيع)" : "") + (j.lost ? " — فُقد في " + j.lost + " إطار (راجع الشريط أسفل الصورة)." : "."), j.lost ? "w" : "ok");
