@@ -574,10 +574,17 @@
         if (!NET.video) return netMsg("اختار الفيديو أول.", "w");
         var title = netTitle();
         if (!title.length) return netMsg("اكتب العنوان.", "w");
+        // الستراب واللوقو مش بالمشروع المفتوح؟ منجيبهم من ملف القوالب
+        var has = await jsx("sbn_netHas", {}, 20000), mg = null;
+        if (has && has.ok && !(has.logo && has.strap)) try {
+            var nd = path.join(await window.SBTpl.pack(function (m) { netMsg(m); }), "NET");
+            mg = { logo: path.join(nd, "Logo AJA.mogrt"), strap: path.join(nd, "AJ - Text Strap.mogrt") };
+        } catch (x) { return netMsg("ما قدرت أجيب موقرتات الشبكات: " + (x && x.message || x), "e"); }
         netMsg("بعمل السيكونس…");
-        var r = await jsx("sbn_netBuild", { video: NET.video, title: title, name: "شبكات - " + title.join(" ") }, 120000);
+        var r = await jsx("sbn_netBuild", { video: NET.video, title: title, name: "شبكات - " + title.join(" "), mg: mg }, 120000);
         if (!r || !r.ok) return netMsg(r && r.error || "ما زبط", "e");
         NET.seqId = r.seqId; $("sn-nexp").disabled = false;
+        window.SBTel && window.SBTel("net");
         netMsg("✓ " + r.name + " — " + r.w + "×" + r.h + " بـ " + Math.round(r.fps * 100) / 100 + " فريم" + (r.logo ? "، اللوقو" : "، ⚠️ بدون لوقو") + (r.strap ? "، الستراب 5 ث" : "، ⚠️ بدون ستراب") + ". الآن حدد المذيع تحت وابدأ التتبع، طبّق، وبعدين «اكسبورت».", "ok");
         await readClip();
     }

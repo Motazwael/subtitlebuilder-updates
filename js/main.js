@@ -3089,14 +3089,16 @@
     function telCount(k) {
         try { var st = telState(); st.counts[k] = (st.counts[k] || 0) + 1, telSave(), telSend("use"), sbLockPing() } catch (x) {}
     }
-    // عدّاد لوحة SB Admin (خام/ترجمة/اقتباس/ثمب): كان يوصل بس مع فحص الجهاز كل ربع ساعة، فالشغل اللي
+    // تبويب الشبكات والنقاش بملفات لحالها
+    window.SBTel = telCount;
+    // عدّاد لوحة SB Admin (خام/ترجمة/اقتباس/ثمب/شبكات/نقاش): كان يوصل بس مع فحص الجهاز كل ربع ساعة، فالشغل اللي
     // بيخلص ويتسكّر بريمير قبلها ما كان ينحسب. هلقيت منبعته لسيرفر الأجهزة أول ما تخلص المادة.
     var SB_LOCK_URL = "https://script.google.com/macros/s/AKfycbxm5RqFTRG5bfd2Bl9Lg--NOlheSj1UFZD-fknPVaeLd0iXDotcV1oXUHvRkFtQrVdY/exec";
     function sbLockPing() {
         try {
             var L = window.SBLock;
             if (!L || !L.id || "off" === L.state) return;
-            var c0 = telState().counts || {}, u = ["raw", "sub", "quote", "thumb"].map(function(k) { return Math.max(0, parseInt(c0[k], 10) || 0) }).join(",");
+            var c0 = telState().counts || {}, u = ["raw", "sub", "quote", "thumb", "net", "deb"].map(function(k) { return Math.max(0, parseInt(c0[k], 10) || 0) }).join(",");
             var hs = ""; try { hs = sbHealthCode(sbHealth()) } catch (xh) {}
             // رقم النسخة بكل فحص (قبل كان بس أول تسجيل) — عشان لوحة التحكم تعرض النسخة الحالية عند كل جهاز
             var vv = ""; try { vv = telInfo().version || "" } catch (xv) {}
@@ -3517,8 +3519,13 @@
 
     // ===== 📸 ثمبنيل الستوري: لقطة من البريمير ← قالب الفوتوشوب ← JPG بس =====
     var THUMB_TPL_DEF = "/Volumes/Crucial X9/الهوية الجديدة/ثمبنيل الفديوغراف + الخام/Thumbnail story + HD V03.psd";
+    // القالب الافتراضي مش عالجهاز؟ منستعمل اللي نزل مع القوالب
+    function sbThumbDef() {
+        try { if (!e.existsSync(THUMB_TPL_DEF)) { var d = sbTplLast(), k = d && e.readdirSync(r.join(d, "THUMB")).filter(function(x) { return /\.psd$/i.test(x) && "." !== x[0] })[0]; if (k) return r.join(d, "THUMB", k) } } catch (x) {}
+        return THUMB_TPL_DEF
+    }
     function thumbTpl(ask) {
-        var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF;
+        var t = p("sb.thumbtpl", "") || sbThumbDef();
         if (!ask && t && e.existsSync(t)) return t;
         var pk = b(!1, "اختار قالب الثمبنيل (PSD)", ["psd", "psb"]);
         return pk && pk[0] ? (h("sb.thumbtpl", pk[0]), pk[0]) : (t && e.existsSync(t) ? t : "")
@@ -3839,7 +3846,7 @@
     // تسخين: لما تنفتح النافذة منفتح القالب بالفوتوشوب بالخلفية (وهو البريمير عم يصدّر اللقطة)
     function thumbWarm() {
         try {
-            var tpl = p("sb.thumbtpl", "") || THUMB_TPL_DEF;
+            var tpl = p("sb.thumbtpl", "") || sbThumbDef();
             if (!tpl || !e.existsSync(tpl)) return;
             // نسخة القالب المحلية بتنجهّز بالخلفية وهو البريمير عم يصدّر اللقطة. فتح القالب بالفوتوشوب مسبقاً موقّف مع THUMB_KEEP_TPL
             if (!THUMB_KEEP_TPL) { thumbTplCache(tpl).catch(function(x) { console.log("[thumb] warm", x && x.message || x) }); return }
@@ -4207,7 +4214,7 @@
         var $ = function(x) { return box.querySelector("#" + x) || document.createElement("input") },
             msg = function(t, bad) { var el = $("th-msg"); el.textContent = t || "", el.className = "sbt-msg" + (bad ? " is-err" : /^✔/.test(String(t || "")) ? " is-ok" : "") },
             esc = function(s0) { return String(s0).replace(/[&<>"']/g, function(ch) { return "&#" + ch.charCodeAt(0) + ";" }) },
-            showTpl = function() { var t = p("sb.thumbtpl", "") || THUMB_TPL_DEF; $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (غير موجود — اختره)") };
+            showTpl = function() { var t = p("sb.thumbtpl", "") || sbThumbDef(); $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (غير موجود — اختره)") };
         // كبسة برّا النافذة ما بتسكّرها (كانت تضيع الشغل بالغلط) — بس زر ✕
         $("th-close").onclick = function() { box.remove(), thumbCleanup() };
         // تابين فوق: ستوري (طولي) / يوتيوب (عرضي) — كل واحد شغله محفوظ لحاله
@@ -9896,12 +9903,21 @@
         if (t.length) {
             var e = "",
                 n = !1,
+                tplErr = "",
                 r = "";
             // استكمال تلقائي بعد «ارفع الفيديو من جهازك»: لو عندنا سيكونس شغلنا عليه من
             // محاولة البناء السابقة (resumeSeqId)، نكمل عليه مباشرة بدل ما ننسخ قالب جديد
             // مكرر — نسخ القالب مرة وحدة بس لكل محاولة بناء.
             if (resumeSeqId) e = resumeSeqId, n = !1;
-            else if (i("raw-clone") && i("raw-clone").checked && i("raw-tpl") && i("raw-tpl").value) {
+            else if (i("raw-clone") && i("raw-clone").checked && i("raw-tpl") && await (async function() {
+                    // القالب مش بالمشروع المفتوح؟ بينزل لحاله وبينستورد قبل النسخ
+                    var sv = sbTplSaved("sb.rawtpl");
+                    try {
+                        await sbTplEnsure(function(x) { return x === sv || /بدون\s*ترجمة/.test(x) && !/[اإ]طار/.test(x) }, function(s0) { fl && fl.go("seq", s0) }) && await Ne()
+                    } catch (x) { return tplErr = String(x && x.message || x), !0 }
+                    return !!i("raw-tpl").value
+                })()) {
+                if (tplErr) return void f("ما قدرت أجيب قالب الخام: " + tplErr + " لم أغيّر شيئاً بالتايم لاين.", "e");
                 var a = t[0],
                     o = ae(a.title) || le(a.url) || "خام";
                 r = o.replace(/[\\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
@@ -10449,6 +10465,121 @@
 
     var sbQuoteTpls = [];
 
+    // ===== قالب الخام والاقتباس من درايف: لما المشروع المفتوح ما فيه القالب، بينزل مرة وحدة عالجهاز وبينستورد للمشروع، والبناء بيكمّل لحاله =====
+    // تغيّر الملف على درايف؟ غيّر id أو كبّر rev. كل نسخة بفولدر لحالها، لأن المشاريع القديمة مربوطة بملفات نسختها.
+    var SB_TPL = { bin: "قالب الخام والاقتباس" }, sbTplBusy = null, sbTplPackBusy = null;
+    // برّا دوال البناء، لأن p جوّاها اسم متغيّر تاني
+    function sbTplSaved(k) { return p(k, "") }
+    // كل ملفات فولدر القالب (بلا الحفظ التلقائي)
+    function sbTplWalk(d, depth, out) {
+        var a = [];
+        try { a = e.readdirSync(d) } catch (x) {}
+        a.forEach(function(k) {
+            if (/^\./.test(k)) return;
+            var p0 = r.join(d, k), st0;
+            try { st0 = e.statSync(p0) } catch (x) { return }
+            st0.isDirectory() ? depth < 5 && !/^(__MACOSX|Adobe Premiere Pro )/.test(k) && sbTplWalk(p0, depth + 1, out) : out.push({ p: p0, k: k.normalize("NFC").toLowerCase(), t: st0.mtimeMs })
+        });
+        return out
+    }
+    // أحدث مشروع بفولدر القالب (الملف ممكن يكون فيه RAW وRAW_1)
+    function sbTplFind(d, old) {
+        var L = sbTplWalk(d, 0, []).filter(function(x) { return /\.prproj$/i.test(x.k) && "sb-template.prproj" !== x.k }).sort(function(x, y) { return (old ? -1 : 1) * (y.t - x.t) });
+        return L.length ? L[0].p : null
+    }
+    // مسارات الملفات جوّا المشروع من الجهاز اللي انعمل عليه القالب، وبريمير بيفتح نافذة «Link Media» وبيعلّق البناء.
+    // منكتب نسخة من المشروع بمسارات هالجهاز قبل الاستيراد.
+    function sbTplLocal(prj, dir) {
+        var z = require("zlib"), b0 = e.readFileSync(prj), gz = 31 === b0[0] && 139 === b0[1], x0 = (gz ? z.gunzipSync(b0) : b0).toString("utf8"), idx = {}, out = r.join(r.dirname(prj), "sb-template.prproj"),
+            un = function(v) { return v.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&") },
+            es = function(v) { return v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") };
+        sbTplWalk(dir, 0, []).forEach(function(x) { idx[x.k] = x.p });
+        x0 = x0.replace(/<(FilePath|ActualMediaFilePath|RelativePath)>([^<]*)</g, function(all, tag, v) {
+            var hit = idx[un(v).split(/[\\\/]/).pop().normalize("NFC").toLowerCase()];
+            return hit ? "<" + tag + ">" + es("RelativePath" === tag ? r.relative(r.dirname(prj), hit).replace(/\\/g, "/") : hit) + "<" : all
+        });
+        e.writeFileSync(out, z.gzipSync(Buffer.from(x0, "utf8")));
+        return out
+    }
+    var SB_TPL_ERR = { net: "ما في اتصال بالسيرفر. تأكد من النت.", off: "خدمة القوالب مش مركّبة على السيرفر لسا.", "bad id": "رقم الجهاز مش معروف. سكّر اللوحة وافتحها.", day: "نزّلت القوالب مرات كتير. جرّب بعد كم ساعة.", timeout: "السيرفر تأخّر. جرّب كمان مرة.", changed: "القوالب تحدّثت وهي بتنزل. جرّب كمان مرة.", server: "السيرفر ما قدر يقرا ملف القوالب." };
+    function sbTplErr(a0) {
+        var k = a0 && a0.error || "net";
+        // السيرفر القديم ما بيعرف طلب القوالب، فبيرد كأنه طلب مسؤول
+        if (!SB_TPL_ERR[k] && "device" !== k) k = "off";
+        return Object.assign(new Error("device" === k ? "جهازك لسا مش معتمد لتنزيل القوالب. ابعت هالرقم للمسؤول: " + sbAiId() + "." : SB_TPL_ERR[k]), { code: k })
+    }
+    async function sbTplAsk(q0) {
+        for (var t = 0;; t++) {
+            var a0 = await sbAiNet(window.SB_AI_URL || SB_LOCK_URL, JSON.stringify(Object.assign({ a: "tpl", id: sbAiId() }, q0)), 12e4);
+            if (a0 && a0.ok) return a0;
+            var er = sbTplErr(a0);
+            if (t >= 2 || ["net", "timeout", "server", "off"].indexOf(er.code) < 0 || "off" === er.code && null == q0.i) throw er;
+            await new Promise(function(ok) { setTimeout(ok, 1500 * (t + 1)) })
+        }
+    }
+    function sbTplRoot() { return r.join(n.homedir(), ".subtitlebuilder", "templates") }
+    // آخر نسخة نزلت على هالجهاز
+    function sbTplLast() {
+        var root = sbTplRoot(), L = [];
+        try { e.readdirSync(root).forEach(function(k) { if (/^pack-[\w-]+$/.test(k)) try { L.push({ d: r.join(root, k), t: e.statSync(r.join(root, k, "ok.txt")).mtimeMs }) } catch (x) {} }) } catch (x) {}
+        return L.sort(function(x, y) { return y.t - x.t }).map(function(x) { return x.d })[0] || ""
+    }
+    // ملف القوالب كله من سيرفر الأجهزة (ما في رابط بالكود). كل نسخة بفولدر لحالها عشان المشاريع القديمة تضل مربوطة
+    function sbTplPack(say) {
+        return sbTplPackBusy = sbTplPackBusy || (async function() {
+            var last = sbTplLast(), inf;
+            say("أتأكد من القوالب…");
+            try { inf = await sbTplAsk({}) } catch (x) { if (last && "device" !== x.code) return last; throw x }
+            if (!/^[\w-]{3,40}$/.test(inf.rev) || !(inf.size > 0) || !(inf.part > 0)) throw sbTplErr({ error: "server" });
+            var dir = r.join(sbTplRoot(), "pack-" + inf.rev);
+            if (e.existsSync(r.join(dir, "ok.txt"))) return dir;
+            var tag = Date.now(), zip = r.join(n.tmpdir(), "sb_tpl_" + tag + ".zip"), tmp = dir + ".new" + tag, cnt = Math.ceil(inf.size / inf.part), next = 0, got = 0, buf = [];
+            e.mkdirSync(tmp, { recursive: !0 });
+            try {
+                say("أنزّل القوالب (مرة وحدة بس)… 0%");
+                var lane = async function() {
+                    for (; next < cnt;) {
+                        var k = next++, a0 = await sbTplAsk({ i: k, rev: inf.rev }), b0 = Buffer.from(String(a0.d || ""), "base64");
+                        if (b0.length !== Math.min(inf.part, inf.size - k * inf.part)) throw new Error("التنزيل ناقص. جرّب كمان مرة.");
+                        buf[k] = b0, got += b0.length, say("أنزّل القوالب (مرة وحدة بس)… " + Math.round(100 * got / inf.size) + "%")
+                    }
+                };
+                await Promise.all([lane(), lane(), lane()].map(function(q0) { return q0.catch(function(x) { throw next = cnt, x }) }));
+                e.writeFileSync(zip, Buffer.concat(buf)), buf = [];
+                await new Promise(function(ok, bad) { a.execFile("win32" === process.platform ? "tar" : "/usr/bin/tar", ["-xf", zip, "-C", tmp], { windowsHide: !0, maxBuffer: 1e7 }, function(x, so, se) { x ? bad(new Error("فك القوالب: " + String(se || x.message).slice(0, 160))) : ok() }) });
+                if (!sbTplFind(r.join(tmp, "RAW"))) throw new Error("ملف القوالب ما فيه مشروع الخام");
+                e.writeFileSync(r.join(tmp, "ok.txt"), inf.rev);
+                e.renameSync(tmp, dir)
+            } finally {
+                try { e.unlinkSync(zip) } catch (x) {}
+                try { e.rmSync(tmp, { recursive: !0, force: !0 }) } catch (x) {}
+            }
+            return dir
+        })().finally(function() { sbTplPackBusy = null })
+    }
+    // بريمير 2027 بيفتح النسخة الجديدة من المشروع، والأقدم ما بيفتح إلا القديمة
+    function sbTplOldPr() { try { return parseInt(JSON.parse(window.__adobe_cep__.getHostEnvironment()).appVersion, 10) < 27 } catch (x) { return !1 } }
+    async function sbTplFiles(say) {
+        var dir = r.join(await sbTplPack(say), "RAW");
+        return { prj: sbTplLocal(sbTplFind(dir, sbTplOldPr()), dir), dir: dir }
+    }
+    // لتبويبات النقاش والشبكات
+    window.SBTpl = { pack: sbTplPack, find: sbTplFind, local: sbTplLocal };
+    // has(name) = هاد السيكونس قالب مقبول للتبويب. بيرجّع true إذا استورد القالب، false إذا كان موجود أصلاً
+    async function sbTplEnsure(has, say) {
+        var chk = async function() { var L = await m("sb_listSequences"); if (!L || !L.ok) throw new Error("افتح مشروع بريمير أول (حتى لو فاضي) وجرّب كمان مرة."); return (L.list || []).some(function(x) { return has(String(x.name).trim()) }) };
+        if (await chk()) return !1;
+        await (sbTplBusy = sbTplBusy || (async function() {
+            var t0 = await sbTplFiles(say);
+            say("أستورد القالب للمشروع المفتوح…");
+            var im = await m("sb_importTemplate", t0.prj, t0.dir, SB_TPL.bin);
+            if (!im || !im.ok) throw new Error("استيراد القالب: " + (im && im.error || "بريمير ما رد"));
+            f("📥 المشروع المفتوح ما فيه القالب، فجبته وحطيته بمجلد «" + SB_TPL.bin + "»" + (im.relinked ? " وربطت " + im.relinked + " ملف" : "") + ".", "ok");
+            (im.missing || []).length && f("ملفات ناقصة بالقالب: " + im.missing.join("، "), "w")
+        })().finally(function() { sbTplBusy = null }));
+        if (!await chk()) throw new Error("القالب انستورد بس ما لقيت فيه السيكونس المطلوب.");
+        return !0
+    }
     async function sbQuoteTplPopulate() {
         var sel = i("q-tpl");
         if (!sel) return;
@@ -12302,6 +12433,13 @@
             a = await m("sb_activeSeq");
             if (a && a.ok && a.id === targetSeqId) return !0;
             return bst.textContent = "توقّف — السيكونس النشط تغيّر.", f("توقّفت قبل " + label + ": السيكونس النشط ببريمير تغيّر عن السيكونس المقصود لهذا البناء (يمكن فتحت أو ضغطت سيكونس تانية وقت ما كانت الأداة شغّالة). افتح السيكونس الصحيح من جديد وأعد تشغيل البناء عشان ما يتوزّع شي على سيكونس غلط.", "e"), !1
+        }
+        if (i("q-clone") && i("q-clone").checked && i("q-tpl")) {
+            // القالب مش بالمشروع المفتوح؟ بينزل لحاله وبينستورد قبل النسخ
+            var qSv = sbTplSaved("sb.qtpl");
+            try {
+                await sbTplEnsure(function(x) { return x === qSv || /^خام\s*ترجمة$/.test(x) || /اقتباس|quote/i.test(x) }, function(s0) { bst.textContent = s0 }) && await sbQuoteTplPopulate()
+            } catch (x) { return bst.textContent = "ما قدرت أجيب القالب.", void f("ما قدرت أجيب قالب الاقتباس: " + String(x && x.message || x) + " لم أغيّر شيئاً بالتايم لاين.", "e") }
         }
         if (i("q-clone") && i("q-clone").checked && i("q-tpl") && i("q-tpl").value) {
             var baseName = (cleanPunct(q.title) || q.guestName || "اقتباس").replace(/[\\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);

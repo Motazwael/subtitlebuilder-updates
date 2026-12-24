@@ -63,6 +63,36 @@ function sb_listSequences() {
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
+// يستورد مشروع قالب لبن باسم معيّن بالمشروع المفتوح، ويربط ملفاته الناقصة بنسخها بفولدر القالب (بالاسم)
+function sb_importTemplate(prjPath, dirPath, binName) {
+  try {
+    var prj = new File(prjPath), dir = new Folder(dirPath || prj.parent.fsName);
+    if (!prj.exists) return _sbJson({ ok: false, error: 'ملف القالب غير موجود: ' + prjPath });
+    var before = {}, i;
+    for (i = 0; i < app.project.sequences.numSequences; i++) before[String(app.project.sequences[i].sequenceID)] = 1;
+    var bin = _sbRootBin(binName, true) || app.project.rootItem;
+    app.project.importFiles([prj.fsName], true, bin, false);
+    var made = [];
+    for (i = 0; i < app.project.sequences.numSequences; i++) if (!before[String(app.project.sequences[i].sequenceID)]) made.push(String(app.project.sequences[i].name));
+    // فهرس ملفات فولدر القالب بالاسم
+    var idx = {};
+    (function walk(f, d) { if (d > 5) return; var a = f.getFiles(); for (var k = 0; k < a.length; k++) { if (a[k] instanceof Folder) walk(a[k], d + 1); else idx[String(decodeURI(a[k].name)).toLowerCase()] = a[k].fsName; } })(dir, 0);
+    var relinked = 0, missing = [];
+    (function fix(b) {
+      for (var j = 0; j < b.children.numItems; j++) {
+        var it = b.children[j];
+        if (it.type === ProjectItemType.BIN) { fix(it); continue; }
+        var mp = ''; try { mp = String(it.getMediaPath()); } catch (e0) {}
+        if (!mp || new File(mp).exists) continue;
+        var nm = mp.replace(/^.*[\/\\]/, '').toLowerCase(), np = idx[nm];
+        if (np) { try { if (!it.canChangeMediaPath || it.canChangeMediaPath()) { it.changeMediaPath(np, true); relinked++; continue; } } catch (e1) {} }
+        missing.length < 12 && missing.push(nm);
+      }
+    })(bin);
+    return _sbJson({ ok: true, seqs: made, relinked: relinked, missing: missing });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
 // duplicates a template sequence, names the copy and makes it the active sequence
 function sb_cloneSequence(srcId, newName, binName, srcName) {
   try {

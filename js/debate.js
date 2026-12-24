@@ -473,13 +473,9 @@
     }
     function isLocal(u) { u = String(u || "").trim(); return /^file:/i.test(u) || /^\/(Users|Volumes|private|tmp|home)\//.test(u) || /^[a-zA-Z]:[\\\/]/.test(u) || /^\\\\/.test(u); }
     var TPL = { now: "نقاش الساعة الآن", main: "نقاش الساعة" }, IDN = { now: "الآن", main: "الرئيسية" };
-    // قالب «نقاش الساعة» (بروجكت + ملفاته) على درايف: بينزل مرة وحدة لهون، وبينستورد لأي مشروع مفتوح ما فيه القالب.
-    // لو حدا حط القالب بهالفولدر بإيده (ملف .prproj وملفاته) منستعمله بلا تنزيل.
-    var DEB_TPL_URL = "https://drive.google.com/file/d/1MY35N_oX4QCvd3G3Ppg0E_g6cMRs7el4/view";
+    // قالب «نقاش الساعة» (بروجكت + ملفاته) على درايف: بينزل مرة وحدة، وبينستورد لأي مشروع مفتوح ما فيه القالب.
+    // من سيرفر الأجهزة (window.SBTpl بـ main.js). لو السيرفر ما رد ومعنا نسخة قديمة بهالفولدر منستعملها.
     var TPL_DIR = path.join(os.homedir(), ".subtitlebuilder", "templates", "debate");
-    // نسخة القالب: لما يتغيّر الملف على درايف بنفس الرابط، منكبّر الرقم فكل جهاز بينزّل الجديد مرة وحدة
-    var DEB_TPL_REV = "25fps";
-    var DEB_TPL_KEY = DEB_TPL_URL + "#" + DEB_TPL_REV;
     var S = {};
     function $(id) { return document.getElementById(id); }
     function h(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -773,44 +769,16 @@
         for (i = 0; i < a.length; i++) { var f = path.join(d, a[i]); try { if (fs.statSync(f).isDirectory() && !/^(__MACOSX|\.)/.test(a[i])) { var r = findPrproj(f, (depth || 0) + 1); if (r) return r; } } catch (e2) {} }
         return null;
     }
-    function httpGet(url, dst, onProg, hops) {
-        return new Promise(function (res, rej) {
-            if ((hops = hops || 0) > 8) return rej(new Error("تحويلات كثيرة"));
-            var req = require("https").get(url, { headers: { "User-Agent": "SubtitleBuilder" } }, function (r) {
-                if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) { r.resume(); return httpGet(require("url").resolve(url, r.headers.location), dst, onProg, hops + 1).then(res, rej); }
-                if (r.statusCode !== 200) { r.resume(); return rej(new Error("HTTP " + r.statusCode)); }
-                if (/text\/html/i.test(r.headers["content-type"] || "")) { r.resume(); return rej(new Error("درايف رجّع صفحة بدل الملف (تأكّد إن المشاركة «أي شخص لديه الرابط»)")); }
-                var tot = +r.headers["content-length"] || 0, got = 0, out = fs.createWriteStream(dst);
-                r.on("data", function (c) { got += c.length; onProg && onProg(got, tot); });
-                r.pipe(out); out.on("finish", function () { out.close(function () { res(dst); }); });
-                out.on("error", rej); r.on("error", rej);
-            });
-            req.setTimeout(120000, function () { req.destroy(new Error("انتهى الوقت")); });
-            req.on("error", rej);
-        });
-    }
     async function ensureTemplate() {
-        var have = findPrproj(TPL_DIR, 0), mark = path.join(TPL_DIR, "source.txt");
-        var cur = ""; try { cur = fs.readFileSync(mark, "utf8").trim(); } catch (e) {}
-        if (have && (!DEB_TPL_URL || cur === DEB_TPL_KEY)) return have;
-        if (!DEB_TPL_URL) return null;
-        var id = (/\/file\/d\/([\w-]{10,})/.exec(DEB_TPL_URL) || /[?&]id=([\w-]{10,})/.exec(DEB_TPL_URL) || [])[1];
-        if (!id) throw new Error("رابط القالب ليس رابط ملف على درايف.");
-        fs.mkdirSync(TPL_DIR, { recursive: true });
-        var zip = path.join(os.tmpdir(), "sb_debate_tpl_" + Date.now() + ".zip");
-        st("جارٍ تنزيل قالب نقاش الساعة (مرة واحدة)…", "run");
-        await httpGet("https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t", zip, function (g, t) { t && st("جارٍ تنزيل قالب نقاش الساعة (مرة واحدة)… " + Math.round(100 * g / t) + "%", "run"); });
-        st("جارٍ فك ملفات القالب…", "run");
-        var tmpd = TPL_DIR + ".new"; try { fs.rmSync(tmpd, { recursive: true, force: true }); } catch (e3) {}
-        fs.mkdirSync(tmpd, { recursive: true });
-        try {
-            if (IS_WIN) await run("tar", ["-xf", zip, "-C", tmpd]);
-            else await run("/usr/bin/ditto", ["-x", "-k", zip, tmpd]);
-        } finally { try { fs.unlinkSync(zip); } catch (e4) {} }
-        if (!findPrproj(tmpd, 0)) throw new Error("ملف القالب ما فيه بروجكت بريمير (.prproj).");
-        try { fs.rmSync(TPL_DIR, { recursive: true, force: true }); } catch (e5) {}
-        fs.renameSync(tmpd, TPL_DIR); fs.writeFileSync(mark, DEB_TPL_KEY);
-        return findPrproj(TPL_DIR, 0);
+        var d = null;
+        try { d = path.join(await window.SBTpl.pack(function (m) { st(m, "run"); }), "DEBATE"); } catch (e) {
+            if (findPrproj(TPL_DIR, 0)) return findPrproj(TPL_DIR, 0);
+            throw e;
+        }
+        var prj = window.SBTpl.find(d);
+        if (!prj) throw new Error("ملف القوالب ما فيه بروجكت نقاش الساعة.");
+        TPL_DIR = d;
+        return window.SBTpl.local(prj, d);
     }
     // موقرتات نقاش الساعة من مكتبة الموظف (لما ما تكون بالقالب أو بتطلع أوفلاين): بالاسم بفولدر القالب،
     // ومكتبة الإضافة، وفولدرات Motion Graphics Templates تبع أدوبي
@@ -1080,7 +1048,7 @@
                 r.split && log("وضعت قالب تقسيم الشاشة في آخر السيكونس بعد نهاية الفيديو، اسحبه إلى مكانه.", "ok");
                 (r.log || []).forEach(function (l) { log(l, "e"); });
             }
-            st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done"); $("sdb-now").disabled = false;
+            st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done"); window.SBTel && window.SBTel("deb"); $("sdb-now").disabled = false;
             S.script.ids.indexOf("now") >= 0 && log("السكربت لنسخة «الآن»: اضغط «حوّل إلى نسخة الآن» والسيكونس مفتوح.", "ok");
         } catch (e) { setStep(4, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); }
         $("sdb-build").disabled = false;

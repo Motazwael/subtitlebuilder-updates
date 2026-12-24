@@ -538,6 +538,16 @@ function _snPlaceMogrt(seq, t, item, startSec, endSec) {
   var e2 = new Time(); e2.seconds = endSec; nt.end = e2;
   return nt;
 }
+// الموقرت مش بالمشروع: من ملفه مباشرة
+function _snPlaceFile(seq, t, file, endSec) {
+  var c = seq.importMGT(new File(file).fsName, 0, t, 0);
+  if (!c) return null;
+  var e2 = new Time(); e2.seconds = endSec; c.end = e2;
+  return c;
+}
+function sbn_netHas() {
+  try { return _snJson({ ok: true, logo: !!_snFindItem(app.project.rootItem, 'Logo AJA'), strap: !!_snFindItem(app.project.rootItem, 'AJ - Text Strap') }); } catch (e) { return _snJson({ ok: false, error: String(e) }); }
+}
 function _snSetTitle(clip, lines) {
   var m = clip.getMGTComponent(), pos = 0, log = [];
   for (var k = 0; k < m.properties.numItems; k++) {
@@ -566,7 +576,8 @@ function _snStrapOf(seq) {
 function sbn_netBuild(spec) {
   try {
     var logo = _snFindItem(app.project.rootItem, 'Logo AJA'), strap = _snFindItem(app.project.rootItem, 'AJ - Text Strap');
-    if (!logo || !strap) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a ' + (!logo ? '\u00abLogo AJA\u00bb' : '') + (!logo && !strap ? ' \u0648' : '') + (!strap ? '\u00abAJ - Text Strap\u00bb' : '') + ' \u0628\u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0645\u0641\u062a\u0648\u062d. \u0627\u0641\u062a\u062d \u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0642\u0627\u0644\u0628 \u0627\u0644\u0644\u064a \u0641\u064a\u0647 \u0627\u0644\u0645\u0648\u0642\u0631\u062a\u0627\u062a \u0648\u062c\u0631\u0651\u0628.' });
+    var mg = spec.mg, mgOk = function (it, p) { return it || (p && new File(p).exists); };
+    if (!mgOk(logo, mg && mg.logo) || !mgOk(strap, mg && mg.strap)) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a ' + (!logo ? '\u00abLogo AJA\u00bb' : '') + (!logo && !strap ? ' \u0648' : '') + (!strap ? '\u00abAJ - Text Strap\u00bb' : '') + ' \u0628\u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0645\u0641\u062a\u0648\u062d. \u0627\u0641\u062a\u062d \u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0642\u0627\u0644\u0628 \u0627\u0644\u0644\u064a \u0641\u064a\u0647 \u0627\u0644\u0645\u0648\u0642\u0631\u062a\u0627\u062a \u0648\u062c\u0631\u0651\u0628.' });
     var f = new File(spec.video);
     if (!f.exists) return _snJson({ ok: false, error: '\u0645\u0644\u0641 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0645\u0634 \u0645\u0648\u062c\u0648\u062f.' });
     // \u0627\u0644\u0641\u064a\u062f\u064a\u0648: \u0625\u0630\u0627 \u0645\u0633\u062a\u0648\u0631\u062f \u0645\u0646 \u0642\u0628\u0644 \u0645\u0646\u0633\u062a\u0639\u0645\u0644\u0647
@@ -611,8 +622,8 @@ function sbn_netBuild(spec) {
     }
     app.enableQE();
     while (seq.videoTracks.numTracks < 3) { qe.project.getActiveSequence().addTracks(1, seq.videoTracks.numTracks, 0); seq = app.project.activeSequence; }
-    var sc = _snPlaceMogrt(seq, 1, strap, 0, Math.min(5, endSec));
-    var lc = _snPlaceMogrt(seq, 2, logo, 0, endSec);
+    var sc = strap ? _snPlaceMogrt(seq, 1, strap, 0, Math.min(5, endSec)) : _snPlaceFile(seq, 1, mg.strap, Math.min(5, endSec));
+    var lc = logo ? _snPlaceMogrt(seq, 2, logo, 0, endSec) : _snPlaceFile(seq, 2, mg.logo, endSec);
     var tl = sc && spec.title && spec.title.length ? _snSetTitle(sc, spec.title) : [];
     seq = app.project.activeSequence;
     try { var v1 = seq.videoTracks[0].clips[0]; v1.setSelected(true, true); } catch (e) {}
