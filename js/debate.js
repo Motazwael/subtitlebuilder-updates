@@ -852,7 +852,7 @@
             if (!r.ok) throw new Error(r.error);
             log("نسخة «" + r.name + "»: " + r.red + " قالب بالأحمر" + (r.logo ? "، والشعار «الآن»" : "") + (r.nest ? "، ونهاية السؤال المعكوسة" : ""), "ok");
             r.logo || log("لم أجد «Logo AJA» على السيكونس لأبدّل الشعار.", "e");
-            (r.log || []).forEach(function (l) { log(l, "e"); });
+            (r.log || []).forEach(function (l) { log(l, "e"); nBad.push(l); });
             st("اكتملت نسخة «الآن»، راجعها في بريمير.", "ok");
         } catch (e) { st(String(e.message || e), "err"); log(String(e.message || e), "e"); }
         b.disabled = false;
@@ -1027,9 +1027,10 @@
         } catch (e) { setStep(3, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); }
         $("sdb-go").disabled = false;
     }
+    var nBad = [];
     async function build() {
         try {
-            $("sdb-build").disabled = true; setStep(4, "run");
+            nBad = []; $("sdb-build").disabled = true; setStep(4, "run");
             var who = {}; Array.prototype.forEach.call(document.querySelectorAll("#sdb-ppl select"), function (s) { who[+s.getAttribute("data-p")] = +s.value; });
             var BIDS = ["main"];
             for (var i = 0; i < BIDS.length; i++) {
@@ -1046,11 +1047,11 @@
                 log("«" + r.name + "»: " + r.placed + " مقطعًا، و" + r.mg + " قالب نص" + (r.mgLib ? " (" + r.mgLib + " من مكتبة الموقرتات)" : ""), "ok");
                 r.fpsFix === "ok" && log("غيّرت فريمات السيكونس إلى " + (+spec.fps).toFixed(3) + " مثل الفيديو، عشان القطعات تيجي على الفريم الصح.", "ok");
                 r.split && log("وضعت قالب تقسيم الشاشة في آخر السيكونس بعد نهاية الفيديو، اسحبه إلى مكانه.", "ok");
-                (r.log || []).forEach(function (l) { log(l, "e"); });
+                (r.log || []).forEach(function (l) { log(l, "e"); nBad.push(l); });
             }
-            st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done"); window.SBTel && window.SBTel("deb"); $("sdb-now").disabled = false;
+            st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done"); window.SBTel && window.SBTel("deb"); window.SBNote && SBNote.done("بناء نقاش الساعة", nBad); $("sdb-now").disabled = false;
             S.script.ids.indexOf("now") >= 0 && log("السكربت لنسخة «الآن»: اضغط «حوّل إلى نسخة الآن» والسيكونس مفتوح.", "ok");
-        } catch (e) { setStep(4, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); }
+        } catch (e) { setStep(4, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); window.SBNote && SBNote.fail("بناء نقاش الساعة", String(e.message || e), nBad, function () { $("sdb-build").click(); }); }
         $("sdb-build").disabled = false;
     }
     function mount() {

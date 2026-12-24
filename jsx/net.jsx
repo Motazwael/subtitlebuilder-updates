@@ -194,6 +194,50 @@ function _snDissolveFix(seq, trk, span, plan, mp) {
   }
   return { n: n };
 }
+// تلوين القطع اللي بلا مذيع: بريمير ما بيسمح بتغيير لون مقطع عالتايم لاين، بس المقطع الجديد بيورث لون مصدره.
+// فمنعمل Subclip واحد (فيديو بس) اسمه «بلا مذيع» بلون تاني، ومنحطه مكان القطعة بنفس البداية والنهاية. الصوت ما بينلمس
+var SN_NOHOST = '\u0628\u0644\u0627 \u0645\u0630\u064a\u0639', SN_TINT = 7;
+function _snTint(seq, trk, ti, box) {
+  try {
+    if (!ti || !ti.projectItem) return null;
+    if (String(ti.name) === SN_NOHOST) return ti;
+    if (box.err) return null; // أول قطعة ما زبطت: ما منكمّل على الباقي
+    // عليه إفكتات أو سرعة متغيّرة: بيضل متل ما هو عشان ما يضيع شغل
+    if (ti.components.numItems > 2) { box.skip = (box.skip || 0) + 1; return null; }
+    try { if (Math.abs(Number(ti.getSpeed()) - 1) > 0.001) { box.skip = (box.skip || 0) + 1; return null; } } catch (e0) {}
+    var it = ti.projectItem, a = ti.inPoint.seconds, b = ti.outPoint.seconds, st = ti.start.seconds, en = ti.end.seconds, dis = false;
+    try { dis = !!ti.disabled; } catch (e1) {}
+    if (!box.sub) {
+      var z = _snTime(0), e = _snTime(b + 1), mo = 0;
+      try { mo = it.getOutPoint(1).seconds; } catch (e2) {}
+      if (box.maxOut && box.maxOut > b) e = _snTime(box.maxOut);
+      if (mo > e.seconds - 1) e = _snTime(mo);
+      box.sub = it.createSubClip(SN_NOHOST, z, e, 0, 1, 0);
+      if (!box.sub) return null;
+      box.sub.setColorLabel(SN_TINT);
+    }
+    box.sub.setInPoint(a, 4); box.sub.setOutPoint(b, 4);
+    seq.videoTracks[trk].overwriteClip(box.sub, st);
+    try { box.sub.clearInPoint(); box.sub.clearOutPoint(); } catch (e3) {}
+    var tr = seq.videoTracks[trk];
+    for (var i = 0; i < tr.clips.numItems; i++) {
+      var c = tr.clips[i];
+      if (Math.abs(c.start.seconds - st) > 0.005) continue;
+      // لازم نفس البداية والنهاية ونفس الصورة بالضبط، وإلا بنوقف التلوين
+      if (String(c.name) === SN_NOHOST && Math.abs(c.end.seconds - en) < 0.02 && Math.abs(c.inPoint.seconds - a) < 0.02) { try { if (dis) c.disabled = true; } catch (e4) {} box.n = (box.n || 0) + 1; return c; }
+      box.err = 'tint ' + c.start.seconds + '-' + c.end.seconds + ' in ' + c.inPoint.seconds + ' / ' + a; break;
+    }
+    return null;
+  } catch (e9) { box.err = String(e9); return null; }
+}
+function _snCenter(c, pl, spec, val) {
+  var mo = _snMotion(c); if (!mo) return 0;
+  var pp = _snParam(mo, ['Position', '\u0627\u0644\u0645\u0648\u0636\u0639'], 0), sp = _snParam(mo, ['Scale', '\u0627\u0644\u062d\u062c\u0645'], 1), cp = pl.pos || [0.5, 0.5], n = 0;
+  try { pp.setTimeVarying(false); pp.setValue(val(cp[0], cp[1]), true); n = 1; } catch (eC) {}
+  if (spec.scale != null) try { sp.setTimeVarying(false); sp.setValue(Number(spec.scale), true); } catch (eC2) {}
+  return n;
+}
+
 function sbn_apply(spec) {
   try {
     var seq = app.project.activeSequence;
@@ -221,7 +265,17 @@ function sbn_apply(spec) {
           var rr = eval('(' + sbn_apply({ ref: { track: spec.ref.track, startAbs: pieces[pq] }, seqId: spec.seqId, keys: sub, scale: spec.scale, posPixels: spec.posPixels, keepScale: spec.keepScale, piece: true }) + ')');
           tot += rr.keys || 0; ver += rr.verify || 0; if (!rr.ok && rr.error) er.push(rr.error);
         }
-        return _snJson({ ok: tot > 0, keys: tot, verify: ver, cuts: 0, pieces: pieces.length, errors: er, error: tot ? '' : er.join(' | ') });
+        // القطع بلا مذيع: ثابتة بالسنتر وبلون تاني
+        var bx0 = { maxOut: 0 };
+        if (spec.plan && spec.plan.length === pieces.length) {
+          var W0 = Number(seq.frameSizeHorizontal), H0 = Number(seq.frameSizeVertical), v0 = function (x, y) { return spec.posPixels ? [x * W0, y * H0] : [x, y]; };
+          for (pq = 0; pq < pieces.length; pq++) {
+            if (spec.plan[pq].mode !== 'skip') continue;
+            for (pc = 0, pcl2 = null; pc < tr0.clips.numItems; pc++) if (Math.abs(tr0.clips[pc].start.seconds - pieces[pq]) < 0.01) pcl2 = tr0.clips[pc];
+            if (pcl2) _snCenter(_snTint(seq, spec.ref.track, pcl2, bx0) || pcl2, spec.plan[pq], spec, v0);
+          }
+        }
+        return _snJson({ ok: tot > 0, tint: bx0.n || 0, tintSkip: bx0.skip || 0, tintErr: bx0.err || '', keys: tot, verify: ver, cuts: 0, pieces: pieces.length, errors: er, error: tot ? '' : er.join(' | ') });
       }
     }
     var mo = _snMotion(ti);
@@ -258,6 +312,7 @@ function sbn_apply(spec) {
       } catch (es1) { errs.push('scale: ' + String(es1)); }
     }
     var got = 0; try { got = pp.getKeys().length; } catch (eg) {}
+    var in0 = ti.inPoint.seconds, bx = { maxOut: ti.outPoint.seconds };
     // cut the clip on the timeline at every shot change (after the keys, so each piece keeps its own keys)
     var cutN = 0, rErr = '';
     if (spec.cuts && spec.cuts.length) {
@@ -292,16 +347,12 @@ function sbn_apply(spec) {
         for (var pc = 0; pc < tr2.clips.numItems; pc++) { var xc = tr2.clips[pc]; if (xc.start.seconds >= spec.span[0] - 0.05 && xc.end.seconds <= spec.span[1] + 0.05 && xc.end.seconds - xc.start.seconds > 0.001) PP.push(xc); }
         if (PP.length === spec.plan.length) for (var pi = 0; pi < PP.length; pi++) {
           var pl = spec.plan[pi]; if (pl.mode !== 'skip') continue;
-          var mo2 = _snMotion(PP[pi]); if (!mo2) continue;
-          var pp2 = _snParam(mo2, ['Position', '\u0627\u0644\u0645\u0648\u0636\u0639'], 0), sp2 = _snParam(mo2, ['Scale', '\u0627\u0644\u062d\u062c\u0645'], 1);
-          var cp = pl.pos || [0.5, 0.5];
-          try { pp2.setTimeVarying(false); pp2.setValue(val(cp[0], cp[1]), true); cenN++; } catch (eC) {}
-          if (spec.scale != null) try { sp2.setTimeVarying(false); sp2.setValue(Number(spec.scale), true); } catch (eC2) {}
+          cenN += _snCenter(_snTint(sq2, spec.ref.track, PP[pi], bx) || PP[pi], pl, spec, val);
         }
         else disNote += (disNote ? ' · ' : '') + 'center: pieces ' + PP.length + '/' + spec.plan.length;
       } catch (eCn) { disNote += ' · center: ' + String(eCn); }
     }
-    return _snJson({ ok: n > 0, keys: n, verify: got, cuts: cutN, dis: disN, cen: cenN, disNote: disNote, razorErr: rErr, inPoint: ti.inPoint.seconds, errors: errs, error: n ? '' : ('\u062a\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0627\u0644\u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a: ' + errs.join(' | ')) });
+    return _snJson({ ok: n > 0, keys: n, verify: got, cuts: cutN, dis: disN, cen: cenN, disNote: disNote, razorErr: rErr, tint: bx.n || 0, tintSkip: bx.skip || 0, tintErr: bx.err || '', inPoint: in0, errors: errs, error: n ? '' : ('\u062a\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0627\u0644\u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a: ' + errs.join(' | ')) });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
 

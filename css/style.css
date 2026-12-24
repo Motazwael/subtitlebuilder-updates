@@ -903,3 +903,9 @@ header .author { display:none !important; }
 @keyframes sbfSpin { to { transform:rotate(360deg); } }
 @keyframes sbfPulse { 0% { box-shadow:0 0 0 0 rgba(58,108,255,.5); } 100% { box-shadow:0 0 0 9px rgba(58,108,255,0); } }
 @media (prefers-reduced-motion:reduce) { .sbf *, .sbf { animation:none !important; transition:none !important; } }
+
+/* نافذة التنبيه: سبب المشكلة وقائمة المراجعة */
+.sb-note-t { margin:0 0 12px; font-size:13px; line-height:1.7; color:var(--text); overflow-wrap:anywhere; user-select:text; }
+.sb-note-ls { margin:0 0 14px; padding:0 18px 0 0; text-align:right; font-size:12.5px; line-height:1.7; color:var(--text); overflow-wrap:anywhere; max-height:38vh; overflow-y:auto; }
+.sb-note-ls li { margin-bottom:6px; }
+.sb-note-w { display:block; margin-top:8px; font-size:12px; font-weight:400; color:var(--muted); overflow-wrap:anywhere; }

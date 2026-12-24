@@ -570,7 +570,13 @@
         });
         return found.sort().pop() || "";
     }
+    // الصوت + النافذة نفس الخام والاقتباس
     async function netBuild() {
+        var N = window.SBNote, bad = await netBuild0();
+        if (!N || !bad) return;
+        bad.err ? N.fail("بناء الشبكات", bad.err, null, function () { $("sn-nbuild").click(); }) : N.done("بناء الشبكات", bad.items);
+    }
+    async function netBuild0() {
         if (!NET.video) return netMsg("اختار الفيديو أول.", "w");
         var title = netTitle();
         if (!title.length) return netMsg("اكتب العنوان.", "w");
@@ -579,14 +585,15 @@
         if (has && has.ok && !(has.logo && has.strap)) try {
             var nd = path.join(await window.SBTpl.pack(function (m) { netMsg(m); }), "NET");
             mg = { logo: path.join(nd, "Logo AJA.mogrt"), strap: path.join(nd, "AJ - Text Strap.mogrt") };
-        } catch (x) { return netMsg("ما قدرت أجيب موقرتات الشبكات: " + (x && x.message || x), "e"); }
+        } catch (x) { var e1 = "ما قدرت أجيب موقرتات الشبكات: " + (x && x.message || x); netMsg(e1, "e"); return { err: e1 }; }
         netMsg("بعمل السيكونس…");
         var r = await jsx("sbn_netBuild", { video: NET.video, title: title, name: "شبكات - " + title.join(" "), mg: mg }, 120000);
-        if (!r || !r.ok) return netMsg(r && r.error || "ما زبط", "e");
+        if (!r || !r.ok) { var e2 = r && r.error || "ما زبط"; netMsg(e2, "e"); return { err: e2 }; }
         NET.seqId = r.seqId; $("sn-nexp").disabled = false;
         window.SBTel && window.SBTel("net");
         netMsg("✓ " + r.name + " — " + r.w + "×" + r.h + " بـ " + Math.round(r.fps * 100) / 100 + " فريم" + (r.logo ? "، اللوقو" : "، ⚠️ بدون لوقو") + (r.strap ? "، الستراب 5 ث" : "، ⚠️ بدون ستراب") + ". الآن حدد المذيع تحت وابدأ التتبع، طبّق، وبعدين «اكسبورت».", "ok");
         await readClip();
+        return { items: [r.logo ? "" : "اللوقو ما نزل", r.strap ? "" : "ستراب العنوان ما نزل"].filter(Boolean) };
     }
     async function netExport() {
         var dir = netDayDir();
@@ -678,6 +685,7 @@
             log("✓ اكتمل التتبّع: " + j.count + " إطار في " + Math.round((Date.now() - t) / 1000) + " ث — " + (j.shots || 1) + " لقطة" + (j.skipped ? " (" + j.skipped + " منها دون المذيع)" : "") + (j.lost ? " — فُقد في " + j.lost + " إطار (راجع الشريط أسفل الصورة)." : "."), j.lost ? "w" : "ok");
             j.face === "nobox" && log("لم يُعثر على وجه داخل المربع، لذا استُخدم التتبّع العادي (أقل دقة). إن كان وجه المذيع ظاهراً، ارسم المربع حول وجهه وكتفيه وأعد التتبّع.", "w");
             j.face === "cv" && log("نسخة OpenCV لديك لا تدعم تتبّع الوجه، لذا استُخدم التتبّع العادي. أعد تثبيت أداة التتبّع من «الأدوات والنماذج».", "w");
+            window.SBNote && SBNote.play(j.lost ? "review" : "ok");
             engTag();
             listLost();
             var fixedAt = S.frameT;
@@ -1084,7 +1092,9 @@
         var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, span: [c.startAbs, c.startAbs + (c.end - c.start)], seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels, cuts: $("sn-razor").checked ? k.cuts : [], plan: $("sn-razor").checked ? k.plan : null });
         $("sn-apply").disabled = false;
         if (!r || !r.ok) return log("فشل التطبيق: " + (r && r.error || ""), "e");
-        log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + (r.pieces ? " — حدّثت كل القطع (" + r.pieces + ")" : "") + (r.dis ? " — شلت " + r.dis + " ديزولف وبطّأت الفيديو المعروض" : "") + ". شغّل السيكونس وتأكد.", "ok");
+        log("✓ انحطّت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (بريمير بيقول " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + (r.pieces ? " — حدّثت كل القطع (" + r.pieces + ")" : "") + (r.dis ? " — شلت " + r.dis + " ديزولف وبطّأت الفيديو المعروض" : "") + (r.tint ? " — لوّنت " + r.tint + " مقطع بلا مذيع" : "") + ". شغّل السيكونس وتأكد.", "ok");
+        r.tintErr && log("التلوين: " + r.tintErr, "w");
+        r.tintSkip && log("ما لوّنت " + r.tintSkip + " مقطع بلا مذيع لأنه عليه إفكت أو سرعة.", "w");
         r.razorErr && log("القص: " + r.razorErr, "w");
         r.disNote && log(/^pieces/.test(r.disNote) ? "لم يُحذف الانتقال (الديزولف): عدد القطع على الخط الزمني لا يطابق اللقطات (" + r.disNote.replace(/^pieces\s*/, "") + "). أعِد المقطع إلى أصله ثم طبّق من جديد." : "الديزولف: " + r.disNote, "w");
         r.errors && r.errors.length && log("بعض الكيفريمات ما انحطت: " + r.errors.join(" | "), "w");
