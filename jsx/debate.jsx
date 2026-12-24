@@ -377,7 +377,7 @@ function sbd_build(specJson) {
             for (var rc = V.clips.numItems - 1; rc >= 0; rc--) { var xc = V.clips[rc]; if (xc.start.seconds > qOut - 0.02 && xc.start.seconds < qOut + 0.02) { try { xc.remove(false, false); } catch (erm2) {} } }
             var qc2 = _sdAt(V, Number(spec.q.at)); try { qc2 && (qc2.end = _sdTk(qEnd, seqTpf)); } catch (ee2) {}
             log.push('ما قدرت أعكس حركة السؤال، فخليته قطعة وحدة متل القالب');
-          } else log.push('حركة السؤال بآخره: حركة الدخول بنست معكوس');
+          }
         }
       }
     }
@@ -399,7 +399,7 @@ function sbd_build(specJson) {
         }
         lTr < 0 && (lTr = seq.videoTracks.numTracks - 1);
       }
-      place('Logo AJA', lTr, 0, end) ? log.push('حطّيت الشعار من مكتبة الموقرتات (V' + (lTr + 1) + ')') : log.push('لم أجد «Logo AJA» في القالب ولا في مكتبة الموقرتات، فالسيكونس بلا شعار');
+      if (!place('Logo AJA', lTr, 0, end)) log.push('لم أجد «Logo AJA» في القالب ولا في مكتبة الموقرتات، فالسيكونس بلا شعار');
     }
     // تقسيم الشاشة: بمكان فاضي آخر السيكونس (بعد آخر الفيديو) جاهز يسحبه المونتير لمكانه
     var spl = 0;
