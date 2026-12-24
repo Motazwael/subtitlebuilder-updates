@@ -11028,7 +11028,7 @@
     }
     // ===== كرت المراحل الحي: شو عم بصير هلقيت بالترتيب (خلص ✓ / شغّال / بالدور) مع نسبة ووقت =====
     var SB_FLOWS = {};
-    function sbFlow(id, btn, title, steps, doneT) {
+    function sbFlow(id, btn, title, steps, doneT, failT) {
         SB_FLOWS[id] && SB_FLOWS[id].kill();
         var act = btn && btn.parentNode, old = i("sbf-" + id);
         old && old.remove();
@@ -11097,13 +11097,14 @@
                 box.classList.remove("is-run"), box.classList.add("is-" + state);
                 if ("ok" === state) { set(cur, "ok"), rows[cur].dt.hidden = !0; for (var q = cur + 1; q < steps.length; q++) set(q, "skip"); bar.style.width = "100%" }
                 else set(cur, "err"), rows[cur].dt.textContent = t || last, rows[cur].dt.hidden = !(t || last);
-                box.querySelector(".sbf-ht b").textContent = "ok" === state ? doneT || "خلص البناء" : "وقف البناء";
+                box.querySelector(".sbf-ht b").textContent = "ok" === state ? doneT || "خلص البناء" : failT || "وقف البناء";
                 sub.textContent = "ok" === state ? t || "" : steps[cur].n, "ok" === state || box.classList.add("is-open")
             },
             kill: function() { over = !0, clearInterval(iv), box.remove(), SB_FLOWS[id] === api && delete SB_FLOWS[id] }
         };
         return SB_FLOWS[id] = api
     }
+    window.SBFlow = sbFlow;   // تاب النقاش (debate.js) بيستعمل نفس الكرت
     // البناء جوّا كرت المراحل: بيراقب سطر الحالة القديم (stId) وبيحوّله لمراحل
     async function sbFlowRun(id, btn, title, steps, stId, run) {
         var st = i(stId), fl = null, mo = null, errT = "", nEnd = sbNoteWatch(), nT0 = Date.now();

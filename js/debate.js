@@ -500,6 +500,14 @@
     function st(m, kind) {
         var box = $("sdb-st"), tx = $("sdb-st-tx"), bar = $("sdb-bar"), fill = $("sdb-fill");
         if (!box) return;
+        var ob = $("sdb-local"); ob && ob.remove();
+        // وقت التحليل: كرت المراحل (نفس كرت الخام والاقتباس) بدل سطر الحالة
+        if (S.fl) {
+            var fp = /(\d+(?:\.\d+)?)%\s*$/.exec(m || "");
+            box.hidden = true;
+            if (kind === "run") { S.fl.note(m, fp ? +fp[1] : null); return; }
+            if (kind === "ok" || kind === "err") { var fl = S.fl; S.fl = null; fl.end(kind, m); return; }
+        }
         if (!m) { box.hidden = true; return; }
         box.hidden = false; box.className = "sdb-st" + (kind ? " is-" + kind : "");
         var pm = /(\d+(?:\.\d+)?)%\s*$/.exec(m);
@@ -594,7 +602,7 @@
         '<p class="sdb-hint">يُملأ الرابط تلقائيًا إذا كان في السكربت، ويمكن أن يكون رابط ملف أو مجلد على درايف. إذا كان الفيديو على جهازك فاضغط «اختر من جهازك» ولن أنزّل شيئًا.</p>' +
         '<div class="sdb-req">' + IC.dot + '<span>افتح أي مشروع محفوظ في بريمير. إن لم يكن فيه قالب <b>«نقاش الساعة»</b> أضفته إليه تلقائيًا.</span></div></div></section>' +
         '<section class="step" id="sdb-s3"><div class="num">٣</div><div class="body"><h2>التحليل</h2>' +
-        '<button id="sdb-go" type="button" class="pill primary sdb-go">حلّل الفيديو</button>' +
+        '<button id="sdb-go" type="button" class="pill primary sdb-go">حلّل الفيديو</button><div id="sdb-fl"><i></i></div>' +
         '<div id="sdb-st" class="sdb-st" hidden><div class="sdb-st-row"><span id="sdb-st-tx"></span><span id="sdb-pct"></span></div><div id="sdb-bar" class="sdb-bar" hidden><div id="sdb-fill" class="sdb-fill"></div></div></div>' +
         '<div id="sdb-pplw" hidden><p class="sdb-ppl-h">من هذا الشخص؟ اضغط على اسم كل ضيف، والمذيع «المذيع / تجاهل».</p><div id="sdb-ppl"></div></div></div></section>' +
         '<section class="step" id="sdb-s4"><div class="num">٤</div><div class="body"><h2>بناء السيكونس</h2>' +
@@ -690,22 +698,55 @@
     // الفيديوهات المطلوبة: واحد، أو واحد لكل ضيف (لما السكربت فيه رابط تحت «الضيف الأول/الثاني»)
     function videoList() {
         var x = S.script || { videos: [] }, n = Math.max(1, x.videos.length);
-        if (S.localFiles && S.localFiles.length) return S.localFiles.slice(0, n).map(function (f) { return { file: f }; });
+        if (S.localFiles && S.localFiles.length) {
+            // فيديوهات مرقّمة بالسكربت (1، 2): كل ملف حسب رقمه بالاسم، وإلا بالترتيب
+            var LF = S.localFiles, no = function (f) { return (/^\D*0*(\d+)\D*$/.exec(D.digits(path.basename(f)).replace(/\.[^.]+$/, "")) || [])[1]; };
+            var by = n > 1 && x.videos.map(function (v) { return v.n ? LF.filter(function (f) { return no(f) === String(v.n); })[0] : null; });
+            return (by && by.every(Boolean) ? by : LF.slice(0, n)).map(function (f) { return { file: f }; });
+        }
         var u0 = $("sdb-url").value.trim();
         if (n === 1 && isLocal(u0)) return [{ file: fsPath(u0) }];
         if (n > 1) return x.videos.map(function (v) { return { url: v.url, g: v.g, n: v.n }; });
         var u = $("sdb-url").value.trim();
-        return u ? [{ url: u }] : [];
+        return u ? [{ url: u, n: (x.videos[0] || {}).n || oneVid($("sdb-script").value) }] : [];
+    }
+    // فيديو واحد من مجلد فيه كذا فيديو: سطر «الفيديو 2» لحاله بالسكربت بيقول أي واحد
+    function oneVid(t) {
+        var L = [];
+        D.digits(String(t || "")).split(/\n/).forEach(function (y) { var m = /^\s*(?:ال)?فيديو\s*(?:رقم\s*)?\(?(\d{1,2})\)?\s*[:|]?\s*$/.exec(y.replace(/[\u200f\u200e\u200b\u202a-\u202e\ufeff]/g, "")); m && L.indexOf(+m[1]) < 0 && L.push(+m[1]); });
+        return L.length === 1 ? L[0] : undefined;
+    }
+    function pickLocal() {   // بلا فلتر امتدادات: ملفات درايف أحيانًا اسمها «1» بلا ‎.mp4 وما بتنختار
+        var r = window.cep.fs.showOpenDialog(true, false, "اختر فيديو النقاش (أو كل الفيديوهات مع بعض)", "", []);
+        if (!r || !r.data || !r.data.length) return false;
+        var nm = function (f) { return path.basename(f); };
+        S.localFiles = r.data.map(fsPath).sort(function (a, b) { return nm(a).localeCompare(nm(b), "en", { numeric: true }); });
+        $("sdb-url").value = S.localFiles.map(nm).join("، "); vidReady(); return true;
+    }
+    // ملف بلا امتداد: بريمير ما بيستورده، فمنعمل منه نسخة ‎.mp4 بفولدر المشروع (الأصلي ما بينلمس)
+    function withExt(dir, f) {
+        if (/\.[a-z0-9]{2,4}$/i.test(f)) return f;
+        var o = path.join(dir, path.basename(f) + ".mp4"), z = fs.statSync(f).size;
+        if (fs.existsSync(o) && fs.statSync(o).size === z && fs.statSync(o).mtimeMs >= fs.statSync(f).mtimeMs) return o;
+        try { fs.unlinkSync(o); } catch (e) {}
+        fs.copyFileSync(f, o); return o;
+    }
+    // الرابط خاص أو ما نزل: زر تحت الخطأ يختار الفيديو من الجهاز ويكمّل لحاله
+    function offerLocal() {
+        var b = document.createElement("button"); b.type = "button"; b.id = "sdb-local"; b.className = "pill primary"; b.style.cssText = "width:100%;margin-top:8px";
+        b.textContent = (S.script && S.script.videos.length > 1) ? "📁 اختر الفيديوهات من جهازك وأكمل" : "📁 اختر الفيديو من جهازك وأكمل";
+        b.onclick = function () { pickLocal() && analyze(); };
+        var fb = $("sbf-deb"); fb && $("sdb-st").hidden ? fb.parentNode.insertBefore(b, fb.nextSibling) : $("sdb-st").appendChild(b);
     }
     async function getVideo(dir, u, num) {
         if (!u) throw new Error("أضف رابط الفيديو أو اختر ملفًا من جهازك.");
         var fid = (/folders\/([\w-]{10,})/.exec(u) || [])[1], id = (/\/file\/d\/([\w-]{10,})/.exec(u) || /[?&]id=([\w-]{10,})/.exec(u) || [])[1];
         if (fid) {
             var r = await fetch("https://drive.google.com/embeddedfolderview?id=" + fid), b = await r.text();
-            var parts = b.split('class="flip-entry"').slice(1).map(function (bl) { return { id: (/id="entry-([\w-]+)"/.exec(bl) || [])[1], name: (/flip-entry-title">([^<]*)/.exec(bl) || [])[1] || "" }; }).filter(function (q) { return q.id && /\.(mp4|mov|mxf|mkv|m4v)$/i.test(q.name); });
-            if (!parts.length) throw new Error("لم أجد فيديو في مجلد درايف، تأكّد أنه مشارك مع «أي شخص لديه الرابط».");
+            var parts = b.split('class="flip-entry"').slice(1).map(function (bl) { return { id: (/id="entry-([\w-]+)"/.exec(bl) || [])[1], name: (/flip-entry-title">([^<]*)/.exec(bl) || [])[1] || "", vid: /\/type\/video\//.test(bl) || /alt="Video"/i.test(bl) }; }).filter(function (q) { return q.id && (q.vid || /\.(mp4|mov|mxf|mkv|m4v)$/i.test(q.name)); });   // الاسم ممكن يكون بلا امتداد («1»، «2»): درايف نفسه بيقول إنه فيديو
+            if (!parts.length) throw new Error("لم أجد فيديو في مجلد درايف، تأكّد أنه مشارك مع «أي شخص لديه الرابط»، أو نزّله واختره من جهازك.");
             var pick = parts[0];
-            if (num) {
+            if (num && parts.length > 1) {
                 var nm = function (q) { return D.digits(q.name).replace(/\.[^.]+$/, "").trim(); }, re1 = new RegExp("(^|\\D)0*" + num + "(\\D|$)");
                 pick = parts.filter(function (q) { return nm(q).replace(/^0+/, "") === String(num); })[0] || parts.filter(function (q) { return re1.test(nm(q)); })[0];
                 if (!pick) throw new Error("ما لقيت الفيديو رقم " + num + " في مجلد درايف. الموجود: " + parts.map(function (q) { return q.name; }).join("، "));
@@ -718,7 +759,11 @@
         var lbl = "جارٍ تنزيل الفيديو" + (S.vtag || "") + "…";
         st(lbl, "run");
         // تنزيل مباشر من درايف (ما بيحتاج أي أداة)، وyt-dlp احتياط بس إذا موجود على الجهاز
-        try { await driveGet(id, out, function (pc) { st(lbl + " " + pc + "%", "run"); }); return out; }
+        try { await driveGet(id, out, function (pc, got, tot, sp) {
+            var mb = function (b) { b /= 1048576; return b >= 1024 ? (b / 1024).toFixed(1) + " غيغا" : Math.round(b) + " ميغا"; };
+            S.fl && got ? S.fl.note((tot ? pc + "% · " + mb(got) + " من " + mb(tot) : mb(got)) + (sp ? " · " + (sp / 1048576).toFixed(1) + " ميغا/ث" + (tot ? " · باقي " + (function (z) { return z >= 60 ? Math.ceil(z / 60) + " د" : Math.ceil(z) + " ث"; })((tot - got) / sp) : "") : ""), tot ? pc : null)
+                : tot && st(lbl + " " + pc + "%", "run");
+        }); return out; }
         catch (e1) {
             var yt = ytBin();
             if (!yt) throw e1;
@@ -752,9 +797,12 @@
                         });
                         return;
                     }
-                    var tot = +r.headers["content-length"] || 0, got = 0, last = -1, ws = fs.createWriteStream(tmp);
+                    var tot = +r.headers["content-length"] || 0, got = 0, last = -1, lt = 0, t00 = Date.now(), ws = fs.createWriteStream(tmp);
                     var fail = function (x) { try { ws.destroy(); } catch (e) {} try { fs.unlinkSync(tmp); } catch (e2) {} rej(x || new Error("جوجل درايف: انقطع التنزيل")); };
-                    r.on("data", function (c) { got += c.length; if (tot) { var pc = Math.min(99, Math.floor(100 * got / tot)); pc !== last && (last = pc, onPct && onPct(pc)); } });
+                    r.on("data", function (c) { got += c.length;
+                        var now = Date.now(), pc = tot ? Math.min(99, Math.floor(100 * got / tot)) : 0;
+                        if (pc !== last || now - lt > 700) { last = pc; lt = now; onPct && (tot || onPct.length > 1) && onPct(pc, got, tot, now - t00 > 1500 ? got / ((now - t00) / 1000) : 0); }
+                    });
                     r.on("error", fail); r.on("aborted", function () { fail(); }); ws.on("error", fail);
                     r.pipe(ws); ws.on("finish", function () { ws.close(function () { try { fs.renameSync(tmp, dst); res(dst); } catch (e3) { rej(e3); } }); });
                 });
@@ -862,6 +910,7 @@
     }
     async function analyze() {
         try {
+            S.fl = null; var of = $("sbf-deb"); of && of.remove();
             summary(); var x = S.script, txt0 = $("sdb-script").value;
             if (txt0.trim()) {
                 $("sdb-go").disabled = true; setStep(1, "run");
@@ -910,13 +959,22 @@
             $("sdb-go").disabled = true; $("sdb-build").disabled = true; $("sdb-ppl").innerHTML = ""; $("sdb-pplw").hidden = true;
             setStep(3, "run"); setStep(4, "");
             var VL = videoList(); if (!VL.length) throw new Error("أضف رابط الفيديو أو اختر ملفًا من جهازك.");
-            if ((x.videos.length > 1) && VL.length < x.videos.length) throw new Error("السكربت فيه " + x.videos.length + " فيديوهات (واحد لكل ضيف)، واخترت " + VL.length + ".");
+            if ((x.videos.length > 1) && VL.length < x.videos.length) throw Object.assign(new Error("السكربت فيه " + x.videos.length + " فيديوهات، واخترت " + VL.length + ". اخترهم كلهم مع بعض."), { noVideo: true });
             var nv = VL.length, L = { hooks: [], ranges: [], warn: [] }, R = { ranges: [], people: 0 }, people = [];
             S.videos = [];
+            var steps = [], go = function (k, t) { S.fl && S.fl.go(k, t); };
+            VL.forEach(function (v, i) {
+                var tg = nv > 1 ? " " + (i + 1) : "";
+                v.file || steps.push({ k: "dl" + i, n: "تنزيل الفيديو" + tg, pre: 1 });
+                steps.push({ k: "hear" + i, n: "سماع الهوك" + tg }, { k: "cut" + i, n: "كشف القطعات" + tg }, { k: "who" + i, n: "تحديد المتحدّث" + tg });
+            });
+            st(""); try { S.fl = window.SBFlow ? SBFlow("deb", $("sdb-fl").firstChild, "تحليل الفيديو", steps, "اكتمل التحليل", "وقف التحليل") : null; } catch (e5) { S.fl = null; }
             for (var vi = 0; vi < nv; vi++) {
                 S.vtag = nv > 1 ? " " + (vi + 1) + " من " + nv : "";
-                var vid = VL[vi].file ? fsPath(VL[vi].file) : await getVideo(dir, VL[vi].url, VL[vi].n);
-                if (VL[vi].file && !fs.existsSync(vid)) throw new Error("ما لقيت ملف الفيديو على الجهاز: " + vid);
+                go(VL[vi].file ? "hear" + vi : "dl" + vi, VL[vi].file ? "" : "جارٍ التحقّق من الرابط…");
+                var vid = VL[vi].file ? fsPath(VL[vi].file) : await getVideo(dir, VL[vi].url, VL[vi].n).catch(function (e) { e = e instanceof Error ? e : new Error(String(e)); e.noVideo = true; throw e; });
+                if (VL[vi].file && !fs.existsSync(vid)) throw Object.assign(new Error("ما لقيت ملف الفيديو على الجهاز: " + vid), { noVideo: true });
+                if (VL[vi].file) vid = withExt(dir, vid);
                 S.videos.push(vid);
                 log("الفيديو" + S.vtag + ": " + path.basename(vid), "ok");
                 // «الفيديو كامل»: نهايته من الملف نفسه
@@ -932,6 +990,7 @@
                 // التفريغ للهوك بس: السكربت فيه وقت بدايته بس، فمنسمع من بدايته لآخر كلمة منه عشان نعرف وين بيخلص.
                 // باقي الفيديو بلا تفريغ: المقاطع بأوقات السكربت، وتتبّع بس
                 var W = [];
+                sub.hooks.length && go("hear" + vi, "");
                 for (var hk = 0; hk < sub.hooks.length; hk++) {
                     var H0 = sub.hooks[hk], nW = String(H0.text || "").split(/\s+/).filter(Boolean).length;
                     var w0 = Math.max(0, H0.t - 3), w1 = (H0.t1 || H0.t + Math.max(15, nW * 0.7 + 6)) + 6;
@@ -957,6 +1016,7 @@
                 // قطعات بريمير
                 // كشف القطعات تبع بريمير (أدق). نافذته ممكن تطوّل بفيديو طويل أو تعلق: الموظف بيضغط Cancel،
                 // أو بعد ١٠ دقايق منكمّل لحالنا؛ وبالحالتين المحرك بيكشف القطعات بنفسه من الفيديو
+                go("cut" + vi, "");
                 st("جارٍ كشف القطعات في بريمير" + S.vtag + "… إذا علقت نافذة بريمير اضغط Cancel وأكمل بكشف الأداة", "run");
                 var sc = await jsx("sbd_sceneStart", vid, 600000), cuts = [];
                 if (sc.ok && sc.detected !== false) {
@@ -967,6 +1027,7 @@
                 if (cuts.length > 2) log("وجد بريمير " + Math.max(0, cuts.length - 2) + " قطعًا" + S.vtag, "ok");
                 else { cuts = []; log("ما كمل كشف القطعات ببريمير" + S.vtag + "، فالأداة رح تكشفها بنفسها من الفيديو", "e"); }
                 // المحرك: مين بيحكي ووين وجهه
+                go("who" + vi, "");
                 st("جارٍ تحديد المتحدّث في كل لقطة" + S.vtag + "…", "run");
                 var ranges = Lv.hooks.map(function (q) { return [q.a, q.b]; }).concat(Lv.ranges.map(function (r) { return [r.a, r.b]; }));
                 var thumbs = path.join(dir, "people_" + Date.now() + "_" + vi), cfgP = base + ".deb.json", outP = base + ".deb.out.json";
@@ -1027,7 +1088,7 @@
             });
             $("sdb-pplw").hidden = !nP;
             st("اكتمل التحليل. تأكّد من اسم كل شخص، ثم ابنِ السيكونس.", "ok"); setStep(3, "done"); $("sdb-build").disabled = false;
-        } catch (e) { setStep(3, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); }
+        } catch (e) { setStep(3, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); e && e.noVideo && offerLocal(); }
         $("sdb-go").disabled = false;
     }
     var nBad = [];
@@ -1294,8 +1355,7 @@
         $("sdb-script").addEventListener("input", function () { summary(); vidReady(); });
         $("sdb-file").addEventListener("click", function () {
             // فيديو واحد، أو فيديو لكل ضيف بنفس ترتيب السكربت (الضيف الأول أولاً)
-            var r = window.cep.fs.showOpenDialog(true, false, "اختر فيديو النقاش (أو فيديو لكل ضيف بالترتيب)", "", ["mp4", "mov", "mxf", "mkv", "m4v"]);
-            r && r.data && r.data.length && (S.localFiles = r.data.map(fsPath).sort(), $("sdb-url").value = S.localFiles.map(function (f) { return path.basename(f); }).join("، "), vidReady());
+            pickLocal();
         });
         $("sdb-url").addEventListener("input", function () { S.localFiles = null; vidReady(); });
         $("sdb-go").addEventListener("click", analyze);
