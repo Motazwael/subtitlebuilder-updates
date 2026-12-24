@@ -585,7 +585,8 @@
         var title = netTitle();
         if (!title.length) return netMsg("اكتب العنوان.", "w");
         // الستراب واللوقو مش بالمشروع المفتوح؟ منجيبهم من ملف القوالب
-        var has = await jsx("sbn_netHas", {}, 20000), mg = null;
+        var has = await jsx("sbn_netHas", {}, 20000), mg = null, nl = window.SBTpl.last ? SBTpl.last() : "";
+        if (nl && fs.existsSync(path.join(nl, "NET", "Logo AJA.mogrt"))) mg = { logo: path.join(nl, "NET", "Logo AJA.mogrt"), strap: path.join(nl, "NET", "AJ - Text Strap.mogrt") };
         if (has && has.ok && !(has.logo && has.strap)) try {
             var nd = path.join(await window.SBTpl.pack(function (m) { netMsg(m); }), "NET");
             mg = { logo: path.join(nd, "Logo AJA.mogrt"), strap: path.join(nd, "AJ - Text Strap.mogrt") };

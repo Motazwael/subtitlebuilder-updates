@@ -559,11 +559,13 @@ function sbn_seek(sec) {
 
 
 // ===== \u0634\u0628\u0643\u0627\u062a \u062c\u0627\u0647\u0632\u0629: \u0633\u064a\u0643\u0648\u0646\u0633 25 \u0641\u0631\u064a\u0645 \u0639\u0645\u0648\u062f\u064a + \u0627\u0644\u0641\u064a\u062f\u064a\u0648 + \u0627\u0644\u0644\u0648\u0642\u0648 + \u0627\u0644\u0633\u062a\u0631\u0627\u0628 (5 \u062b\u0648\u0627\u0646\u064a) \u0628\u0627\u0644\u0639\u0646\u0648\u0627\u0646\u060c \u0648\u0628\u0639\u062f\u064a\u0646 \u0627\u0643\u0633\u0628\u0648\u0631\u062a =====
+// غير مربوط بملفه (مشروع جاي من جهاز تاني)؟ بينزل فاضي، فكأنه مش موجود
+function _snOff(it) { try { return !!it.isOffline(); } catch (e) { return false; } }
 function _snFindItem(root, name) {
   for (var i = 0; i < root.children.numItems; i++) {
     var it = root.children[i];
     if (it.type === ProjectItemType.BIN) { var r = _snFindItem(it, name); if (r) return r; }
-    else if (String(it.name) === name) return it;
+    else if (String(it.name) === name && !_snOff(it)) return it;
   }
   return null;
 }
@@ -580,7 +582,7 @@ function _snRefVals(item, skipId) {
       var tr = sq.videoTracks[t];
       for (var j = 0; j < tr.clips.numItems; j++) {
         var c = tr.clips[j];
-        try { if (c.projectItem && String(c.name) === String(item.name) && c.getMGTComponent()) { var m = c.getMGTComponent(), v = []; for (var k = 0; k < m.properties.numItems; k++) { try { v.push(m.properties[k].getValue()); } catch (e1) { v.push(null); } } return { vals: v, item: c.projectItem }; } } catch (e2) {}
+        try { if (c.projectItem && !_snOff(c.projectItem) && String(c.name) === String(item.name) && c.getMGTComponent()) { var m = c.getMGTComponent(), v = []; for (var k = 0; k < m.properties.numItems; k++) { try { v.push(m.properties[k].getValue()); } catch (e1) { v.push(null); } } return { vals: v, item: c.projectItem }; } } catch (e2) {}
       }
     }
   }
@@ -599,7 +601,8 @@ function _snPlaceMogrt(seq, t, item, startSec, endSec) {
 }
 // الموقرت مش بالمشروع: من ملفه مباشرة
 function _snPlaceFile(seq, t, file, endSec) {
-  var c = seq.importMGT(new File(file).fsName, 0, t, 0);
+  var c = null;
+  for (var n = 0; n < 3 && !c; n++) { if (n) $.sleep(400); try { c = seq.importMGT(new File(file).fsName, 0, t, 0); } catch (e) {} }
   if (!c) return null;
   var e2 = new Time(); e2.seconds = endSec; c.end = e2;
   return c;
@@ -682,7 +685,9 @@ function sbn_netBuild(spec) {
     app.enableQE();
     while (seq.videoTracks.numTracks < 3) { qe.project.getActiveSequence().addTracks(1, seq.videoTracks.numTracks, 0); seq = app.project.activeSequence; }
     var sc = strap ? _snPlaceMogrt(seq, 1, strap, 0, Math.min(5, endSec)) : _snPlaceFile(seq, 1, mg.strap, Math.min(5, endSec));
+    if (!sc && strap && mg && mg.strap) sc = _snPlaceFile(seq, 1, mg.strap, Math.min(5, endSec));
     var lc = logo ? _snPlaceMogrt(seq, 2, logo, 0, endSec) : _snPlaceFile(seq, 2, mg.logo, endSec);
+    if (!lc && logo && mg && mg.logo) lc = _snPlaceFile(seq, 2, mg.logo, endSec);
     var tl = sc && spec.title && spec.title.length ? _snSetTitle(sc, spec.title) : [];
     seq = app.project.activeSequence;
     try { var v1 = seq.videoTracks[0].clips[0]; v1.setSelected(true, true); } catch (e) {}

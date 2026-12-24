@@ -10460,7 +10460,19 @@
             // "AJA" و"AJA Now"، فبس بنبدّل خيار القائمة زي ما عملنا باللون، بدون أي حذف/استيراد لملف جديد.
             var fr2 = await m("sb_findClipsByName", ["Logo AJA"]),
                 logoIdxDefault = d("raw-logoidx", 1);
-            if (!fr2 || !fr2.ok || !fr2.found["Logo AJA"]) f('ما لقيت كليب باسم "Logo AJA" على السيكونس لأبدّله.', "w");
+            if (!fr2 || !fr2.ok || !fr2.found["Logo AJA"]) {
+                // قالب شعاره صورة ثابتة (AJA.png): منحط مكانها موقرت الشعار من ملف القوالب، وإلا من مكتبة الموظف
+                var lgF = function() { var d0 = sbTplLast(), q0 = d0 && r.join(d0, "MOGRT", "Logo AJA.mogrt"); return q0 && e.existsSync(q0) ? q0 : "" },
+                    lgP = lgF(), lgI = -1, fr3 = await m("sb_findClipsByName", ["AJA.png"]);
+                if (!fr3 || !fr3.ok || !fr3.found["AJA.png"]) f("ما لقيت الشعار على السيكونس لأبدّله.", "w");
+                else {
+                    if (!lgP) try { await sbTplPack(function(t0) { f(t0) }), lgP = lgF() } catch (xl) { f("القوالب: " + (xl.message || xl), "w") }
+                    if (!lgP) { var lgL = l.filter(function(t0) { return /^logo\s*aja\s*$/i.test(String(t0.name || "").trim()) })[0]; lgP = lgL && (lgL.src || lgL.file) || "" }
+                    if (lgP) try { ((((await F(lgP, !1)).menus || [])[0] || {}).options || []).forEach(function(o0, k0) { lgI < 0 && /now|الآن/i.test(o0) && (lgI = k0) }) } catch (xl) {}
+                    var lgR = lgP ? await m("sb_logoPngToMogrt", lgP, lgI >= 0 ? lgI : logoIdxDefault) : null;
+                    lgR && lgR.ok ? f('بدّلت الشعار إلى "AJA Now".', "ok") : f("تعذّر تبديل الشعار: " + (lgR && lgR.error || "موقرت «Logo AJA» مش موجود") + ".", "w")
+                }
+            }
             else {
                 var logoInfo = fr2.found["Logo AJA"],
                     logoIdx = -1;

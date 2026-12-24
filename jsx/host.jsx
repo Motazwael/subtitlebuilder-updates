@@ -1529,6 +1529,44 @@ function sb_setMogrtMenu(track, clipName, labelRe, value) {
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
+// قالب الخام اللي شعاره صورة (AJA.png): منحط مكانها موقرت «Logo AJA» بنفس التراك والتوقيت، ومنختار خياره («الآن»)
+function sb_logoPngToMogrt(file, menuIdx) {
+  try {
+    var seq = app.project.activeSequence, n = 0, png = 0, err = '';
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    if (!new File(file).exists) return _sbJson({ ok: false, error: 'mogrt not found' });
+    var mc = function (cl) { for (var q = 0; q < cl.components.numItems; q++) if (String(cl.components[q].matchName) === 'AE.ADBE Motion' || String(cl.components[q].displayName) === 'Motion') return cl.components[q]; return null; };
+    var mot = function (cl) { try { var x = mc(cl); return { p: x.properties[0].getValue(), s: Number(x.properties[1].getValue()) }; } catch (e0) { return null; } };
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+      var tr = seq.videoTracks[t], L = [];
+      for (var c = 0; c < tr.clips.numItems; c++) if (/^AJA\.png$/i.test(String(tr.clips[c].name))) L.push({ clip: tr.clips[c], item: tr.clips[c].projectItem, s: tr.clips[c].start.ticks, e: tr.clips[c].end, m: mot(tr.clips[c]) });
+      for (var i = 0; i < L.length; i++) {
+        png++;
+        L[i].clip.remove(false, false);
+        var k = null, m = null, set = false;
+        try { k = seq.importMGT(new File(file).fsName, L[i].s, t, 0); } catch (e1) { err = String(e1); }
+        if (k) {
+          try { k.end = L[i].e; } catch (e2) {}
+          // اللوجو جوّا الموقرت أعلى من الصورة بـ81 بكسل: منزّله عشان يضل بمكانه لما يتحول
+          try { var o0 = L[i].m, x0 = mc(k); if (o0 && o0.p.length > 1 && o0.s > 0) { x0.properties[0].setValue([o0.p[0], o0.p[1] + 81 * o0.s / 100 / seq.frameSizeVertical], true); x0.properties[1].setValue(o0.s, true); } } catch (e8) { err = String(e8); }
+          try { m = k.getMGTComponent(); } catch (e3) {}
+          for (var j = 0; m && j < m.properties.numItems && !set; j++) {
+            var p = m.properties[j], dn = '', raw = '';
+            try { dn = String(p.displayName); raw = String(p.getValue()); } catch (e4) { continue; }
+            if (/menu\s*control|\u0642\u0627\u0626\u0645\u0629|\u0634\u0639\u0627\u0631/i.test(dn) && /^-?\d+$/.test(raw)) { try { p.setValue(Number(menuIdx), true); set = true; } catch (e5) { err = String(e5); } }
+          }
+        }
+        if (set) { n++; continue; }
+        // ما زبط: منرجّع الصورة مكانها
+        if (k) try { k.remove(false, false); } catch (e6) {}
+        tr.overwriteClip(L[i].item, L[i].s);
+        for (var b = 0; b < tr.clips.numItems; b++) if (String(tr.clips[b].start.ticks) === String(L[i].s)) try { tr.clips[b].end = L[i].e; } catch (e7) {}
+      }
+    }
+    return _sbJson({ ok: png > 0 && n === png, png: png, done: n, error: err });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
 // scans every video track on the active sequence for clips whose name is in `names` — used by the
 // "النسخة الآن/أحمر" feature to locate the title/logo clips on an already-built sequence without having
 // to know which track they ended up on.
