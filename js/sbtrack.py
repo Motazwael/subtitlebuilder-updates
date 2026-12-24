@@ -2378,7 +2378,7 @@ def shot_speaker_face(cap, f0, f1, fps, fid, AW=640):
                 if prev_g is not None and tr["li"] == i - 1:
                     ta = _talk(prev_g, g, b)
                     if ta is not None: tr["act"][i] = ta
-                tr["land"][i] = True
+                tr["land"][i] = True; tr.setdefault("dsc", []).append(float(r[14]))
                 if i % 3 == 0 or not tr["shp"]:
                     sv = _sharp(fr, b)
                     if sv is not None: tr["shp"].append(sv)
@@ -2408,6 +2408,13 @@ def shot_speaker_face(cap, f0, f1, fps, fid, AW=640):
         # صورة/فيديو على شاشة الاستوديو: وجه ما بيتحرك أبداً، تمه ما بيتحرك
         t["still"] = float(np.std([b[0] for b in t["pts"].values()])) < .01 * W0 and float(np.mean(list(t["act"].values()) or [0])) < .05
     big = max(t["size"] for t in tracks)
+    # شكل بالخلفية انحسب وجه (شاشة مغبّشة ورا المذيع) ممكن يطلع أكبر من الوجه الحقيقي، فمنشيله قبل ما نقارن الأحجام:
+    # مغبّش كتير بالنسبة لوجه تاني واضح، والمحرك مش متأكد منه
+    if big >= 40 and len(tracks) > 1:
+        q = lambda t: (float(np.median(t["shp"])) if t["shp"] else 0.0, float(np.median(t.get("dsc") or [0.0])))
+        good = [q(t) for t in tracks if t["size"] >= .35 * big]; ts, td = max(good, key=lambda z: z[0] * z[1])
+        tracks = [t for t in tracks if not (q(t)[0] < .45 * ts and q(t)[1] < td - .12)]
+        big = max(t["size"] for t in tracks)
     tracks = [t for t in tracks if t["size"] >= .6 * big]
     # وجه مغبّش بالخلفية (شاشة الاستوديو) جنب وجه كبير واضح: مش ضيف، وما منلحقه حتى لو تمه بيتحرك
     if big >= 40 and len(tracks) > 1:
@@ -2460,6 +2467,37 @@ def refine_cut(cap, c, fps, lo, hi):
     (d1, f1), (d2, _) = best[0], best[1]
     # التغيّر الأكبر لازم يكون واضح (مش حركة عادية)، وإلا منخلي قطعة بريمير
     return f1 if d1 > 12 and d1 > 2.0 * d2 else c
+
+def person_thumb(cap, fid, sg, dst):
+    """صورة الشخص بنافذة «من هذا؟»: من الفريمات اللي وجهه مكشوف فيها فعلاً (مش نص اللقطة: ممكن إيده قدّام وجهه أو لافف)،
+    ومنتأكد بالبصمة إنه نفس الشخص، ومنختار الأوضح والأقرب للكاميرا."""
+    cand = []
+    for q in sg:
+        L = q.get("seen") or []; n = min(len(L), max(4, 16 // len(sg)))
+        cand += [(L[int((j + .5) * len(L) / n)], q) for j in range(n)]
+    if len(cand) > 24: cand = [cand[int(j * len(cand) / 24.0)] for j in range(24)]
+    best = None; fid.up = 1.0
+    for (f, b), q in sorted(cand, key=lambda c: c[0][0]):
+        seek(cap, f); ok, fr = cap.read()
+        if not ok: continue
+        k = max(fr.shape[:2]) / 640.0; cx, cy = (b[0] + b[2] / 2.0) * k, (b[1] + b[3] / 2.0) * k
+        rows = [r for r in fid.detect(fr) if r[14] >= .6 and math.hypot(_fc(r)[0] - cx, _fc(r)[1] - cy) < 1.2 * max(b[2] * k, float(r[2]))]
+        if not rows: continue
+        r = min(rows, key=lambda z: math.hypot(_fc(z)[0] - cx, _fc(z)[1] - cy))
+        e = fid.embed(fr, r); sim = max([float(np.dot(e, x)) for x in q["crops"]] or [0.0]) if e is not None else 0.0
+        if sim < .36: continue
+        # العينين والأنف: كل ما الوجه مقابل الكاميرا أكتر أحسن
+        yaw = abs(float(r[8]) - float(r[4] + r[6]) / 2.0) / max(1.0, float(r[2]))
+        sc = float(r[14]) + .8 * min(1.0, float(r[2]) / (.12 * fr.shape[1])) + .5 * min(1.0, (_sharp(fr, r[:4]) or 0) / .5) - 1.2 * yaw + .3 * sim
+        if best is None or sc > best[0]: best = (sc, fr, [float(v) for v in r[:4]])
+    if best is None: return False
+    _, fr, (x, y, w, h) = best; H, W = fr.shape[:2]
+    # قص ٥:٦ (متل الكرت) والوجه بنصه
+    ch = min(H, 2.5 * h); cw = ch * 5 / 6.0
+    x0 = int(max(0, min(W - cw, x + w / 2.0 - cw / 2.0))); y0 = int(max(0, min(H - ch, y + h * .5 - ch * .42)))
+    crop = fr[y0:y0 + int(ch), x0:x0 + int(cw)]
+    if not crop.size: return False
+    imwrite_safe(dst, resize_max(crop, 480)[0]); return True
 
 def cmd_debate(cfg_path):
     cfg = json.load(open(cfg_path, encoding="utf-8"))
@@ -2538,7 +2576,8 @@ def cmd_debate(cfg_path):
                             continue
                 if tr.get("crops"):
                     spk = len(sigs); mid = sorted(tr["pts"])[len(tr["pts"]) // 2]
-                    sigs.append({"crops": tr["crops"], "hist": tr.get("hist"), "f": a + mid * max(1, int(round(fps / 5.0))), "box": tr["pts"][mid]})
+                    sigs.append({"crops": tr["crops"], "hist": tr.get("hist"), "f": a + mid * max(1, int(round(fps / 5.0))), "box": tr["pts"][mid],
+                                 "seen": [(a + q * max(1, int(round(fps / 5.0))), tr["pts"][q]) for q in sorted(tr.get("land") or {}) if q in tr["pts"]]})
             out_sh.append({"t0": a / fps, "t1": (b + 1) / fps, "static": static, "faces": len(tracks),
                            "x": (float(np.mean([k[1] for k in sk])) if sk else .5), "keys": ([] if static else [[round(k[0], 3), round(k[1], 4)] for k in sk]),
                            "spk": spk, "talk": round(talk, 3), "dis": int(getattr(scan_shots, "dis", {}).get(a, 0))})
@@ -2568,20 +2607,26 @@ def cmd_debate(cfg_path):
                     D[i, j] = D[j, i] = (d1 + d2) / 2.0 + 60 * dh
         G = [[i] for i in range(N)]
         # «auto»: فيديو لكل ضيف، وما منعرف كم شخص بيبيّن (المذيع بيسمع، ضيف تاني): منجمّع كل اللي فعلاً نفس الوجه
-        same = .6 if cfg.get("auto") and fid is not None else None
+        # وكمان لفيديو الاستوديو الواحد: ممكن يبيّن ضيوف أكتر من المكتوبين بالسكربت (طاولة ٦)، فما منجمع شخصين مختلفين بكرت واحد.
+        # بالبصمة: نفس الشخص ≤ ٠.٣٥ تقريباً، وشخصين مختلفين ≥ ٠.٨
+        same = .6 if fid is not None else None
         while len(G) > 1 and (len(G) > want or same is not None):
             best = None
             for x in range(len(G)):
                 for y in range(x + 1, len(G)):
                     d = float(np.mean([D[i, j] for i in G[x] for j in G[y]]))
                     if best is None or d < best[0]: best = (d, x, y)
-            if len(G) <= want and best[0] > same: break
+            if same is not None and best[0] > same: break
             G[best[1]] += G[best[2]]; del G[best[2]]
         G.sort(key=lambda g: min(g)); lab = {}
         for gi, g in enumerate(G):
             for i in g: lab[i] = gi
             if thumbs:
-                sg = sigs[min(g)]; seek(cap, sg["f"]); ok, fr = cap.read()
+                sg = sigs[min(g)]
+                try:
+                    if fid is not None and person_thumb(cap, fid, [sigs[i] for i in g], os.path.join(thumbs, "p%d.jpg" % gi)): continue
+                except Exception: pass   # الصورة للعرض بس، ما بتوقف التحليل
+                seek(cap, sg["f"]); ok, fr = cap.read()
                 if ok:
                     sm, kk = resize_max(fr, 640); x, y, w, hh = sg["box"]
                     crop = sm[max(0, y - hh // 2):y + int(hh * 1.8), max(0, x - w // 2):x + int(w * 1.5)]
