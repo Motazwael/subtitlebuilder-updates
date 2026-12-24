@@ -1180,7 +1180,54 @@
     }
     function thMsg(m, c) { var e = $("sdt-msg"); if (e) { e.textContent = m || ""; e.className = "sdt-msg" + (c ? " " + c : ""); } }
     function thLines() { return $("sdt-title").value.split(/\n/).map(function (l) { return l.replace(/\s+/g, " ").trim(); }).filter(Boolean); }
-    function thDirty() { if (TH) { TH.fin = ""; thDraw(); } }
+    function thDirty() { if (TH) { TH.fin = ""; thDraw(); thMark(); } }
+    // ---- تراجع: كل تغيير (لقطة، قلب، حجم، سحب، عنوان، هوية، توليد، بلور) خطوة لحالها؛ السحب والكتابة المتواصلة خطوة وحدة
+    function thSnap() {
+        var t = $("sdt-title").value, s = TH.s.map(function (x) { var c = Object.assign({}, x); c.gen = x.gen && Object.assign({}, x.gen); return c; });
+        return { t: t, now: TH.now, sw: TH.swapped, s: s, id: JSON.stringify([t, !!TH.now, s.map(function (x) { return [x.name, x.f && x.f.file, !!x.flip, x.k, x.l, x.t, x.blur, x.gen && x.gen.pick, x.frames.length]; })]) };
+    }
+    function thMark(now) {
+        var me = TH; if (!me) return; clearTimeout(me.mkT);
+        var go = function () { if (TH !== me) return; var n = thSnap(); if (me.cur && me.cur.id !== n.id) { me.un.push(me.cur); me.un.length > 60 && me.un.shift(); } me.cur = n; thUndoUi(); };
+        if (now) go(); else { me.mkT = setTimeout(go, 350); $("sdt-undo").disabled = !!me.busy; }
+    }
+    function thUndoUi() { var b = $("sdt-undo"); if (b && TH) b.disabled = !!TH.busy || !TH.un.length; }
+    function thUndo() {
+        if (!TH || TH.busy) return; thMark(true);
+        var p = TH.un.pop(); if (!p) return;
+        $("sdt-title").value = p.t; TH.now = p.now; TH.swapped = p.sw; TH.s = p.s; TH.fin = ""; TH.cur = null; thDraw(); thMark(true);
+        thMsg("رجعت خطوة. اضغط «جهّز الثمبنيل» لحفظها.");
+    }
+    // ---- بلور متدرّج: بيبدأ من فوق راس الضيف وبيقوى لحد أعلى الصورة. نفس الكود للمعاينة وللملف النهائي
+    function thHead(s) { var b = s.f.box; return Math.max(60, Math.min(900, b ? s.t + (b[1] - b[3] * .3) * s.k : 330)); }
+    function thImg(p) {   // من الديسك كـ blob حتى نقدر نحفظ الكانفس
+        var me = TH, M = me.im || (me.im = {});
+        return M[p] || (M[p] = new Promise(function (ok, no) {
+            var u = URL.createObjectURL(new Blob([fs.readFileSync(p)])), im = new Image();
+            im.onload = function () { ok(im); }; im.onerror = function () { no(new Error("تعذّر فتح الصورة: " + path.basename(p))); }; im.src = u;
+        }));
+    }
+    function thBlur(im, y0, amt, z) {   // im بعرض 1080 كامل؛ z = مقياس الناتج
+        var mk = function (w, h) { var c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h); return c; };
+        var W = Math.round(TW * z), H = Math.round(im.naturalHeight / im.naturalWidth * W), c = mk(W, H), x = c.getContext("2d");
+        x.drawImage(im, 0, 0, W, H); if (!(amt > 0)) return c;
+        y0 *= z; var P = Math.round(260 * z), Y = Math.min(H, Math.ceil(y0) + P), a = mk(W + 2 * P, Y + P), g = a.getContext("2d");
+        // هامش معكوس حوالين الصورة حتى ما يغمق البلور عند الحواف
+        [[1, 1, P, P], [-1, 1, P, P], [-1, 1, P + 2 * W, P], [1, -1, P, P], [-1, -1, P, P], [-1, -1, P + 2 * W, P]].forEach(function (q) { g.setTransform(q[0], 0, 0, q[1], q[2], q[3]); g.drawImage(c, 0, 0); });
+        [[.12, 0, .07], [.3, .03, .15], [.6, .09, .26], [1, .18, .42]].forEach(function (L) {
+            var b = mk(W, Y), t = b.getContext("2d");
+            t.filter = "blur(" + (95 * z * amt / 100 * L[0]).toFixed(2) + "px)"; t.drawImage(a, -P, -P); t.filter = "none";
+            var m = t.createLinearGradient(0, y0 * (1 - L[1]), 0, y0 * (1 - L[2])); m.addColorStop(0, "rgba(0,0,0,0)"); m.addColorStop(1, "#000");
+            t.globalCompositeOperation = "destination-in"; t.fillStyle = m; t.fillRect(0, 0, W, Y);
+            x.drawImage(b, 0, 0);
+        });
+        return c;
+    }
+    async function thBlurFile(src, i) {
+        var s = TH.s[i], me = TH; if (!(s.blur > 0)) return src;
+        var c = thBlur(await thImg(src), thHead(s), s.blur, 1), o = path.join(me.dir, "bl" + i + "_" + Date.now() + ".jpg");
+        fs.writeFileSync(o, Buffer.from(c.toDataURL("image/jpeg", .97).split(",")[1], "base64")); return o;
+    }
     function thDraw() {
         if (!TH) return;
         var pv = $("sdt-pv"), q = 252 / TW; 
@@ -1188,7 +1235,14 @@
             var s = TH.s[i], el = $("sdt-h" + i); el.innerHTML = "";
             if (!s.f) return;
             var g = s.gen && s.gen.key === thKey(i) ? s.gen.pick : "";
-            if (g) { var z = new Image(); z.src = fu(g); z.style.cssText = "left:0;top:0;width:252px"; el.appendChild(z); return; }
+            if (g) {
+                var me = TH, bk = JSON.stringify([g, s.blur, Math.round(thHead(s))]), put = function (c) { c.style.cssText = "position:absolute;left:0;top:0;width:252px"; el.innerHTML = ""; el.appendChild(c); };
+                el.setAttribute("data-k", bk); if (s.bc && s.bc.key === bk) return put(s.bc.c);
+                s.bc && el.appendChild(s.bc.c);
+                thImg(g).then(function (im) { if (TH !== me || el.getAttribute("data-k") !== bk) return; s.bc = { key: bk, c: thBlur(im, thHead(s), s.blur, .5) }; put(s.bc.c); }).catch(function (e) { thMsg(String(e.message || e), "err"); });
+                return;
+            }
+            el.removeAttribute("data-k");
             if (s.t > 2) {   // فوق الراس فاضي لحد ما الفوتوشوب يولّده (بلا بلور)
                 var gp = document.createElement("div"), D0 = SIDE[i]; gp.className = "sdt-gap"; gp.style.height = s.t * q + "px";
                 gp.innerHTML = '<span style="position:absolute;left:' + D0.x0 * q + "px;width:" + (D0.x1 - D0.x0) * q + 'px;top:50%;transform:translateY(-50%)">بيتولّد مع<br>«جهّز الثمبنيل»</span>'; el.appendChild(gp);
@@ -1203,6 +1257,7 @@
             c.querySelector("b").textContent = (i ? "يمين: " : "يسار: ") + (s.name || "ضيف");
             c.querySelector(".fl").classList.toggle("on", !!s.flip);
             var z = c.querySelector("input"); z.disabled = !s.f; if (s.f) z.value = Math.round(s.k / s.k0() * 100);
+            var bl = c.querySelector(".bl"); bl.disabled = !s.f; bl.value = s.blur;
             var fr = c.querySelector(".sdt-fr"); fr.innerHTML = "";
             (s.frames || []).forEach(function (f) { var im = new Image(); im.src = fu(f.file); im.className = f === s.f ? "on" : ""; im.onclick = function () { if (TH.busy) return; s.f = f; s.userFlip = null; TH.swapped = true; thFace(); thDirty(); }; fr.appendChild(im); });
             var vr = c.querySelector(".vr"); vr.innerHTML = "";
@@ -1236,8 +1291,8 @@
         }, me.ovLast ? 900 : 50);
     }
     function thKey(i) { var s = TH.s[i]; return s.f ? JSON.stringify([s.f.file, !!s.flip, Math.round(s.l), Math.round(s.t), Math.round(s.k * 1e3)]) : ""; }
-    function thSlot(name, g) { return { name: name, g: g, frames: [], f: null, flip: false, userFlip: null, k: 1, l: 0, t: 0, gen: null, k0: function () { return this.f && this.f.box ? 357 / this.f.box[3] : this.f ? Math.max(TB / this.f.h, .5) : 1; } }; }
-    function thBusy(b) { TH && (TH.busy = b, $("sdt-pv").classList.toggle("busy", b), ["sdt-go", "sdt-swap"].forEach(function (i) { $(i).disabled = b; })); }
+    function thSlot(name, g) { return { name: name, g: g, frames: [], f: null, flip: false, userFlip: null, k: 1, l: 0, t: 0, gen: null, blur: 60, k0: function () { return this.f && this.f.box ? 357 / this.f.box[3] : this.f ? Math.max(TB / this.f.h, .5) : 1; } }; }
+    function thBusy(b) { TH && (TH.busy = b, $("sdt-pv").classList.toggle("busy", b), ["sdt-go", "sdt-swap"].forEach(function (i) { $(i).disabled = b; }), thUndoUi()); }
     async function thPy(cmd, cfg) {
         if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
         var c = path.join(TH.dir, cmd + "_" + Date.now() + ".json"); fs.writeFileSync(c, JSON.stringify(cfg));
@@ -1253,7 +1308,7 @@
             if (TH !== me) return;
             var r = JSON.parse(fs.readFileSync(o, "utf8")).items, no = [];
             r.forEach(function (it, k) { var s = TH.s[map[k]]; s.frames = it.frames; s.f = it.frames[0] || null; s.f || no.push(s.name); });
-            thFace(); thDraw();
+            thFace(); thDraw(); TH.un = []; TH.cur = null; thMark(true);
             thMsg(no.length ? "لم أجد وجهًا واضحًا لـ: " + no.join("، ") + ". اختر له صورة من جهازك." : "اسحب الصورة لتحريكها، واختر لقطة أخرى إن أردت.", no.length ? "err" : "");
         } catch (e) { TH === me && thMsg(String(e.message || e), "err"); }
         TH === me && thBusy(false);
@@ -1298,7 +1353,8 @@
                     if (r.ok && fs.existsSync(ex)) { s.gen = { key: key, pick: ex, all: [] }; (r.variants || []).forEach(function (v, n) { try { var d = ex.replace(/\.jpg$/, "_v" + (n + 1) + ".jpg"); path.resolve(v) !== path.resolve(d) && fs.copyFileSync(v, d); s.gen.all.push(d); } catch (e) {} }); s.gen.all.length && (s.gen.pick = s.gen.all[0]); out = s.gen.pick; }
                     else throw new Error("لم ينجح التوليد لصورة " + nm + ": " + String(r.error || "لا نتيجة").slice(0, 160) + " — جرّب مرة ثانية.");
                 }
-                duo.push({ file: out, l: 0, t: 0, w: TW });
+                else s.gen = { key: key, pick: out, all: [] };
+                duo.push({ file: await thBlurFile(out, i), l: 0, t: 0, w: TW });
             }
             var base = (S.script && S.script.title || lines.join(" ")).replace(/[\\\/:*?"<>|\n\r\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
             var home = S.video && fs.existsSync(path.dirname(S.video)) ? path.dirname(S.video) : me.dir;
@@ -1308,7 +1364,7 @@
             var b = await SBThumb.call(q, tmp, function (m) { TH === me && thMsg(m); });
             if (!b.ok) throw new Error(b.error || "لم يكتمل الثمبنيل");
             if (TH !== me) return;
-            me.fin = jpg; me.jpg = jpg; thDraw(); $("sdt-open").hidden = false;
+            me.fin = jpg; me.jpg = jpg; thDraw(); thMark(true); $("sdt-open").hidden = false;
             thMsg("✓ حُفظ: " + path.basename(jpg) + (psd ? " ومعه PSD" : ""), "ok");
             window.SBNote && SBNote.play && SBNote.play("ok");
         } catch (e) { if (TH === me) { thMsg(String(e.message || e), "err"); window.SBNote && SBNote.play && SBNote.play("fail"); } }
@@ -1318,18 +1374,18 @@
     function thOpen() {
         thClose();
         var x = S.script || {}, G = x.guests || [], dir = path.join(os.tmpdir(), "sb_dthumb_" + Date.now()); fs.mkdirSync(dir, { recursive: true });
-        TH = { dir: dir, now: !!(x.ids && x.ids.length === 1 && x.ids[0] === "now"), s: [thSlot(G[1] && G[1].name || "الضيف الثاني", G[1] ? 1 : null), thSlot(G[0] && G[0].name || "الضيف الأول", G[0] ? 0 : null)], fin: "", busy: false };
+        TH = { dir: dir, now: !!(x.ids && x.ids.length === 1 && x.ids[0] === "now"), s: [thSlot(G[1] && G[1].name || "الضيف الثاني", G[1] ? 1 : null), thSlot(G[0] && G[0].name || "الضيف الأول", G[0] ? 0 : null)], fin: "", busy: false, un: [], cur: null };
         if (!$("sdt-css")) { var c = document.createElement("style"); c.id = "sdt-css"; c.textContent = THCSS; document.head.appendChild(c); }
         var card = function (i) {
             return '<div class="sdt-g" id="sdt-c' + i + '"><div class="sdt-g-h"><b></b><button type="button" class="pill sm fl">اقلب</button><button type="button" class="pill sm im">صورة من جهازك</button></div>' +
-                '<div class="sdt-fr"></div><div class="sdt-row" style="margin-top:6px;font-size:11.5px"><span>الحجم</span><input type="range" min="60" max="200" value="100"></div><div class="sdt-row vr" style="margin-top:4px;font-size:11.5px"></div></div>';
+                '<div class="sdt-fr"></div><div class="sdt-row" style="margin-top:6px;font-size:11.5px"><span>الحجم</span><input type="range" min="60" max="200" value="100"></div><div class="sdt-row" style="margin-top:4px;font-size:11.5px"><span>بلور فوق الراس</span><input type="range" class="bl" min="0" max="100" value="60"></div><div class="sdt-row vr" style="margin-top:4px;font-size:11.5px"></div></div>';
         };
         var o = document.createElement("div"); o.id = "sdt-ov"; o.className = "sdt-ov"; o.dir = "rtl";
         o.innerHTML = '<div class="sdt-box"><div class="sdt-hd"><h2>ثمبنيل النقاش</h2><button type="button" class="pill sm" id="sdt-x">إغلاق</button></div><div class="sdt-main">' +
             '<div class="sdt-l"><div class="sdt-pv" id="sdt-pv"><div class="sdt-half" id="sdt-h1" style="clip-path:polygon(54.4% 0,100% 0,100% 100%,46.8% 100%)"></div><div class="sdt-half" id="sdt-h0" style="clip-path:polygon(0 0,54.4% 0,46.8% 100%,0 100%)"></div>' +
             '<img class="sdt-tpl" id="sdt-tp" hidden><div class="sdt-wt" id="sdt-wt" hidden>جارٍ تجهيز القالب…</div><img class="sdt-fin" id="sdt-fin" hidden></div>' +
             '<div class="sdt-row" style="justify-content:center;margin-top:8px"><button type="button" class="pill sm" id="sdt-swap">⇄ بدّل الجهتين</button><button type="button" class="pill sm" id="sdt-id0">الرئيسية</button><button type="button" class="pill sm" id="sdt-id1">الآن</button></div>' +
-            '<button type="button" class="pill primary" id="sdt-go" style="width:100%;height:42px;margin-top:8px">✨ جهّز الثمبنيل</button>' +
+            '<div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="pill primary" id="sdt-go" style="flex:1;height:42px">✨ جهّز الثمبنيل</button><button type="button" class="pill" id="sdt-undo" style="height:42px" title="يرجع آخر خطوة" disabled>↶ تراجع</button></div>' +
             '<div class="sdt-row" style="margin-top:8px;justify-content:center"><button type="button" class="pill sm" id="sdt-tpl">القالب…</button><button type="button" class="pill sm" id="sdt-open" hidden>افتح مكانه</button><label style="font-size:12px"><input type="checkbox" id="sdt-psd"> احفظ PSD</label></div>' +
             '<div class="sdt-msg" id="sdt-msg"></div></div>' +
             '<div class="sdt-side"><textarea id="sdt-title" rows="3" placeholder="العنوان (سطران أو ثلاثة)"></textarea><div style="height:8px"></div>' + card(1) + card(0) +
@@ -1339,7 +1395,7 @@
         $("sdt-x").onclick = thClose; $("sdt-title").oninput = thDirty;
         $("sdt-swap").onclick = function () { if (TH.busy) return; TH.s.reverse(); TH.swapped = true; TH.s.forEach(function (s) { s.userFlip = null; }); thFace(); thDirty(); };
         $("sdt-id0").onclick = function () { if (!TH.busy) { TH.now = false; thDirty(); } }; $("sdt-id1").onclick = function () { if (!TH.busy) { TH.now = true; thDirty(); } };
-        $("sdt-go").onclick = function () { thMake(); };
+        $("sdt-go").onclick = function () { thMake(); }; $("sdt-undo").onclick = thUndo;
         $("sdt-tpl").onclick = function () { var t = thTpl(true); if (t && TH) { TH.ov = {}; TH.ovLast = TH.ovBad = ""; thMsg("القالب: " + path.basename(t)); thDirty(); } };
         $("sdt-open").onclick = function () { if (TH && TH.jpg) IS_WIN ? cp.spawn("explorer", ["/select,", TH.jpg]) : cp.spawn("open", ["-R", TH.jpg]); };
         [0, 1].forEach(function (i) {
@@ -1349,6 +1405,7 @@
             c.querySelector("input").oninput = function () {   // التكبير حوالين مركز الوجه بالقالب
                 var s = TH.s[i]; if (!s.f || TH.busy) return; var k = s.k0() * this.value / 100, r = k / s.k, cx = SIDE[i].cx, cy = 660; s.l = cx - (cx - s.l) * r; s.t = cy - (cy - s.t) * r; s.k = k; thClamp(i, s); thDirty();
             };
+            c.querySelector(".bl").oninput = function () { var s = TH.s[i]; if (!s.f || TH.busy) return; s.blur = +this.value; thDirty(); };
             var el = $("sdt-h" + i);
             el.onmousedown = function (e) {
                 var s = TH.s[i]; if (!s.f || TH.busy) return; e.preventDefault();
@@ -1358,7 +1415,7 @@
             };
         });
         $("sdt-fin").onclick = function () { TH.fin = ""; thDraw(); };
-        thDraw(); thLoad();
+        thDraw(); thMark(true); thLoad();
     }
     function mount() {
         var modes = $("modes"); if (!modes) return false;
