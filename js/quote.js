@@ -464,12 +464,20 @@
                     if (sp) { spk = sp.who, spkRange = false; if (cur) { if (cur.text.length) open(null, null, !0); cur.spk = spk; } tx = sp.rest; if (!tx) continue; }
                     // سطر فيه حرف فارسي/أردو (ک ی پ چ گ…) = سطر اللغة الأصلية كامل — كلماته متل العربي فما منقسمه
                     // سطر اللغة الأصلية ما بيدخل بالنص العربي، بس منحفظه (orig) لنطابق الجملة مع كلام الضيف الفعلي
-                    var keepOrig = function () { cur && !isLangLine(tx) && (cur.orig = cur.orig || []).push(tx); };
+                    // كل جملة أصلية وترجمتها تحتها (أو العكس) = جملة لحالها، حتى لو كذا جملة تحت نفس التايم كود
+                    var keepOrig = function () {
+                        if (isLangLine(tx)) return;
+                        if (!cur) { if (!/[^\s\d]{2,}\s+[^\s\d]{2,}/.test(tx)) return; open(null); }
+                        if (cur.of && cur.text.length) open(null, null, !0);
+                        cur.text.length || cur.orig || (cur.of = 1);
+                        (cur.orig = cur.orig || []).push(tx);
+                    };
                     if (NON_AR_ARABIC_SCRIPT.test(tx)) { keepOrig(); continue; }
                     var ar = arabicPart(tx);
                     if (!ar) { keepOrig(); continue; }
                     if (isLangLine(ar)) continue;
                     if (!cur) open(null);
+                    if (!cur.of && cur.orig && cur.text.length && cur.orig.join(" ").split(/\s+/).length > 1) open(null, null, !0);
                     cur.text.push(ar);
                 }
             }
@@ -478,13 +486,24 @@
             out.lines.forEach(function (r0) {
                 if (!r0.kids) return;
                 var grp = [r0].concat(r0.kids.filter(function (k0) { return out.lines.indexOf(k0) >= 0; }));
-                if (r0.start != null && r0.end != null && grp.length > 1) {
-                    var tot = 0, acc = 0, dur = r0.end - r0.start;
+                if (r0.start != null && grp.length > 1) {
+                    // بلا نهاية مكتوبة: لحد التايم كود اللي بعده، وآخر مقطع تقدير من عدد الكلمات
+                    var aft = out.lines[out.lines.indexOf(grp[grp.length - 1]) + 1], gEnd = r0.end;
+                    if (gEnd == null && aft && aft.start > r0.start) gEnd = aft.start;
+                    if (gEnd == null) gEnd = r0.start + Math.max(3, grp.map(function (x) { return x.text; }).join(" ").split(/\s+/).length / 2.6), grp[grp.length - 1].estEnd = true;
+                    var tot = 0, acc = 0, dur = gEnd - r0.start;
                     grp.forEach(function (x) { tot += x.text.replace(/\s+/g, "").length || 1; });
                     grp.forEach(function (x) { var c0 = x.text.replace(/\s+/g, "").length || 1; x.start = r0.start + dur * acc / tot; acc += c0; x.end = r0.start + dur * acc / tot; });
                 }
             });
-            out.lines.forEach(function (x) { delete x.rg; delete x.kids; });
+            // كلام قبل أول تايم كود: من بداية مدى الفيديو إذا قريبة، وإلا تقدير من عدد الكلمات (الصوت بيضبطه بعدين)
+            var f0 = 0; while (f0 < out.lines.length && out.lines[f0].start == null) f0++;
+            if (f0 && f0 < out.lines.length && out.lines[f0].start > 0) {
+                var hd = out.lines.slice(0, f0), t1 = out.lines[f0].start, wn = hd.map(function (x) { return String(x.text).split(/\s+/).length; }), sm = wn.reduce(function (a, b) { return a + b; }, 0), t0 = Math.max(0, t1 - Math.max(2, sm / 2.3)), ac0 = 0;
+                out.ranges.forEach(function (rr) { rr.from != null && rr.from < t1 - .5 && rr.from > t1 - 60 && (rr.to == null || rr.to > t1 - 2) && (t0 = rr.from); });
+                hd.forEach(function (x, k) { x.start = t0 + (t1 - t0) * ac0 / sm; ac0 += wn[k]; x.end = t0 + (t1 - t0) * ac0 / sm; });
+            }
+            out.lines.forEach(function (x) { delete x.rg; delete x.kids; delete x.of; });
             // جملة بدون وقت (بعد «الاسم:» بنص جملة) بتاخد وقت اللي قبلها كبداية مؤقتة
             for (var q = 0; q < out.lines.length; q++) if (out.lines[q].start == null && q > 0) out.lines[q].start = out.lines[q - 1].end != null ? out.lines[q - 1].end : out.lines[q - 1].start;
         }
@@ -765,6 +784,19 @@
             i = j;
         }
         L.forEach(function (l, n0) { if (l.start == null && n0 > 0 && L[n0 - 1].vid === l.vid) l.start = L[n0 - 1].end != null ? L[n0 - 1].end : L[n0 - 1].start; });
+        // كلود دمج جمل فصلها القارئ العادي (نفس الكلام ونفس الترتيب ونفس الوقت): منقسمها متل ما كانت
+        (function () {
+            var RR = rule.lines || [], o2 = [], k = 0;
+            for (var a = 0; a < L.length; a++) {
+                var want = aiLoose(L[a].text), g = [], acc = "";
+                while (k < RR.length && acc.length < want.length) { acc = (acc ? acc + " " : "") + aiLoose(RR[k].text); g.push(RR[k++]); }
+                if (acc !== want) return;
+                var G = g[0], Z = g[g.length - 1];
+                if (g.length < 2 || L[a].start != null && G.start != null && Math.abs(L[a].start - G.start) > .05 || L[a].end != null && Z.end != null && !Z.estEnd && Math.abs(L[a].end - Z.end) > .05) { o2.push(L[a]); continue; }
+                g.forEach(function (x) { var c = {}; for (var y in x) c[y] = x[y]; L[a].spk ? c.spk = c.spk || L[a].spk : 0; L[a].vid && (c.vid = L[a].vid); o2.push(c); });
+            }
+            k === RR.length && (L = o2);
+        })();
         // نفس الجملة عند القارئ العادي: مناخد نصها ونصها الأصلي وتقسيمها منه، وبس الوقت بيتغيّر لو اختلف
         var RL = rule.lines || [], used = {}, near = function (a, b) { return a == null ? b == null : b != null && Math.abs(a - b) < .05; }, timeCh = 0, spkCh = 0, origCh = 0, vidCh = 0, same = 0;
         L = L.map(function (l) {
@@ -1040,6 +1072,19 @@
             "- keep: الأسماء (أشخاص، أماكن، منظمات) والعبارات اللي ما بصير تنقسم على سطرين، مكتوبة بالعربي بالضبط زي ما هي بالجملة (كلمتين أو أكتر). إذا ما في حط [].\n" +
             "رجّع JSON بس بدون أي شرح: [{\"l\":0,\"from\":0,\"to\":12,\"anchors\":[[0,0],[1,2],[3,5]],\"keep\":[\"غادي آيزنكوت\"]}, ...]";
     }
+    // معلومات للربط بالمعنى: وين كلمات كل جملة (إذا انطابقت مع كلام الضيف بالحرف)، وأسطر المحرر، والسكتات
+    function alignHints(lines, W) {
+        return {
+            rng: lines.map(function (l) {
+                if (l.how !== "words" || !l.orig) return null;
+                var a = -1, b = -1;
+                W.forEach(function (w, i) { var m = (+w.s + +w.e) / 2; m >= l.start - .02 && m <= l.end + .02 && (a < 0 && (a = i), b = i); });
+                return a < 0 ? null : [a, b];
+            }),
+            parts: lines.map(function (l) { return l.parts && l.parts.length > 1 ? l.parts : null; }),
+            gaps: W.map(function (w, i) { return i ? Math.round(1e3 * Math.max(0, w.s - W[i - 1].e)) / 1e3 : 0; })
+        };
+    }
     function applyAnchors(lines, W, resp, keepLineTimes) {
         var arr = resp;
         if (typeof arr === "string") { var m0 = /\[[\s\S]*\]/.exec(arr.replace(/```json|```/g, "")); try { arr = m0 ? JSON.parse(m0[0]) : null; } catch (e) { arr = null; } }
@@ -1260,6 +1305,26 @@
         return { from: Math.round(s0 * 100) / 100, to: Math.round(e0 * 100) / 100, k0: k0, k1: k1 };
     }
 
-    g.SubQuote = { sentenceSpan: sentenceSpan, spanEdges: edges, snapCuts: snapCuts, parse: parse, review: review, settle: settle, fromAI: fromAI, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, secondEar: secondEar, reviewCues: reviewCues };
+    // حدود المقابلة من النص الأصلي بالسكربت: من أول كلمة إلها ترجمة لآخر كلمة إلها ترجمة (كلام الضيف قبلها ما بيلزم).
+    // null إذا أول سطر أو آخر سطر ما انطابق مع الكلام بوضوح
+    function scriptSpan(W, lines, db) {
+        W = (W || []).filter(function (w) { return w && w.e >= w.s && rtNorm(w.t); });
+        var L = (lines || []).filter(function (l) { return l && l.text; });
+        if (W.length < 3 || !L.length || !L[0].orig || !L[L.length - 1].orig) return null;
+        var R = retime(L, W, { arabic: false }), a = R[0], z = R[R.length - 1], k0 = -1, k1 = -1, i;
+        if (a.how !== "words" || z.how !== "words") return null;
+        for (i = 0; i < W.length; i++) { k0 < 0 && W[i].s >= a.start - .001 && (k0 = i); W[i].e <= z.end + .001 && (k1 = i); }
+        if (k0 < 0 || k1 <= k0) return null;
+        // أول كلمات السطر المحرك ما سمعها مزبوط: منرجع قدّها لورا عشان ما ينقص كلام (ونفس الإشي بالآخر)
+        var tk = function (l) { return String(l.orig).split(/\s+/).map(rtNorm).filter(Boolean); }, A = tk(a), Z = tk(z).reverse(), p = 0;
+        while (p < A.length && !(rtSim(A[p], rtNorm(W[k0].t)) > 0)) p++;
+        for (p = p < A.length ? p : 0; p > 0 && k0 > 0 && W[k0].s - W[k0 - 1].e < .6; p--) k0--;
+        p = 0;
+        while (p < Z.length && !(rtSim(Z[p], rtNorm(W[k1].t)) > 0)) p++;
+        for (p = p < Z.length ? p : 0; p > 0 && k1 < W.length - 1 && W[k1 + 1].s - W[k1].e < .6; p--) k1++;
+        return edges(W, k0, k1, db);
+    }
+
+    g.SubQuote = { scriptSpan: scriptSpan, sentenceSpan: sentenceSpan, spanEdges: edges, snapCuts: snapCuts, parse: parse, review: review, settle: settle, fromAI: fromAI, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, alignHints: alignHints, secondEar: secondEar, reviewCues: reviewCues };
     "undefined" != typeof module && module.exports && (module.exports = g.SubQuote);
 }("undefined" != typeof window ? window : this);

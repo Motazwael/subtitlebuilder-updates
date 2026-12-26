@@ -31,6 +31,59 @@ def clean(w):
     return re.sub(r"^[\W_]+|[\W_]+$", "", w) or w
 
 
+def span_vecs(tok, model, texts):
+    """معنى كل عبارة كاملة (متوسط آخر طبقة) — أثبت من كلمة لحالها"""
+    out = []
+    for a in range(0, len(texts), 128):
+        enc = tok(texts[a:a + 128], return_tensors="pt", padding=True, truncation=True, max_length=96)
+        with torch.no_grad():
+            h = model(**enc).last_hidden_state
+        m = enc["attention_mask"].unsqueeze(-1).float()
+        out.append(torch.nn.functional.normalize((h * m).sum(1) / m.sum(1), dim=1))
+    return torch.cat(out)
+
+
+def part_cuts(tok, model, src, gaps, parts, f, t):
+    """أسطر المحرر جوّا الجملة (parts) ← أي كلمة من كلام الضيف بيبلّش عندها كل سطر. [f,t] = كلمات الجملة نفسها"""
+    n, M = len(parts), t - f + 1
+    if n < 2 or M < n or M > 45 or n > 8:
+        return None
+    sp = [(a, b) for a in range(M) for b in range(a, M)]
+    if n == 2:
+        sp = [(a, b) for a, b in sp if a == 0 or b == M - 1]
+    P = span_vecs(tok, model, parts)
+    V = span_vecs(tok, model, [" ".join(src[f + a:f + b + 1]) for a, b in sp])
+    C = (P @ V.T).tolist()
+    ix = {s: k for k, s in enumerate(sp)}
+    ln = [len(re.sub(r"\s", "", p)) for p in parts]
+    tot = float(sum(ln)) or 1.0
+    cl = [0]
+    for w in src[f:t + 1]:
+        cl.append(cl[-1] + len(w) + 1)
+
+    def score(i, a, b):
+        s = C[i][ix[(a, b)]] - 0.25 * abs((cl[b + 1] - cl[a]) / float(cl[-1]) - ln[i] / tot)
+        if a > 0:  # القص عند فاصلة/نقطة أو سكتة أحسن من نص الكلام
+            if re.search(r"[.,;:?!،؛؟]$", src[f + a - 1]): s += 0.08
+            if gaps and gaps[f + a] >= 0.25: s += 0.06
+        return s
+    best = [{} for _ in range(n)]
+    for b in range(M):
+        if (0, b) in ix: best[0][b] = (score(0, 0, b), 0)
+    for i in range(1, n):
+        for b in range(i, M):
+            for a in range(i, b + 1):
+                if a - 1 in best[i - 1] and (a, b) in ix:
+                    v = best[i - 1][a - 1][0] + score(i, a, b)
+                    if b not in best[i] or v > best[i][b][0]: best[i][b] = (v, a)
+    if M - 1 not in best[n - 1]:
+        return None
+    cuts, b = [], M - 1
+    for i in range(n - 1, 0, -1):
+        a = best[i][b][1]; cuts.append(f + a); b = a - 1
+    return cuts[::-1]
+
+
 def main():
     mdir, fin, fout = sys.argv[1], sys.argv[2], sys.argv[3]
     D = json.load(open(fin, encoding="utf8"))
@@ -181,6 +234,22 @@ def main():
             else:
                 k += 1
         res.append({"l": li, "from": f0, "to": t0, "anchors": A_, "keep": keep})
+    # أسطر المحرر جوّا الجملة: كل سطر بيبلّش عند العبارة اللي بمعناه، والكلمات بتترتب حواليه
+    rng, prt = D.get("rng") or [], D.get("parts") or []
+    for R in res:
+        li = R["l"]
+        g = rng[li] if li < len(rng) else None
+        if g: R["from"], R["to"] = int(g[0]), int(g[1])
+        P = prt[li] if li < len(prt) else None
+        if not P or len(P) < 2 or R["from"] < 0 or [w for p in P for w in p.split()] != str(D["lines"][li]).split(): continue
+        try: cuts = part_cuts(tok, model, [str(w) for w in D["src"]], D.get("gaps"), P, R["from"], R["to"])
+        except Exception as x: print("parts:", x, file=sys.stderr); cuts = None
+        if not cuts: continue
+        A_, k = R["anchors"], 0
+        for p, c in zip(P, cuts):
+            k += len(p.split())
+            A_ = [q for q in A_ if (q[0] < k and q[1] < c) or (q[0] > k and q[1] >= c)] + [[k, c]]
+        R["anchors"] = sorted(A_)
     json.dump(res, open(fout, "w", encoding="utf8"), ensure_ascii=False)
 
 

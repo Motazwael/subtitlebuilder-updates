@@ -1396,11 +1396,12 @@
         })().catch(function(x) { _xlInst = null; f("ما زبط تنزيل نموذج الربط المحلي: " + _sbFlat(x.message || x), "w"); throw x });
         return _xlInst
     }
-    async function runXAlign(srcWords, lines) {
+    // more: { rng: كلمات كل جملة [من،لـ] إذا انطابقت بالحرف، parts: أسطر المحرر، gaps: السكتة قبل كل كلمة }
+    async function runXAlign(srcWords, lines, more) {
         var P = xlPaths(), st = Date.now(), fin = r.join(n.tmpdir(), "sb_xl_in_" + st + ".json"), fout = r.join(n.tmpdir(), "sb_xl_out_" + st + ".json");
         // 🧠 الكلمات اللي تعلّمناها من تصليحات التوقيت
         var lex = Object.keys(sbLearn.pairs || {}).map(function(k) { var q = k.split("\t"); return [q[0], q[1], sbLearn.pairs[k]] });
-        e.writeFileSync(fin, JSON.stringify({ src: srcWords, lines: lines, lex: lex }), "utf8");
+        e.writeFileSync(fin, JSON.stringify(Object.assign({ src: srcWords, lines: lines, lex: lex }, more || {})), "utf8");
         try {
             await Z(P.py, [P.script, P.dir, fin, fout, "10", "0.3"]);
             return JSON.parse(e.readFileSync(fout, "utf8"))
@@ -12528,8 +12529,21 @@
                     hit >= .6 * T.length && j >= .85 * T.length && (sp = SubQuote.spanEdges(W, k0, last, db))
                 }
             }
+            // النص الأصلي مكتوب بالسكربت: من أول كلمة مترجمة بالزبط، مش من أول الجملة اللي قبلها
+            sp || (sp = SubQuote.scriptSpan(W, lines, db)) && (Math.abs(sp.from + w0 - from) > 8 || Math.abs(sp.to + w0 - to) > 8 || !(sp.to > sp.from + 2)) && (sp = null);
+            var byTx = !!sp && !SubQuote.isArabicSpeech(W);
             sp || (sp = SubQuote.sentenceSpan(W, from - w0, to - w0, db));
             if (!sp) return { err: "ما لقيت بداية ونهاية جملة قريبة من وقت المحرر" };
+            // Whisper بيغلط ببداية الكلمة بشي 0.3 ث لما يكون الكلام ملزوق (بيضل ذيل الكلمة اللي قبل): المحرك التاني بيأكد البداية على كم ثانية بس
+            if (byTx && qwWanted()) {
+                var x0 = Math.max(0, sp.from - 3), wv2 = wav.replace(/\.wav$/, "_a.wav");
+                try {
+                    bst && (bst.textContent = "بتأكد من أول كلمة…");
+                    await Z(ffFind() || "ffmpeg", ["-v", "error", "-y", "-ss", String(x0), "-i", wav, "-t", "10", "-ac", "1", "-ar", "16000", "-f", "wav", wv2]);
+                    var qa = await runQwenEar(wv2, 10), sq = SubQuote.scriptSpan(qa && qa.words, lines.filter(function(l) { return l && l.text }).slice(0, 1), db && db.slice(Math.round(100 * x0)));
+                    sq && Math.abs(sq.from + x0 - sp.from) <= 1.5 && (sp.from = sq.from + x0)
+                } catch (x) { console.log("[span start]", x) } finally { try { e.unlinkSync(wv2) } catch (x) {} }
+            }
             return { from: Math.round((w0 + sp.from) * 100) / 100, to: Math.round((w0 + sp.to) * 100) / 100, first: W.slice(sp.k0, sp.k0 + 4).map(function(w) { return String(w.t).trim() }).join(" "), last: W.slice(Math.max(sp.k0, sp.k1 - 3), sp.k1 + 1).map(function(w) { return String(w.t).trim() }).join(" ") }
         } catch (x) { return { err: _sbFlat(x.message || x) } } finally { try { e.unlinkSync(wav) } catch (x) {} try { e.unlinkSync(js) } catch (x) {} }
     }
@@ -12538,6 +12552,14 @@
             var fb = ffFind(), pr = fb ? r.join(r.dirname(fb), "win32" === process.platform ? "ffprobe.exe" : "ffprobe") : "ffprobe";
             e.existsSync(pr) || (pr = Q(["/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe"]) || "ffprobe");
             a.execFile(pr, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", fp], { timeout: 2e4 }, function(err, out) { var d0 = parseFloat(String(out || "")); ok(err || !(d0 > 0) ? null : d0) })
+        })
+    }
+    // أعلى نقطة صوت (dB) بجزء من ملف، أو null إذا ما انقاس (ما في صوت مثلاً)
+    function sbPeakDb(file, from, to) {
+        return new Promise(function(ok) {
+            var ar = ["-hide_banner", "-nostats"];
+            from > 0 && ar.push("-ss", String(from)), to > from && ar.push("-t", String(to - from)), ar.push("-i", file, "-vn", "-sn", "-dn", "-af", "volumedetect", "-f", "null", "-");
+            a.execFile(ffFind() || "ffmpeg", ar, { timeout: 12e4, maxBuffer: 8388608, windowsHide: !0 }, function(err, o, er) { var z = /max_volume:\s*(-?[\d.]+) dB/.exec(String(er || "")); ok(z ? parseFloat(z[1]) : null) })
         })
     }
     function sbQuoteMmss(t) { t = Math.round(t || 0); return Math.floor(t / 60) + ":" + ("0" + t % 60).slice(-2) }
@@ -12802,12 +12824,28 @@
                 ftr && ftr.ok ? f("🎯 تتبّع وجه المتحدث" + (segs.length > 1 ? " (مقطع " + (fsi + 1) + ")" : "") + ": " + fsh.shots.length + " لقطة — " + fsh.shots.map(function(s0) { return Math.round(10 * (s0.from - segs[fsi].from)) / 10 + "ث " + (null == s0.fx ? "نص" : (s0.np > 1 ? "الضيف من " + s0.np : "وجه") + (s0.moving ? " (بيلحقه)" : "")) }).join("، ") + (ftr.cuts ? " — قصّيت الفيديو " + ftr.cuts + " مرّة على التايم لاين" : "") + (ftr.note ? " — " + ftr.note : "") + (ftr.log && ftr.log.length ? " (" + ftr.log.join("; ") + ")" : ""), "ok") : f("تتبّع الوجه: " + (ftr && ftr.error || "تعذّر"), "w")
             } catch (eF) { f("تتبّع الوجه: " + (eF.message || eF), "w") }
         }
-        // صوت فيديو الاقتباس دايماً ‎-6 dB (القيمة: sb.qvol)
+        // صوت فيديو الاقتباس: أعلى نقطة فيه دايماً ‎-6 dB (القيمة: sb.qvol)
         if (segs.some(function(z) { return z.path }) || vr.path) try {
             var qVol = parseFloat(p("sb.qvol", "-6")), qVp = [vr.path || ""].concat(segs.map(function(s0) { return s0.path || "" })).filter(function(z, k, A0) { return z && A0.indexOf(z) === k });
             isFinite(qVol) || (qVol = -6);
-            var qVr = await m("sb_clipVol", qVp, qVol);
-            qVr && qVr.ok && qVr.set ? f("🔉 صوت الفيديو " + qVol + " dB" + (qVr.set > 1 ? " (" + qVr.set + " مقاطع)" : "") + ".", "ok") : f("ما قدرت أظبط صوت الفيديو على " + qVol + " dB: " + (qVr && qVr.error || "ما لقيت صوته على التايم لاين"), "w")
+            // أعلى نقطة بصوت كل فيديو (بالجزء المستخدم بس) بتصير على الرقم بالزبط: العالي بينزل والواطي بينرفع
+            bst.textContent = "بظبط صوت الفيديو…";
+            for (var qvi = 0; qvi < qVp.length; qvi++) {
+                var pk = null;
+                for (var qsi = 0; qsi < segs.length; qsi++) {
+                    if ((segs[qsi].path || vr.path) !== qVp[qvi]) continue;
+                    var vOf = ((segs[qsi].vid || 1) - 1) * QV_OFF, p1 = await sbPeakDb(qVp[qvi], segs[qsi].from - vOf, segs[qsi].to - vOf);
+                    null != p1 && (pk = null == pk ? p1 : Math.max(pk, p1))
+                }
+                q.hook && q.hook.start != null && q.hook.text && qVp[qvi] === vr.path && null != (p1 = await sbPeakDb(qVp[qvi], q.hook.start, q.hook.end)) && (pk = null == pk ? p1 : Math.max(pk, p1));
+                // صوت شبه ساكت (تحت ‎-50) = ما في كلام ينرفع؛ وبريمير بيرفع لحد ‎+15 بس
+                var low = null != pk && pk < -50, gn = null == pk || low ? Math.min(0, qVol) : Math.max(-60, Math.min(15, Math.floor(10 * (qVol - pk) + .001) / 10)),
+                    qVr = await m("sb_clipVol", [qVp[qvi]], gn), nmV = qVp.length > 1 ? " (" + r.basename(qVp[qvi]).slice(0, 30) + ")" : "", sg = (gn > 0 ? "+" : "") + gn;
+                if (!qVr || !qVr.ok || !qVr.set) f("ما قدرت أظبط صوت الفيديو" + nmV + ": " + (qVr && qVr.error || "ما لقيت صوته على التايم لاين"), "w");
+                else if (null == pk) f("⚠ ما قدرت أقيس صوت الفيديو" + nmV + " — حطيته " + sg + " dB، تأكد منه.", "w");
+                else if (low) f("⚠ صوت الفيديو" + nmV + " شبه ساكت (أعلى نقطة " + pk + " dB) — تأكد منه.", "w");
+                else f("🔉 صوت الفيديو" + nmV + ": أعلى نقطة كانت " + pk + " dB، " + (gn > 0 ? "رفعته " : gn < 0 ? "نزّلته " : "خلّيته ") + sg + " dB وصار أعلاه " + Math.round(10 * (pk + gn)) / 10 + " dB.", pk + gn < qVol - .5 ? "w" : "ok")
+            }
         } catch (eVol) { f("صوت الفيديو: " + (eVol.message || eVol), "w") }
         c.quoteVideo = {
             path: vr.path || "",
@@ -13155,7 +13193,7 @@
                         if (xlReady()) {
                             try {
                                 bst.textContent = "أربط الترجمة بكلام الضيف بالمعنى (نموذج محلي)…";
-                                var xT0 = Date.now(), xr = await runXAlign(srcW.map(function(w) { return w.t }), rtL.map(function(l) { return l.text })),
+                                var xT0 = Date.now(), xr = await runXAlign(srcW.map(function(w) { return w.t }), rtL.map(function(l) { return l.text }), SubQuote.alignHints(rtL, srcW)),
                                     xa = SubQuote.applyAnchors(rtL, srcW, xr, !0);
                                 if (xa.used) rtL = xa.lines, sbQKeep = xa.keep || [], xlUsed = !0, f("ربطت " + xa.used + " جملة بكلام الضيف بالمعنى (محلي، " + ((Date.now() - xT0) / 1e3).toFixed(1) + " ث)" + (sbQKeep.length ? " · أسامي ما بتنقسم: " + sbQKeep.join("، ") : "") + ".", "ok")
                             } catch (xE) { f("الربط المحلي: " + _sbFlat(xE.message || xE) + " — بكمّل بغيره.", "w") }
@@ -13423,7 +13461,7 @@
                 var placedW = sbChunksFromWt(ln, chunks, words);
                 if (placedW) {
                     placedW.forEach(function(pc, idx) {
-                        cues.push({ start: pc.s, end: pc.e, wx: pc.wx, spk: ln.spk || "", how: ln.how, sb: 0 === idx || newPart[idx], text: cleanPunct(chunks[idx].map(function(a) { return a.join(" ") }).join(" ")) })
+                        cues.push({ start: pc.s, end: pc.e, wx: pc.wx, spk: ln.spk || "", how: ln.how, ls: 0 === idx, sb: 0 === idx || newPart[idx], text: cleanPunct(chunks[idx].map(function(a) { return a.join(" ") }).join(" ")) })
                     });
                     return
                 }
@@ -13433,7 +13471,7 @@
                 var placed = sbPlaceChunks(ln.start, end, chunks.map(chLen), newPart, qWords);
                 if (placed) {
                     placed.forEach(function(pc, idx) {
-                        cues.push({ start: pc.s, end: pc.e, spk: ln.spk || "", how: ln.how, sb: 0 === idx || newPart[idx], text: cleanPunct(chunks[idx].map(function(a) { return a.join(" ") }).join(" ")) })
+                        cues.push({ start: pc.s, end: pc.e, spk: ln.spk || "", how: ln.how, ls: 0 === idx, sb: 0 === idx || newPart[idx], text: cleanPunct(chunks[idx].map(function(a) { return a.join(" ") }).join(" ")) })
                     });
                     return
                 }
@@ -13450,7 +13488,7 @@
                     end: cEnd,
                     spk: spkKey,
                     how: ln.how,
-                    sb: 0 === idx || newPart[idx],
+                    ls: 0 === idx, sb: 0 === idx || newPart[idx],
                     text: cleanPunct(chunkAtoms.map(function(a) {
                         return a.join(" ")
                     }).join(" "))
@@ -13521,7 +13559,7 @@
                     nOk = nOk && !(nW(nx.text) === 1 && FWD.test(endW(nx.text))),
                     tgt = pOk && nOk ? (fwd ? "n" : cLen(pv.text) <= cLen(nx.text) ? "p" : "n") : pOk && !(fwd && nx) ? "p" : nOk ? "n" : pOk ? "p" : "";
                 if ("p" === tgt) { pv.text = pv.text + " " + cu.text, pv.end = cu.end, cues.splice(mi, 1), mi -= 2, nMg++; mi < -1 && (mi = -1); continue }
-                if ("n" === tgt) { nx.text = cu.text + " " + nx.text, nx.start = cu.start, nx.sb = cu.sb, cues.splice(mi, 1), mi--, nMg++; continue }
+                if ("n" === tgt) { nx.text = cu.text + " " + nx.text, nx.start = cu.start, nx.sb = cu.sb, nx.ls = cu.ls, cues.splice(mi, 1), mi--, nMg++; continue }
                 if (du >= MINC) continue;
                 // ما بينفع يندمج: بياخد وقت من الجار الأطول (بدون ما ينزل الجار تحت الحد)
                 var need = MINC - du, L0 = mi > 0 ? cues[mi - 1] : null, R0 = mi + 1 < cues.length ? cues[mi + 1] : null,
@@ -13549,13 +13587,37 @@
                 if (cq.sb) for (k = 1; k < vs.length; k++) {
                     if (vs[k].s <= t) continue;
                     if (vs[k].s - t > 1.8) break;
-                    if (vs[k].s - vs[k - 1].e >= .3 && voiced(t, vs[k].s) < .4) { cand = Math.max(cand, vs[k].s - LEADV); break }
+                    if (vs[k].s - vs[k - 1].e >= .3 && voiced(t, vs[k].s) < .4 && !(qWords || []).some(function(w0) { return w0.s >= t - .15 && w0.s < vs[k - 1].e && w0.e <= vs[k].s + .1 })) { cand = Math.max(cand, vs[k].s - LEADV); break }
                 }
                 var lim = Math.min(cq.end - .3, ix + 1 < cues.length ? cues[ix + 1].start - .3 : 1e9);
                 cand > t + .02 && cand <= lim && (cq.start = cand, movedV++)
             });
             movedV && f("ضبطت بداية " + movedV + " سبتايتل على رجوع الكلام الفعلي بالصوت (بعد السكتات).", "ok")
         } catch (eSnap) {}
+        // 👁 وقت القراءة حسب طول الجملة (~٢٠ حرف بالثانية): القصيرة بتاخد من جارها اللي عنده وقت زيادة، وبتبلّش على بداية كلمة
+        try {
+            var rdN = function(x) { return Math.min(2, Math.max(.9, String(x.text || "").replace(/[ً-ْٰـ]/g, "").length / 20)) }, nRd = 0;
+            cues.sort(function(x, y) { return x.start - y.start });
+            cues.forEach(function(cq, ix) {
+                var lack = rdN(cq) - (cq.end - cq.start), P = cues[ix - 1], N = cues[ix + 1];
+                if (lack < .1) return;
+                // فراغ بعدها (سكتة): بتضل على الشاشة، الجار ما بيخسر إشي
+                var free = N ? Math.max(0, N.start - cq.end) : 0, u = Math.min(free, lack);
+                cq.end += u, lack -= u;
+                // الفراغ قبلها محسوب لجارها (بينلزقوا ببعض بعدين) — فبينحسب من الوقت الزيادة
+                var pS = P && cq.start - P.end < 2 ? Math.max(0, Math.min(cq.ls ? .25 : 1.2, cq.start - P.start - rdN(P))) : 0,
+                    nS = N && N.start - cq.end < .05 ? Math.max(0, Math.min(N.ls ? .35 : 1, N.end - N.start - rdN(N))) : 0,
+                    a = pS >= nS ? Math.min(pS, lack) : Math.max(0, Math.min(pS, lack - nS)), b = Math.min(nS, lack - a);
+                if (a > .04) {
+                    var t0 = cq.start - a, bw = null;
+                    (qWords || []).forEach(function(w) { w.s >= Math.max(t0 - .3, cq.start - pS) - .001 && w.s <= t0 + .12 && (null == bw || Math.abs(w.s - t0) < Math.abs(bw - t0)) && (bw = w.s) });
+                    null != bw && (t0 = bw), P.end = cq.start = t0
+                }
+                b > .04 && (cq.end += b, N.start = cq.end);
+                (u > .04 || a > .04 || b > .04) && nRd++
+            });
+            nRd && f("👁 عطيت " + nRd + " سبتايتل وقت أكتر ليلحق ينقرا.", "ok")
+        } catch (eRd) { console.log("[read]", eRd) }
         // حارس: كل كلمة بالكابشنات لازم تكون من السكربت نفسه (الأدوات بتحدد الأوقات بس، ما بتكتب نص)
         try {
             var scrW = {}, nW0 = function(w) { return normAr(cleanPunct(String(w || ""))).replace(/[^\u0600-\u06FFA-Za-z0-9]/g, "") };
@@ -14907,7 +14969,7 @@
 
 // بصمات الملفات اللي المُحدِّثات القديمة ما بتعرفها (قائمة ملفاتها ثابتة، فكان main.js يتحدّث وتبويب «شبكات» يضل قديم
 // والرقم مكتوب «آخر إصدار»). عند كل فتح: أي ملف بصمته غير هدول بينزل من جديد لحاله. السطر بينكتب تلقائياً وقت النشر (stamp.py).
-var SB_SUMS = {"js/quote.js": "1818021f1a90a874", "js/net.js": "c8b6cfe5dd00a264", "jsx/net.jsx": "bb5be0015a29088b", "js/sbtrack.py": "329ad1bbc633e172", "js/debate.js": "596ad9aaaab3c830", "jsx/debate.jsx": "cfa06b0684f6438e", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "3f6e5aa13652216e", "js/xalign.py": "e9343721cb04d4ca", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
+var SB_SUMS = {"js/quote.js": "71bfa08b22a7425a", "js/net.js": "c8b6cfe5dd00a264", "jsx/net.jsx": "bb5be0015a29088b", "js/sbtrack.py": "329ad1bbc633e172", "js/debate.js": "596ad9aaaab3c830", "jsx/debate.jsx": "cfa06b0684f6438e", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "3f6e5aa13652216e", "js/xalign.py": "8e11bdb1beaa944a", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
 window.SBHeal = async function(files) {
     var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
     "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
