@@ -418,8 +418,8 @@
             var rel = FILES[i++];
             fetchText(base + rel + "?t=" + Date.now(), function (err, text) {
                 if (err) return done(new Error(rel + ": " + (err.message || err)));
-                if (!text) return done(new Error(rel + ": ملف فاضي"));
-                if (!hashOk(rel, text, sums)) return done(new Error(rel + ": البصمة ما بتطابق"));
+                if (!text) return done(new Error(rel + ": ملف فارغ"));
+                if (!hashOk(rel, text, sums)) return done(new Error(rel + ": البصمة غير مطابقة"));
                 got.push({ rel: rel, data: text, bin: false, must: true });
                 nextFile();
             });
@@ -531,7 +531,7 @@
                     suUpd(null);
                     dot.hidden = true;
                     if (goBtn) goBtn.hidden = true;
-                    if (showUpToDate) { say("عندك آخر إصدار (" + localVer + ").", "ok"); toast("عندك آخر إصدار (" + localVer + ")", "ok"); }
+                    if (showUpToDate) { say("لديك آخر إصدار (" + localVer + ").", "ok"); toast("لديك آخر إصدار (" + localVer + ")", "ok"); }
                     else say("");
                 }
             });

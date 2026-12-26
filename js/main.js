@@ -925,7 +925,7 @@
                         e.textContent = "";
                         var cur = c.text.slice(t.a, t.b),
                             inp = document.createElement("input");
-                        inp.type = "text", inp.dir = "auto", inp.value = cur, inp.placeholder = "اتركه فاضي للحذف", inp.style.cssText = "display:block;width:210px;margin:2px 0", e.appendChild(inp);
+                        inp.type = "text", inp.dir = "auto", inp.value = cur, inp.placeholder = "اتركه فارغًا للحذف", inp.style.cssText = "display:block;width:210px;margin:2px 0", e.appendChild(inp);
                         var ok = document.createElement("button");
                         ok.type = "button", ok.className = "chip", ok.textContent = "✔ تطبيق", ok.addEventListener("click", function() {
                             var full = (c.text.slice(0, t.a) + inp.value + c.text.slice(t.b)).replace(/[ \t]{2,}/g, " ").replace(/[ \t]+\n/g, "\n");
@@ -1188,7 +1188,7 @@
             exe = r.join(n.tmpdir(), "sb_python_" + ver + "_" + arch + ".exe"), err1 = null;
         try {
             msg("جارٍ تنزيل Python " + ver + " من python.org…");
-            e.existsSync(exe) || await At(url, exe, 0, sbAtP("بنزّل Python " + ver, msg));
+            e.existsSync(exe) || await At(url, exe, 0, sbAtP("جارٍ تنزيل Python " + ver, msg));
             msg("جارٍ تثبيت Python (دقيقة أو دقيقتان)…");
             await Z(exe, ["/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_launcher=1", "InstallLauncherAllUsers=0", "Include_test=0", "Include_doc=0", "SimpleInstall=1"], msg)
         } catch (x) { err1 = x }
@@ -1199,7 +1199,7 @@
             try { await Z("winget", ["install", "-e", "--id", "Python.Python." + ver.split(".").slice(0, 2).join("."), "--scope", "user", "--silent", "--accept-package-agreements", "--accept-source-agreements"], msg) } catch (x) { err1 = err1 || x }
             if (py = wPy()) return py
         }
-        throw new Error("ما قدرت أثبّت Python" + (err1 ? ": " + String(err1.message || err1).split("\n").pop().slice(0, 160) : "") + " — نزّله يدوياً من python.org (فعّل «Add python.exe to PATH») وارجع اكبس «افحص من جديد».")
+        throw new Error("تعذّر تثبيت Python" + (err1 ? ": " + String(err1.message || err1).split("\n").pop().slice(0, 160) : "") + " — نزّله يدويًا من python.org (فعّل «Add python.exe to PATH»)، ثم اضغط «افحص من جديد».")
     }
     // ===== Python مشترك لكل المحركات (المطابقة، Qwen، MMS، التتبّع) =====
     // المكتبات (torch, mlx, qwen-asr, opencv) مضمونة على 3.11/3.12 — أحدث إصدار من python.org غالباً ما إله مكتبات جاهزة،
@@ -1273,7 +1273,7 @@
                 var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
                 if (brew) { msg("تعذّر التنزيل المباشر (" + _sbFlat(x.message || x) + ")، جارٍ المحاولة عبر Homebrew…"); try { await Z(brew, ["install", "python@3.12"], msg), err = null } catch (y) { err = y } }
             }
-        } else throw new Error("التنزيل التلقائي على ماك وويندوز بس");
+        } else throw new Error("التنزيل التلقائي متاح على ماك وويندوز فقط");
         _sbPyHit = {};
         if (hit = sbPyFind(minors)) return hit;
         throw new Error("تعذّر تجهيز Python " + (minors && minors.length <= 2 ? "3.11 أو 3.12" : "3.10–3.13") + (err ? ": " + _sbFlat(err.message || err).slice(0, 160) : "") + ". نزّل Python 3.12 من python.org" + ("win32" === process.platform ? " (فعّل «Add python.exe to PATH»)" : "") + " ثم اضغط «إعادة الفحص».")
@@ -1299,11 +1299,11 @@
         if (ffFind()) f("الخطوة ٢/٤: ffmpeg موجود.", "ok");
         else {
             f("الخطوة ٢/٤: تنزيل ffmpeg…"), say("تنزيل ffmpeg…");
-            try { await ffInstall(say) } catch (x) { f("تعذّر تنزيل ffmpeg تلقائياً (" + _sbFlat(x.message || x) + ")؛ المطابقة بتحتاجه — نزّله من «🧰 الأدوات والنماذج».", "w") }
+            try { await ffInstall(say) } catch (x) { f("تعذّر تنزيل ffmpeg تلقائياً (" + _sbFlat(x.message || x) + ")؛ المطابقة تتطلّبه، نزّله من «🧰 الأدوات والنماذج».", "w") }
         }
         var c = r.join(n.homedir(), "collectpro-env"), vpy = r.join(c, W ? "Scripts" : "bin", W ? "python.exe" : "python");
         say("إنشاء البيئة…");
-        (await sbVenv(py, c, vpy, say)) ? f("الخطوة ٣/٤: انعملت البيئة.", "ok") : f("الخطوة ٣/٤: البيئة موجودة.", "ok");
+        (await sbVenv(py, c, vpy, say)) ? f("الخطوة ٣/٤: أُنشئت البيئة.", "ok") : f("الخطوة ٣/٤: البيئة موجودة.", "ok");
         f("الخطوة ٤/٤: تثبيت أداة المطابقة (قد تأخذ ٣–١٠ دقائق، لا تغلق اللوحة)… (المحرك ~" + (W ? "2.6" : "1.3") + " غيغا)"), say("تثبيت المطابقة…");
         var pip = function(pkg) { return Z(vpy, ["-m", "pip", "install", "-U", "--prefer-binary"].concat(force ? ["--force-reinstall"] : [], [pkg]), say) };
         if (!W && "arm64" === n.arch()) try { await pip("stable-ts[mlx]") } catch (x) { f("تعذّر نسخة MLX، أجرّب النسخة العادية…", "w"), await pip("stable-ts") }
@@ -1382,18 +1382,18 @@
     function xlInstall() {
         if (_xlInst) return _xlInst;
         var P = xlPaths();
-        if (!e.existsSync(P.py)) return Promise.reject(new Error("بده نموذج MMS يكون مثبّت (فيه بايثون والـ torch)"));
+        if (!e.existsSync(P.py)) return Promise.reject(new Error("يتطلّب تثبيت نموذج MMS (يحتوي على Python وtorch)"));
         _xlInst = (async function() {
-            f("بنزّل نموذج الربط المحلي بين اللغات بالخلفية (مرة وحدة، ~480 ميغا)…", "w");
+            f("جارٍ تنزيل نموذج الربط المحلي بين اللغات في الخلفية (مرة واحدة، نحو 480 ميغابايت)…", "w");
             var xlL = function(m) { fLive("dl-xl", m, "w") };
             await Z(P.py, ["-m", "pip", "install", "transformers", "tokenizers", "safetensors", "huggingface_hub"], xlL);
             e.mkdirSync(P.dir, { recursive: !0 });
             var xlW = sbWatch(P.dir, 470 * 1048576, "⬇️ نموذج الربط بين اللغات", xlL);
             try { await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', local_dir=sys.argv[1], allow_patterns=['config.json','model.safetensors','tokenizer*','special_tokens_map.json','sentencepiece*','unigram.json'])", P.dir]) } finally { xlW() }
             _xlOk = null;
-            if (_xlBad = !1, !xlReady()) throw new Error("خلص التنزيل بس النموذج مش جاهز");
-            f("✓ نموذج الربط المحلي جاهز — من الاقتباس الجاي بيربط الترجمة بكلام الضيف بدون Gemini.", "ok")
-        })().catch(function(x) { _xlInst = null; f("ما زبط تنزيل نموذج الربط المحلي: " + _sbFlat(x.message || x), "w"); throw x });
+            if (_xlBad = !1, !xlReady()) throw new Error("اكتمل التنزيل لكن النموذج غير جاهز");
+            f("✓ نموذج الربط المحلي جاهز. ابتداءً من الاقتباس التالي ستُربط الترجمة بكلام الضيف دون Gemini.", "ok")
+        })().catch(function(x) { _xlInst = null; f("لم يكتمل تنزيل نموذج الربط المحلي: " + _sbFlat(x.message || x), "w"); throw x });
         return _xlInst
     }
     // more: { rng: كلمات كل جملة [من،لـ] إذا انطابقت بالحرف، parts: أسطر المحرر، gaps: السكتة قبل كل كلمة }
@@ -1443,7 +1443,7 @@
         var P = qwPaths(), W = "win32" === process.platform;
         // Qwen بيحتاج بايثون 3.11/3.12 (الأحدث ما إله مكتبات جاهزة) — إذا مش موجود منزّله (بلا Homebrew ولا winget)
         if (!e.existsSync(P.py) || !sbVenvOk(P.py)) {
-            msg("جارٍ إنشاء بيئة Python للأذن الثانية…");
+            msg("جارٍ إنشاء بيئة Python لمحرك التحقق…");
             await sbVenv(await sbPyGet(msg, [12, 11]), P.venv, P.py, msg)
         }
         msg("جارٍ تثبيت Qwen3-ASR (المكتبات ~1.6 غيغا، وقد يستغرق بضع دقائق)…");
@@ -1460,7 +1460,7 @@
         try {
             await new Promise(function(ok, bad) {
                 var ch = a.spawn(P.py, [P.script, P.asr, e.existsSync(r.join(P.al, "config.json")) ? P.al : "-", wav, out], { windowsHide: !0, env: Object.assign({}, process.env, { PYTHONIOENCODING: "utf-8" }) }), errT = "",
-                    tm = setTimeout(function() { try { ch.kill() } catch (x) {} bad(new Error("طوّل أكتر من " + Math.round(lim / 1e3) + " ث — وقّفته")) }, lim);
+                    tm = setTimeout(function() { try { ch.kill() } catch (x) {} bad(new Error("استغرق أكثر من " + Math.round(lim / 1e3) + " ث — أُوقف")) }, lim);
                 ch.stderr.on("data", function(d) { errT = (errT + d).slice(-600) }), ch.on("error", function(x) { clearTimeout(tm), bad(x) });
                 ch.on("close", function(c0) { clearTimeout(tm), 0 === c0 ? ok() : bad(new Error(errT.split("\n").filter(Boolean).slice(-2).join(" ") || "خطأ " + c0)) })
             });
@@ -1555,7 +1555,7 @@
         try {
             var paths = mmsPaths(), py = null, say = function(m) { mmsProgress("تجهيز Python", m) };
             if (e.existsSync(paths.venv) && !_sbPyOk(paths.python)) {
-                mmsProgress("البيئة القديمة خربانة أو Python تبعها قديم — إعادة إنشائها");
+                mmsProgress("البيئة القديمة تالفة أو إصدار Python فيها قديم — إعادة إنشائها");
                 try { e.rmSync(paths.venv, { recursive: !0, force: !0 }) } catch (rme) {}
             }
             if (!e.existsSync(paths.python)) mmsProgress("تجهيز Python (مرة واحدة)"), py = await sbPyGet(say), mmsProgress("إنشاء بيئة Python خاصة بنموذج المحاذاة (مرة واحدة)"), await Z(py.cmd, py.pre.concat(["-m", "venv", "--clear", paths.venv]), function(m) { mmsProgress("إنشاء بيئة Python", m) });
@@ -1581,7 +1581,7 @@
             try {
                 await Z(paths.python, ["-c", "from torchaudio.pipelines import MMS_FA as b\nb.get_model(with_star=False)\n"], function(m) {})
             } finally { mmW() }
-            if (!mmsReady()) throw new Error("انتهى التثبيت لكن Python الخاص بنموذج المحاذاة لم يظهر بالمسار المتوقع. أرسل لي آخر سطر من السجل.");
+            if (!mmsReady()) throw new Error("انتهى التثبيت، لكن Python الخاص بنموذج المحاذاة لم يظهر في المسار المتوقع. أرسل آخر سطر من السجل إلى المطوّر.");
             mmsState(), f("تم تثبيت نموذج المحاذاة (MMS) بنجاح.", "ok")
         } catch (t) {
             f("فشل تثبيت نموذج المحاذاة: " + t.message, "e");
@@ -1620,7 +1620,7 @@
                     home = require("os").homedir(), pa = require("path"), fs0 = require("fs"),
                     wd = s ? pa.join(home, ".cache", "huggingface", "hub", "models--mlx-community--whisper-" + ("turbo" === i ? "large-v3-turbo" : i) + "-mlx") : pa.join(home, ".cache", "whisper"),
                     have = s ? (function() { try { var sn = pa.join(wd, "snapshots"); return fs0.readdirSync(sn).some(function(v) { return fs0.readdirSync(pa.join(sn, v)).some(function(x) { return /\.(npz|safetensors)$/.test(x) }) }) } catch (x) { return !1 } })() : fs0.existsSync(pa.join(wd, ("turbo" === i ? "large-v3-turbo" : i) + ".pt"));
-                MB && !have && (whW = sbWatch(s ? pa.join(home, ".cache", "huggingface", "hub") : wd, MB * 1048576, "⬇️ نموذج Whisper " + i + " (مرة وحدة)", function(m) { fLive("dl-wh", m, "w") }))
+                MB && !have && (whW = sbWatch(s ? pa.join(home, ".cache", "huggingface", "hub") : wd, MB * 1048576, "⬇️ نموذج Whisper " + i + " (مرة واحدة)", function(m) { fLive("dl-wh", m, "w") }))
             } catch (x) {}
             var p = a.spawn(t, h, {
                     env: d
@@ -1705,13 +1705,13 @@
                             } else if (i("o-place-audio").checked) {
                                 var v = await m("sb_placeAudio", c.audio, parseInt(i("o-atrack").value, 10) || (u ? u.track : 0), u ? u.start : zeroStart ? 0 : "");
                                 if (!v.ok) throw new Error(v.error);
-                                s = v.offset, v.placed ? f("نزل الصوت على A" + v.track + " عند " + s.toFixed(2) + " ثانية.", "ok") : (f("استُورد الصوت للمشروع لكن ما نزل على التايم لاين (A" + v.track + "). اسحبه بيدك عند " + s.toFixed(2) + " ثانية.", "w"), (v.tries || []).forEach(function(t) {
+                                s = v.offset, v.placed ? f("نزل الصوت على A" + v.track + " عند " + s.toFixed(2) + " ثانية.", "ok") : (f("استُورد الصوت إلى المشروع لكن لم يوضع على التايم لاين (A" + v.track + "). اسحبه بيدك عند " + s.toFixed(2) + " ثانية.", "w"), (v.tries || []).forEach(function(t) {
                                     f("   " + t, "w")
                                 }))
                             }
                             if (c.skipW = {}, i("o-verify") && i("o-verify").checked) {
                                 try {
-                                    i("align-state").textContent = "جاري كتابة ما يقوله المعلّق…", await async function(t, a, o, s) {
+                                    i("align-state").textContent = "جارٍ كتابة ما يقوله المعلّق…", await async function(t, a, o, s) {
                                         var l = r.join(n.tmpdir(), "SubtitleBuilder_asr_" + Date.now() + ".json");
                                         try {
                                             try {
@@ -1747,14 +1747,14 @@
                                                         return lnOf[t]
                                                     })
                                                 });
-                                            f("كتبت ما يقوله المعلّق (" + m.length + " كلمة) وقارنته بالنص (" + d.length + " كلمة): تطابق " + v.matched + " من " + h.length + ".", "ok");
+                                            f("كُتب ما يقوله المعلّق (" + m.length + " كلمة) وقارنته بالنص (" + d.length + " كلمة): تطابق " + v.matched + " من " + h.length + ".", "ok");
                                             // هاي الفحص الوحيد اللي يعتمد على نسخة مكتوبة فعلياً من الصوت (مش محاذاة قسرية
                                             // زي MMS اللي بتفرض توقيتاً لكل كلمة بغض النظر إذا انطُقت أصلاً) — لو التطابق منخفض
                                             // جداً هذا دليل قوي إنه الصوت المرفوع مش هو صوت هذا النص، فلازم نوقف هون صراحة
                                             // بدل ما نكمل ونبني كابشن غلط فوق صوت غلط.
                                             if (h.length >= 8 && v.matched < .3 * h.length) {
                                                 c.times = null;
-                                                var mmErr = new Error("الصوت المرفوع ما يطابق النص إطلاقاً (" + v.matched + " من " + h.length + " كلمة فقط). تأكد إنك رفعت ملف الصوت الصحيح لهذا النص، أو إنه منتهي بالخطأ من فيديو/مشروع آخر.");
+                                                var mmErr = new Error("الصوت المرفوع لا يطابق النص إطلاقًا (" + v.matched + " من " + h.length + " كلمة فقط). تأكد من اختيار ملف الصوت الصحيح لهذا النص، فقد يكون من فيديو أو مشروع آخر.");
                                                 throw mmErr.sbMismatch = !0, mmErr
                                             }
                                             var w = {};
@@ -1872,7 +1872,7 @@
                                             } catch (t) {}
                                         }
                                     }(t, i("o-model").value, "mlx" === i("o-engine").value && "darwin" === process.platform, function(t) {
-                                        i("align-state").textContent = "جاري كتابة ما يقوله المعلّق… " + t
+                                        i("align-state").textContent = "جارٍ كتابة ما يقوله المعلّق… " + t
                                     })
                                 } catch (t) {
                                     if (t && t.sbMismatch) throw t;
@@ -1919,7 +1919,7 @@
                                         }
                                     }
                                 } catch (eMms) {
-                                    f("تعذّر استخدام نموذج المحاذاة (رح أكمل بالمحرك العادي): " + _sbFlat(eMms.message || eMms), "w")
+                                    f("تعذّر استخدام نموذج المحاذاة (سيُستخدم المحرك العادي): " + _sbFlat(eMms.message || eMms), "w")
                                 }
                             }
                             if (!T) {
@@ -1937,7 +1937,7 @@
                                     } catch (t) {}
                                     await nt(t, c.audio, b, x, M, S, _[j][0], _[j][1], 6e5), C = _[j][0], L = !0
                                 } catch (t) {
-                                    A = t, f("محاولة المطابقة " + (j + 1) + " فشلت، أجرّب طريقة أخرى. " + String(t.message).split("\n").slice(-2).join(" "), "w")
+                                    A = t, f("محاولة المطابقة " + (j + 1) + " فشلت، جارٍ تجربة طريقة أخرى. " + String(t.message).split("\n").slice(-2).join(" "), "w")
                                 }
                                 if (!L) throw A;
                                 T = SubAlign.mapWords(y, SubAlign.flatten(JSON.parse(e.readFileSync(x, "utf8"))))
@@ -2239,14 +2239,14 @@
         var inf = await m("sb_info");
         if (!inf || !inf.ok || !inf.id || !/^\s*فيديو\s*غراف\s*$/.test(String(inf.name || ""))) return null;
         var ttl = vgTitle() || "فيديوغراف جديد";
-        f("السيكونس المفتوح هو القالب «" + inf.name + "» — رح أعمل نسخة منه وأبني فيها، والقالب ما بيتغيّر…");
+        f("السيكونس المفتوح هو القالب «" + inf.name + "» — سيُبنى العمل في نسخة منه، والقالب لن يتغيّر…");
         var cl = await m("sb_cloneSequence", inf.id, ttl, null, inf.name);
-        if (!cl || !cl.ok) return f("ما قدرت أنسخ السيكونس: " + (cl && cl.error || "") + " — وقفت عشان ما أبني جوّا القالب.", "e"), !1;
-        if (!cl.active) return f("عملت النسخة «" + cl.name + "» بس ما انفتحت — افتحها واكبس «نفّذ» مرة تانية.", "e"), !1;
+        if (!cl || !cl.ok) return f("تعذّر نسخ السيكونس: " + (cl && cl.error || "") + " — توقّف البناء حتى لا يُعدَّل القالب.", "e"), !1;
+        if (!cl.active) return f("أُنشئت النسخة «" + cl.name + "» لكنها لم تُفتح. افتحها واضغط «نفّذ» مرة أخرى.", "e"), !1;
         f("📄 السيكونس الجديد: " + cl.name, "ok");
         try {
             var cb = await m("sb_cleanBuilt", cl.id);
-            cb && cb.ok && cb.removed && f("نضّفت النسخة من شغل قديم كان بالقالب (" + cb.removed + " كليب) — القالب الأصلي ما تغيّر.", "ok")
+            cb && cb.ok && cb.removed && f("نُظّفت النسخة من عمل سابق كان في القالب (" + cb.removed + " كليب) — القالب الأصلي لم يتغيّر.", "ok")
         } catch (x) {}
         // البناء الماضي كان بسيكونس تاني: ما منشيل منه إشي، ومنحسب كل إشي من جديد للنسخة (الصوت بينزل فيها)
         return h("sb.lastbuild", ""), c.layout = null, c.built = null, c.times = null, c.exAudio = null, !0
@@ -2257,7 +2257,7 @@
         try { B = JSON.parse(p("sb.lastbuild", "") || "null") } catch (x) {}
         if (!B || !B.items || !B.items.length) return;
         var r = await m("sb_removeBuilt", B.seq, B.items);
-        r && r.ok && !r.other && (h("sb.lastbuild", ""), r.removed && f("شلت " + r.removed + " كليب من المرة الماضية — رح أبني من جديد.", "ok"))
+        r && r.ok && !r.other && (h("sb.lastbuild", ""), r.removed && f("أُزيل " + r.removed + " كليب من المرة السابقة، وسيبدأ البناء من جديد.", "ok"))
     }
 
     var LAY = ["SUB", "INT", "H0", "H1", "H2", "STRAP", "NAME", "SRC"];
@@ -2267,7 +2267,7 @@
         var T = c.times || [];
         if (!T.length) return null;
         var r = await m("sb_layout", LAY.length, Math.max(0, T[0].s - 1), T[T.length - 1].e + 8);
-        if (!r || !r.ok || !r.tracks || r.tracks.length < LAY.length) return f("ما قدرت أجهّز لايرات منفصلة" + (r && r.error ? ": " + r.error : "") + " — رح أنزّل بالطريقة القديمة.", "w"), c.useLayout = !1, null;
+        if (!r || !r.ok || !r.tracks || r.tracks.length < LAY.length) return f("تعذّر تجهيز لايرات منفصلة" + (r && r.error ? ": " + r.error : "") + " — ستُستخدم الطريقة القديمة.", "w"), c.useLayout = !1, null;
         var o = {};
         LAY.forEach(function(k, j) { o[k] = r.tracks[j] });
         f("اللايرات: سبتايتل V" + o.SUB + " · ضيوف V" + o.INT + " · هايلايت V" + o.H0 + "–V" + o.H2 + " · ستراب V" + o.STRAP + " · أسماء V" + o.NAME + " · مصادر V" + o.SRC, "ok");
@@ -2483,7 +2483,7 @@
         }), f("جاري إنشاء " + s.length + " تراك كابشن على " + n.fps.toFixed(3) + " فريم…");
         var l = await m("sb_build", s);
         return l.ok ? (l.results.forEach(function(t) {
-            t.ok ? f("تم إنشاء تراك الكابشن: " + t.name, "ok") : f('تعذّر إنشاء تراك "' + t.name + '": ' + t.error + " (ملف SRT موجود في فولدر Subtitles بالمشروع، اسحبه للتايم لاين).", "e")
+            t.ok ? f("تم إنشاء تراك الكابشن: " + t.name, "ok") : f('تعذّر إنشاء تراك "' + t.name + '": ' + t.error + " (ملف SRT موجود في مجلد Subtitles في المشروع، اسحبه إلى التايم لاين).", "e")
         }), t && (c.fullCaps = !1, c.fullBuilt = !0, it()), f("طبّق ستايلك المحفوظ على كل تراك كابشن: حدّد التراك ثم اختر الستايل من لوحة Essential Graphics (Track Style).", "w"), !0) : (f(l.error, "e"), !1)
     }
     async function ht() {
@@ -2658,7 +2658,7 @@
     function bt(t, e, n) {
         if (e && e.results && e.results.some(function(x) { return x && x.trk })) {
             var miss = t.filter(function(x, k) { var rr = e.results[k]; return !rr || null == rr.at || Math.abs(rr.at - x.start) > .12 });
-            miss.length ? (f("تحقق: " + miss.length + " من " + t.length + " (" + n + ") ما نزلت:", "e"), miss.slice(0, 8).forEach(function(x) {
+            miss.length ? (f("تحقق: " + miss.length + " من " + t.length + " (" + n + ") لم تُنزَّل:", "e"), miss.slice(0, 8).forEach(function(x) {
                 f("   " + x.start.toFixed(2) + "ث — " + (x.lines || []).join(" ").slice(0, 50), "e")
             })) : f("تحقق: كل " + t.length + " (" + n + ") نزلت على التايم لاين.", "ok");
             return
@@ -2809,7 +2809,7 @@
                 })) : f(k.error, "e")
             } else {
                 var msgs = [];
-                c.sources.length && !n && msgs.push("في النص " + c.sources.length + " مصدر، لكن ما اخترت موقرت المصدر من «قوالب السكربت» — اخترته لينزل تلقائياً."), c.guests.length && !r && msgs.push("في النص " + c.guests.length + " اسم ضيف، لكن ما اخترت موقرت الاسم من «قوالب السكربت» — اخترته لينزل تلقائياً."), n && !c.sources.length && msgs.push("اخترت موقرت مصدر لكن ما لقيت أي مصدر في النص لأنزّله."), r && !c.guests.length && msgs.push("اخترت موقرت اسم لكن ما في أسماء ضيوف مُعرّفة في النص لأنزّلها."), !o.length && (c.sources.length || c.guests.length) && msgs.push("ما حاذيت الصوت مع النص بعد، فما قدرت أحسب توقيت المصادر/الأسماء. طابق أولاً."), msgs.length ? msgs.forEach(function(t) {
+                c.sources.length && !n && msgs.push("في النص " + c.sources.length + " مصدر، لكن لم يُحدَّد موقرت المصدر في «قوالب السكربت» — اختره ليُنزَّل تلقائيًا."), c.guests.length && !r && msgs.push("في النص " + c.guests.length + " اسم ضيف، لكن لم يُحدَّد موقرت الاسم في «قوالب السكربت» — اختره ليُنزَّل تلقائيًا."), n && !c.sources.length && msgs.push("اخترت موقرت مصدر، لكن لا يوجد أي مصدر في النص."), r && !c.guests.length && msgs.push("اخترت موقرت اسم، لكن لا توجد أسماء ضيوف معرّفة في النص."), !o.length && (c.sources.length || c.guests.length) && msgs.push("لم يُطابَق الصوت مع النص بعد، فلا يمكن حساب توقيت المصادر والأسماء. اضغط «طابق» أولًا."), msgs.length ? msgs.forEach(function(t) {
                     f(t, "w")
                 }) : f("لا يوجد مصادر أو أسماء ضيوف لتنزيلها.", "w")
             }
@@ -2846,12 +2846,12 @@
         loadedV && (global.__sbVerWatch = setInterval(function() {
             var nv = readV();
             if (!nv || nv === loadedV || document.getElementById("sb-newver")) return;
-            f("انحدّثت الإضافة على الجهاز (" + loadedV + " ← " + nv + ") — لما تخلص اللي بإيدك اكبس «🔄 نسخة جديدة» فوق، أو سكّر اللوحة وافتحها.", "ok");
+            f("حُدّثت الإضافة على الجهاز (" + loadedV + " ← " + nv + ") — بعد إنهاء عملك الحالي اضغط «🔄 نسخة جديدة» في الأعلى، أو أغلق اللوحة وافتحها.", "ok");
             var nb = document.createElement("button");
             nb.id = "sb-newver", nb.type = "button", nb.className = "pill";
             nb.style.cssText = "position:fixed;top:6px;left:6px;z-index:9998;background:#2e7d32;color:#fff;border:0;padding:5px 12px;font-size:12px";
-            nb.textContent = "🔄 نسخة جديدة (" + nv + ") — اكبس لما تخلص";
-            nb.onclick = function() { c.busy ? f("استنى يخلص الشغل الحالي وبعدين اكبس.", "w") : location.reload() };
+            nb.textContent = "🔄 نسخة جديدة (" + nv + ") — اضغط بعد إنهاء عملك";
+            nb.onclick = function() { c.busy ? f("انتظر انتهاء العمل الحالي ثم اضغط.", "w") : location.reload() };
             document.body.appendChild(nb)
         }, 3e4), window.addEventListener("unload", function() { try { clearInterval(global.__sbVerWatch), global.__sbVerWatch = null } catch (x) {} }))
     })();
@@ -2877,7 +2877,7 @@
         var apply = function(on) {
             v.classList.toggle("vg-simple", on), b.textContent = on ? "⚙️ الواجهة الكاملة" : "✨ الواجهة المبسّطة", h("sb.vgsimple", on ? "1" : "0");
             var hd = v.querySelector("#st2 h2");
-            hd && (hd.textContent = on ? "السكربت (الصقه كامل بروابطه وتوقيتاته)" : "النص");
+            hd && (hd.textContent = on ? "السكربت (الصقه كاملًا بروابطه وتوقيتاته)" : "النص");
             mg.textContent = on ? "✨ نفّذ" : "✨ نفّذ كل شيء تلقائياً";
             if (on) {
                 h("sb.capasmg", "1"), h("sb.capcolor", "split");
@@ -2899,9 +2899,9 @@
         if (!mg || i("vg-how")) return;
         var box = document.createElement("div");
         box.id = "vg-how", box.className = "vg-how", box.setAttribute("role", "radiogroup");
-        [["sub", "📝 كله سبتايتل", "كل التسجيل الصوتي بينزل سبتايتل، بدون هايلايت ولا موقرتات نصوص (المصادر وتعريف الضيوف بينزلوا عادي)"],
-         ["auto", "✨ تلقائي", "الأداة بتختار الموقرتات لحالها"],
-         ["pick", "🎯 أنا بختار", "بتختار الموقرت لكل سطر من القائمة"]].forEach(function(x) {
+        [["sub", "📝 كله سبتايتل", "يُنزَّل التسجيل الصوتي كله سبتايتل، دون هايلايت أو موقرتات نصوص (المصادر وتعريف الضيوف تُنزَّل كالمعتاد)"],
+         ["auto", "✨ تلقائي", "تختار الأداة الموقرتات تلقائيًا"],
+         ["pick", "🎯 اختيار يدوي", "تختار الموقرت لكل سطر من القائمة"]].forEach(function(x) {
             var b = document.createElement("button");
             b.type = "button", b.className = "vg-how-b", b.dataset.how = x[0], b.textContent = x[1], b.title = x[2];
             b.onclick = function() { h("sb.vghow", x[0]), paint() };
@@ -2978,11 +2978,11 @@
             var top = document.createElement("div");
             top.className = "vg-pick-top";
             var sug = document.createElement("button");
-            sug.type = "button", sug.className = "pill", sug.textContent = "✨ عبّي اقتراح تلقائي";
-            sug.title = "بيعبّي الاختيارات من اقتراح الأداة، وبعدها بتغيّر اللي بدك ياه";
-            sug.onclick = function() { if (!c.text.trim()) return void f("الصق السكربت أولاً.", "w"); c.marks = [], h("sb.marks", c.marks); try { var k = autoMarks(); f("اقترحت " + k + " موقرت — غيّر اللي بدك ياه من القائمة.", "ok") } catch (err) { f("تعذّر الاقتراح: " + (err && err.message || err), "e") } draw() };
+            sug.type = "button", sug.className = "pill", sug.textContent = "✨ اقتراح تلقائي";
+            sug.title = "يملأ الاختيارات من اقتراح الأداة، ثم يمكنك تغيير ما تريد";
+            sug.onclick = function() { if (!c.text.trim()) return void f("الصق السكربت أولاً.", "w"); c.marks = [], h("sb.marks", c.marks); try { var k = autoMarks(); f("اقترحت " + k + " موقرت — غيّر ما تريد من القائمة.", "ok") } catch (err) { f("تعذّر الاقتراح: " + (err && err.message || err), "e") } draw() };
             var clr = document.createElement("button");
-            clr.type = "button", clr.className = "pill", clr.textContent = "↺ رجّع الكل سبتايتل";
+            clr.type = "button", clr.className = "pill", clr.textContent = "↺ إعادة الكل إلى سبتايتل";
             clr.onclick = function() { c.marks = c.marks.filter(function(m) { var x = w(m.mg); return !x || "caption" === x.kind }), h("sb.marks", c.marks), R(), G(), it(), ut(), draw() };
             var cnt = document.createElement("span");
             cnt.className = "vg-pick-n";
@@ -2990,7 +2990,7 @@
             top.appendChild(sug), top.appendChild(clr), top.appendChild(cnt), pk.appendChild(top);
             if (!all.length) {
                 var em = document.createElement("div");
-                em.className = "vg-pick-empty", em.textContent = "الصق السكربت فوق، وهون بتطلعلك أسطره لتختار موقرت لكل سطر.";
+                em.className = "vg-pick-empty", em.textContent = "الصق السكربت في الأعلى، وستظهر أسطره هنا لتختار موقرتًا لكل سطر.";
                 pk.appendChild(em), busyDraw = !1;
                 return
             }
@@ -3004,7 +3004,7 @@
                 tx.className = "vg-pick-tx", tx.dir = "auto", tx.textContent = L.t;
                 var sel = document.createElement("select");
                 sel.innerHTML = opts, sel.value = x ? x.id : "";
-                mk.part && (sel.title = "الموقرت مختار لجزء من السطر — لو غيّرته بيصير للسطر كامل");
+                mk.part && (sel.title = "الموقرت مختار لجزء من السطر، وعند تغييره يُطبَّق على السطر كاملًا");
                 sel.onchange = function() { setLine(L, all, sel.value), draw() };
                 row.appendChild(tx), row.appendChild(sel), list.appendChild(row)
             });
@@ -3014,7 +3014,7 @@
         function paint() {
             var how = vgHow();
             Array.prototype.forEach.call(box.children, function(b) { var on = b.dataset.how === how; b.classList.toggle("on", on), b.setAttribute("aria-checked", on ? "true" : "false") });
-            hint.textContent = { sub: "كل التسجيل الصوتي بينزل سبتايتل (بدون هايلايت ولا موقرتات نصوص). المصادر وتعريف الضيوف بينزلوا عادي.", auto: "الأداة بتحلل النص وبتختار الموقرتات لحالها.", pick: "اختار الموقرت لكل سطر من القائمة تحت. اللي بتتركه «سبتايتل» بينزل سبتايتل. سطرين ورا بعض بنفس الموقرت بيطلعوا بموقرت واحد." }[how];
+            hint.textContent = { sub: "يُنزَّل التسجيل الصوتي كله سبتايتل (دون هايلايت أو موقرتات نصوص). المصادر وتعريف الضيوف تُنزَّل كالمعتاد.", auto: "تحلّل الأداة النص وتختار الموقرتات تلقائيًا.", pick: "اختر الموقرت لكل سطر من القائمة أدناه. ما تتركه «سبتايتل» يُنزَّل سبتايتل، والسطران المتتاليان بالموقرت نفسه يظهران في موقرت واحد." }[how];
             draw()
         }
         // أي تغيير بالنص أو الموقرتات (لصق سكربت، تعديل، تراجع) بيرجّع يرسم القائمة
@@ -3137,11 +3137,11 @@
             out.push({ g: "mg", k: z[0], name: z[1], use: z[4], req: z[3], st: st })
         });
         var py = function(v) { return r.join(home, v, W ? "Scripts" : "bin", W ? "python.exe" : "python3") };
-        [["WH", "محرك المطابقة (Whisper)", !!K(), "بتنزّل الترجمة على الصوت"],
-          ["QW", "الأذن التانية (Qwen)", (function() { try { var P = qwPaths(); return ex(P.py) && ex(r.join(P.asr, "config.json")) } catch (x) { return !1 } })(), "تأكيد الكلام بالاقتباس"],
+        [["WH", "محرك المطابقة (Whisper)", !!K(), "تُنزّل الترجمة على الصوت"],
+          ["QW", "محرك التحقق من الكلام (Qwen)", (function() { try { var P = qwPaths(); return ex(P.py) && ex(r.join(P.asr, "config.json")) } catch (x) { return !1 } })(), "تأكيد الكلام بالاقتباس"],
          ["XL", "الربط بين اللغات", (function() { try { var P = xlPaths(); return ex(P.py) && ex(r.join(P.dir, "model.safetensors")) } catch (x) { return !1 } })(), "ربط الترجمة بكلام الضيف بدون Gemini"],
          ["TRK", "محرك التتبّع (OpenCV)", ex(py(".sb_track_venv")), "التتبّع والشبكات"]
-        ].concat(sbUsesVg() || ex(mmsPaths().python) ? [["MMS", "نموذج المحاذاة (MMS)", ex(mmsPaths().python), "حدود الكلمات بالزبط"]] : []).forEach(function(z) { out.push({ g: "eng", k: z[0], name: z[1], use: z[3], req: 0, st: z[2] ? "ok" : "warn" }) });
+        ].concat(sbUsesVg() || ex(mmsPaths().python) ? [["MMS", "نموذج المحاذاة (MMS)", ex(mmsPaths().python), "حدود الكلمات بدقة"]] : []).forEach(function(z) { out.push({ g: "eng", k: z[0], name: z[1], use: z[3], req: 0, st: z[2] ? "ok" : "warn" }) });
         [["FF", "ffmpeg", !!ffFind(), "التنزيل بأعلى جودة وقراءة الصوت", 1],
          ["YT", "yt-dlp", !!(ytFast() || ex(_t)), "تنزيل الفيديوهات", 1],
          ["TG", "أداة تيليغرام", ex(sbtgBin()) || ex(tgBin()), "تنزيل من تيليغرام", 0]
@@ -3155,22 +3155,22 @@
     }
     window.__sbHealth = sbHealth;
     function sbHealthModal() {
-        var H = sbHealth(), ic = { ok: "✅", bad: "❌", warn: "⚪", old: "⚠️" }, tx = { ok: "موجود", bad: "ناقص — لازم", warn: "مش مركّب", old: "نسخة قديمة" },
+        var H = sbHealth(), ic = { ok: "✅", bad: "❌", warn: "⚪", old: "⚠️" }, tx = { ok: "موجود", bad: "ناقص — مطلوب", warn: "غير مثبّت", old: "نسخة قديمة" },
             G = { mg: "الموقرتات (بمكتبة البريمير)", eng: "المحركات والنماذج", tool: "الأدوات" };
         var ov = document.createElement("div");
         ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99999;display:flex;align-items:center;justify-content:center;direction:rtl";
         var bx = document.createElement("div");
         bx.style.cssText = "background:#1e1f24;color:#eee;border:1px solid #444;border-radius:10px;padding:14px;width:90%;max-height:86vh;overflow:auto;font-size:12.5px;line-height:1.7";
         var bad = H.filter(function(x) { return "bad" === x.st || "old" === x.st }).length, h = '<div style="font-size:15px;font-weight:700;margin-bottom:6px">🩺 فحص الجهاز</div>' +
-            '<div style="margin-bottom:8px;color:' + (bad ? "#ff8a80" : "#8bd17c") + '">' + (bad ? bad + " إشي لازم يتصلّح" : "كل اللي بتحتاجه الأداة موجود ✓") + "</div>";
+            '<div style="margin-bottom:8px;color:' + (bad ? "#ff8a80" : "#8bd17c") + '">' + (bad ? bad + " عنصر يحتاج إلى إصلاح" : "كل ما تحتاجه الأداة موجود ✓") + "</div>";
         ["mg", "eng", "tool"].forEach(function(g) {
             h += '<div style="font-weight:700;margin:8px 0 2px;color:#bbb">' + G[g] + "</div>";
             H.filter(function(x) { return x.g === g }).forEach(function(x) {
                 h += '<div style="display:flex;gap:6px;padding:2px 0;border-bottom:1px solid #2c2d33"><span>' + ic[x.st] + '</span><span style="flex:1"><b>' + x.name.replace(/</g, "&lt;") + '</b> <span style="color:#999">— ' + x.use + '</span></span><span style="color:' + ("ok" === x.st ? "#8bd17c" : "warn" === x.st ? "#aaa" : "#ff8a80") + '">' + tx[x.st] + "</span></div>"
             })
         });
-        h += '<div style="color:#999;margin-top:8px">❌/⚠️ بالموقرتات: ركّب الموقرت من فولدر «موقرتات الأداة» (Essential Graphics ← Browse ← Install Motion Graphics Template). ⚪ المحركات بتنزل لحالها أول مرة بتحتاجها.</div>' +
-            '<div style="display:flex;gap:6px;justify-content:flex-start;margin-top:10px"><button class="pill primary sbh-ok">تمام</button><button class="pill sbh-re">افحص من جديد</button></div>';
+        h += '<div style="color:#999;margin-top:8px">❌/⚠️ بالموقرتات: ثبّت الموقرت من مجلد «موقرتات الأداة» (Essential Graphics ← Browse ← Install Motion Graphics Template). ⚪ المحركات تُنزَّل تلقائيًا عند أول استخدام.</div>' +
+            '<div style="display:flex;gap:6px;justify-content:flex-start;margin-top:10px"><button class="pill primary sbh-ok">حسنًا</button><button class="pill sbh-re">افحص من جديد</button></div>';
         bx.innerHTML = h, ov.appendChild(bx), document.body.appendChild(ov);
         bx.querySelector(".sbh-ok").onclick = function() { ov.remove() };
         bx.querySelector(".sbh-re").onclick = function() { ov.remove(), q && q(!0).catch(function() {}).then(function() { sbHealthModal(), sbLockPing() }) };
@@ -3181,7 +3181,7 @@
     setTimeout(function() {
         try {
             var up = i("upd-check");
-            if (up && !i("sb-health")) { var hb = document.createElement("button"); hb.id = "sb-health", hb.className = up.className || "pill", hb.textContent = "🩺 فحص الجهاز", hb.title = "شو ناقص على هالجهاز: موقرتات، محركات، أدوات", hb.onclick = sbHealthModal, up.parentNode.insertBefore(hb, up) }
+            if (up && !i("sb-health")) { var hb = document.createElement("button"); hb.id = "sb-health", hb.className = up.className || "pill", hb.textContent = "🩺 فحص الجهاز", hb.title = "ما ينقص هذا الجهاز: موقرتات، محركات، أدوات", hb.onclick = sbHealthModal, up.parentNode.insertBefore(hb, up) }
         } catch (x) {}
     }, 1500);
     setTimeout(function() { sbLockPing() }, 9e4);
@@ -3195,7 +3195,7 @@
                 so.value = p("sb.shape", "auto"), so.addEventListener("change", function() { h("sb.shape", so.value) })
             }
             var kl = i("o-kashida");
-            kl && kl.parentNode && kl.parentNode.lastChild && 3 === kl.parentNode.lastChild.nodeType && (kl.parentNode.lastChild.textContent = " كشيدة قبل آخر حرف بآخر كلمة بكل سطر (لتظبيط الشكل)")
+            kl && kl.parentNode && kl.parentNode.lastChild && 3 === kl.parentNode.lastChild.nodeType && (kl.parentNode.lastChild.textContent = " كشيدة قبل آخر حرف في آخر كلمة من كل سطر (لضبط الشكل)")
         } catch (x) {}
     }, 800);
     function telErr(msg, stack) {
@@ -3304,7 +3304,7 @@
     async function refSwapRed() {
         var L = await m("sb_refList");
         if (!L || !L.ok) return void f("الإحالة: " + (L && L.error || "تعذّر القراءة"), "w");
-        if (!L.inSeq.length) return void f("⚠️ لا تنسى الإحالة — ما في إحالة على هالسيكونس.", "w");
+        if (!L.inSeq.length) return void f("⚠️ لا تنسَ الإحالة — لا توجد إحالة في هذا السيكونس.", "w");
         var cur = L.inSeq[0];
         if (/NOW_Red/i.test(cur.name)) return void f("الإحالة أصلاً حمرا (" + cur.name + ").", "ok");
         var sm = /_(Vertical\s*(Left|Right)|Box_top right|Box)\.\w+$/i.exec(cur.name) || /_(Vertical\s*(Left|Right)|Box_top right|Box)\.\w+$/i.exec(r.basename(cur.path)),
@@ -3313,7 +3313,7 @@
             hit = pool.filter(function(x) {
                 return r.basename(x.path).replace(/\.\w+$/, "").toLowerCase() === want.toLowerCase()
             })[0];
-        if (!hit) return void f("ما لقيت ملف «" + want + "» — بدّل الإحالة يدوي من زر «إضافة الإحالة».", "w");
+        if (!hit) return void f("لم يُعثر على ملف «" + want + "» — بدّل الإحالة يدوي من زر «إضافة الإحالة».", "w");
         var res = await m("sb_refReplace", hit.path, 7, -10, cur.track);
         res && res.ok ? f("بدّلت الإحالة إلى الأحمر: " + r.basename(hit.path) + " على V" + res.track + ".", "ok") : f("تبديل الإحالة: " + (res && res.error || ""), "e")
     }
@@ -3323,7 +3323,7 @@
         old && old.remove();
         var box = document.createElement("div");
         box.id = "ref-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 10px;font-size:18px;color:#ffb347">⚠️ لا تنسى الإحالة</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">بتنزل فوق اللوقو بالثانية 00:00:07:00 وصوتها −10 dB</div><select id="ref-sel" style="width:100%;margin-bottom:10px"></select><label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:10px">اللاير<select id="ref-layer" style="flex:1"><option value="0">تلقائي — فوق اللوقو بمكان فاضي</option></select></label><div id="ref-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="ref-add" class="pill primary">أضف / استبدل الإحالة</button><button id="ref-pick" class="pill">اختيار من الجهاز</button><button id="ref-del" class="pill" style="background:#c0392b;color:#fff">حذف الإحالة</button><button id="ref-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 10px;font-size:18px;color:#ffb347">⚠️ لا تنسَ الإحالة</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">توضع فوق اللوقو عند 00:00:07:00 وصوتها −10 dB</div><select id="ref-sel" style="width:100%;margin-bottom:10px"></select><label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:10px">اللاير<select id="ref-layer" style="flex:1"><option value="0">تلقائي — فوق اللوقو في مكان فارغ</option></select></label><div id="ref-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="ref-add" class="pill primary">أضف / استبدل الإحالة</button><button id="ref-pick" class="pill">اختيار من الجهاز</button><button id="ref-del" class="pill" style="background:#c0392b;color:#fff">حذف الإحالة</button><button id="ref-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
         var sel = document.getElementById("ref-sel"),
             msg = function(t, bad) {
                 var el = document.getElementById("ref-msg");
@@ -3357,7 +3357,7 @@
                 for (; lay.options.length > 1;) lay.remove(1);
                 (L && L.tracks || []).forEach(function(k) {
                     var o = document.createElement("option");
-                    o.value = k.n, o.disabled = !k.free, o.textContent = "V" + k.n + (k.logo ? " — اللوقو" : k.free ? " — فاضي" : " — مشغول"), lay.appendChild(o)
+                    o.value = k.n, o.disabled = !k.free, o.textContent = "V" + k.n + (k.logo ? " — اللوقو" : k.free ? " — فارغ" : " — مشغول"), lay.appendChild(o)
                 });
                 lay.value = String(cur && cur.track || 0), lay.selectedIndex < 0 && (lay.value = "0")
             };
@@ -3378,20 +3378,20 @@
             })[0];
             wv ? sel.value = wv.path : inProj && inProj.ok && inProj.items.length && (sel.value = inProj.items[0].path)
         }
-        curIn ? msg("الإحالة الحالية: " + curIn.name + " — اختار غيرها من القائمة لتستبدلها.") : msg(opts.length ? inProj && inProj.ok && inProj.items.length ? "الإحالة موجودة بالمشروع ✔" : dir ? "مش بالمشروع — اخترها من فولدر Floating Live" : "" : "ما لقيت إحالة بالمشروع ولا فولدر Floating Live — اختار من الجهاز", !opts.length);
+        curIn ? msg("الإحالة الحالية: " + curIn.name + " — اختر غيرها من القائمة لاستبدالها.") : msg(opts.length ? inProj && inProj.ok && inProj.items.length ? "الإحالة موجودة بالمشروع ✔" : dir ? "غير موجودة في المشروع — اخترها من مجلد Floating Live" : "" : "لا توجد إحالة في المشروع ولا مجلد Floating Live — اخترها من الجهاز", !opts.length);
         document.getElementById("ref-pick").onclick = function() {
             var got = b(!1, "اختر ملف الإحالة", ["mov", "mp4", "mxf"]);
             got && got[0] && (addOpt(got[0], r.basename(got[0])), sel.value = got[0], h("sb.refdir", r.dirname(got[0])), msg("اخترت: " + r.basename(got[0])))
         };
         document.getElementById("ref-add").onclick = async function() {
-            if (!sel.value) return void msg("اختار ملف الإحالة أولاً.", !0);
+            if (!sel.value) return void msg("اختر ملف الإحالة أولًا.", !0);
             h("sb.refpath", sel.value), msg("جاري الإضافة…");
             var res = await m("sb_refReplace", sel.value, 7, -10, +lay.value || 0);
             res && res.ok && (curIn = {
                 path: sel.value,
                 name: res.name,
                 track: res.track
-            }), res && res.ok ? (msg("✔ " + (res.prefBusy ? "V" + res.prefBusy + " مشغول، " : "") + (res.replaced ? "استبدلت الإحالة" : "نزلت الإحالة") + " على V" + res.track + " بالثانية " + (+res.at).toFixed(1) + (res.gainSet ? " وصوتها −10 dB" : " (ما قدرت أوطّي الصوت، وطّيه يدوي)")), f("الإحالة: " + res.name + " على V" + res.track + (res.audioTrack ? " / A" + res.audioTrack : "") + " عند " + (+res.at).toFixed(1) + " ث" + (res.gainSet ? "، الصوت −10 dB." : "."), res.gainSet ? "ok" : "w"), setTimeout(close, 1200)) : msg(res && res.error || "فشلت الإضافة", !0)
+            }), res && res.ok ? (msg("✔ " + (res.prefBusy ? "V" + res.prefBusy + " مشغول، " : "") + (res.replaced ? "استبدلت الإحالة" : "نزلت الإحالة") + " على V" + res.track + " بالثانية " + (+res.at).toFixed(1) + (res.gainSet ? " وصوتها −10 dB" : " (تعذّر خفض الصوت، اخفضه يدويًا)")), f("الإحالة: " + res.name + " على V" + res.track + (res.audioTrack ? " / A" + res.audioTrack : "") + " عند " + (+res.at).toFixed(1) + " ث" + (res.gainSet ? "، الصوت −10 dB." : "."), res.gainSet ? "ok" : "w"), setTimeout(close, 1200)) : msg(res && res.error || "فشلت الإضافة", !0)
         };
         sel.onchange = function() {
             curIn && sel.value !== curIn.path && document.getElementById("ref-add").onclick()
@@ -3401,7 +3401,7 @@
         };
         document.getElementById("ref-del").onclick = async function() {
             var res = await m("sb_refRemove");
-            res && res.ok ? (msg(res.removed ? "✔ حذفت " + res.removed + " كليب إحالة (صورة وصوت)." : "ما في إحالة بالسيكونس المفتوح."), res.removed && f("حذفت الإحالة من السيكونس (" + res.removed + " كليب).", "ok")) : msg(res && res.error || "فشل الحذف", !0)
+            res && res.ok ? (msg(res.removed ? "✔ حذفت " + res.removed + " كليب إحالة (صورة وصوت)." : "لا توجد إحالة في السيكونس المفتوح."), res.removed && f("حذفت الإحالة من السيكونس (" + res.removed + " كليب).", "ok")) : msg(res && res.error || "فشل الحذف", !0)
         }
     }
 
@@ -3423,9 +3423,9 @@
                     })[0] || files[0];
                 pick = wv ? wv.path : L.items.length ? L.items[0].path : ""
             }
-            if (!pick) return f("⚠️ لا تنسى الإحالة — ما لقيت فولدر Floating Live، اختارها من الجهاز.", "w"), void refPopup();
+            if (!pick) return f("⚠️ لا تنسَ الإحالة — لم يُعثر على مجلد Floating Live، اخترها من الجهاز.", "w"), void refPopup();
             var res = await m("sb_refReplace", pick, 7, -10);
-            res && res.ok ? (h("sb.refpath", pick), f("✔ أضفت الإحالة تلقائياً: " + res.name + " على V" + res.track + (res.addedV ? " (زدت " + res.addedV + " مسار فيديو)" : "") + " بالثانية " + (+res.at).toFixed(1) + (res.gainSet ? "، الصوت −10 dB." : " — وطّي صوتها يدوي.") + " (لتغييرها: زر «إضافة الإحالة»)", res.gainSet ? "ok" : "w")) : (f("ما قدرت أضيف الإحالة تلقائياً: " + (res && res.error || ""), "e"), refPopup())
+            res && res.ok ? (h("sb.refpath", pick), f("✔ أضفت الإحالة تلقائياً: " + res.name + " على V" + res.track + (res.addedV ? " (زدت " + res.addedV + " مسار فيديو)" : "") + " بالثانية " + (+res.at).toFixed(1) + (res.gainSet ? "، الصوت −10 dB." : " — وطّي صوتها يدوي.") + " (لتغييرها: زر «إضافة الإحالة»)", res.gainSet ? "ok" : "w")) : (f("تعذّرت إضافة الإحالة تلقائيًا: " + (res && res.error || ""), "e"), refPopup())
         } catch (err) {
             f("الإحالة: " + (err.message || err), "e"), refPopup()
         }
@@ -3472,10 +3472,10 @@
                 if ("darwin" === process.platform) {
                     var M = FF_MAC["arm64" === process.arch ? "arm64" : "x64"];
                     for (var tool of ["ffmpeg", "ffprobe"]) {
-                        prog("جارٍ تنزيل " + tool + " مرة واحدة (حوالي 30 ميغا) لتنزيل الفيديو بأعلى جودة…");
+                        prog("جارٍ تنزيل " + tool + " مرة واحدة (نحو 30 ميغابايت) لتنزيل الفيديو بأعلى جودة…");
                         var z = r.join(tmpd, tool + ".zip");
                         await At("https://ffmpeg.martin-riedl.de/download/macos/" + M.dir + "/" + tool + ".zip", z, 0, sbAtP("⬇️ " + tool, prog));
-                        if (sha(z) !== M[tool]) throw new Error(tool + " مش مطابق (checksum) — ما رح أشغّله");
+                        if (sha(z) !== M[tool]) throw new Error(tool + " غير مطابق (checksum) — لن يُشغَّل");
                         a.execFileSync("/usr/bin/ditto", ["-x", "-k", z, tmpd]);
                         e.copyFileSync(r.join(tmpd, tool), r.join(FF_OWN, tool)), e.chmodSync(r.join(FF_OWN, tool), 493)
                     }
@@ -3484,16 +3484,16 @@
                         base = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/";
                     await At(base + "checksums.sha256", r.join(tmpd, "sums"));
                     var want = ((new RegExp("^([0-9a-f]{64})\\s+\\*?" + asset + "\\.zip$", "m")).exec(e.readFileSync(r.join(tmpd, "sums"), "utf8")) || [])[1];
-                    if (!want) throw new Error("ما لقيت بصمة ffmpeg");
-                    prog("جارٍ تنزيل ffmpeg مرة واحدة (حوالي 150 ميغا) لتنزيل الفيديو بأعلى جودة…");
+                    if (!want) throw new Error("لم يُعثر على بصمة ffmpeg");
+                    prog("جارٍ تنزيل ffmpeg مرة واحدة (نحو 150 ميغابايت) لتنزيل الفيديو بأعلى جودة…");
                     var zw = r.join(tmpd, asset + ".zip");
                     await At(base + asset + ".zip", zw, 0, sbAtP("⬇️ ffmpeg", prog));
-                    if (sha(zw) !== want) throw new Error("ffmpeg مش مطابق (checksum) — ما رح أشغّله");
+                    if (sha(zw) !== want) throw new Error("ffmpeg غير مطابق (checksum) — لن يُشغَّل");
                     a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + zw.replace(/'/g, "''") + "' -DestinationPath '" + tmpd.replace(/'/g, "''") + "'"], { windowsHide: !0 });
                     ["ffmpeg.exe", "ffprobe.exe"].forEach(function(x) { e.copyFileSync(r.join(tmpd, asset, "bin", x), r.join(FF_OWN, x)) })
-                } else throw new Error("نظام مش مدعوم");
+                } else throw new Error("نظام غير مدعوم");
                 var got = ffFind();
-                if (!got) throw new Error("نزل ffmpeg بس ما اشتغل");
+                if (!got) throw new Error("نُزِّل ffmpeg لكنه لم يعمل");
                 return got
             } finally { try { e.rmSync(tmpd, { recursive: !0, force: !0 }) } catch (x) {} }
         })().catch(function(x) { _ffAuto = null; throw x });
@@ -3503,16 +3503,16 @@
         prog = prog || function() {};
         try { return await ffAuto(prog) } catch (x) { prog("تعذّر التنزيل المباشر (" + (x.message || x) + ")، جارٍ تجربة الطريقة البديلة…") }
         if ("win32" === process.platform) {
-            if (!wHas("winget")) throw new Error("ما في winget على هالجهاز. نزّل ffmpeg يدوي من gyan.dev/ffmpeg/builds وحط مجلد bin بالـ PATH.");
+            if (!wHas("winget")) throw new Error("لا يتوفر winget على هذا الجهاز. نزّل ffmpeg يدويًا من gyan.dev/ffmpeg/builds وأضف مجلد bin إلى PATH.");
             prog("جارٍ تنزيل ffmpeg عبر winget (دقيقة أو دقيقتان)…");
             await Z("winget", ["install", "-e", "--id", "Gyan.FFmpeg", "--silent", "--accept-package-agreements", "--accept-source-agreements"], prog)
         } else if ("darwin" === process.platform) {
             var brew = Q(["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]);
-            if (!brew) throw new Error('لازم Homebrew أولاً (بيحتاج كلمة سر الجهاز فما بقدر أنزّله من هون). افتح Terminal والصق:\n/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"\nوبعدين ارجع اضغط الزر.');
+            if (!brew) throw new Error('يتطلّب Homebrew أولًا (يحتاج إلى كلمة مرور الجهاز فلا يمكن تثبيته من هنا). افتح Terminal والصق:\n/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"\nثم عد واضغط الزر.');
             prog("جارٍ تنزيل ffmpeg عبر Homebrew (دقيقة أو دقيقتان)…");
             await Z(brew, ["install", "ffmpeg"], prog)
-        } else throw new Error("التنزيل التلقائي على ماك وويندوز بس");
-        if (!ffFind()) throw new Error("خلص التنزيل بس ما لقيت ffmpeg — سكّر بريمير وافتحه من جديد.");
+        } else throw new Error("التنزيل التلقائي متاح على ماك وويندوز فقط");
+        if (!ffFind()) throw new Error("اكتمل التنزيل، لكن لم يُعثر على ffmpeg. أغلق بريمير وافتحه من جديد.");
         return ffFind()
     }
     setTimeout(function() {
@@ -3534,7 +3534,7 @@
     function thumbTpl(ask) {
         var t = p("sb.thumbtpl", "") || sbThumbDef();
         if (!ask && t && e.existsSync(t)) return t;
-        var pk = b(!1, "اختار قالب الثمبنيل (PSD)", ["psd", "psb"]);
+        var pk = b(!1, "اختر قالب الثمبنيل (PSD)", ["psd", "psb"]);
         return pk && pk[0] ? (h("sb.thumbtpl", pk[0]), pk[0]) : (t && e.existsSync(t) ? t : "")
     }
     async function thumbGuess() {
@@ -4096,14 +4096,14 @@
             if (e.existsSync(tmpB)) { var tr = await sbRunErr(tmpB, [], 3e4); tr.err && (console.log("[faces] prebuilt fails", tr.err), e.unlinkSync(tmpB)) }
         }
         if (!e.existsSync(tmpB) && sc) {
-            msg && msg("جارٍ تجهيز كاشف الأشخاص (مرة واحدة، حوالي دقيقة)…");
+            msg && msg("جارٍ تجهيز كاشف الأشخاص (مرة واحدة، نحو دقيقة)…");
             var sw = r.join(n.tmpdir(), "sb_faces_" + Date.now() + ".swift");
             e.writeFileSync(sw, SB_FACES_SRC, "utf8");
             try { await thumbExec(sc, ["-O", sw, "-o", tmpB], 6e5) } catch (x) { console.log("[faces] swiftc", x) } finally { try { e.unlinkSync(sw) } catch (x) {} }
         }
         if (e.existsSync(tmpB)) { e.renameSync(tmpB, SB_FACES_BIN), e.writeFileSync(SB_FACES_BIN + ".ver", SB_FACES_VER); return }
         if (e.existsSync(SB_FACES_BIN)) return; // نسخة قديمة أحسن من ولا شي
-        throw new Error(sc ? "ما انبنى كاشف الأشخاص." : "لازم أدوات المطوّر من آبل (Command Line Tools). افتح Terminal واكتب: xcode-select --install")
+        throw new Error(sc ? "تعذّر تجهيز كاشف الأشخاص." : "يتطلّب أدوات المطوّر من آبل (Command Line Tools). افتح Terminal واكتب: xcode-select --install")
     }
     function sbPickPerson(d) {
         var W = +d.w, H = +d.h, ps = (d.people || []).filter(function(q) { return q.h >= H * 0.15 && q.w > 4 });
@@ -4204,8 +4204,8 @@
             '<div class="sbt-pad" dir="ltr"><span></span><button class="pill sbt-ib" id="th-up" type="button" title="إلى الأعلى" aria-label="إلى الأعلى">↑</button><span></span><button class="pill sbt-ib" id="th-lt" type="button" title="إلى اليسار" aria-label="إلى اليسار">←</button><button class="pill sbt-ib" id="th-ctr" type="button" title="إرجاع آخر موضع محفوظ" aria-label="إرجاع">↺</button><button class="pill sbt-ib" id="th-rt" type="button" title="إلى اليمين" aria-label="إلى اليمين">→</button><span></span><button class="pill sbt-ib" id="th-dn" type="button" title="إلى الأسفل" aria-label="إلى الأسفل">↓</button><span></span></div>' +
             '<label class="chk" id="th-gdl" title="خطوط الإرشاد (Guides) من قالب الفوتوشوب: حدود الأمان للصورة والنصوص"><input type="checkbox" id="th-gdon"> حدود الأمان</label>' +
             '<div class="sbt-gx"><button class="pill" id="th-gx" type="button" disabled title="صغّر الصورة حتى يظهر فراغ ثم اضغط: يملأ الفوتوشوب الفراغ بالذكاء الاصطناعي (Generative Fill، يستهلك رصيدًا من حساب Adobe). إن تعذّر ذلك يملؤه بـ Content-Aware">🪄 توسيع الصورة</button><button class="pill sbe-ghost" id="th-gxu" type="button" style="display:none" title="إرجاع الصورة كما كانت قبل التوسيع">↩ الأصلية</button></div>' +
-            '<div class="sbt-gx"><button class="pill" id="th-er" type="button" disabled title="حدّد منطقة بالسحب على الصورة: إما يحذف اللي فيها (شي زيادة، شعار، شخص) أو يولّد مكانها اللي توصفه — بالذكاء الاصطناعي بالفوتوشوب">🧽 حدّد منطقة (حذف أو توليد)</button></div>' +
-            '<div id="th-erbox" class="sbt-er" hidden><span class="muted">اسحب على الصورة لتحديد المنطقة (ممكن أكتر من مربع)</span><input id="th-prm" type="text" dir="rtl" placeholder="اتركه فاضي = حذف. أو اوصف اللي بدك ينحط مكانها"><div class="sbt-gx"><button class="pill primary" id="th-ergo" type="button">🧽 احذف المحدّد</button><button class="pill" id="th-erx" type="button">مسح التحديد</button></div></div>' +
+            '<div class="sbt-gx"><button class="pill" id="th-er" type="button" disabled title="حدّد منطقة بالسحب على الصورة: يُحذف ما فيها (عنصر زائد، شعار، شخص) أو يُولَّد مكانها ما تصفه، بالذكاء الاصطناعي في الفوتوشوب">🧽 حدّد منطقة (حذف أو توليد)</button></div>' +
+            '<div id="th-erbox" class="sbt-er" hidden><span class="muted">اسحب على الصورة لتحديد المنطقة (يمكن رسم أكثر من مربع)</span><input id="th-prm" type="text" dir="rtl" placeholder="اتركه فارغًا للحذف، أو صِف ما تريده مكانها"><div class="sbt-gx"><button class="pill primary" id="th-ergo" type="button">🧽 احذف المحدّد</button><button class="pill" id="th-erx" type="button">مسح التحديد</button></div></div>' +
             '<div id="th-vars" class="sbt-vars" hidden><span class="sbt-vars-h">نتائج التوسيع — اختر واحدة:</span><div class="sbt-vars-list"></div></div></div></div>' +
             '<div class="sbt-status"><div id="th-msg" class="sbt-msg" role="status" aria-live="polite"></div><div class="pbar" id="th-bar"><div class="pbar-fill"></div></div></div>' +
             '<div class="sbt-actions"><button class="pill" id="th-prev" type="button" disabled title="ينشئ الثمبنيل في الفوتوشوب لتراه، دون حفظ">👁️ معاينة</button><button class="pill primary" id="th-apply" type="button" disabled>💾 حفظ الثمبنيل</button></div>' +
@@ -4518,7 +4518,7 @@
                 var asPrev = ED.draft && JSON.stringify(R) === JSON.stringify(ED.saved) && JSON.stringify(lines) === JSON.stringify(L.lines) && JSON.stringify(getColors()) === JSON.stringify(L.colors || null) && !!L.now === $("th-now").checked && L.draft && e.existsSync(L.draft);
                 try {
                     var res = asPrev ? await thumbCommitDraft(msg) : await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked });
-                    res.firstSave ? (msg("✔ حُفظ الثمبنيل: " + r.basename(res.jpg) + " (فتحت لك المجلد)"), f("📸 حُفظ الثمبنيل: " + res.jpg, "ok"), telCount("thumb")) : (msg("✔ حُدّث الثمبنيل: " + r.basename(res.jpg)), f("📸 حُدّث الثمبنيل: " + res.jpg, "ok"));
+                    res.firstSave ? (msg("✔ حُفظ الثمبنيل: " + r.basename(res.jpg) + " (فُتح المجلد)"), f("📸 حُفظ الثمبنيل: " + res.jpg, "ok"), telCount("thumb")) : (msg("✔ حُدّث الثمبنيل: " + r.basename(res.jpg)), f("📸 حُدّث الثمبنيل: " + res.jpg, "ok"));
                     syncSplit(), ED.busy = !1, await edReopen(R)
                 } catch (err) {
                     msg(String(err.message || err), !0), f("📸 حفظ الثمبنيل: " + (err.message || err), "e"), ED && (ED.busy = !1, edDraw())
@@ -4607,7 +4607,7 @@
                 ED && (ED.busy = "prev", edDraw());
                 try {
                     await thumbApplyRect(null, msg, { lines: lines, colors: getColors(), now: $("th-now").checked, preview: !0 });
-                    msg("↩ رجعت الصورة الأصلية (معاينة) — اضغط «💾 حفظ الثمبنيل» لتحفظها"), syncSplit(), ED && (ED.busy = !1), await edOpen()
+                    msg("↩ أُعيدت الصورة الأصلية (معاينة) — اضغط «💾 حفظ الثمبنيل» لتحفظها"), syncSplit(), ED && (ED.busy = !1), await edOpen()
                 } catch (err) {
                     msg(String(err.message || err), !0), ED && (ED.busy = !1, edDraw())
                 }
@@ -4637,7 +4637,7 @@
             bt.disabled = !0;
             try {
                 var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, manual: !0, kind: src, title: guessT, colors: getColors() });
-                msg("✔ فتحت «" + res.doc + "» في الفوتوشوب (" + ($("th-now").checked ? "الأحمر «الآن»" : "الأزرق") + ") — عدّله بيدك، وعند الانتهاء اضغط «💾 حفظ JPG من التعديل»"), manShow()
+                msg("✔ فُتح «" + res.doc + "» في الفوتوشوب (" + ($("th-now").checked ? "الأحمر «الآن»" : "الأزرق") + ") — عدّله بيدك، وعند الانتهاء اضغط «💾 حفظ JPG من التعديل»"), manShow()
             } catch (err) {
                 msg(String(err.message || err), !0), f("📸 تعديل يدوي: " + (err.message || err), "e")
             } finally { bt.disabled = !1 }
@@ -4685,18 +4685,18 @@
         if (d && p("sb.day.date", "") === dayToday() && e.existsSync(d)) return d;
         // يوم جديد وفي مجلد بتاريخ اليوم جنب مجلد آخر يوم (مثلاً 12-12 جنب 10-12) ← هو مجلد اليوم، بدون ما نسأل
         var cand = d ? r.join(r.dirname(d), dayName()) : "";
-        if (cand && e.existsSync(cand)) { try { if (e.statSync(cand).isDirectory()) return h("sb.day.dir", cand), h("sb.day.date", dayToday()), setTimeout(function() { try { dayChip(), f("📁 مجلد شغل اليوم: " + cand, "ok") } catch (x) {} }, 0), cand } catch (x) {} }
+        if (cand && e.existsSync(cand)) { try { if (e.statSync(cand).isDirectory()) return h("sb.day.dir", cand), h("sb.day.date", dayToday()), setTimeout(function() { try { dayChip(), f("📁 مجلد عمل اليوم: " + cand, "ok") } catch (x) {} }, 0), cand } catch (x) {} }
         return ""
     }
     window.__sbDay = { dir: function() { return dayDir() }, ensure: function(M) { return matEnsure(M) } };
     // قبل البناء: مجلد المادة (فيديو + اكسبورت) بمجلد اليوم. ما في مجلد يوم ← منبّه ومنفتح نافذة اختياره
     async function matEnsure(M) {
-        if (!dayDir()) { f("📁 ما في مجلد شغل لليوم، فما رح ينعمل مجلد للمادة (فيديو/اكسبورت). اختاره من «📁 مجلد اليوم» فوق.", "w"); try { i("day-modal") || dayPopup(!0) } catch (x) {} return "" }
+        if (!dayDir()) { f("📁 لم يُحدَّد مجلد عمل لليوم، فلن يُنشأ مجلد للمادة (فيديو/اكسبورت). اختره من «📁 مجلد اليوم» في الأعلى.", "w"); try { i("day-modal") || dayPopup(!0) } catch (x) {} return "" }
         var v = await matDir(M, MAT_VIDEO).catch(function() { return "" });
         await matDir(M, MAT_EXPORT).catch(function() { return "" });
         return v ? r.dirname(v) : ""
     }
-    function daySet(d) { h("sb.day.dir", d), h("sb.day.date", dayToday()), dayChip(), f("📁 مجلد شغل اليوم: " + d, "ok") }
+    function daySet(d) { h("sb.day.dir", d), h("sb.day.date", dayToday()), dayChip(), f("📁 مجلد عمل اليوم: " + d, "ok") }
     function dayChip() {
         var bt = i("day-open");
         if (!bt) {
@@ -4707,7 +4707,7 @@
             host.insertBefore(bt, ref0)
         }
         var d = dayDir();
-        bt.textContent = "📁 " + (d ? "\u2066" + r.basename(d) + "\u2069" : "مجلد اليوم"), bt.style.color = d ? "" : "#ffb347", bt.title = d ? "مجلد شغل اليوم: " + d + " — اضغط لتغييره" : "ما اخترت مجلد شغل اليوم"
+        bt.textContent = "📁 " + (d ? "\u2066" + r.basename(d) + "\u2069" : "مجلد اليوم"), bt.style.color = d ? "" : "#ffb347", bt.title = d ? "مجلد عمل اليوم: " + d + " — اضغط لتغييره" : "لم يُحدَّد مجلد عمل اليوم"
     }
     async function dayPopup(manual) {
         var old = i("day-modal");
@@ -4723,14 +4723,14 @@
         var box = document.createElement("div");
         box.id = "day-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
         var esc = function(s) { return "\u2068" + String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "\u2069" };
-        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:var(--accent-t)">📁 مجلد شغل اليوم</h2><div style="font-size:12px;opacity:.85;margin-bottom:10px;line-height:1.6">كل مادة بتنحفظ بمجلد جوّاه: «خام 1 - العنوان»، «اقتباس 1 - …»، «فيديوغراف 1 - …»، «قصة قصيرة 1 - …».<br>الفيديوهات بتنزل بـ «' + MAT_VIDEO + '» والثمبنيل بـ «' + MAT_EXPORT + '».</div>' + (dayDir() ? '<div style="font-size:12px;margin-bottom:8px">الحالي: <b>' + esc(dayDir()) + "</b></div>" : "") + '<div style="display:flex;flex-direction:column;gap:6px">' + (cand ? '<button id="day-cand" class="pill primary" style="text-align:right">' + (has ? "✔ استخدم «" + esc(nm) + "»" : "➕ اعمل مجلد «" + esc(nm) + "»") + ' <span style="opacity:.75;font-size:11px">جوّا ' + esc(r.basename(parent)) + "</span></button>" : "") + '<button id="day-pick" class="pill' + (cand ? "" : " primary") + '">📂 اختار مجلد اليوم</button><div id="day-msg" style="font-size:12px;min-height:14px;color:#ff6b6b"></div><button id="day-skip" class="link">' + (manual ? "إغلاق" : "ليس الآن") + "</button></div></div>", document.body.appendChild(box);
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 6px;font-size:18px;color:var(--accent-t)">📁 مجلد عمل اليوم</h2><div style="font-size:12px;opacity:.85;margin-bottom:10px;line-height:1.6">تُحفظ كل مادة في مجلد داخله: «خام 1 - العنوان»، «اقتباس 1 - …»، «فيديوغراف 1 - …»، «قصة قصيرة 1 - …».<br>تُنزَّل الفيديوهات في «' + MAT_VIDEO + '» والثمبنيل بـ «' + MAT_EXPORT + '».</div>' + (dayDir() ? '<div style="font-size:12px;margin-bottom:8px">الحالي: <b>' + esc(dayDir()) + "</b></div>" : "") + '<div style="display:flex;flex-direction:column;gap:6px">' + (cand ? '<button id="day-cand" class="pill primary" style="text-align:right">' + (has ? "✔ استخدم «" + esc(nm) + "»" : "➕ اعمل مجلد «" + esc(nm) + "»") + ' <span style="opacity:.75;font-size:11px">داخل ' + esc(r.basename(parent)) + "</span></button>" : "") + '<button id="day-pick" class="pill' + (cand ? "" : " primary") + '">📂 اختر مجلد اليوم</button><div id="day-msg" style="font-size:12px;min-height:14px;color:#ff6b6b"></div><button id="day-skip" class="link">' + (manual ? "إغلاق" : "ليس الآن") + "</button></div></div>", document.body.appendChild(box);
         var close = function() { box.remove() };
         i("day-skip").onclick = close;
         i("day-cand") && (i("day-cand").onclick = function() {
-            try { e.mkdirSync(cand, { recursive: !0 }), daySet(cand), close() } catch (x) { i("day-msg").textContent = "ما قدرت أعمل المجلد: " + x.message }
+            try { e.mkdirSync(cand, { recursive: !0 }), daySet(cand), close() } catch (x) { i("day-msg").textContent = "تعذّر إنشاء المجلد: " + x.message }
         });
         i("day-pick").onclick = function() {
-            var rr = window.cep.fs.showOpenDialog(!1, !0, "اختار مجلد شغل اليوم", parent || last || r.join(n.homedir(), "Desktop"));
+            var rr = window.cep.fs.showOpenDialog(!1, !0, "اختر مجلد عمل اليوم", parent || last || r.join(n.homedir(), "Desktop"));
             rr && rr.data && rr.data.length && (daySet(sbStoryDir(rr.data[0])), close())
         }
     }
@@ -4789,7 +4789,7 @@
     }
     // بعد ما تغيّر اسم المجلد: البريمير + المسارات المحفوظة باللوحة بتأشّر عالمكان الجديد
     async function matRelink(a0, b0) {
-        try { var rs = await m("sb_relinkPrefix", a0, b0); rs && rs.ok && rs.n && f("🔗 صلّحت " + rs.n + " رابط بالبريمير بعد تغيير اسم المجلد", "ok") } catch (x) {}
+        try { var rs = await m("sb_relinkPrefix", a0, b0); rs && rs.ok && rs.n && f("🔗 صلّحت " + rs.n + " رابط في بريمير بعد تغيير اسم المجلد", "ok") } catch (x) {}
         try {
             for (var k = 0; k < localStorage.length; k++) {
                 var key = localStorage.key(k);
@@ -4843,7 +4843,7 @@
         yt.textContent = "نسخة عرضي";
         // شرح الزر بفقاعة بشكل الإضافة (بدل title العادي) لما يجي الماوس عليه
         var ytTipTxt = {
-            ar: "بيحوّل أي سيكونس طولي لنسخة عرضية 1920×1080. افتح السيكونس الطولي واضغط الزر: بينعمل سيكونس جديد بنفس النصوص والعناوين، كل عنصر بمكانه بالشكل العرضي، والفيديو والصور بيعبّوا الشاشة، وبعدها بينفتح ثمبنيل العرضي. السيكونس الطولي الأصلي ما بيتغيّر.",
+            ar: "يحوّل أي سيكونس طولي إلى نسخة عرضية 1920×1080. افتح السيكونس الطولي واضغط الزر: يُنشأ سيكونس جديد بالنصوص والعناوين نفسها، ويوضع كل عنصر في مكانه في الشكل العرضي، ويملأ الفيديو والصور الشاشة، ثم يُفتح ثمبنيل العرضي. السيكونس الطولي الأصلي لا يتغيّر.",
             en: "Turns any vertical sequence into a 1920×1080 landscape copy. Open the vertical sequence and press: a new sequence is made with the same texts and titles placed for landscape, video and images fill the frame, then the landscape thumbnail opens. The original vertical sequence is not changed."
         }, ytTip = null;
         var ytTipShow = function() {
@@ -4857,13 +4857,13 @@
         yt.onmouseenter = yt.onfocus = ytTipShow, yt.onmouseleave = yt.onblur = ytTipHide;
         yt.onclick = async function() {
             if (yt.disabled) return;
-            ytTipHide(), yt.disabled = !0, yt.textContent = "عم يحوّل…";
+            ytTipHide(), yt.disabled = !0, yt.textContent = "جارٍ التحويل…";
             try {
                 var res = await m("sb_youtube", "{}");
-                if (!res || !res.ok) throw new Error(res && res.error || "ما زبط");
+                if (!res || !res.ok) throw new Error(res && res.error || "تعذّر التنفيذ");
                 THUMB_HD_INFO = { title: String(res.src || ""), lines: res.lines || [] };
                 try { localStorage.setItem("sb.thumbhdinfo", JSON.stringify(THUMB_HD_INFO)) } catch (t) {}
-                f("نسخة عرضي: انعمل «" + res.name + "» (1920×1080)" + (res.log && res.log.length ? " — " + res.log.join("، ") : ""), "ok");
+                f("نسخة عرضي: أُنشئ «" + res.name + "» (1920×1080)" + (res.log && res.log.length ? " — " + res.log.join("، ") : ""), "ok");
                 thumbPopup("raw", !0)
             } catch (err) {
                 f("نسخة عرضي: " + (err.message || err), "e"), alert("نسخة عرضي: " + (err.message || err))
@@ -4919,7 +4919,7 @@
             await Lt(!0);
             if ("darwin" === process.platform) try { a.execFileSync("/usr/bin/xattr", ["-d", "com.apple.quarantine", _t], { stdio: "ignore" }) } catch (x) {}
             var v = e.existsSync(_t) ? await sbExecOk(_t, ["--version"]) : "";
-            if (!v) throw new Error(e.existsSync(_t) ? "نزلت بس ما اشتغلت — ممكن برنامج حماية حاجبها" : "ما نزلت — تأكد من النت")
+            if (!v) throw new Error(e.existsSync(_t) ? "نُزِّلت لكنها لم تعمل، وقد يكون برنامج حماية يحجبها" : "لم يكتمل التنزيل — تأكد من الإنترنت")
         }
     }, {
         id: "python", name: "Python", need: "أساسي للأدوات والنماذج", size: "~25 ميغا", use: "تشغيل محرك التعرّف على الكلام وأداة التتبّع ونماذج المحاذاة",
@@ -4978,7 +4978,7 @@
         check: async function() { var py = mmsPaths().python; if (!e.existsSync(py)) return { ok: !1, note: "darwin" === process.platform ? "" : "التنزيل التلقائي متاح على الماك فقط" }; return { ok: null !== await sbExecOk(py, ["-c", "import torch, torchaudio, uroman, soundfile"], 6e4) } },
         install: function() { return installMMS() }, macInstall: !0
     }, {
-        id: "qwear", kind: "ai", dep: ["python", "ffmpeg"], size: "win32" === process.platform ? "~5 غيغا" : "~8 غيغا", name: "الأذن الثانية (Qwen3-ASR)", need: "win32" === process.platform ? "اختياري للاقتباس" : "للاقتباس", use: "يستمع إلى كلام ضيف الاقتباس مرة ثانية ويقارنه بنتيجة Whisper، فيصحّح أخطاء التفريغ ويحدّد المواضع غير المؤكدة للمراجعة" + ("win32" === process.platform ? " (أبطأ على المعالج)" : ""),
+        id: "qwear", kind: "ai", dep: ["python", "ffmpeg"], size: "win32" === process.platform ? "~5 غيغا" : "~8 غيغا", name: "محرك التحقق من الكلام (Qwen3-ASR)", need: "win32" === process.platform ? "اختياري للاقتباس" : "للاقتباس", use: "يستمع إلى كلام ضيف الاقتباس مرة ثانية ويقارنه بنتيجة Whisper، فيصحّح أخطاء التفريغ ويحدّد المواضع غير المؤكدة للمراجعة" + ("win32" === process.platform ? " (أبطأ على المعالج)" : ""),
         check: async function() { return { ok: qwReady() } },
         install: function(msg) { return qwInstall(msg) }
     }, {
@@ -5282,7 +5282,7 @@
         setTimeout(async function() {
             try {
                 var rows = await sbEnginesStatus(), miss = rows.filter(sbEngNeeded).map(function(rw) { return rw.eng.name });
-                miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ينقص " + miss.length + ")", bt.classList.add("sbe-missing"), f("🧰 ناقص على هالجهاز: " + miss.join("، ") + " — افتح الإعدادات ⚙️ واضغط «🧰 الأدوات والنماذج» لتنزيلهم.", "w"));
+                miss.length && (bt.textContent = "🧰 الأدوات والنماذج (ينقص " + miss.length + ")", bt.classList.add("sbe-missing"), f("🧰 ينقص هذا الجهاز: " + miss.join("، ") + " — افتح الإعدادات ⚙️ واضغط «🧰 الأدوات والنماذج» لتنزيلها.", "w"));
                 // ناقص شي أساسي ← منفتحله نافذة المحركات لحالها (مرة باليوم) فيها زر تنزيل لكل ناقص
                 var today = (new Date).toISOString().slice(0, 10);
                 var skip0 = {}; try { skip0 = global.__sbMissSkip || {} } catch (x1) {}
@@ -5373,7 +5373,7 @@
             "win32" === process.platform ? await Z("powershell", ["-NoProfile", "-Command", "Expand-Archive -LiteralPath '" + fp.replace(/'/g, "''") + "' -DestinationPath '" + tmp.replace(/'/g, "''") + "' -Force"]) : await Z("/usr/bin/ditto", ["-x", "-k", fp, tmp]);
             var best = null, walk = function(d) { e.readdirSync(d).forEach(function(nm) { if (/^\.|^__MACOSX$/.test(nm)) return; var q = r.join(d, nm), st = e.statSync(q); st.isDirectory() ? walk(q) : /\.(mp4|mov|mxf|m4v|avi|mkv|webm|mts)$/i.test(nm) && (!best || st.size > best.size) && (best = { p: q, size: st.size }) }) };
             walk(tmp);
-            if (!best) throw new Error("ما لقيت فيديو جوّا الـ zip");
+            if (!best) throw new Error("لا يوجد فيديو داخل ملف zip");
             var out = r.join(dir, r.basename(best.p));
             e.existsSync(out) && (out = r.join(dir, r.basename(fp, ".zip") + r.extname(best.p)));
             // الاسمين موجودين: منزيد رقم بدل ما نكتب فوق ملف قديم
@@ -5441,7 +5441,7 @@
             var hit = files.filter(function(x) { var nm = x.f.toLowerCase(); return !used[x.p] && keys.some(function(kk) { return nm.indexOf(kk) >= 0 }) }).sort(function(x, y) { return y.mt - x.mt })[0];
             if (hit) used[hit.p] = 1, got++, await vgAttach(t, hit.p, !1)
         }
-        silent ? got && f("تعرّفت على " + got + " ملف من التنزيلات وربطتهم بروابطهم.", "ok") : f(got ? "تعرّفت على " + got + " ملف وربطتهم بروابطهم." : "ما لقيت ملفات جديدة بتحمل أرقام الكليبات (بالتنزيلات أو مجلد المشروع).", got ? "ok" : "w")
+        silent ? got && f("تعرّفت على " + got + " ملف من التنزيلات وربطتهم بروابطهم.", "ok") : f(got ? "تعرّفت على " + got + " ملف وربطتهم بروابطهم." : "لا توجد ملفات جديدة تحمل أرقام الكليبات (في التنزيلات أو مجلد المشروع).", got ? "ok" : "w")
     }
     window.addEventListener("focus", function() {
         VG.on || !VG.links.length || Date.now() - VG.scanAt < 3e3 || (VG.scanAt = Date.now(), vgScan(!0))
@@ -5456,12 +5456,12 @@
     function vgChromeNext() {
         if (!VG.on) return;
         var it = VG.q.shift();
-        if (!it) return vgChromeStop("خلص تنزيل خامات الوكالات."), void vgScan(!0);
+        if (!it) return vgChromeStop("اكتمل تنزيل خامات الوكالات."), void vgScan(!0);
         VG.cur = it, VG.snap = {}, VG.at = Date.now(), it.last = "", it.stable = 0;
         VG.dirs = [r.join(n.homedir(), "Downloads")];
         vgDest().then(function(d) { d && d.dir && VG.dirs.indexOf(d.dir) < 0 && (vgFiles(d.dir).forEach(function(x) { VG.snap[x.p] = x.size + ":" + x.mt }), VG.dirs.push(d.dir)) }).catch(function() {});
         vgFiles(VG.dirs[0]).forEach(function(x) { VG.snap[x.p] = x.size + ":" + x.mt });
-        vgUi("(" + (VG.total - VG.q.length) + "/" + VG.total + ") فتحت الرابط " + it.no + " بكروم — اكبس Download، وأنا بلقط الملف لحالي…");
+        vgUi("(" + (VG.total - VG.q.length) + "/" + VG.total + ") فُتح الرابط " + it.no + " في كروم — اضغط Download، وسيُلتقط الملف تلقائيًا…");
         St(it.url), VG.timer && clearInterval(VG.timer), VG.timer = setInterval(vgChromePoll, 1e3)
     }
     function vgChromePoll() {
@@ -5480,7 +5480,7 @@
         if (it.last !== fresh.p + ":" + fresh.size) return void(it.last = fresh.p + ":" + fresh.size, it.stable = 0);
         if (++it.stable < 2) return;
         clearInterval(VG.timer), VG.timer = null;
-        vgAttach(it, fresh.p, !0).catch(function(x) { f("ما قدرت أنقل الملف: " + x, "e") }).then(vgChromeNext)
+        vgAttach(it, fresh.p, !0).catch(function(x) { f("تعذّر نقل الملف: " + x, "e") }).then(vgChromeNext)
     }
     function vgDlOne(t, btn) {
         if (vgDirect(t)) return Ht(t, btn);
@@ -5494,9 +5494,9 @@
             if (mp[t.url] && e.existsSync(mp[t.url])) return;
             vgDirect(t) ? (dir++, Ht(t, x[1])) : q.push(t)
         });
-        if (!dir && !q.length) return void f("كل الخامات إلها ملفات — ما في شي ناقص.", "ok");
-        dir && f("بدأت تنزيل " + dir + " رابط تواصل/Drive من جوّا الإضافة.", "ok");
-        q.length && (VG.on ? (VG.q = VG.q.concat(q), VG.total += q.length) : (VG.on = !0, VG.q = q, VG.total = q.length, f("رح أفتح " + q.length + " رابط وكالة بكروم واحد ورا التاني — اكبس Download بكل واحد.", "ok"), vgChromeNext()))
+        if (!dir && !q.length) return void f("جميع الخامات لها ملفات، ولا شيء ناقص.", "ok");
+        dir && f("بدأت تنزيل " + dir + " رابط تواصل/Drive من داخل الإضافة.", "ok");
+        q.length && (VG.on ? (VG.q = VG.q.concat(q), VG.total += q.length) : (VG.on = !0, VG.q = q, VG.total = q.length, f("سيُفتح " + q.length + " رابط وكالة في كروم بالتتابع — اضغط Download في كل واحد.", "ok"), vgChromeNext()))
     }
 
     function Nt(t) {
@@ -5561,20 +5561,20 @@
                                 vgDlOne(t, d)
                             }), a.appendChild(d), VG.btn[t.url] = d;
                             var pk = document.createElement("button");
-                            pk.className = "chip", pk.textContent = "📎 ملف…", pk.title = "اختار ملف الفيديو اللي نزّلته لهاد الرابط", pk.addEventListener("click", async function() {
-                                var dd = await vgDest().catch(function() { return null }), rr = window.cep.fs.showOpenDialog(!1, !1, "اختار ملف الرابط " + t.no, dd && dd.dir || "", ["mp4", "mov", "mxf", "m4v", "avi", "mkv", "webm", "mts", "jpg", "jpeg", "png", "tif", "tiff", "webp", "zip"]);
+                            pk.className = "chip", pk.textContent = "📎 ملف…", pk.title = "اختر ملف الفيديو الذي نزّلته لهذا الرابط", pk.addEventListener("click", async function() {
+                                var dd = await vgDest().catch(function() { return null }), rr = window.cep.fs.showOpenDialog(!1, !1, "اختر ملف الرابط " + t.no, dd && dd.dir || "", ["mp4", "mov", "mxf", "m4v", "avi", "mkv", "webm", "mts", "jpg", "jpeg", "png", "tif", "tiff", "webp", "zip"]);
                                 var fp = rr && rr.data && rr.data[0];
-                                fp && vgAttach(t, fp, !0).catch(function(x) { f("ما قدرت أربط الملف: " + x, "e") })
+                                fp && vgAttach(t, fp, !0).catch(function(x) { f("تعذّر ربط الملف: " + x, "e") })
                             }), a.appendChild(pk)
                         }
                         a.appendChild(f), a.appendChild(m), e.appendChild(a), !t.dup && a._dl && u.push([t, a._dl])
                     }), u.length) {
                     var m = document.createElement("button");
-                    m.className = "link", m.textContent = "⬇ نزّل كل الخامات (" + u.length + ")", m.title = "روابط التواصل وDrive بتنزل لحالها؛ روابط الوكالات بتفتح بكروم واحد ورا التاني — إنت بتكبس Download وأنا بلقط الملف وبستورده", m.addEventListener("click", function() {
+                    m.className = "link", m.textContent = "⬇ نزّل كل الخامات (" + u.length + ")", m.title = "روابط التواصل وDrive تُنزَّل تلقائيًا؛ روابط الوكالات تُفتح في كروم بالتتابع، فاضغط Download وستلتقط الإضافة الملف وتستورده", m.addEventListener("click", function() {
                         vgDlAll(u)
                     }), r.appendChild(m);
                     var sc = document.createElement("button");
-                    sc.className = "link", sc.textContent = "🔍 تعرّف على الملفات", sc.title = "بيدوّر بالتنزيلات ومجلد المشروع على ملفات بتحمل رقم الكليب تبع كل رابط", sc.addEventListener("click", function() {
+                    sc.className = "link", sc.textContent = "🔍 تعرّف على الملفات", sc.title = "يبحث في التنزيلات ومجلد المشروع عن ملفات تحمل رقم الكليب الخاص بكل رابط", sc.addEventListener("click", function() {
                         vgScan(!1)
                     }), r.appendChild(sc);
                     var st = document.createElement("div");
@@ -5815,7 +5815,7 @@
         }
         v(r.dirname(_t));
         var i = "darwin" === process.platform ? "yt-dlp_macos" : "win32" === process.platform ? "yt-dlp.exe" : "yt-dlp_linux";
-        f("أنزّل أداة yt-dlp مرة واحدة (حوالي 30 ميغا)…", "w");
+        f("جارٍ تنزيل أداة yt-dlp مرة واحدة (نحو 30 ميغابايت)…", "w");
         try {
             await At("https://github.com/yt-dlp/yt-dlp/releases/latest/download/" + i, _t, 0, sbAtP("⬇️ yt-dlp", function(m) { fLive("dl-ytdlp", m, "w") }))
         } catch (dlErr) {
@@ -5875,7 +5875,7 @@
             if (sz < 8) break;
             o += sz, "moov" === ty && (initEnd = o)
         }
-        throw new Error("ما في فهرس")
+        throw new Error("لا يوجد فهرس")
     }
     function sbYtBytes(u, hd, from, to, onN, red) {
         return new Promise(function(ok, no) {
@@ -5892,7 +5892,7 @@
         var fmt = Bt(ff, hq), js = JSON.parse(await jt(bin, pre.concat(["-J", "--no-warnings", "--playlist-items", String(pi || 1), "-o", outTpl], fmt, [url])));
         js.entries && (js = js.entries[0]);
         var rf = js.requested_formats, out = js.requested_downloads && js.requested_downloads[0] && js.requested_downloads[0].filename;
-        if (!rf || 2 !== rf.length || !out || rf.some(function(x) { return "https" !== x.protocol || "mp4" !== x.ext && "m4a" !== x.ext })) throw new Error("صيغة ما بتزبط بالطريقة السريعة");
+        if (!rf || 2 !== rf.length || !out || rf.some(function(x) { return "https" !== x.protocol || "mp4" !== x.ext && "m4a" !== x.ext })) throw new Error("صيغة لا تدعمها الطريقة السريعة");
         out = r.join(r.dirname(outTpl), r.basename(out).replace(/\.\w+$/, "") + ".mp4");
         // يوتيوب بيفتح الرابط بعد كم ثانية (available_at)
         var wait = Math.max(rf[0].available_at || 0, rf[1].available_at || 0) * 1e3 + 400 - Date.now();
@@ -5901,7 +5901,7 @@
         try {
             var parts = await Promise.all(rf.map(async function(x) {
                 var ix = sbYtIndex(await sbYtBytes(x.url, x.http_headers, 0, 524287)), sg = ix.segs.filter(function(z) { return z.t + z.d > from && z.t < to });
-                if (!sg.length) throw new Error("الوقت برّا الفيديو");
+                if (!sg.length) throw new Error("الوقت خارج مدة الفيديو");
                 var a0 = sg[0].o, b0 = sg[sg.length - 1].o + sg[sg.length - 1].s;
                 return total += b0 - a0, { x: x, init: ix.init, a: a0, b: b0, t: sg[0].t }
             }));
@@ -6109,7 +6109,7 @@
         c._gdf = c._gdf || {};
         if (c._gdf[fid]) return c._gdf[fid];
         var res = await Ut("https://drive.google.com/embeddedfolderview?id=" + fid, 0);
-        if (200 !== res.status || !/flip-entry/.test(res.body)) throw new Error("ما قدرت أقرأ محتوى فولدر درايف — تأكد إن مشاركته «أي شخص لديه الرابط».");
+        if (200 !== res.status || !/flip-entry/.test(res.body)) throw new Error("تعذّرت قراءة محتوى مجلد درايف — تأكد أن مشاركته «أي شخص لديه الرابط».");
         var out = [],
             parts = res.body.split('class="flip-entry"').slice(1);
         for (var k = 0; k < parts.length; k++) {
@@ -6182,13 +6182,13 @@
         if (_tgInst) return _tgInst;
         _tgInst = (async function() {
             var win = "win32" === process.platform, asset = win ? ("arm64" === process.arch ? "tdl_Windows_arm64.zip" : "tdl_Windows_64bit.zip") : "arm64" === process.arch ? "tdl_MacOS_arm64.tar.gz" : "tdl_MacOS_64bit.tar.gz";
-            if ("darwin" !== process.platform && !win) throw new Error("نظام مش مدعوم");
+            if ("darwin" !== process.platform && !win) throw new Error("نظام غير مدعوم");
             var dir = r.dirname(tgBin()), tmp = r.join(n.tmpdir(), "sb_" + asset), xd = r.join(n.tmpdir(), "sb_tdl_" + Date.now());
             e.mkdirSync(dir, { recursive: !0 });
-            f("بنزّل أداة تيلجرام (tdl، حوالي 14 ميغا، مرة وحدة)…", "w");
+            f("جارٍ تنزيل أداة تيليغرام (tdl، نحو 14 ميغابايت، مرة واحدة)…", "w");
             await At("https://github.com/iyear/tdl/releases/download/" + TG_VER + "/" + asset, tmp, 0, sbAtP("⬇️ tdl", function(m) { fLive("dl-tdl", m, "w") }));
             var sh = require("crypto").createHash("sha256").update(e.readFileSync(tmp)).digest("hex");
-            if (sh !== TG_SHA[asset]) throw new Error("ملف أداة تيلجرام مش مطابق (checksum) — ما رح أشغّله");
+            if (sh !== TG_SHA[asset]) throw new Error("ملف أداة تيليغرام غير مطابق (checksum) — لن يُشغَّل");
             e.mkdirSync(xd, { recursive: !0 });
             win ? a.execFileSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + tmp.replace(/'/g, "''") + "' -DestinationPath '" + xd.replace(/'/g, "''") + "'"], { windowsHide: !0 }) : a.execFileSync("/usr/bin/tar", ["-xzf", tmp, "-C", xd]);
             e.copyFileSync(r.join(xd, win ? "tdl.exe" : "tdl"), tgBin()), win || e.chmodSync(tgBin(), 493);
@@ -6209,10 +6209,10 @@
                 a.spawn("powershell", ["-NoProfile", "-Command", "Start-Process -FilePath '" + bat.replace(/'/g, "''") + "'"], { detached: !0, windowsHide: !0 }).unref()
             } else {
                 var shf = r.join(n.tmpdir(), "sb_tg_login.command");
-                e.writeFileSync(shf, "#!/bin/sh\nclear\necho '— تسجيل دخول تيلجرام للإضافة —'\necho 'اكتب رقمك مع مقدّمة الدولة (مثلاً +962…)، وبعدين الكود اللي بيوصلك على تيلجرام.'\necho\n'" + bin.replace(/'/g, "'\\''") + "' login -T code && touch '" + mk.replace(/'/g, "'\\''") + "' && echo && echo '✓ تم — سكّر هالنافذة وارجع للإضافة.'\n"), e.chmodSync(shf, 493);
+                e.writeFileSync(shf, "#!/bin/sh\nclear\necho '— تسجيل دخول تيليغرام للإضافة —'\necho 'اكتب رقمك مع مقدّمة الدولة (مثلاً +962…)، ثم الرمز الذي يصلك على تيليغرام.'\necho\n'" + bin.replace(/'/g, "'\\''") + "' login -T code && touch '" + mk.replace(/'/g, "'\\''") + "' && echo && echo '✓ تم — أغلق هذه النافذة وعد إلى الإضافة.'\n"), e.chmodSync(shf, 493);
                 a.execFile("/usr/bin/open", ["-a", "Terminal", shf])
             }
-            f("فتحتلك نافذة تيرمنال: اكتب فيها رقمك والكود اللي بيوصلك على تيلجرام (انت بتكتبهم، الإضافة ما بتشوفهم). أول ما يخلص، تيلجرام بيصير ينزّل الفيديوهات الكبيرة.", "w");
+            f("فُتحت نافذة Terminal: اكتب فيها رقمك والرمز الذي يصلك على تيليغرام (تكتبهما بنفسك ولا تطّلع عليهما الإضافة). بعد الانتهاء يصبح تنزيل الفيديوهات الكبيرة من تيليغرام متاحًا.", "w");
             var t0 = Date.now(), iv = setInterval(function() {
                 tgReady() ? (clearInterval(iv), f("✓ تيلجرام مربوط بحسابك — جرّب التنزيل من جديد.", "ok"), document.querySelectorAll(".tg-login-btn").forEach(function(b) { b.remove() })) : Date.now() - t0 > 6e5 && clearInterval(iv)
             }, 2e3)
@@ -6255,15 +6255,15 @@
     function sbtgSha(fp) { try { return require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex") } catch (x) { return "" } }
     function sbtgEnsure() {
         var as = sbtgAsset();
-        if (!as) return Promise.reject(new Error("نظام مش مدعوم"));
+        if (!as) return Promise.reject(new Error("نظام غير مدعوم"));
         if (e.existsSync(sbtgBin()) && sbtgSha(sbtgBin()) === SBTG_SHA[as]) return Promise.resolve(sbtgBin());
         if (_sbtgInst) return _sbtgInst;
         _sbtgInst = (async function() {
             var tmp = r.join(n.tmpdir(), "sb_" + as + "_" + Date.now());
             e.mkdirSync(r.dirname(sbtgBin()), { recursive: !0 });
-            f("بنزّل أداة تيليغرام الجديدة (حوالي 16 ميغا، مرة وحدة)…", "w");
+            f("جارٍ تنزيل أداة تيليغرام الجديدة (نحو 16 ميغابايت، مرة واحدة)…", "w");
             try { await sbBinFetch(as, tmp, SBTG_SHA[as], sbAtP("⬇️ أداة تيليغرام", function(m) { fLive("dl-sbtg", m, "w") })) }
-            catch (xd) { throw /checksum/.test(xd && xd.message || "") ? new Error("ملف أداة تيليغرام مش مطابق (checksum) — ما رح أشغّله. حدّث الإضافة وجرّب كمان مرة") : xd }
+            catch (xd) { throw /checksum/.test(xd && xd.message || "") ? new Error("ملف أداة تيليغرام غير مطابق (checksum) — لن يُشغَّل. حدّث الإضافة وحاول مرة أخرى") : xd }
             e.copyFileSync(tmp, sbtgBin()), "win32" !== process.platform && e.chmodSync(sbtgBin(), 493);
             try { e.unlinkSync(tmp) } catch (x) {}
             return sbtgBin()
@@ -6304,12 +6304,12 @@
             var m2 = /^FILE (.+)$/.exec(ln);
             m2 && (last = m2[1].trim())
         });
-        if (!last || !e.existsSync(last)) throw new Error("sbtg: ما طلع ملف");
+        if (!last || !e.existsSync(last)) throw new Error("sbtg: لم ينتج ملف");
         return last
     }
     // رسالة الفشل لتيليغرام: حسب السبب الحقيقي
     function sbTgHint(url) {
-        return sbTgNoMedia[url] ? " — هالمنشور حتى بحسابك ما فيه فيديو أو صورة بتقدر أي أداة تنزّلها: تيليغرام بيعرضه بس جوّا تطبيقه («Please open Telegram to view this post»)، غالباً بث مباشر أو نوع وسائط جديد. افتحه بتطبيق تيليغرام، احفظ الفيديو، وارفعه بزر «ارفع الفيديو من جهازك»." : " — تيليغرام غالباً بيحتاج حجم الفيديو يكون أصغر من حد المعاينة (حوالي ٢٠ ميغا) حتى تقدر الأداة تشوفه بدون تسجيل دخول. لو الفيديو أكبر من هيك ما في طريقة آلية تجيبه — نزّله يدوياً من تطبيق تيليغرام نفسه وارفعه بزر «ارفع الفيديو من جهازك» تحت."
+        return sbTgNoMedia[url] ? " — لا يحتوي هذا المنشور، حتى عبر حسابك، على فيديو أو صورة قابلة للتنزيل: يعرضه تيليغرام داخل تطبيقه فقط («Please open Telegram to view this post»)، وغالبًا هو بث مباشر أو نوع وسائط جديد. افتحه في تطبيق تيليغرام، واحفظ الفيديو، ثم ارفعه بزر «ارفع الفيديو من جهازك»." : " — يشترط تيليغرام غالبًا أن يكون حجم الفيديو أصغر من حد المعاينة (نحو ٢٠ ميغابايت) كي تصل إليه الأداة دون تسجيل دخول. إذا كان أكبر من ذلك فلا تتوفر طريقة آلية لتنزيله؛ نزّله يدويًا من تطبيق تيليغرام وارفعه بزر «ارفع الفيديو من جهازك» أدناه."
     }
     function tgDownload(url, dir, onPct) {
         return new Promise(function(ok, bad) {
@@ -6342,7 +6342,7 @@
                 // tdl ما بيطبع السبب — بيكتبه بسجلّه: «Message has no media» = المنشور نوعه ما بينزل بأي أداة
                 try {
                     var mid = (/-?(\d+)$/.exec(u) || [])[1], lg = e.readFileSync(r.join(n.homedir(), ".tdl", "log", "latest.log"), "utf8").slice(-6e3);
-                    if (mid && new RegExp('Message has no media[^\\n]*"message_id": ?' + mid + "\\b").test(lg)) { sbTgNoMedia[url] = 1; return bad(new Error("tdl: المنشور ما فيه فيديو أو صورة بتنزل (Message has no media)")) }
+                    if (mid && new RegExp('Message has no media[^\\n]*"message_id": ?' + mid + "\\b").test(lg)) { sbTgNoMedia[url] = 1; return bad(new Error("tdl: لا يحتوي المنشور على فيديو أو صورة قابلة للتنزيل (Message has no media)")) }
                 } catch (x) {}
                 /auth|login|unauthor|session/i.test(out) && (function() { try { e.unlinkSync(tgMark()) } catch (x) {} })();
                 bad(new Error("tdl: " + out.replace(/\s+/g, " ").slice(-240)))
@@ -6358,7 +6358,7 @@
         // 🔄 حاول مرة تانية — بيشيل رسالة الفشل وبيعيد نفس التنزيل
         if (onRetry) {
             var br = document.createElement("button");
-            br.type = "button", br.className = "pill", br.textContent = "🔄 حاول مرة تانية", br.onclick = function() {
+            br.type = "button", br.className = "pill", br.textContent = "🔄 حاول مرة أخرى", br.onclick = function() {
                 var p0 = el.parentNode;
                 if (p0) { var d1 = p0.querySelector(".dlerr"); d1 && d1.remove(); }
                 wrap.remove();
@@ -6394,15 +6394,15 @@
                 // بالذاكرة بس ما بيبان على الشاشة) لحد ما يصير أي حدث يجبرها ترسم.
                 // هالحيلة (zoom مؤقت) تجبر محرّك الرسم يحدّث الشاشة فوراً.
                 sbForceRepaint();
-                picked && picked[0] ? onPick && onPick(picked[0]) : f("ما اخترت أي ملف (أُلغيت نافذة الاختيار).", "w")
+                picked && picked[0] ? onPick && onPick(picked[0]) : f("لم يُختَر أي ملف (أُلغيت نافذة الاختيار).", "w")
             } catch (errPick) {
                 sbForceRepaint(), f("تعذّر فتح نافذة اختيار الملف: " + String(errPick.message || errPick).slice(0, 200), "e")
             }
         }, wrap.appendChild(b2);
         if (onSkip) {
             var b3 = document.createElement("button");
-            b3.type = "button", b3.className = "pill sb-dl-skip", b3.textContent = "⏭ تخطي وكمّل بدون الفيديو", b3.onclick = function() {
-                if (c.busy) return void f("استنّى يخلص الشغل الحالي، وبعدين اكبس تخطي.", "w");
+            b3.type = "button", b3.className = "pill sb-dl-skip", b3.textContent = "⏭ تخطي والمتابعة دون الفيديو", b3.onclick = function() {
+                if (c.busy) return void f("انتظر انتهاء العمل الحالي، ثم اضغط «تخطي».", "w");
                 wrap.remove(), onSkip()
             }, wrap.appendChild(b3)
         }
@@ -6421,7 +6421,7 @@
             fast = customMsg ? null : sbFastSites[plat],
             msg = customMsg || "⚠ تعذّر تحميل الفيديو من الرابط" + (plat && "الفيديو" !== plat ? " (" + plat + ")" : ""),
             ov = document.createElement("div");
-        ov.className = "sb-dlfail-overlay", ov.innerHTML = '<div class="sb-dlfail-card"><p class="sb-dlfail-msg">' + msg + '</p><div class="sb-dlfail-actions"><button type="button" class="sb-dlfail-upload">⬆ ارفع الفيديو من جهازك</button>' + (onRetry ? '<button type="button" class="sb-dlfail-skip sb-dlfail-retry">🔄 جرّب مرة تانية</button>' : "") + '<button type="button" class="sb-dlfail-skip sb-dlfail-go">⏭ ' + (onRetry ? "تخطي وكمّل بدون الفيديو" : "تخطّي") + "</button></div>" + (fast ? '<button type="button" class="sb-dlfail-alt link">↗ جرّب تنزيل ' + plat + " من موقع آخر</button>" : "") + "</div>", document.body.appendChild(ov);
+        ov.className = "sb-dlfail-overlay", ov.innerHTML = '<div class="sb-dlfail-card"><p class="sb-dlfail-msg">' + msg + '</p><div class="sb-dlfail-actions"><button type="button" class="sb-dlfail-upload">⬆ ارفع الفيديو من جهازك</button>' + (onRetry ? '<button type="button" class="sb-dlfail-skip sb-dlfail-retry">🔄 حاول مرة أخرى</button>' : "") + '<button type="button" class="sb-dlfail-skip sb-dlfail-go">⏭ ' + (onRetry ? "تخطي والمتابعة دون الفيديو" : "تخطّي") + "</button></div>" + (fast ? '<button type="button" class="sb-dlfail-alt link">↗ جرّب تنزيل ' + plat + " من موقع آخر</button>" : "") + "</div>", document.body.appendChild(ov);
         // لو هالفشل صار بعد تحميل طويل بالخلفية (عطل CEP بإعادة الرسم المذكور فوق)، نفس
         // المشكلة ممكن تمنع ظهور النافذة المنبثقة نفسها بصرياً رغم إنها انضافت فعلياً
         // للصفحة — نجبر إعادة الرسم فوراً، وكمان بعد لحظة قصيرة للتأكيد.
@@ -6443,7 +6443,7 @@
         }), ov.querySelector(".sb-dlfail-upload").onclick = function() {
             try {
                 var picked = b(!1, "اختر ملف الفيديو الذي نزّلته يدوياً", ["mp4", "mov", "mkv", "webm", "m4v", "avi"]);
-                sbForceRepaint(), picked && picked[0] ? (close(), onUpload && onUpload(picked[0])) : f("ما اخترت أي ملف (أُلغيت نافذة الاختيار).", "w")
+                sbForceRepaint(), picked && picked[0] ? (close(), onUpload && onUpload(picked[0])) : f("لم يُختَر أي ملف (أُلغيت نافذة الاختيار).", "w")
             } catch (errPick) {
                 sbForceRepaint(), f("تعذّر فتح نافذة اختيار الملف: " + String(errPick.message || errPick).slice(0, 200), "e")
             }
@@ -6480,15 +6480,15 @@
         var m0 = /"contextJSON":("(?:[^"\\]|\\.)*")/.exec(String(html || "")), d = null;
         try { d = m0 && JSON.parse(JSON.parse(m0[1])) } catch (x) {}
         var g0 = d && d.gql_data, md = g0 && (g0.shortcode_media || g0.xdt_shortcode_media);
-        if (!md || md.shortcode && md.shortcode !== code) throw new Error("المنشور خاص أو محذوف، أو صاحبه مانع عرضه برّا إنستغرام");
+        if (!md || md.shortcode && md.shortcode !== code) throw new Error("المنشور خاص أو محذوف، أو أن صاحبه يمنع عرضه خارج إنستغرام");
         var ed = md.edge_sidecar_to_children && md.edge_sidecar_to_children.edges, nd = ed && ed.length ? ed.map(function(q) { return q.node || {} }) : [md];
         var vids = nd.filter(function(q) { return /^https:\/\//.test(q.video_url || "") }).map(function(q) { return { url: q.video_url, dur: +q.video_duration || 0 } });
-        if (!vids.length) throw new Error(nd.some(function(q) { return q.is_video }) ? "إنستغرام ما عرض رابط الفيديو بدون حساب" : "المنشور صور بس، ما فيه فيديو");
+        if (!vids.length) throw new Error(nd.some(function(q) { return q.is_video }) ? "لم يعرض إنستغرام رابط الفيديو دون حساب" : "المنشور صور فقط ولا يحتوي على فيديو");
         return { user: String(md.owner && md.owner.username || "instagram").replace(/[^\w.]/g, ""), vids: vids }
     }
     async function sbIgInfo(u) {
         var code = sbIgCode(u);
-        if (!code) throw new Error("رابط إنستغرام مش لمنشور أو ريل");
+        if (!code) throw new Error("رابط إنستغرام ليس لمنشور أو ريل");
         var rs = await Ut("https://www.instagram.com/p/" + code + "/embed/captioned/", 0);
         if (200 !== rs.status) throw new Error("HTTP " + rs.status);
         var d = sbIgParse(rs.body, code);
@@ -6498,7 +6498,7 @@
     async function sbIgGet(u, dir, idx, say, stEl, cut) {
         say && say("جاري التنزيل… إنستغرام");
         var d = await sbIgInfo(u), v0 = d.vids[(idx || 1) - 1];
-        if (!v0) throw new Error("المنشور فيه " + d.vids.length + " فيديو بس");
+        if (!v0) throw new Error("المنشور فيه " + d.vids.length + " فيديو فقط");
         var base = r.join(dir, "Video by " + d.user + "-" + d.code + (idx > 1 ? "-" + idx : "")), full = base + ".mp4";
         if (cut && v0.dur && cut.from >= v0.dur) cut = null;
         cut && cut.ff && (full = base + ".full.mp4");
@@ -6510,7 +6510,7 @@
             await new Promise(function(ok, no) {
                 a.execFile(cut.ff, ["-v", "error", "-y", "-ss", String(cut.from), "-i", full].concat(null != cut.to ? ["-t", String(cut.to - cut.from)] : [], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]), { timeout: 6e5, windowsHide: !0 }, function(er) { er ? no(er) : ok() })
             });
-            if (!(e.statSync(out).size > 1e3)) throw new Error("ملف فاضي");
+            if (!(e.statSync(out).size > 1e3)) throw new Error("ملف فارغ");
             try { e.unlinkSync(full) } catch (x) {}
             return { file: out, cut: !0 }
         } catch (x) {
@@ -6553,7 +6553,7 @@
     // أخطاء «ما في متصفح كذا» مش مفيدة للمستخدم: منخليها بس إذا ما في غيرها
     function sbIgMsg(M) {
         var z = (M.filter(function(q) { return /^إنستغرام المباشر: /.test(q) })[0] || "").replace(/^إنستغرام المباشر: /, "");
-        return "ما قدرت أنزّل الفيديو من إنستغرام: " + (/HTTP|ENOTFOUND|ECONN|ETIMEDOUT|المهلة|انقطع/.test(z) ? "الموقع ما رد، جرّب بعد شوي" : z || "الموقع ما رد، جرّب بعد شوي")
+        return "لم يُنزَّل الفيديو من إنستغرام: " + (/HTTP|ENOTFOUND|ECONN|ETIMEDOUT|المهلة|انقطع/.test(z) ? "الموقع لم يستجب، حاول بعد قليل" : z || "الموقع لم يستجب، حاول بعد قليل")
     }
     function sbDlErrs(M) {
         var z = M.filter(function(q) { return !/could not find .*cookies database/i.test(q) });
@@ -6585,7 +6585,7 @@
             var h = [];
             if (d.body.replace(/<video[^>]*\ssrc="([^"]+)"/gi, function(t, e) {
                     return h.push(e.replace(/&amp;/g, "&")), t
-                }), !h.length) throw new Error("تيليغرام: لا فيديو ظاهر بمعاينة المنشور على الويب — غالباً لأن حجم الفيديو أكبر من حد المعاينة (حوالي ٢٠ ميغا)، أو لأن القناة خاصة، أو المنشور بلا فيديو أصلاً. بهالحالة لازم تنزّل الفيديو يدوياً من تطبيق تيليغرام نفسه وتسحبه/تفلته على الأداة.");
+                }), !h.length) throw new Error("تيليغرام: لا يظهر فيديو في معاينة المنشور على الويب، والسبب غالبًا أن حجم الفيديو أكبر من حد المعاينة (نحو ٢٠ ميغابايت)، أو أن القناة خاصة، أو أن المنشور بلا فيديو. نزّل الفيديو يدويًا من تطبيق تيليغرام واسحبه إلى الأداة.");
             s = h[Math.min(n, h.length) - 1] || h[0], c = "tg-" + i[1] + "-" + i[2] + (n > 1 ? "-" + n : "") + ".mp4"
         }
         var p = r.join(e, c);
@@ -6660,7 +6660,7 @@
                             notFound = /not been able to confirm|exceeded|quota|غير متاح|not found|permission/i.test(body);
                         if (dl) return get(dl[1].replace(/\\u003d/g, "=").replace(/\\u0026/g, "&").replace(/\\\//g, "/"), depth + 1);
                         if (cf) return get("https://drive.usercontent.google.com/download?id=" + gid + "&export=download&confirm=" + cf[1], depth + 1);
-                        reject(new Error(notFound ? "جوجل درايف: الملف غير متاح للجميع — تأكد إن صلاحية المشاركة «أي شخص لديه الرابط»." : "جوجل درايف: ما قدرت أتجاوز صفحة التحذير (شكل الصفحة تغيّر عند جوجل)."))
+                        reject(new Error(notFound ? "جوجل درايف: الملف غير متاح للجميع — تأكد أن صلاحية المشاركة «أي شخص لديه الرابط»." : "جوجل درايف: تعذّر تجاوز صفحة التحذير (تغيّر شكل الصفحة لدى جوجل)."))
                     })
                 }).on("error", reject).setTimeout(9e4, function() { this.destroy(new Error("جوجل درايف: انتهت المهلة")) })
             }
@@ -6698,7 +6698,7 @@
     }
     async function Ft(t, n, i) {
         var im0 = sbImgFix(t);
-        if (im0) return i && i("صورة (مش فيديو) — بتنحط كصورة ثابتة"), im0;
+        if (im0) return i && i("صورة (ليست فيديو) — توضع كصورة ثابتة"), im0;
         if (!n) return t;
         var o = /[\\\/]/.test(n) ? r.join(r.dirname(n), "win32" === process.platform ? "ffprobe.exe" : "ffprobe") : "ffprobe";
         if (/[\\\/]/.test(o) && !e.existsSync(o)) return t;
@@ -6761,7 +6761,7 @@
                     var fp = await Ft(filePath, ffp, o);
                     dlmap[t.url] = fp, sbDlMapSet(t.url, dlmap[t.url]);
                     var S2 = await m("sb_importFile", fp, u ? "01_Video" : "");
-                    c.dl[t.url] = !0, sbDlBar(a, 0, !0), o(S2 && S2.ok ? "✓ نُزّل واستُورد" : "✓ تمّ"), f("استُخدم الملف اللي اخترته" + (S2 && S2.ok ? " واستُورد للمشروع." : "."), "ok");
+                    c.dl[t.url] = !0, sbDlBar(a, 0, !0), o(S2 && S2.ok ? "✓ نُزّل واستُورد" : "✓ تمّ"), f("استُخدم الملف الذي اخترته" + (S2 && S2.ok ? " واستُورد للمشروع." : "."), "ok");
                     if (a && a.parentNode) {
                         var errDiv = a.parentNode.querySelector(".dlerr");
                         errDiv && errDiv.parentNode.removeChild(errDiv);
@@ -6822,7 +6822,7 @@
                 }
                 // موقع مش معروف/ما لقى فيديو: منطلّع رابط الفيديو من الصفحة (أو بالمتصفح المخفي)
                 if (null == w && !/youtube\.com|youtu\.be|instagram\.com|facebook\.com|fb\.watch|tiktok\.com|twitter\.com|\/\/(www\.)?x\.com|t\.me\/|telegram\.me|drive\.google/i.test(t.url) && /Unsupported URL|No video|Unable to extract|\[generic\]/i.test(b.join(" "))) try {
-                    o("بدوّر على الفيديو جوا الصفحة…");
+                    o("جارٍ البحث عن الفيديو داخل الصفحة…");
                     var hsn = await sbSniff(t.url, o), v2 = v.slice(), oi2 = v2.indexOf("-o");
                     oi2 >= 0 && (v2[oi2 + 1] = r.join(dlDir, hsn.title + ".%(ext)s"));
                     for (var hq0 = 0; hq0 < hsn.cands.length && null == w; hq0++) try { w = await jt(s, ["--referer", t.url].concat(v2, [hsn.cands[hq0]]), function(pc) { o("جاري التنزيل… من الصفحة — " + pc + "٪"), sbDlBar(a, pc) }) } catch (he) { b.push("من الصفحة: " + String(he.message || he).slice(0, 140)) }
@@ -6864,7 +6864,7 @@
                 o("⬇ أعد المحاولة");
                 var C = String(e.message || e).slice(0, 400),
                     hasCookieFile = !!(i("raw-cookies") && i("raw-cookies").value || p("sb.cookies", "")).trim();
-                if (/instagram\.com|facebook\.com|fb\.watch/i.test(t.url) && !hasCookieFile && /sign in|login|rate-?limit|429|403|private|restricted|consent|cookies|not available|unable to extract|HTTP Error 4\d\d/i.test(C)) C += " — إنستغرام/فيسبوك غالباً بيحتاج تسجيل دخول لتنزيل هذا الفيديو. جرّب: حمّل إضافة متصفح مثل «Get cookies.txt LOCALLY» وسجّل دخولك لإنستغرام فيها، صدّر ملف cookies.txt، وحدّده من حقل «ملف كوكيز» بإعدادات الخام — بيصير التنزيل مباشر بدون الاعتماد على فتح متصفحك.";
+                if (/instagram\.com|facebook\.com|fb\.watch/i.test(t.url) && !hasCookieFile && /sign in|login|rate-?limit|429|403|private|restricted|consent|cookies|not available|unable to extract|HTTP Error 4\d\d/i.test(C)) C += " — يتطلّب إنستغرام/فيسبوك غالبًا تسجيل الدخول لتنزيل هذا الفيديو. ثبّت إضافة متصفح مثل «Get cookies.txt LOCALLY»، وسجّل دخولك إلى إنستغرام، ثم صدّر ملف cookies.txt وحدّده في حقل «ملف كوكيز» في إعدادات الخام، ليصبح التنزيل مباشرًا دون الاعتماد على متصفحك.";
                 /(?:^|\/\/)(?:www\.)?(?:t|telegram)\.me/i.test(t.url) && (C += sbTgHint(t.url));
                 if (a && a.parentNode) {
                     var M = a.parentNode.querySelector(".dlerr") || document.createElement("div");
@@ -6928,7 +6928,7 @@
                     else a.keep++
                 }), qt = a;
                 var o = Object.keys(a.moves).length;
-                i("org-state").textContent = "المجلد: " + r.basename(n) + " · " + o + " ملف سيُنقل · " + a.items.length + " عنصر سيُرتّب في بريمير" + (a.missing ? " · " + a.missing + " ملف غير موجود (تخطّيته)" : "") + (a.keep ? " · " + a.keep + " بلا نوع معروف (لم ألمسه)" : ""), i("org-go").hidden = !(o || a.items.length), o || a.items.length || f("المشروع مرتّب أصلاً.", "ok")
+                i("org-state").textContent = "المجلد: " + r.basename(n) + " · " + o + " ملف سيُنقل · " + a.items.length + " عنصر سيُرتّب في بريمير" + (a.missing ? " · " + a.missing + " ملف غير موجود (جرى تخطّيه)" : "") + (a.keep ? " · " + a.keep + " بلا نوع معروف (لم يُعدَّل)" : ""), i("org-go").hidden = !(o || a.items.length), o || a.items.length || f("المشروع مرتّب أصلاً.", "ok")
             } else f("احفظ المشروع أولاً ليكون له مجلد.", "w");
         else f(t.error, "e")
     }
@@ -7703,7 +7703,7 @@
                     var r = await Ut("https://docs.google.com/document/d/" + e + "/export?format=html", 0);
                     if (200 !== r.status || /accounts\.google\.com|ServiceLogin|signin/i.test(r.url + r.body.slice(0, 3e3))) throw new Error("المستند خاص. افتح المشاركة واجعله «أي شخص لديه الرابط يمكنه العرض» ثم أعد المحاولة.");
                     var a = SubGDoc.toText(r.body);
-                    if (!a) throw new Error("ما وجدت جدولاً في المستند. الصق النص يدوياً.");
+                    if (!a) throw new Error("لم يُعثر على جدول في المستند. الصق النص يدويًا.");
                     sbRawTableHide("text"), i("text").value = a, Jt(a), n.textContent = "تم الجلب ✓", sbRawTableView(r.body, "text");
                     try {
                         var o = SubGDoc.anchors(r.body),
@@ -7779,7 +7779,7 @@
                                 e: i + (o - i) * (s + 1) / e.wc
                             })
                         }), a.every(Boolean) ? (c.times = a, f(r === n ? "طابقت " + r + " ماركر مع " + n + " سبتايتل." : r + " ماركر لـ " + n + " سبتايتل؛ استُخدمت الأولى.", r === n ? "ok" : "w"), it()) : f("عدد الماركرات (" + r + ") أقل من عدد السبتايتلات (" + n + ").", "w")
-                    } else f("ما في ماركرات على السيكونس. ضع ماركر (M) عند بداية كل سبتايتل (يوجد " + n + " سبتايتل).", "w")
+                    } else f("لا توجد ماركرات على السيكونس. ضع ماركر (M) عند بداية كل سبتايتل (يوجد " + n + " سبتايتل).", "w")
                 } else f(e.error, "e")
             } else f("الصق النص أولاً.", "e")
         }, i("build").onclick = function() {
@@ -7803,7 +7803,7 @@
                 }), l && l.addEventListener("click", function() {
                     var t = SubScript.parse(c.raw || ""),
                         e = t.isScript ? t.text : String(c.raw || "");
-                    e.trim() ? (Vt(e), t.isScript && (c.sources = t.sources, c.inserts = t.inserts), c.extrasDone = !1, it(), ut(), f("رجّعت النص الأصلي من السكربت (التعليمات بقيت على الكلمات المطابقة).", "ok")) : f("لا يوجد نص أصلي محفوظ.", "w")
+                    e.trim() ? (Vt(e), t.isScript && (c.sources = t.sources, c.inserts = t.inserts), c.extrasDone = !1, it(), ut(), f("أُعيد النص الأصلي من السكربت (بقيت التعليمات على الكلمات المطابقة).", "ok")) : f("لا يوجد نص أصلي محفوظ.", "w")
                 }), t.addEventListener("click", function() {
                     e.value = c.text, a.hidden = !1, o.hidden = !0, t.hidden = !0, e.focus(), e.setSelectionRange(0, 0), e.scrollTop = 0
                 }), r.addEventListener("click", function() {
@@ -7824,28 +7824,28 @@
                 f(t ? "أضفت " + t + " تعليماً تلقائياً (يمكنك تعديلها أو حذفها من القائمة)." : "لم أجد ما أضيفه (التعليمات الحالية تغطي النص).", t ? "ok" : "w")
             } else f("الصق النص أولاً.", "w")
         }, i("magic").onclick = async function() {
-            if (c.busy) return void f("في عملية شغّالة، استنى تخلص.", "w");
+            if (c.busy) return void f("توجد عملية قيد التنفيذ، انتظر انتهاءها.", "w");
             try {
                 var fresh = i("view-vg") && i("view-vg").classList.contains("vg-simple");
                 // كل ضغطة بالواجهة المبسّطة: نشيل شغل المرة الماضية (والصوت بينشال وبيرجع ينزل مع المطابقة) ومنبني من الصفر
                 var cp = await vgCopyIfTemplate();
                 if (!1 === cp) return;
                 fresh && (cp || await clearBuilt(), c.built = null, c.times = null);
-                if ((!c.times || i("o-novo") && i("o-novo").checked) && await rt(), !c.times) return void f("ما في توقيت للكلمات بعد المطابقة، فما نزّلت شي. شوف الرسائل اللي فوق.", "e");
+                if ((!c.times || i("o-novo") && i("o-novo").checked) && await rt(), !c.times) return void f("لا يوجد توقيت للكلمات بعد المطابقة، فلم يُنزَّل شيء. راجع الرسائل أعلاه.", "e");
                 var how = vgHow();
-                if ("sub" === how) c.marks = c.marks.filter(function(m) { var x = w(m.mg); return !x || "caption" === x.kind }), h("sb.marks", c.marks), f("📝 كله سبتايتل: رح أنزّل كل التسجيل سبتايتل بدون موقرتات نصوص.", "ok");
-                else if ("pick" === how) lt().length ? f("🎯 رح أنزّل " + lt().length + " موقرت اخترتهم، والباقي سبتايتل.", "ok") : f("🎯 ما اخترت ولا موقرت، فرح ينزل كله سبتايتل.", "w");
-                else if (fresh && (c.marks = [], h("sb.marks", c.marks)), lt().length) f("في " + lt().length + " موقرت معلّمة من قبل، رح أستخدمها.", "ok");
+                if ("sub" === how) c.marks = c.marks.filter(function(m) { var x = w(m.mg); return !x || "caption" === x.kind }), h("sb.marks", c.marks), f("📝 كله سبتايتل: سيُنزَّل التسجيل كله سبتايتل دون موقرتات نصوص.", "ok");
+                else if ("pick" === how) lt().length ? f("🎯 سيُنزَّل " + lt().length + " موقرت اخترتهم، والباقي سبتايتل.", "ok") : f("🎯 لم تختر أي موقرت، لذلك سيُنزَّل كله سبتايتل.", "w");
+                else if (fresh && (c.marks = [], h("sb.marks", c.marks)), lt().length) f("في " + lt().length + " موقرت معلّمة مسبقًا، وستُستخدم.", "ok");
                 else try {
                     var t = autoMarks();
                     f("تحليل النص: " + t + " موقرت أضيفت تلقائياً.", t ? "ok" : "w")
                 } catch (err) {
-                    f("تعذّر تحليل النص تلقائياً: " + (err && err.message || err) + " — رح أنزّل السبتايتل بدون موقرتات.", "e"), console.error(err)
+                    f("تعذّر تحليل النص تلقائياً: " + (err && err.message || err) + " — سيُنزَّل السبتايتل دون موقرتات.", "e"), console.error(err)
                 }
                 c.extrasDone = !1, c.layout = null, c.useLayout = !0, c.mgPlaced = null, f("جاري التنزيل على التايم لاين…", "ok");
                 try {
                     await yt(async function() {
-                        if (!await dt(!1)) return void f("ما قدرت أنزّل السبتايتل (شوف الرسالة اللي فوق).", "e");
+                        if (!await dt(!1)) return void f("لم يُنزَّل السبتايتل (راجع الرسالة أعلاه).", "e");
                         (lt().length || c.sources.length || c.guests.length) && await ht()
                     })
                 } finally { c.useLayout = !1 }
@@ -7864,7 +7864,7 @@
                 try {
                     Xt()
                 } catch (t) {}
-                await ht() && c.fullBuilt && lt().length && (f("جاري إنشاء كابشن جديد بدون كلمات الموقرتات…"), await dt(!1, "main") && f("احذف تراك الكابشن القديم «التعليق» (الكامل) من التايم لاين، وأبقِ «التعليق بدون الموقرت» وتراك المقابلات. بريمير لا يسمح للإضافات بحذف تراكات الكابشن.", "w"))
+                await ht() && c.fullBuilt && lt().length && (f("جارٍ إنشاء كابشن جديد دون كلمات الموقرتات…"), await dt(!1, "main") && f("احذف تراك الكابشن القديم «التعليق» (الكامل) من التايم لاين، وأبقِ «التعليق بدون الموقرت» وتراك المقابلات. بريمير لا يسمح للإضافات بحذف تراكات الكابشن.", "w"))
             })
         }, i("all").onclick = function() {
             yt(async function() {
@@ -7882,7 +7882,7 @@
             if (rb && rap) {
                 rb.onclick = async function() {
                     var t = await m("sb_selectedClipInfo");
-                    t.ok ? t.found ? (ri.textContent = t.name + " — المدة الحالية: " + t.dur.toFixed(2) + "ث", rd.value = t.dur.toFixed(2), rap.disabled = !1) : (ri.textContent = "ما في كليب محدد بالتايم لاين. اضغط عليه مرة بالماوس.", rap.disabled = !0) : (ri.textContent = t.error, rap.disabled = !0)
+                    t.ok ? t.found ? (ri.textContent = t.name + " — المدة الحالية: " + t.dur.toFixed(2) + "ث", rd.value = t.dur.toFixed(2), rap.disabled = !1) : (ri.textContent = "لم يُحدَّد كليب على التايم لاين. انقر عليه مرة بالماوس.", rap.disabled = !0) : (ri.textContent = t.error, rap.disabled = !0)
                 }, rmi.onclick = function() {
                     rd.value = Math.max(.1, (parseFloat(rd.value) || 0) - .5).toFixed(2)
                 }, rpl.onclick = function() {
@@ -8105,11 +8105,11 @@
         var urls = [];
         // اللي فشل قبل ما منعيد نجرّبه مع كل لصقة — بيضل معلّم ✖ وزر «الناقص من الوكالات» بيفتحله صفحته
         var mk = 0;
-        ST.rows.forEach(function(rw) { rw.url && !rw.file && STA.fail[rw.url] && (rw.dl = "✖ ما نزل — نزّله بإيدك (زر الناقص بيفتحلك صفحته)", mk++) });
+        ST.rows.forEach(function(rw) { rw.url && !rw.file && STA.fail[rw.url] && (rw.dl = "✖ لم يُنزَّل — نزّله يدويًا (زر الناقص يفتح صفحته)", mk++) });
         mk && sbStoryRender();
         ST.rows.forEach(function(rw) { rw.url && !rw.file && sbStoryAuto(rw.url) && !STA.busy[rw.url] && !STA.fail[rw.url] && !sbStoryDlFile(rw.url) && urls.indexOf(rw.url) < 0 && urls.push(rw.url) });
         if (!urls.length) return;
-        f("بنزّل " + urls.length + " فيديو للقصة لحالي (3 بنفس الوقت) (كل رابط مرة وحدة حتى لو متكرر)…", "ok");
+        f("جارٍ تنزيل " + urls.length + " فيديو للقصة تلقائيًا (3 في الوقت نفسه، وكل رابط مرة واحدة حتى لو تكرّر)…", "ok");
         var nLeft = urls.length, nBad = [];
         urls.forEach(function(u) {
             var st = document.createElement("span"), bl = ST.rows.filter(function(rw) { return rw.url === u }).map(function(rw) { return rw.block }).filter(function(b, k, A) { return A.indexOf(b) === k });
@@ -8118,17 +8118,17 @@
             new MutationObserver(st.__set).observe(st, { childList: !0, characterData: !0, subtree: !0 });
             STA.st[u] = st, STA.busy[u] = Se({ url: u, from: null, to: null, pi: 1, pick: "", _st: st, logTab: "reel" }, !0).then(function(res) {
                 var fp = res && res.file;
-                if (!fp || !e.existsSync(fp)) throw new Error(st.textContent || "ما نزل");
+                if (!fp || !e.existsSync(fp)) throw new Error(st.textContent || "لم يُنزَّل");
                 ST.rows.forEach(function(rw) { rw.url === u && (rw.dl = ""), rw.url === u && !rw.fileManual && (rw.file = fp, rw.suggested = !1) });
                 ST.files.some(function(x) { return x.path === fp }) || ST.files.push({ path: fp, name: r.basename(fp), size: 0, mt: Date.now() });
                 f("✔ القصة — البلوك " + bl.join("، ") + ": نزل " + r.basename(fp), "ok"), sbStoryRender()
             }).catch(function(err) {
-                STA.fail[u] = 1, ST.rows.forEach(function(rw) { rw.url === u && !rw.file && (rw.dl = "✖ ما نزل — نزّله بإيدك (زر الناقص بيفتحلك صفحته)") }), sbStoryRender();
-                f("القصة — البلوك " + bl.join("، ") + ": ما قدرت أنزّل " + u + " — " + String(err && err.message || err).slice(0, 160) + " (نزّله بإيدك واختاره من الجدول)", "w")
+                STA.fail[u] = 1, ST.rows.forEach(function(rw) { rw.url === u && !rw.file && (rw.dl = "✖ لم يُنزَّل — نزّله يدويًا (زر الناقص يفتح صفحته)") }), sbStoryRender();
+                f("القصة — البلوك " + bl.join("، ") + ": تعذّر تنزيل " + u + " — " + String(err && err.message || err).slice(0, 160) + " (نزّله يدويًا واختره من الجدول)", "w")
                 nBad.push("البلوك " + bl.join("، ") + ": " + String(u).slice(0, 90))
             }).then(function() {
                 delete STA.busy[u];
-                --nLeft || nBad.length && (SBNote.play("fail"), SBNote.pop({ title: "⚠ في فيديوهات للقصة ما نزلت", msg: "نزّلها بإيدك واخترها من الجدول، أو ابنِ بدونها ومكانها بيضل فاضي.", items: nBad }))
+                --nLeft || nBad.length && (SBNote.play("fail"), SBNote.pop({ title: "⚠ توجد فيديوهات للقصة لم تُنزَّل", msg: "نزّلها يدويًا واخترها من الجدول، أو ابنِ دونها ويبقى مكانها فارغًا.", items: nBad }))
             })
         })
     }
@@ -8216,7 +8216,7 @@
                 if (same / curL.length < .3) {
                     var oldDir = i("st-dir").value.trim();
                     i("st-dir").value = "", h("sb.story.dir", ""), ST.files = [], h("sb.story.sugok", "{}"), h("sb.story.dirlinks", "null");
-                    f("سكربت جديد — شلت مجلد الفيديوهات القديم (" + r.basename(oldDir) + ") حتى ما يربط فيديوهات شغل قديم. اختار مجلد هالقصة.", "w")
+                    f("سكربت جديد — أُزيل مجلد الفيديوهات السابق (" + r.basename(oldDir) + ") حتى لا تُربط فيديوهات عمل سابق. اختر مجلد هذه القصة.", "w")
                 }
             }
         }
@@ -8268,7 +8268,7 @@
     function sbStoryRescan() {
         var dir = sbStoryDir(i("st-dir").value);
         i("st-dir").value = dir, h("sb.story.dir", dir), ST.files = sbStoryFiles(dir), h("sb.story.dirlinks", "null");
-        !ST.files.length && dir && f(e.existsSync(dir) ? "ما في فيديوهات بالمجلد: " + dir : "المجلد مش موجود: " + dir, "w");
+        !ST.files.length && dir && f(e.existsSync(dir) ? "لا توجد فيديوهات في المجلد: " + dir : "المجلد غير موجود: " + dir, "w");
         sbStoryParse()
     }
 
@@ -8280,13 +8280,13 @@
         var tot = 0, miss = 0;
         ST.rows.forEach(function(rw) { tot += rw.dur, rw.file || miss++ });
         var nSug = ST.rows.filter(function(rw) { return rw.suggested }).length;
-        sum.textContent = ST.rows.length + " نص · المدة ≈ " + sbStoryFmt(tot) + (ST.title.length ? " · عنوان الثمبنيل: " + ST.title.join(" ") : "") + (miss ? " · " + miss + " بدون ملف فيديو" : " · كل النصوص إلها فيديو");
+        sum.textContent = ST.rows.length + " نص · المدة ≈ " + sbStoryFmt(tot) + (ST.title.length ? " · عنوان الثمبنيل: " + ST.title.join(" ") : "") + (miss ? " · " + miss + " بدون ملف فيديو" : " · جميع النصوص لها فيديو");
         var fopts = function(sel) {
             return '<option value="">— بدون فيديو —</option>' + ST.files.map(function(f) { return '<option value="' + esc(f.path) + '"' + (f.path === sel ? " selected" : "") + ">" + esc(f.name) + "</option>" }).join("")
         };
         if (nSug) {
             var sb2 = document.createElement("div");
-            sb2.style.cssText = "margin:4px 0;color:var(--accent-t)", sb2.textContent = nSug + " ملف مقترح حسب ترتيب التنزيل (ما في رقم بالاسم يربطه بالرابط) — تأكد منهم ";
+            sb2.style.cssText = "margin:4px 0;color:var(--accent-t)", sb2.textContent = nSug + " ملف مقترح حسب ترتيب التنزيل (لا يوجد في الاسم رقم يربطه بالرابط) — تأكد منها ";
             var ok2 = document.createElement("button");
             ok2.type = "button", ok2.textContent = "✔️ اعتمد الاقتراحات", ok2.onclick = function() {
                 var conf = {};
@@ -8295,7 +8295,7 @@
             }, sb2.appendChild(ok2), sum.appendChild(sb2)
         }
         box.innerHTML = '<table class="st-tbl" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th>#</th><th>الموقرت</th><th>النص</th><th>المصدر</th><th>الفيديو</th><th>من</th><th>المدة</th></tr></thead><tbody>' + ST.rows.map(function(rw, k) {
-            return '<tr data-k="' + k + '" style="border-top:1px solid #444;vertical-align:top"><td class="muted">' + (rw.brk ? '<div title="فلاش الانتقال (فاصل) قبل هالنص">⚡</div>' : "") + rw.block + (rw.sub ? "." + rw.sub : "") + (rw.part ? "<br>ج" + rw.part : "") + '</td><td><select data-f="role"' + (rw.cont ? " disabled" : "") + '>' + ["strap", "line", "hl", "int"].map(function(o) { return '<option value="' + o + '"' + (o === rw.role ? " selected" : "") + ">" + ST_ROLE[o] + "</option>" }).join("") + '</select></td><td>' + (rw.cont ? '<div class="muted" title="لقطة تانية لنفس الجملة — النص اللي فوق ممدود عليها">↳ تكملة نفس النص (لقطة تانية)</div>' : '<textarea data-f="lines" dir="rtl" rows="' + Math.max(1, rw.lines.length) + '" style="width:100%;min-width:150px">' + esc(rw.lines.join("\n")) + '</textarea>') + ("int" === rw.role ? '<div class="muted" style="font-size:11px">' + (rw.insert ? "🎬 إنسيرت: الفيديو بصوته الأصلي بدون نص على الشاشة" : "🎙️ صوت الفيديو الأصلي + سبتايتل") + (rw.guest && rw.guest.name ? " · الاسم: " + esc(rw.guest.name) + (rw.guest.title ? " — " + esc(rw.guest.title) : "") : " · بدون اسم (ما في تعريف ضيف)") + "</div>" : "") + (rw.notes ? '<div class="muted" style="font-size:11px" title="ملاحظة المحرر — ما بتنكتب على الشاشة">📝 ' + esc(rw.notes) + "</div>" : "") + '</td><td><input data-f="src" dir="auto" style="width:80px" value="' + esc(rw.src) + '"></td><td><select data-f="file" style="max-width:150px' + (rw.suggested ? ";border:1px dashed #4ea3ff" : rw.file ? "" : ";border-color:#e0a000") + '">' + fopts(rw.file) + "</select>" + '<div class="st-dl muted" style="font-size:10px;max-width:150px">' + esc(rw.file ? "" : rw.dl || "") + "</div>" + (rw.suggested ? '<div style="font-size:10px;color:var(--accent-t)">مقترح حسب ترتيب التنزيل</div>' : "") + (rw.url ? '<div class="muted" style="font-size:10px">' + esc(rw.agency) + ("afp" === rw.agency ? " (+7ث مقدمة)" : "") + "</div>" : "") + '</td><td><input data-f="tc" dir="ltr" style="width:44px" placeholder="أي" value="' + esc(sbStoryFmt(rw.tc)) + '"></td><td><input data-f="dur" type="number" step="0.1" min="1" dir="ltr" style="width:48px" value="' + rw.dur + '"></td></tr>'
+            return '<tr data-k="' + k + '" style="border-top:1px solid #444;vertical-align:top"><td class="muted">' + (rw.brk ? '<div title="فلاش الانتقال (فاصل) قبل هذا النص">⚡</div>' : "") + rw.block + (rw.sub ? "." + rw.sub : "") + (rw.part ? "<br>ج" + rw.part : "") + '</td><td><select data-f="role"' + (rw.cont ? " disabled" : "") + '>' + ["strap", "line", "hl", "int"].map(function(o) { return '<option value="' + o + '"' + (o === rw.role ? " selected" : "") + ">" + ST_ROLE[o] + "</option>" }).join("") + '</select></td><td>' + (rw.cont ? '<div class="muted" title="لقطة أخرى للجملة نفسها، والنص أعلاه ممتد عليها">↳ تكملة النص نفسه (لقطة أخرى)</div>' : '<textarea data-f="lines" dir="rtl" rows="' + Math.max(1, rw.lines.length) + '" style="width:100%;min-width:150px">' + esc(rw.lines.join("\n")) + '</textarea>') + ("int" === rw.role ? '<div class="muted" style="font-size:11px">' + (rw.insert ? "🎬 إنسيرت: الفيديو بصوته الأصلي بدون نص على الشاشة" : "🎙️ صوت الفيديو الأصلي + سبتايتل") + (rw.guest && rw.guest.name ? " · الاسم: " + esc(rw.guest.name) + (rw.guest.title ? " — " + esc(rw.guest.title) : "") : " · بلا اسم (لا يوجد تعريف ضيف)") + "</div>" : "") + (rw.notes ? '<div class="muted" style="font-size:11px" title="ملاحظة المحرر — لا تُكتب على الشاشة">📝 ' + esc(rw.notes) + "</div>" : "") + '</td><td><input data-f="src" dir="auto" style="width:80px" value="' + esc(rw.src) + '"></td><td><select data-f="file" style="max-width:150px' + (rw.suggested ? ";border:1px dashed #4ea3ff" : rw.file ? "" : ";border-color:#e0a000") + '">' + fopts(rw.file) + "</select>" + '<div class="st-dl muted" style="font-size:10px;max-width:150px">' + esc(rw.file ? "" : rw.dl || "") + "</div>" + (rw.suggested ? '<div style="font-size:10px;color:var(--accent-t)">مقترح حسب ترتيب التنزيل</div>' : "") + (rw.url ? '<div class="muted" style="font-size:10px">' + esc(rw.agency) + ("afp" === rw.agency ? " (+7ث مقدمة)" : "") + "</div>" : "") + '</td><td><input data-f="tc" dir="ltr" style="width:44px" placeholder="أي" value="' + esc(sbStoryFmt(rw.tc)) + '"></td><td><input data-f="dur" type="number" step="0.1" min="1" dir="ltr" style="width:48px" value="' + rw.dur + '"></td></tr>'
         }).join("") + "</tbody></table>";
         box.querySelectorAll("[data-f]").forEach(function(el) {
             el.onchange = function() {
@@ -8314,10 +8314,10 @@
             var k0 = +tr.getAttribute("data-k"), rw = ST.rows[k0], nx = ST.rows[k0 + 1];
             if (!rw || nx && nx.block === rw.block) return;
             var td = tr.cells[0], b = document.createElement("button");
-            b.type = "button", b.textContent = "+", b.title = "ضيف نص جديد بعد هالبلوك (بيكمّل نفس الفيديو)", b.style.cssText = "margin-top:6px;width:22px;height:22px;border-radius:50%;border:1px dashed rgba(255,255,255,.35);background:transparent;color:inherit;cursor:pointer;padding:0;line-height:1";
+            b.type = "button", b.textContent = "+", b.title = "أضف نصًا جديدًا بعد هذا القسم (يكمل الفيديو نفسه)", b.style.cssText = "margin-top:6px;width:22px;height:22px;border-radius:50%;border:1px dashed rgba(255,255,255,.35);background:transparent;color:inherit;cursor:pointer;padding:0;line-height:1";
             b.onclick = function() {
                 var t2 = sbStoryInsertAfter(i("st-text").value, rw);
-                t2 !== i("st-text").value && (i("st-text").value = t2, i("st-text").dispatchEvent(new Event("input", { bubbles: !0 })), f("ضفت نص جديد بعد البلوك " + rw.block + " — عدّل نصه ونوعه من الجدول.", "ok"))
+                t2 !== i("st-text").value && (i("st-text").value = t2, i("st-text").dispatchEvent(new Event("input", { bubbles: !0 })), f("أُضيف نص جديد بعد البلوك " + rw.block + " — عدّل نصه ونوعه من الجدول.", "ok"))
             }, td.appendChild(b)
         })
     }
@@ -8425,19 +8425,19 @@
             f("البلوك " + it.label + (how ? " (" + how + ")" : "") + ": " + r.basename(dst) + (dst !== fp ? " ← نقلته لمجلد القصة" : " — من " + from), "ok");
             ST.files.some(function(x) { return x.path === dst }) || ST.files.push({ path: dst, name: r.basename(dst), size: 0, mt: Date.now() });
             ST.rows.forEach(function(rw) { rw.url === it.url && (rw.file = dst, rw.dl = "", rw.fileManual = !0, rw.suggested = !1, sbStorySave(rw, "file")) }), sbStoryRender()
-        } catch (x) { f("ما قدرت أربط الملف: " + x, "e") }
+        } catch (x) { f("تعذّر ربط الملف: " + x, "e") }
     }
     function sbStoryDlNext() {
         if (!STD.on) return;
         STD.timer && clearInterval(STD.timer), STD.timer = null;
         var it = STD.q.shift();
-        if (!it) return sbStoryDlStop("خلص تنزيل خامات الوكالات."), void sbStoryRescan();
+        if (!it) return sbStoryDlStop("اكتمل تنزيل خامات الوكالات."), void sbStoryRescan();
         STD.cur = it, STD.snap = {}, STD.at = Date.now(), STD.n = 0;
         var files = sbStoryDlList(), had = sbStoryKeyHit(files, it);
         // نزّلته قبل وحافظه بأي فولدر من اللي منراقبها: منربطه بدون ما نفتح كروم
-        if (had) return sbStoryTake(it, had.p, "كان نازل"), void sbStoryDlNext();
+        if (had) return sbStoryTake(it, had.p, "موجود مسبقًا"), void sbStoryDlNext();
         files.forEach(function(x) { STD.snap[x.p] = x.size + ":" + x.mt });
-        sbStoryDlUi("(" + it.n + "/" + STD.total + ") فتحت رابط البلوك " + it.label + " بكروم — اكبس Download، وأنا بلقط الملف لحالي (لو حفظته بمكان غريب دوس «📂 اختار الملف»)…");
+        sbStoryDlUi("(" + it.n + "/" + STD.total + ") فُتح رابط البلوك " + it.label + " في كروم — اضغط Download، وسيُلتقط الملف تلقائيًا (إذا حفظته في مكان آخر فاضغط «📂 اختر الملف»)…");
         if ("win32" === process.platform) sbWinChrome(it.url, function(x) { x && Ct(it.url) });
         else a.execFile("open", ["-a", "Google Chrome", it.url], function(x) { x && Ct(it.url) });
         STD.timer = setInterval(sbStoryDlPoll, 1500)
@@ -8453,7 +8453,7 @@
         var nwDl = nw.filter(function(x) { return dlDirs.indexOf(r.resolve(r.dirname(x.p))) > -1 });
         var fresh = sbStoryKeyHit(nw, it) || nwDl.sort(function(x, y) { return y.mt - x.mt })[0];
         // ما حدا نزّل شي لهالبلوك من ٢٠ دقيقة: منكمّل عالتالي بدل ما يضل يدوّر للأبد
-        if (!fresh && Date.now() - STD.at > 12e5) return f("البلوك " + it.label + ": ما لقيت ملف نازل خلال ٢٠ دقيقة — كمّلت عالتالي.", "w"), void sbStoryDlNext();
+        if (!fresh && Date.now() - STD.at > 12e5) return f("البلوك " + it.label + ": لم يصل ملف خلال ٢٠ دقيقة — جارٍ الانتقال إلى التالي.", "w"), void sbStoryDlNext();
         if (!fresh || busy) return;
         // ننطر الحجم يثبت
         if (it.last !== fresh.p + ":" + fresh.size) return void(it.last = fresh.p + ":" + fresh.size, it.stable = 0);
@@ -8462,10 +8462,10 @@
     }
     function sbStoryDlPick() {
         var it = STD.cur;
-        if (!it) return void f("ما في رابط شغّال الآن — دوس «الناقص من الوكالات» أول.", "w");
-        var rr = window.cep.fs.showOpenDialog(!1, !1, "اختار ملف البلوك " + it.label, STD.proj || "", ["mp4", "mov", "mxf", "m4v", "avi", "mkv", "jpg", "jpeg", "png", "webp"]);
+        if (!it) return void f("لا يوجد رابط قيد العمل الآن — اضغط «الناقص من الوكالات» أولًا.", "w");
+        var rr = window.cep.fs.showOpenDialog(!1, !1, "اختر ملف القسم " + it.label, STD.proj || "", ["mp4", "mov", "mxf", "m4v", "avi", "mkv", "jpg", "jpeg", "png", "webp"]);
         // الماك بيرجّع file:///… مرمّز — منحوّله لمسار عادي
-        rr && rr.data && rr.data.length && (sbStoryTake(it, sbStoryDir(rr.data[0]), "اخترته بإيدك"), sbStoryDlNext())
+        rr && rr.data && rr.data.length && (sbStoryTake(it, sbStoryDir(rr.data[0]), "اخترته يدويًا"), sbStoryDlNext())
     }
     async function sbStoryDlStart() {
         if (STD.on || STD.starting) return;
@@ -8481,11 +8481,11 @@
         var dDay = dayDir();
         if (dDay && (!dir || 0 !== r.resolve(dir).indexOf(r.resolve(dDay) + r.sep))) {
             var sMat = await matDir(matCur("story"), MAT_VIDEO).catch(function() { return "" });
-            sMat && sMat !== dir && (dir = sMat, i("st-dir").value = dir, h("sb.story.dir", dir), sbStoryRescan(), f("📁 خامات القصة رح تنزل بـ " + dir, "ok"))
+            sMat && sMat !== dir && (dir = sMat, i("st-dir").value = dir, h("sb.story.dir", dir), sbStoryRescan(), f("📁 ستُنزَّل خامات القصة في " + dir, "ok"))
         }
         if (!dir) {
             dir = (await vgDest("story")).dir, i("st-dir").value = dir, sbStoryRescan();
-            f("ما كان في مجلد للقصة — رح حط الخامات بـ " + dir, "ok")
+            f("لم يُحدَّد مجلد للقصة — ستُحفظ الخامات في " + dir, "ok")
         }
         var seen = {}, q = [], wait = 0;
         ST.rows.forEach(function(rw) {
@@ -8494,8 +8494,8 @@
             if (sbStoryAuto(rw.url) && !STA.fail[rw.url]) return void(seen[rw.url] = 1, STA.busy[rw.url] ? wait++ : sbStoryAutoDl());
             seen[rw.url] = 1, q.push({ url: rw.url, key: (rw.keys || [])[0] || "", keys: rw.keys || [], label: rw.block + (rw.sub ? "." + rw.sub : ""), n: rw.urlNo || q.length + 1 })
         });
-        if (!q.length) return void f(wait ? "في " + wait + " رابط سوشال/درايف لسا عم ينزل لحاله — نطّر، واللي بيفشل منها بيفتحلك صفحته بكروم لما تكبس الزر مرة تانية." : "كل الروابط إلها ملفات — ما في شي ناقص.", "ok");
-        STD.on = !0, STD.q = q, STD.total = q.length, f("رح أفتح " + q.length + " رابط واحد ورا التاني. التنزيلات من: " + sbStoryDlDir()), sbStoryDlNext()
+        if (!q.length) return void f(wait ? "في " + wait + " رابط من مواقع التواصل/درايف قيد التنزيل. انتظر اكتماله، وإذا فشل أحدها فاضغط الزر مرة أخرى لفتح صفحته في كروم." : "جميع الروابط لها ملفات، ولا شيء ناقص.", "ok");
+        STD.on = !0, STD.q = q, STD.total = q.length, f("سيُفتح " + q.length + " رابط بالتتابع. التنزيلات من: " + sbStoryDlDir()), sbStoryDlNext()
     }
 
     async function sbStoryTplPopulate() {
@@ -8521,19 +8521,19 @@
         if (!ST.rows.length) return void f("الصق سكربت القصة القصيرة أولاً.", "w");
         var tplId = i("st-tpl").value;
         if (!tplId) return void f("اختر سيكونس الفيديوغراف (القالب).", "w");
-        if (ST.rows.some(function(rw) { return rw.suggested })) return void f("في ملفات مقترحة حسب ترتيب التنزيل (بالأزرق) — اعتمدها بزر «✔️ اعتمد الاقتراحات» أو اختار الملف الصح لكل واحد، وبعدين ابنِ.", "w");
+        if (ST.rows.some(function(rw) { return rw.suggested })) return void f("توجد ملفات مقترحة حسب ترتيب التنزيل (بالأزرق). اعتمدها بزر «✔️ اعتمد الاقتراحات» أو اختر الملف الصحيح لكل منها، ثم ابنِ.", "w");
         c.busy = !0, i("st-build").disabled = !0;
-        var nEnd = sbNoteWatch(/ما في فيديو — المكان فاضي|بدها تحقق|الفيديو خلص بعد|^المصدر:/), nOk = !1;
+        var nEnd = sbNoteWatch(/لا يوجد فيديو — المكان فارغ|يحتاج إلى تحقق|الفيديو انتهى بعد|^المصدر:/), nOk = !1;
         try {
             var name = (ST.title.length ? ST.title.slice(-2).join(" ") : "قصة قصيرة").replace(/\.\.+/g, " ").trim();
-            f("بنسخ سيكونس «" + i("st-tpl").selectedOptions[0].textContent + "»…");
+            f("جارٍ نسخ سيكونس «" + i("st-tpl").selectedOptions[0].textContent + "»…");
             var cl = await m("sb_cloneSequence", tplId, name, null);
-            if (!cl.ok) return void f("ما قدرت أنسخ السيكونس: " + cl.error, "e");
+            if (!cl.ok) return void f("تعذّر نسخ السيكونس: " + cl.error, "e");
             f("السيكونس الجديد: " + cl.name, "ok");
             // القالب كان فيه شغل مبني (صوت/نصوص فيديوغراف): منفضّي النسخة قبل البناء
             try {
                 var cb = await m("sb_cleanBuilt", cl.id, !0);
-                cb && cb.ok && cb.removed && f("نضّفت النسخة من شغل كان بالقالب (" + cb.removed + " كليب: " + (cb.names || []).join("، ") + ") — القالب الأصلي ما تغيّر.", "w")
+                cb && cb.ok && cb.removed && f("نُظّفت النسخة من عمل كان في القالب (" + cb.removed + " كليب: " + (cb.names || []).join("، ") + ") — القالب الأصلي لم يتغيّر.", "w")
             } catch (x) {}
             var inf = await m("sb_info"), fps = inf && inf.ok && inf.fps || 25, fr = function(x) { return Math.round(x * fps) / fps }, t = 0;
             var segs = ST.rows.map(function(rw) {
@@ -8553,8 +8553,8 @@
                     srcE.pick && null != srcE.pick[k] || mu.options.forEach(function(o, j) { /^\s*source\s*$|مصدر/i.test(o) && !/colou?r|لون/i.test(mu.label || "") && (mn[k] = j) })
                 });
                 lib.src = { path: srcE.file, menus: mn, menuNames: srcE.menus.map(function(x) { return x.label }), textNames: srcE.texts.map(function(x) { return x.label }) }
-            } else segs.some(function(s) { return s.src }) && f("في مصادر بالسكربت بس ما اخترت موقرت المصدر من «قوالب السكربت» بالفيديوغراف — ما رح ينزل المصدر.", "w");
-            f("بنزّل " + segs.length + " نص والفيديوهات…");
+            } else segs.some(function(s) { return s.src }) && f("يحتوي السكربت على مصادر، لكن لم يُحدَّد موقرت المصدر في «قوالب السكربت» في الفيديوغراف، فلن يُنزَّل المصدر.", "w");
+            f("جارٍ تنزيل " + segs.length + " نص والفيديوهات…");
             var res = await m("sb_storyBuild", { seqId: cl.id, vTrack: 1, bin: "قصة قصيرة - " + cl.name, segs: segs, lib: lib });
             if (!res.ok) return void f("فشل البناء: " + res.error, "e");
             (res.log || []).forEach(function(x) { f(x) });
@@ -8563,13 +8563,13 @@
                 var rw = ST.rows[k], s = segs[k], tag = rw.block + (rw.sub ? "." + rw.sub : "") + " " + ST_ROLE[rw.role] + " (" + sbStoryFmt(s.t0) + "): ";
                 pr.mg && "ok" !== pr.mg && (bad++, f(tag + pr.mg, "e"));
                 pr.video && f(tag + pr.video, "w");
-                s.file ? pr.short && f(tag + "الفيديو خلص بعد " + (Math.round((pr.vout - pr.vin) * 10) / 10) + "ث — ضل " + (Math.round((s.t1 - s.t0 - (pr.vout - pr.vin)) * 10) / 10) + "ث فاضية تعبّيها إنت.", "w") : f(tag + "ما في فيديو — المكان فاضي.", "w");
+                s.file ? pr.short && f(tag + "الفيديو انتهى بعد " + (Math.round((pr.vout - pr.vin) * 10) / 10) + "ث — المتبقي " + (Math.round((s.t1 - s.t0 - (pr.vout - pr.vin)) * 10) / 10) + "ث فارغة تملؤها يدويًا.", "w") : f(tag + "لا يوجد فيديو — المكان فارغ.", "w");
                 s.src && pr.src && !/^ok/.test(pr.src) && f(tag + "المصدر: " + pr.src, "w");
-                pr.flash && f(tag + (/^ok/.test(pr.flash) ? "حطيت فلاش الانتقال (فاصل) قبله." : "الفاصل: " + pr.flash), /^ok/.test(pr.flash) ? "ok" : "w")
+                pr.flash && f(tag + (/^ok/.test(pr.flash) ? "أُضيف فلاش الانتقال (فاصل) قبله." : "الفاصل: " + pr.flash), /^ok/.test(pr.flash) ? "ok" : "w")
             });
             var nInt = segs.filter(function(s) { return "int" === s.role }).length;
             nInt && await sbStoryInts(segs, fps);
-            f("خلصت القصة القصيرة: " + segs.length + " نص، المدة " + sbStoryFmt(res.end) + (bad ? " — في " + bad + " نص بدها تحقق." : "."), bad ? "w" : "ok");
+            f("اكتملت القصة القصيرة: " + segs.length + " نص، المدة " + sbStoryFmt(res.end) + (bad ? " — في " + bad + " نص يحتاج إلى تحقق." : "."), bad ? "w" : "ok");
             nOk = !0;
             try { window.__sbHit = ""; telCount("story") } catch (x) {}
             await refAuto();
@@ -8578,7 +8578,7 @@
         } finally {
             c.busy = !1, i("st-build").disabled = !1;
             var nIt = nEnd();
-            nOk ? SBNote.done("بناء القصة", nIt) : SBNote.fail("بناء القصة", nIt[nIt.length - 1] || nIt.last || "ما كمّل البناء", nIt, function() { i("st-build").click() })
+            nOk ? SBNote.done("بناء القصة", nIt) : SBNote.fail("بناء القصة", nIt[nIt.length - 1] || nIt.last || "لم يكتمل البناء", nIt, function() { i("st-build").click() })
         }
     }
 
@@ -8587,7 +8587,7 @@
     async function sbStoryInts(segs, fps) {
         var fr = function(x) { return Math.round(x * fps) / fps },
             capW = w(p("sb.capmg", "")), capY = w(p("sb.capmg2", "")) || capW, nmE = w(p("sb.namemg", ""));
-        if (!capW && !capY) return void f("القصة: في مقابلة بس ما في موقرت سبتايتل مختار بإعدادات الفيديوغراف — ما نزلت ترجمتها.", "w");
+        if (!capW && !capY) return void f("القصة: توجد مقابلة، لكن لم يُحدَّد موقرت سبتايتل في إعدادات الفيديوغراف، فلم تُنزَّل ترجمتها.", "w");
         var cc = i("o-capcolor") ? i("o-capcolor").value : p("sb.capcolor", "split"), yel = "white" !== cc,
             ci = capW ? xt(capW) : -1, mg = ci >= 0 ? capW : yel ? capY : capW,
             mn = ci >= 0 ? capW.menus.map(function(m0, k) { return k === ci ? yel ? 1 : 0 : Math.max(0, (parseInt(m0.def, 10) || 1) - 1) }) : A(mg, 1),
@@ -8621,7 +8621,7 @@
         var ly = null;
         try { ly = await m("sb_layout", names.length ? 2 : 1, lo, hi) } catch (x) {}
         var tS = ly && ly.tracks && ly.tracks[0] || 0, tN = ly && ly.tracks && ly.tracks[1] || 0;
-        f("بنزّل سبتايتل المقابلات (" + subs.length + ") بموقرت «" + mg.name + "»…");
+        f("جارٍ تنزيل سبتايتل المقابلات (" + subs.length + ") بموقرت «" + mg.name + "»…");
         var cr = await m("sb_placeAll", subs, tS), ok = cr && cr.ok && cr.results ? cr.results.filter(function(x) { return x.ok }).length : 0;
         if (cr && cr.ok) try { await m("sb_labelClips", cr.track, subs.map(function(x) { return { start: x.start, label: x.label } })) } catch (x) {}
         f("المقابلات: نزل " + ok + " من " + subs.length + " سبتايتل على V" + (cr && cr.track || tS) + (cr && cr.ok ? "" : " — " + (cr && cr.error || "")), ok === subs.length ? "ok" : "w");
@@ -8630,14 +8630,14 @@
             if (nr && nr.ok) try { await m("sb_labelClips", nr.track, names.map(function(x) { return { start: x.start, label: x.label } })) } catch (x) {}
             f("اسم الضيف: نزل " + nok + " من " + names.length + " على V" + (nr && nr.track || tN), nok === names.length ? "ok" : "w")
         }
-        noName && f("في تعريف ضيف بالسكربت بس ما في موقرت اسم مختار بإعدادات الفيديوغراف — ما نزل الاسم.", "w")
+        noName && f("يوجد تعريف ضيف في السكربت، لكن لم يُحدَّد موقرت اسم في إعدادات الفيديوغراف، فلم يُنزَّل الاسم.", "w")
     }
 
     function sbStoryInit() {
         var v = i("view-reel"), btn = document.querySelector('#modes button[data-mode="reel"]');
         btn && !btn.__sbLbl && (btn.__sbLbl = 1, (btn.querySelector("span") || btn).textContent = "قصة قصيرة");
         if (!v || i("st-text")) return;
-        v.classList.remove("soon"), v.innerHTML = '<section class="step" id="st-s1"><div class="num">١</div><div class="body"><h2>السكربت</h2><p class="sbh-hint muted">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" placeholder="الصق سكربت القصة القصيرة هون (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea></div></section><section class="step" id="st-s2"><div class="num">٢</div><div class="body"><h2>القالب والفيديوهات</h2><div class="sbh-field"><label class="sbh-lbl" for="st-tpl">القالب</label><div class="sbh-line"><select id="st-tpl"></select><button type="button" id="st-tpl-r" class="sbe-btn sbe-line sbh-ib" title="تحديث">⟳</button></div></div><div class="sbh-field"><label class="sbh-lbl" for="st-dir">مجلد فيديوهات الوكالات</label><div class="sbh-line"><input id="st-dir" dir="ltr" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b" class="sbe-btn sbe-line">📁 اختر</button><button type="button" id="st-dir-r" class="sbe-btn sbe-line sbh-ib" title="إعادة فحص المجلد">⟳</button></div></div><div class="sbh-line sbh-dlrow"><button type="button" id="st-dlgo" class="sbe-btn">⬇️ نزّل الناقص من الوكالات</button><span class="muted">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" class="sbh-dlbox" style="display:none"><span class="t"></span><button type="button" id="st-dlpick" class="sbe-btn">📂 اختار الملف</button><button type="button" id="st-dlskip" class="sbe-btn sbe-line">⏭️ تخطّي</button><button type="button" id="st-dlstop" class="sbe-btn sbe-line">⏹️ وقف</button></div></div></section><section class="step" id="st-s3"><div class="num">٣</div><div class="body"><h2>المراجعة</h2><div id="st-sum" class="muted"></div><div id="st-table"></div></div></section><section class="step" id="st-s4"><div class="num">٤</div><div class="body"><h2>البناء</h2><div class="sbh-acts"><button type="button" id="st-build" class="pill primary">🎬 ابنِ القصة</button><button type="button" id="st-clear" class="pill">🗑️ حذف النصوص</button></div></div></section>';
+        v.classList.remove("soon"), v.innerHTML = '<section class="step" id="st-s1"><div class="num">١</div><div class="body"><h2>السكربت</h2><p class="sbh-hint muted">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" placeholder="الصق سكربت القصة القصيرة هنا (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea></div></section><section class="step" id="st-s2"><div class="num">٢</div><div class="body"><h2>القالب والفيديوهات</h2><div class="sbh-field"><label class="sbh-lbl" for="st-tpl">القالب</label><div class="sbh-line"><select id="st-tpl"></select><button type="button" id="st-tpl-r" class="sbe-btn sbe-line sbh-ib" title="تحديث">⟳</button></div></div><div class="sbh-field"><label class="sbh-lbl" for="st-dir">مجلد فيديوهات الوكالات</label><div class="sbh-line"><input id="st-dir" dir="ltr" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b" class="sbe-btn sbe-line">📁 اختر</button><button type="button" id="st-dir-r" class="sbe-btn sbe-line sbh-ib" title="إعادة فحص المجلد">⟳</button></div></div><div class="sbh-line sbh-dlrow"><button type="button" id="st-dlgo" class="sbe-btn">⬇️ نزّل الناقص من الوكالات</button><span class="muted">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" class="sbh-dlbox" style="display:none"><span class="t"></span><button type="button" id="st-dlpick" class="sbe-btn">📂 اختر الملف</button><button type="button" id="st-dlskip" class="sbe-btn sbe-line">⏭️ تخطّي</button><button type="button" id="st-dlstop" class="sbe-btn sbe-line">⏹️ إيقاف</button></div></div></section><section class="step" id="st-s3"><div class="num">٣</div><div class="body"><h2>المراجعة</h2><div id="st-sum" class="muted"></div><div id="st-table"></div></div></section><section class="step" id="st-s4"><div class="num">٤</div><div class="body"><h2>البناء</h2><div class="sbh-acts"><button type="button" id="st-build" class="pill primary">🎬 ابنِ القصة</button><button type="button" id="st-clear" class="pill">🗑️ حذف النصوص</button></div></div></section>';
         i("st-text").value = p("sb.story.text", ""), i("st-dir").value = p("sb.story.dir", "");
         var tmr = null;
         sbTablePaste("st-text");
@@ -8760,7 +8760,7 @@
         else if (!txt) c[which] = null, c["from" === which ? "badFrom" : "badTo"] = null;
         else {
             var v = oe(txt);
-            null == v ? (c["from" === which ? "badFrom" : "badTo"] = txt, f("⚠ ما قدرت أقرأ التوقيت «" + txt + "». اكتبه متل 1:20 أو 01:20 أو 00:01:20:00 أو 80 (بالثواني).", "e")) : (c[which] = v, c["from" === which ? "badFrom" : "badTo"] = null)
+            null == v ? (c["from" === which ? "badFrom" : "badTo"] = txt, f("⚠ تعذّرت قراءة التوقيت «" + txt + "». اكتبه بصيغة 1:20 أو 01:20 أو 00:01:20:00 أو 80 (بالثواني).", "e")) : (c[which] = v, c["from" === which ? "badFrom" : "badTo"] = null)
         }
         // أي تعديل يدوي على توقيت هالفيديو بيلغي تحذير «وقت بالسكربت ما انقرى»
         (idx || []).forEach(function(n0) { ne.clips[n0] && (ne.clips[n0].badTimes = null) }), c.badTimes = null;
@@ -8770,17 +8770,17 @@
 
     function sbTimeErr(c) {
         if (!c) return "";
-        if (null != c.badFrom) return "ما قدرت أقرأ وقت البداية «" + c.badFrom + "»";
-        if (null != c.badTo) return "ما قدرت أقرأ وقت النهاية «" + c.badTo + "»";
-        if (null != c.from && null != c.to && c.to <= c.from) return "وقت النهاية (" + ie(c.to) + ") لازم يكون بعد البداية (" + ie(c.from) + ")";
-        if (c.badTimes && c.badTimes.length) return "ما قدرت أقرأ التوقيت بالسكربت: «" + c.badTimes.join("»، «") + "»";
+        if (null != c.badFrom) return "تعذّرت قراءة وقت البداية «" + c.badFrom + "»";
+        if (null != c.badTo) return "تعذّرت قراءة وقت النهاية «" + c.badTo + "»";
+        if (null != c.from && null != c.to && c.to <= c.from) return "وقت النهاية (" + ie(c.to) + ") يجب أن يكون بعد البداية (" + ie(c.from) + ")";
+        if (c.badTimes && c.badTimes.length) return "تعذّرت قراءة التوقيت في السكربت: «" + c.badTimes.join("»، «") + "»";
         return ""
     }
 
     function sbTimeMark(c, rf, rt) {
         var bf = null != c.badFrom, bt = null != c.badTo || !bf && null != c.from && null != c.to && c.to <= c.from;
         rf.style.borderColor = bf ? "#ff6b6b" : "", rt.style.borderColor = bt ? "#ff6b6b" : "";
-        rf.title = bf ? "ما انقرى — اكتبه متل 1:20" : "", rt.title = bt ? (null != c.badTo ? "ما انقرى — اكتبه متل 1:45" : "النهاية لازم تكون بعد البداية") : ""
+        rf.title = bf ? "غير مقروء — اكتبه بصيغة 1:20" : "", rt.title = bt ? (null != c.badTo ? "غير مقروء — اكتبه بصيغة 1:45" : "يجب أن تكون النهاية بعد البداية") : ""
     }
     var se = [
         ["raw-mg", "sb.rawmg", /raw\s*title\s*1/i],
@@ -8959,7 +8959,7 @@
         var n = l.filter(function(t) {
             return /(^|[\s_-])source$|مصدر/i.test(String(t.name).trim())
         })[0];
-        if (!n) return ve._warnedName || (ve._warnedName = 1, f("ما لقيت موقرت المصدر ضمن «قوالب السكربت» (اسمه المتوقع ينتهي بـ source أو يحتوي «مصدر») لأغيّر أيقونته تلقائياً حسب الرابط.", "w")), -1;
+        if (!n) return ve._warnedName || (ve._warnedName = 1, f("لم يُعثر على موقرت المصدر ضمن «قوالب السكربت» (يُتوقَّع أن ينتهي اسمه بـ source أو يحتوي على «مصدر») لتغيير أيقونته تلقائيًا حسب الرابط.", "w")), -1;
         var r = (n.menus || []).filter(function(t) {
             return /ايقون|أيقون|icon/i.test(String(t.label || ""))
         })[0] || (n.menus || [])[0];
@@ -9157,7 +9157,7 @@
             var idx = grp.idx,
                 e = ne.clips[idx[0]],
                 a = document.createElement("div");
-            a.className = "rawcard", a.innerHTML = '<div class="rc-h"><b>الفيديو' + (sbGDriveFolder(e.url) ? " — فولدر درايف (" + idx.length + ")" : "") + '</b><span class="sp"></span><button class="link rc-pick">ملف من الجهاز</button><button class="link rc-del">مسح</button></div><div class="rc-titles" style="border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:8px 10px 4px;margin:6px 0 10px"><div style="font-weight:700;font-size:13px;margin-bottom:6px;opacity:.9">العناوين</div><div style="font-size:12px;opacity:.75;margin:0 0 3px">العنوان الرئيسي والثمبنيل</div><textarea class="rc-t" dir="auto" rows="2" placeholder="العنوان الرئيسي والثمبنيل (Enter = سطر جديد بيدك، وإلا يُقسّم تلقائياً)"></textarea><div class="rc-pv pt"></div><div style="font-size:12px;opacity:.75;margin:6px 0 3px">العنوان الفرعي</div><textarea class="rc-s" dir="auto" rows="2" placeholder="العنوان الفرعي (Enter = سطر جديد بيدك، وإلا يُقسّم تلقائياً)"></textarea><div class="rc-pv ps"></div><div style="font-size:12px;opacity:.75;margin:6px 0 3px">المكان</div><input type="text" class="rc-loc" dir="auto" placeholder="المكان" style="width:100%;box-sizing:border-box;margin-bottom:6px"></div><input type="text" class="rc-url" placeholder="رابط الفيديو (فيسبوك، تيليغرام، إنستغرام، X ...)"><div class="rc-srow" style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="font-size:13px;opacity:.85;white-space:nowrap">المصدر</span><input type="text" class="rc-src" dir="auto" placeholder="اسم القناة / الحساب" style="flex:1;min-width:0"></div><input type="text" class="rc-date" dir="auto" placeholder="تاريخ الواقعة (اختياري — فاضي = بدون تاريخ)"><label class="rc-rep-row"><input type="checkbox" class="rc-rep"> 📻 أضف الصوت من المصدر الأصلي</label><div class="rc-times"></div><button class="link rc-rangeadd" type="button">+ إضافة توقيت من نفس الفيديو</button><div class="rc-st"></div>';
+            a.className = "rawcard", a.innerHTML = '<div class="rc-h"><b>الفيديو' + (sbGDriveFolder(e.url) ? " — مجلد درايف (" + idx.length + ")" : "") + '</b><span class="sp"></span><button class="link rc-pick">ملف من الجهاز</button><button class="link rc-del">مسح</button></div><div class="rc-titles" style="border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:8px 10px 4px;margin:6px 0 10px"><div style="font-weight:700;font-size:13px;margin-bottom:6px;opacity:.9">العناوين</div><div style="font-size:12px;opacity:.75;margin:0 0 3px">العنوان الرئيسي والثمبنيل</div><textarea class="rc-t" dir="auto" rows="2" placeholder="العنوان الرئيسي والثمبنيل (Enter = سطر جديد بيدك، وإلا يُقسّم تلقائياً)"></textarea><div class="rc-pv pt"></div><div style="font-size:12px;opacity:.75;margin:6px 0 3px">العنوان الفرعي</div><textarea class="rc-s" dir="auto" rows="2" placeholder="العنوان الفرعي (Enter = سطر جديد بيدك، وإلا يُقسّم تلقائياً)"></textarea><div class="rc-pv ps"></div><div style="font-size:12px;opacity:.75;margin:6px 0 3px">المكان</div><input type="text" class="rc-loc" dir="auto" placeholder="المكان" style="width:100%;box-sizing:border-box;margin-bottom:6px"></div><input type="text" class="rc-url" placeholder="رابط الفيديو (فيسبوك، تيليغرام، إنستغرام، X ...)"><div class="rc-srow" style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="font-size:13px;opacity:.85;white-space:nowrap">المصدر</span><input type="text" class="rc-src" dir="auto" placeholder="اسم القناة / الحساب" style="flex:1;min-width:0"></div><input type="text" class="rc-date" dir="auto" placeholder="تاريخ الواقعة (اختياري — فارغ = دون تاريخ)"><label class="rc-rep-row"><input type="checkbox" class="rc-rep"> 📻 أضف الصوت من المصدر الأصلي</label><div class="rc-times"></div><button class="link rc-rangeadd" type="button">+ إضافة توقيت من نفس الفيديو</button><div class="rc-st"></div>';
             var q = function(t) {
                 return a.querySelector(t)
             };
@@ -9241,7 +9241,7 @@
                 idx.forEach(function(n0, r0) { emptyRow < 0 && ne.clips[n0] && null == ne.clips[n0].from && null == ne.clips[n0].to && null == ne.clips[n0].badFrom && null == ne.clips[n0].badTo && (emptyRow = r0) });
                 if (emptyRow >= 0) {
                     var ef = timesEl.querySelectorAll(".rc-f")[emptyRow];
-                    return void (ef && (ef.focus(), ef.style.outline = "2px solid #7aa7ff", setTimeout(function() { ef.style.outline = "" }, 1500), f("اكتب التوقيت بهالسطر الفاضي (من … إلى …) — سطر فاضي يعني الفيديو كامل.", "w")))
+                    return void (ef && (ef.focus(), ef.style.outline = "2px solid #7aa7ff", setTimeout(function() { ef.style.outline = "" }, 1500), f("اكتب التوقيت في هذا السطر الفارغ (من … إلى …) — السطر الفارغ يعني الفيديو كاملًا.", "w")))
                 }
                 var last = idx[idx.length - 1],
                     clone = {};
@@ -9281,7 +9281,7 @@
         }), re(), ke(), i("raw-state") && (i("raw-state").textContent = ne.clips.length ? "وجدت " + ne.clips.length + " فيديو. راجع البطاقات وعدّلها." : "لم أجد فيديو. أضف بطاقة يدوياً.")) : f("وحدة الخام غير محمّلة.", "e");
         var badT = [];
         ne.clips.forEach(function(c0) { c0.badTimes && c0.badTimes.forEach(function(b0) { badT.indexOf(b0) < 0 && badT.push(b0) }) });
-        badT.length && f("⚠ ما قدرت أقرأ التوقيت المكتوب بالسكربت: «" + badT.join("»، «") + "». اكتبه بخانات «من / إلى» بكرت الفيديو (متل 1:20 أو 00:01:20:00) — ما رح نزّل هالفيديو كامل لحد ما ينصلّح.", "e");
+        badT.length && f("⚠ تعذّرت قراءة التوقيت المكتوب في السكربت: «" + badT.join("»، «") + "». اكتبه في خانتي «من / إلى» في بطاقة الفيديو (بصيغة 1:20 أو 00:01:20:00) — لن يُنزَّل هذا الفيديو كاملًا قبل تصحيح التوقيت.", "e");
         !0 !== noFetch && sbAutoPrefetchRaw()
     }
 
@@ -9307,7 +9307,7 @@
         // بيرجّع {clips} جاهزة، أو {why} إذا الجواب ما بينوثق فيه
         merge: function(data, rules, raw, toSec) {
             var text = sbAi.norm(raw), F = ["title", "subtitle", "source", "location"], bad = [], out = [], used = {};
-            if (!data || !Array.isArray(data.clips) || !data.clips.length || data.clips.length > 60) return { why: "ما رجّع فيديوهات" };
+            if (!data || !Array.isArray(data.clips) || !data.clips.length || data.clips.length > 60) return { why: "لم تُستخرج أي فيديوهات" };
             var val = function(v, whole) { v = sbAi.norm(v); return sbAi.has(text, v, whole) ? v : (bad.push(v.slice(0, 60)), "") };
             var g = {};
             F.forEach(function(k) { g[k] = val(data[k]) });
@@ -9323,7 +9323,7 @@
                 F.forEach(function(k) { o[k] = val(c[k]) || g[k] || base[k] || "" });
                 out.push(o)
             });
-            if (bad.length) return { why: "كتب إشي مش موجود بالسكربت: «" + bad[0] + "»" };
+            if (bad.length) return { why: "كُتب ما ليس موجودًا في السكربت: «" + bad[0] + "»" };
             // رابط لقاه المحلّل العادي وكلود ما ذكره
             var miss = rules.filter(function(r) { return r.url && !used[r.url] }).map(function(r) { return r.url });
             // توقيت قراه المحلّل العادي وكلود نسيه: منرجّعه، عشان الفيديو ما ينزل كامل
@@ -9379,7 +9379,7 @@
             go(url0, body0, 4)
         })
     }
-    var SB_AI_ERR = { off: "كلود مش مركّب على السيرفر", device: "الجهاز مش مفعّل", "bad id": "رقم الجهاز مش معروف", "bad text": "السكربت طويل كتير", day: "خلص حد اليوم لهالجهاز", month: "خلص سقف الشهر", key: "مفتاح كلود مش شغّال", busy: "كلود مضغوط هلقيت", timeout: "تأخّر كتير", net: "ما في اتصال" };
+    var SB_AI_ERR = { off: "كلود غير مهيّأ على السيرفر", device: "الجهاز غير مفعّل", "bad id": "رقم الجهاز غير معروف", "bad text": "السكربت طويل جدًا", day: "انتهى الحد اليومي لهذا الجهاز", month: "انتهى الحد الشهري", key: "مفتاح كلود لا يعمل", busy: "كلود مشغول حاليًا", timeout: "تأخّرت الاستجابة", net: "لا يوجد اتصال" };
     var sbAiRun = null, sbAiMem = {};
     // «حلّل السكربت»: المحلّل العادي أول (نفس اللي كان)، وبعده كلود إذا مشغّل. أي مشكلة = بتضل نتيجة المحلّل العادي
     function sbRawParse() {
@@ -9387,10 +9387,10 @@
         if (!sbAiOn() || !text.trim() || !window.SubRaw) return ye(), Promise.resolve();
         if (sbAiRun && sbAiRun.text === text) return sbAiRun.pr;
         ye(!0);
-        var clips = ne.clips, was = JSON.stringify(clips), st = i("raw-state"), me = { text: text }, fl = null, end = "", steps = [{ k: "read", n: "قراءة السكربت" }, { k: "ai", n: "كلود بيفحص العناوين والروابط والتوقيت" }, { k: "ai2", n: "فحص تاني أدق" }, { k: "cards", n: "تجهيز البطاقات" }];
+        var clips = ne.clips, was = JSON.stringify(clips), st = i("raw-state"), me = { text: text }, fl = null, end = "", steps = [{ k: "read", n: "قراءة السكربت" }, { k: "ai", n: "كلود يراجع العناوين والروابط والتوقيت" }, { k: "ai2", n: "مراجعة ثانية أدق" }, { k: "cards", n: "تجهيز البطاقات" }];
         // فولدر درايف وأرقام فيديوهات: المحلّل العادي بس بيعرفها
         if (clips.some(function(c) { return c.pick || /drive\.google\.com\/.*folders\//i.test(c.url || "") })) return sbAutoPrefetchRaw(), Promise.resolve();
-        try { fl = sbFlow("rawai", i("raw-parse"), "أحلّل السكربت", steps, "خلص التحليل") } catch (x) {}
+        try { fl = sbFlow("rawai", i("raw-parse"), "أحلّل السكربت", steps, "اكتمل التحليل") } catch (x) {}
         fl && (fl.go("read"), fl.go("ai", clips.length ? "المحلّل العادي لقى " + clips.length + " فيديو" : ""));
         st && (st.textContent = "");
         var live = function() { return ne.clips === clips && JSON.stringify(clips) === was && i("raw-text").value === text };
@@ -9400,7 +9400,7 @@
                 for (var lv = 1; !got && lv <= 2; lv++) {
                     2 === lv && fl && fl.go("ai2", why || "في رابط أو توقيت ناقص");
                     var a = await sbAiAsk(text, lv);
-                    if (!a || !a.ok) { why = SB_AI_ERR[a && a.error] || "ما رد جواب مفهوم"; if (a && "answer" === a.error) continue; break }
+                    if (!a || !a.ok) { why = SB_AI_ERR[a && a.error] || "لم تصل استجابة مفهومة"; if (a && "answer" === a.error) continue; break }
                     var m0 = sbAi.merge(a.data, clips, text, SubRaw.toSec);
                     if (m0.why) { why = m0.why; continue }
                     // ناقص رابط أو توقيت: منسأل الموديل الأقوى مرة، وإذا وافقه منعتمد
@@ -9415,11 +9415,11 @@
                         ne.clips = got.clips.map(function(c) { return Object.assign({}, c) }), re(), ke();
                         f(d.length ? "✨ كلود عدّل: " + d.join("، ") + ". راجع البطاقات." : "✨ كلود راجع السكربت ووافق على نفس النتيجة.", "ok");
                         end = d.length ? "كلود عدّل: " + d.join("، ") : "كلود وافق على النتيجة";
-                        got.lost.length && f("كلود نسي توقيت مكتوب بالسكربت، فخلّيت توقيت المحلّل العادي.", "w");
-                        got.miss.length && f("⚠ كلود ما اعتبر هالروابط فيديو: " + got.miss.join(" ، ") + " — إذا بدك ياها ضيفها ببطاقة.", "w")
-                    } else f("كلود خلّص، بس إنت عدّلت بالبطاقات أو السكربت، فتركت شغلك متل ما هو.", "w"), end = "تركت تعديلك متل ما هو"
-                } else end = "كمّلت بالمحلّل العادي", f("كلود ما زبط (" + (first && !why ? "ناقص رابط أو توقيت" : why) + ") — كمّلت بنتيجة المحلّل العادي.", "w")
-            } catch (x) { end = "كمّلت بالمحلّل العادي", f("كلود ما زبط — كمّلت بنتيجة المحلّل العادي.", "w") }
+                        got.lost.length && f("أغفل كلود توقيتًا مكتوبًا في السكربت، فاعتُمد توقيت المحلّل العادي.", "w");
+                        got.miss.length && f("⚠ لم يعتبر كلود هذه الروابط فيديو: " + got.miss.join(" ، ") + " — إذا أردتها فأضفها في بطاقة.", "w")
+                    } else f("انتهى كلود، لكنك عدّلت البطاقات أو السكربت، فأُبقي عملك كما هو.", "w"), end = "أُبقي تعديلك كما هو"
+                } else end = "استُكمل بالمحلّل العادي", f("تعذّر استخدام كلود (" + (first && !why ? "ناقص رابط أو توقيت" : why) + ") — اعتُمدت نتيجة المحلّل العادي.", "w")
+            } catch (x) { end = "استُكمل بالمحلّل العادي", f("تعذّر استخدام كلود — اعتُمدت نتيجة المحلّل العادي.", "w") }
             sbAiRun === me && (sbAiRun = null, fl && fl.end("ok", end));
             st && i("raw-text").value === text && (st.textContent = ne.clips.length ? "وجدت " + ne.clips.length + " فيديو. راجع البطاقات وعدّلها." : "لم أجد فيديو. أضف بطاقة يدوياً.");
             i("raw-text").value === text && sbAutoPrefetchRaw()
@@ -9455,7 +9455,7 @@
             }).catch(function() {}).then(function() {
                 // إشعار واضح لما يخلص التحميل بالخلفية — حتى يعرف المستخدم إنه جاهز
                 // يضغط «ابنِ الخام» من غير ما يحتاج يراقب شريط التحميل طول الوقت.
-                ++done === items.length && (ok === items.length ? f("✓ تحميل " + (items.length > 1 ? "كل الفيديوهات (" + items.length + ") خلص" : "الفيديو خلص") + " — جاهز تضغط «ابنِ الخام على التايم لاين».", "ok") : ok > 0 ? f("✓ " + ok + " من " + items.length + " فيديو جاهز للبناء؛ الباقي يحتاج منك اختيار (راجع الرسائل فوق).", "w") : f("تعذّر تحميل كل الفيديوهات تلقائياً — راجع الرسائل فوق لاختيار ملف من جهازك أو التخطّي.", "e"))
+                ++done === items.length && (ok === items.length ? f("✓ تحميل " + (items.length > 1 ? "كل الفيديوهات (" + items.length + ") انتهى" : "الفيديو انتهى") + " — جاهز تضغط «ابنِ الخام على التايم لاين».", "ok") : ok > 0 ? f("✓ " + ok + " من " + items.length + " فيديو جاهز للبناء؛ الباقي يحتاج إلى اختيارك (راجع الرسائل أعلاه).", "w") : f("تعذّر تحميل كل الفيديوهات تلقائيًا — راجع الرسائل أعلاه لاختيار ملف من جهازك أو التخطّي.", "e"))
             })
         })
     }
@@ -9503,7 +9503,7 @@
                 if (!info || !info.ok) return void f(info && info.error || "افتح سيكونس أولاً.", "w");
                 var vtrack = Math.max(1, Math.round(d("raw-vtrack", 1))),
                     clip = await m("sb_clipAt", vtrack, info.playhead - info.zero);
-                if (!clip || !clip.ok) return void f(clip && clip.error || "حط المؤشر فوق/بعد الفيديو المطلوب على V" + vtrack + " أولاً.", "w");
+                if (!clip || !clip.ok) return void f(clip && clip.error || "ضع المؤشر فوق الفيديو المطلوب أو بعده على V" + vtrack + " أولاً.", "w");
                 var repOffset = 5 + 1 / 25;
                 info.fps > 0 && (repOffset = 5 + 1 / info.fps);
                 var queue = [{
@@ -9652,7 +9652,7 @@
                     um[u] = !0, h("sb.dlmap.manual", JSON.stringify(um));
                     if (t.onPicked) return a("✓ تم حفظ الملف", "ok"), void t.onPicked(fp);
                     a("✓ تم حفظ الملف — أُكمل البناء تلقائياً الآن…", "ok");
-                    f("حُفظ الفيديو اللي رفعته يدوياً، وأُكمل البناء تلقائياً على التايم لاين الآن.", "ok");
+                    f("حُفظ الفيديو الذي رفعته يدويًا، ويُستكمل البناء الآن تلقائيًا على التايم لاين.", "ok");
                     // نكمل البناء تلقائياً بدل ما نطلب من المستخدم يضغط الزر مرة ثانية — على نفس
                     // السيكونس يلي كان شغّال عليه (لو كان فيه، حتى ما ننسخ قالب جديد مكرر).
                     // نكمل على نفس السيكونس بس إذا السكربت ما تغيّر من محاولة البناء الماضية — وإلا سكربت جديد = قالب جديد
@@ -9674,7 +9674,7 @@
                 modalShown = !0;
                 a("⛔ يحتاج تسجيل دخول (" + agencyName + ")");
                 sbDlBar(t._st, 0, !0);
-                showFail(onManualPick, "⛔ هذا الرابط من " + agencyName + " ويحتاج تسجيل دخول بحساب مشترك بالوكالة — ما بقدر أحمّله تلقائياً.<br>نزّل الفيديو من حسابك على " + agencyName + " وارفعه من هون.");
+                showFail(onManualPick, "⛔ هذا الرابط من " + agencyName + " ويحتاج تسجيل دخول بحساب مشترك بالوكالة — لا يمكن تحميله تلقائيًا.<br>نزّل الفيديو من حسابك على " + agencyName + " وارفعه من هنا.");
                 throw new Error("رابط " + agencyName + " يحتاج تسجيل دخول — نزّله من حسابك وارفعه يدوياً.")
             }
             // رابط جوجل درايف (أحياناً المحرر بيضيف رابط درايف بدل رابط منصة تواصل) — yt-dlp
@@ -9685,11 +9685,11 @@
                 gPickName = "";
             if (gFolder) {
                 try {
-                    if (!t.pick) throw new Error("الرابط فولدر درايف — اكتب تحته اسم أو رقم الفيديو (مثلاً «12») وبعده مدى القص.");
-                    a("أقرأ محتوى فولدر درايف…");
+                    if (!t.pick) throw new Error("الرابط مجلد درايف — اكتب تحته اسم الفيديو أو رقمه (مثلًا «12») وبعده مدى القص.");
+                    a("جارٍ قراءة محتوى مجلد درايف…");
                     var gList = await sbGDriveList(gFolder, 0),
                         gHit = sbGDrivePick(gList, t.pick);
-                    if (!gHit) throw new Error("ما لقيت فيديو باسم «" + t.pick + "» بالفولدر. الموجود: " + gList.map(function(x) {
+                    if (!gHit) throw new Error("لم يُعثر على فيديو باسم «" + t.pick + "» بالفولدر. الموجود: " + gList.map(function(x) {
                         return x.name
                     }).slice(0, 25).join("، "));
                     gdriveId = gHit.id, gPickName = gHit.name
@@ -9701,7 +9701,7 @@
             }
             if (gdriveId) {
                 try {
-                    a("أجهّز مجلد التنزيل…");
+                    a("جارٍ تجهيز مجلد التنزيل…");
                     var gInfo = null;
                     try {
                         gInfo = await m("sb_info")
@@ -9736,13 +9736,13 @@
                     }
                 } catch (gErr) {
                     modalShown = !0, sbDlBar(t._st, 0, !0);
-                    showFail(onManualPick, "⚠ تعذّر تحميل الفيديو من جوجل درايف تلقائياً: " + String(gErr && (gErr.message || gErr)).slice(0, 200) + "<br>تأكد إن صلاحية مشاركة الملف «أي شخص لديه الرابط» (مش محصورة بأشخاص معيّنين)، ثم أعد المحاولة، أو ارفع الفيديو من جهازك مباشرة.");
+                    showFail(onManualPick, "⚠ تعذّر تحميل الفيديو من جوجل درايف تلقائياً: " + String(gErr && (gErr.message || gErr)).slice(0, 200) + "<br>تأكد أن صلاحية مشاركة الملف «أي شخص لديه الرابط» (غير محصورة بأشخاص محدّدين)، ثم أعد المحاولة، أو ارفع الفيديو من جهازك مباشرة.");
                     throw new Error("جوجل درايف: " + String(gErr && (gErr.message || gErr)).slice(0, 200))
                 }
             }
             try {
             var d = Date.now();
-            a("أجهّز أداة التنزيل…");
+            a("جارٍ تجهيز أداة التنزيل…");
             var v = await Lt(!1),
                 g = null;
             try {
@@ -9776,7 +9776,7 @@
             if (sbIsTg(t.url) && tgReady()) try {
                 a("جاري التنزيل… تيلجرام (حسابك)");
                 C = await sbtgDownload(t.url, t.tgi, b, function(pc) { a("جاري التنزيل… تيلجرام (حسابك) — " + pc + "٪"), sbDlBar(t._st, pc) }), l = !1
-            } catch (sbE) { M.push("تيلجرام (sbtg): " + String(sbE.message || sbE).slice(0, 200)), C = null, /ما فيه فيديو أو صورة/.test(sbE.message) && (sbTgNoMedia[t.url] = 1) }
+            } catch (sbE) { M.push("تيلجرام (sbtg): " + String(sbE.message || sbE).slice(0, 200)), C = null, /لا يحتوي المنشور على فيديو أو صورة/.test(sbE.message) && (sbTgNoMedia[t.url] = 1) }
             if (null == C && sbIsTg(t.url) && tgReady() && null == t.tgi) try {
                 a("جاري التنزيل… تيلجرام (حسابك)");
                 C = await tgDownload(t.url, b, function(pc) { a("جاري التنزيل… تيلجرام (حسابك) — " + pc + "٪"), sbDlBar(t._st, pc) }), l = !1
@@ -9822,11 +9822,11 @@
             // وكمان لمواقع عادية (مش يوتيوب/انستا/…) لما yt-dlp يفشل لأنه ما لقى فيديو بالصفحة
             null != C || seUnsup || /youtube\.com|youtu\.be|instagram\.com|facebook\.com|fb\.watch|tiktok\.com|twitter\.com|\/\/(www\.)?x\.com|t\.me\/|telegram\.me|drive\.google/i.test(t.url) || !/Unsupported URL|No video|Unable to extract|\[generic\]/i.test(M.join(" ")) || (seUnsup = !0);
             if (null == C && seUnsup) {
-                a("بدوّر على الفيديو جوا الصفحة…");
+                a("جارٍ البحث عن الفيديو داخل الصفحة…");
                 try {
                     var sn = await sbSniff(t.url, function(m0) { a(m0) }), E2 = E.slice(), oi = E2.indexOf("-o");
                     oi >= 0 && (E2[oi + 1] = r.join(b, sn.title + (y > 1 ? "-" + y : "") + k + ".%(ext)s"));
-                    sn.cands.length || M.push("الصفحة: ما لقيت رابط فيديو فيها");
+                    sn.cands.length || M.push("الصفحة: لم يُعثر على رابط فيديو فيها");
                     for (var sq = 0; sq < sn.cands.length && null == C; sq++) try {
                         a("جاري التنزيل… من الصفحة");
                         C = await jt(v, ["--referer", t.url].concat(E2, [sn.cands[sq]]), function(pc) { a("جاري التنزيل… من الصفحة — " + pc + "٪"), sbDlBar(t._st, pc) })
@@ -9835,14 +9835,14 @@
             }
             // القص فشل (غالباً المدى أطول من الفيديو، أو ffmpeg ما قدر يقص) — منزّل الفيديو كامل ومنطبّق المدى بالتايم لاين
             if (null == C && l && /ffmpeg|download-sections|section/i.test(M.join(" "))) {
-                a("أنزّل الفيديو كامل (القص المسبق ما زبط)…");
+                a("جارٍ تنزيل الفيديو كاملًا (تعذّر القص المسبق)…");
                 try {
                     sbDlSecDur = 0;
                     C = await jt(v, S[0][1].concat(Efull, [Ot(t.url)]), function(pc) {
                         a("جاري التنزيل… " + plat2 + " — " + pc + "٪"), sbDlBar(t._st, pc)
                     }), l = !1
                 } catch (e) {
-                    M.push("كامل: " + String(e.message).slice(0, 160))
+                    M.push("كاملًا: " + String(e.message).slice(0, 160))
                 }
             }
             if (null == C) {
@@ -9855,7 +9855,7 @@
                 if (!A) {
                     var joined = sbDlErrs(M).join(" | "),
                         hasCookieFile2 = !!(i("raw-cookies") && i("raw-cookies").value || p("sb.cookies", "")).trim();
-                    if (/instagram\.com|facebook\.com|fb\.watch/i.test(t.url) && !hasCookieFile2 && /sign in|login|rate-?limit|429|403|private|restricted|consent|cookies|not available|unable to extract|HTTP Error 4\d\d/i.test(joined)) joined += " — إنستغرام/فيسبوك غالباً بيحتاج تسجيل دخول لتنزيل هذا الفيديو. جرّب إضافة متصفح مثل «Get cookies.txt LOCALLY» لتصدير ملف cookies.txt وحدّده من حقل «ملف كوكيز».";
+                    if (/instagram\.com|facebook\.com|fb\.watch/i.test(t.url) && !hasCookieFile2 && /sign in|login|rate-?limit|429|403|private|restricted|consent|cookies|not available|unable to extract|HTTP Error 4\d\d/i.test(joined)) joined += " — يتطلّب إنستغرام/فيسبوك غالبًا تسجيل الدخول لتنزيل هذا الفيديو. استخدم إضافة متصفح مثل «Get cookies.txt LOCALLY» لتصدير ملف cookies.txt، ثم حدّده في حقل «ملف كوكيز».";
                     sbIgCode(t.url) && (console.log("[ig]", M.join(" | ")), joined = sbIgMsg(M));
                     modalShown = !0, sbDlBar(t._st, 0, !0), showFail(onManualPick);
                     throw new Error(joined)
@@ -9929,13 +9929,13 @@
         // توقيت ما انقرى (بالسكربت أو بخانات من/إلى): منوقف برسالة واضحة بدل ما ينزل الفيديو كامل بصمت
         var tErr = [];
         t.forEach(function(c0, k0) { var m0 = sbTimeErr(c0); m0 && tErr.push("الفيديو " + (k0 + 1) + ": " + m0) });
-        if (tErr.length) return void f("⚠ صلّح التوقيت قبل البناء — " + tErr.join(" | ") + ". اكتبه بخانات «من / إلى» متل 1:20 أو 01:20 أو 00:01:20:00 أو 80، أو امسحه إذا بدك الفيديو كامل.", "e");
+        if (tErr.length) return void f("⚠ صحّح التوقيت قبل البناء — " + tErr.join(" | ") + ". اكتبه في خانتي «من / إلى» بصيغة 1:20 أو 01:20 أو 00:01:20:00 أو 80، أو امسحه إذا أردت الفيديو كاملًا.", "e");
         // سطر توقيت فاضي بكرت فيه توقيتات تانية لنفس الفيديو = مش مقصود (كان بينزّل الفيديو كامل زيادة)
         var hasRange = {};
         t.forEach(function(c0) { (null != c0.from || null != c0.to) && (hasRange[(c0.file || c0.url) + "#" + (c0.pick || "")] = 1) });
         var t0n = t.length;
         t = t.filter(function(c0) { return null != c0.from || null != c0.to || !hasRange[(c0.file || c0.url) + "#" + (c0.pick || "")] });
-        t.length < t0n && f("تجاهلت " + (t0n - t.length) + " سطر توقيت فاضي لفيديو إله توقيتات تانية (السطر الفاضي معناه الفيديو كامل).", "w");
+        t.length < t0n && f("تجاهلت " + (t0n - t.length) + " سطر توقيت فارغ لفيديو له توقيتات أخرى (السطر الفارغ يعني الفيديو كاملًا).", "w");
         t.length && await matEnsure(t[0].mat || matCur("raw", t[0].url));
         if (t.length) {
             var e = "",
@@ -9954,7 +9954,7 @@
                     } catch (x) { return tplErr = String(x && x.message || x), !0 }
                     return !!i("raw-tpl").value
                 })()) {
-                if (tplErr) return void f("ما قدرت أجيب قالب الخام: " + tplErr + " لم أغيّر شيئاً بالتايم لاين.", "e");
+                if (tplErr) return void f("تعذّر جلب قالب الخام: " + tplErr + " لم أغيّر شيئاً بالتايم لاين.", "e");
                 var a = t[0],
                     o = ae(a.title) || le(a.url) || "خام";
                 r = o.replace(/[\\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
@@ -9966,7 +9966,7 @@
                     try { await Ne() } catch (t) {}
                     var rt2 = i("raw-tpl").options[i("raw-tpl").selectedIndex];
                     if (i("raw-tpl").value) s = await m("sb_cloneSequence", i("raw-tpl").value, o, r, rt2 ? String(rt2.text || "") : "");
-                    if (!s || !s.ok) return void f("ما لقيت سيكونس القالب" + (tplWas ? " «" + tplWas + "»" : "") + " بالمشروع المفتوح الآن. افتح المشروع اللي فيه القالب، أو اختار قالب تاني من قائمة «سيكونس القالب» بتبويب الخام، وجرّب كمان مرة.", "e")
+                    if (!s || !s.ok) return void f("لم يُعثر على سيكونس القالب" + (tplWas ? " «" + tplWas + "»" : "") + " في المشروع المفتوح الآن. افتح المشروع الذي فيه القالب، أو اختر قالبًا آخر من قائمة «سيكونس القالب» في تبويب الخام، ثم حاول مرة أخرى.", "e")
                 }
                 if (!s || !s.ok) return void f("تعذّر نسخ سيكونس القالب، لم أغيّر شيئاً: " + (s && s.error || ""), "e");
                 r && f(s.bin ? "المجلد في المشروع: " + s.bin : "تعذّر إنشاء/نقل المجلد (" + (s.binErr || "") + "). السيكونس موجود في جذر المشروع.", s.bin ? "ok" : "w"), f("أنشأت سيكونساً جديداً باسم: " + s.name + (s.active ? "" : " (افتحه من لوحة المشروع إن لم يفتح تلقائياً)"), "ok");
@@ -10018,7 +10018,7 @@
                 })
             });
             for (var k = 0; k < x.length; k++) {
-                if (skU && !x[k].c.file && x[k].c.url === skU) { sbNoteAdd("الفيديو " + (k + 1) + " مش عالتايم لاين، حطه بإيدك: " + skU.slice(0, 90)); continue }
+                if (skU && !x[k].c.file && x[k].c.url === skU) { sbNoteAdd("الفيديو " + (k + 1) + " ليس على التايم لاين، ضعه يدويًا: " + skU.slice(0, 90)); continue }
                 var y = x[k].c,
                     E = {
                         url: y.url,
@@ -10051,16 +10051,16 @@
                 } catch (t) {
                     // البناء بيوقف ويستنى: ارفع الفيديو، جرّب مرة تانية، أو كمّل بدونه
                     if (!y.file) {
-                        fl && fl.go("dl", "مستني قرارك: الفيديو " + (k + 1) + " ما نزل");
+                        fl && fl.go("dl", "بانتظار قرارك: تعذّر تنزيل الفيديو " + (k + 1));
                         var rk = await sbAskVideo(y.url, t && t.message || t, E.hold, x.length > 1 ? "الفيديو " + (k + 1) + " من " + x.length : "الفيديو");
                         if (rk.retry) { sbDlClean(y._st), k--; continue }
                         if (rk.file) try {
                             var rf = await Ft(rk.file, ffFind(), function(s9) { y._st && (y._st.textContent = s9) });
                             sbDlClean(y._st), w.push({ path: rf, bin: r || N || "", inSec: y.from, outSec: null != y.to && null != y.from && y.to <= y.from ? null : y.to, gap: g, c: y }), y._st && (y._st.textContent = "✓ جاهز (رفعته من جهازك)", y._st.className = "rc-st ok");
-                            f("استخدمت الفيديو اللي رفعته: " + rf.split(/[\\/]/).pop(), "ok");
+                            f("استُخدم الفيديو الذي رفعته: " + rf.split(/[\\/]/).pop(), "ok");
                             continue
                         } catch (eU) { t = eU }
-                        sbNoteAdd("الفيديو " + (k + 1) + " مش عالتايم لاين، حطه بإيدك: " + String(y.url || "").slice(0, 90))
+                        sbNoteAdd("الفيديو " + (k + 1) + " ليس على التايم لاين، ضعه يدويًا: " + String(y.url || "").slice(0, 90))
                     }
                     sbDlBar(y._st, 0, !0);
                     var j = String(t.message || t).slice(0, 400);
@@ -10244,8 +10244,8 @@
                 B(t);
                 // مهم: قبل هيك لو فشل الطلب كان ما في أي رسالة إطلاقاً — تحديث "فاشل بصمت"
                 // صعب تشخيصه. هلق منأكد للمستخدم عدد السيكونسات يلي ظهرت فعلياً كل ضغطة.
-                showMsg && f(Me.length ? "✓ تحديث القائمة: لقيت " + Me.length + " سيكونس" + (e.skipped ? " (تجاهلت " + e.skipped + " سيكونس فيها مشكلة)." : ".") : "ما في ولا سيكونس بالمشروع حالياً.", Me.length ? "ok" : "w")
-            } else showMsg && f("تعذّر تحديث قائمة السيكونسات" + (e && e.error ? ": " + String(e.error).slice(0, 160) : " — جرّب تفتح سيكونس أولاً.") + "", "e")
+                showMsg && f(Me.length ? "✓ حُدّثت القائمة: عُثر على " + Me.length + " سيكونس" + (e.skipped ? " (تجاهلت " + e.skipped + " سيكونس فيها مشكلة)." : ".") : "لا يوجد أي سيكونس في المشروع حاليًا.", Me.length ? "ok" : "w")
+            } else showMsg && f("تعذّر تحديث قائمة السيكونسات" + (e && e.error ? ": " + String(e.error).slice(0, 160) : " — جرّب فتح سيكونس أولًا.") + "", "e")
         }
     }
     async function _e() {
@@ -10426,8 +10426,8 @@
                 })
             }
             if (!activated) return void f("النسخة الجديدة «" + cl.name + "» لم تصبح نشطة بعد. افتحها (نقر مزدوج بلوحة المشروع) ثم اضغط الزر مرة ثانية.", "e");
-            f("أنشأت النسخة: " + cl.name + " — كل الفيديو والنصوص والتوقيت بقيت كما هي، رح أغيّر فقط الألوان والشعار عليها.", "ok");
-            f(cl.bin ? "المجلد في المشروع: " + cl.bin : "تعذّر وضعها بنفس مجلد السيكونس الأصلي (" + (cl.binErr || "") + "). رح تكون بجذر المشروع — انقلها يدوياً إذا حبيت.", cl.bin ? "ok" : "w");
+            f("أنشأت النسخة: " + cl.name + " — الفيديو والنصوص والتوقيت كما هي، وستتغيّر الألوان والشعار فقط.", "ok");
+            f(cl.bin ? "المجلد في المشروع: " + cl.bin : "تعذّر وضعها في مجلد السيكونس الأصلي (" + (cl.binErr || "") + "). ستكون في جذر المشروع، ويمكنك نقلها يدويًا.", cl.bin ? "ok" : "w");
             // اللون "اللون العام"/"اللون" بالموقرتين هو قائمة منسدلة (مش لون مباشر)، وأنت أكدت إنه الخيار الأول
             // بالقائمة أحمر. قراءة أسماء الخيارات من ملف الموقرت مش موثوقة دايماً لموقرت موجود فعلاً على
             // السيكونس (نفس القيد الموجود أصلاً بخيار "رقم خيار اللون الأزرق" اليدوي بوضع الخام العادي)، فبجرّب
@@ -10455,8 +10455,8 @@
                     } catch (te) {}
                     var useIdx = idx >= 0 ? idx : redIdxDefault,
                         mr = await m("sb_setMogrtMenu", info.track, info.name, "^\\s*اللون|colou?r", useIdx);
-                    mr && mr.ok ? f("غيّرت لون «" + nm + "» إلى أحمر (خيار رقم " + useIdx + (idx >= 0 ? " — من قراءة خيارات الموقرت" : " — الافتراضي") + ").", "ok") : f("تعذّر تغيير لون «" + nm + "» تلقائياً: " + (mr && mr.error || "غير معروف") + ". إذا رقم ٠ مش الصحيح، غيّره بحقل «رقم خيار اللون الأحمر» بإعدادات الخام.", "w")
-                } else f("ما لقيت على السيكونس موقرتات عنوان بأسماء: " + titleNames.join("، ") + ".", "w");
+                    mr && mr.ok ? f("غيّرت لون «" + nm + "» إلى أحمر (خيار رقم " + useIdx + (idx >= 0 ? " — من قراءة خيارات الموقرت" : " — الافتراضي") + ").", "ok") : f("تعذّر تغيير لون «" + nm + "» تلقائياً: " + (mr && mr.error || "غير معروف") + ". إذا لم يكن الرقم ٠ صحيحًا، غيّره في حقل «رقم خيار اللون الأحمر» في إعدادات الخام.", "w")
+                } else f("لا توجد على السيكونس موقرتات عنوان بأسماء: " + titleNames.join("، ") + ".", "w");
             // "Logo AJA" مش كليب مختلف لازم يتبدّل — هو نفسه موقرت فيه قائمة منسدلة اسمها "Menu Control" بخيارين
             // "AJA" و"AJA Now"، فبس بنبدّل خيار القائمة زي ما عملنا باللون، بدون أي حذف/استيراد لملف جديد.
             var fr2 = await m("sb_findClipsByName", ["Logo AJA"]),
@@ -10465,13 +10465,13 @@
                 // قالب شعاره صورة ثابتة (AJA.png): منحط مكانها موقرت الشعار من ملف القوالب، وإلا من مكتبة الموظف
                 var lgF = function() { var d0 = sbTplLast(), q0 = d0 && r.join(d0, "MOGRT", "Logo AJA.mogrt"); return q0 && e.existsSync(q0) ? q0 : "" },
                     lgP = lgF(), lgI = -1, fr3 = await m("sb_findClipsByName", ["AJA.png"]);
-                if (!fr3 || !fr3.ok || !fr3.found["AJA.png"]) f("ما لقيت الشعار على السيكونس لأبدّله.", "w");
+                if (!fr3 || !fr3.ok || !fr3.found["AJA.png"]) f("لم يُعثر على الشعار في السيكونس لتبديله.", "w");
                 else {
                     if (!lgP) try { await sbTplPack(function(t0) { f(t0) }), lgP = lgF() } catch (xl) { f("القوالب: " + (xl.message || xl), "w") }
                     if (!lgP) { var lgL = l.filter(function(t0) { return /^logo\s*aja\s*$/i.test(String(t0.name || "").trim()) })[0]; lgP = lgL && (lgL.src || lgL.file) || "" }
                     if (lgP) try { ((((await F(lgP, !1)).menus || [])[0] || {}).options || []).forEach(function(o0, k0) { lgI < 0 && /now|الآن/i.test(o0) && (lgI = k0) }) } catch (xl) {}
                     var lgR = lgP ? await m("sb_logoPngToMogrt", lgP, lgI >= 0 ? lgI : logoIdxDefault) : null;
-                    lgR && lgR.ok ? f('بدّلت الشعار إلى "AJA Now".', "ok") : f("تعذّر تبديل الشعار: " + (lgR && lgR.error || "موقرت «Logo AJA» مش موجود") + ".", "w")
+                    lgR && lgR.ok ? f('بدّلت الشعار إلى "AJA Now".', "ok") : f("تعذّر تبديل الشعار: " + (lgR && lgR.error || "موقرت «Logo AJA» غير موجود") + ".", "w")
                 }
             }
             else {
@@ -10489,7 +10489,7 @@
                 } catch (tel) {}
                 var useLogoIdx = logoIdx >= 0 ? logoIdx : logoIdxDefault,
                     rr = await m("sb_setMogrtMenu", logoInfo.track, logoInfo.name, "menu\\s*control|قائمة|شعار", useLogoIdx);
-                rr && rr.ok ? f('بدّلت الشعار إلى "AJA Now" (خيار رقم ' + useLogoIdx + (logoIdx >= 0 ? " — من قراءة خيارات الموقرت" : " — الافتراضي") + ").", "ok") : f("تعذّر تبديل الشعار: " + (rr && rr.error || "غير معروف") + ". إذا رقم ١ مش الصحيح، غيّره بحقل «رقم خيار شعار AJA Now» بإعدادات الخام.", "w")
+                rr && rr.ok ? f('بدّلت الشعار إلى "AJA Now" (خيار رقم ' + useLogoIdx + (logoIdx >= 0 ? " — من قراءة خيارات الموقرت" : " — الافتراضي") + ").", "ok") : f("تعذّر تبديل الشعار: " + (rr && rr.error || "غير معروف") + ". إذا لم يكن الرقم ١ صحيحًا، غيّره في حقل «رقم خيار شعار AJA Now» في إعدادات الخام.", "w")
             }
             try {
                 await refSwapRed()
@@ -10565,12 +10565,12 @@
         e.writeFileSync(out, z.gzipSync(Buffer.from(x0, "utf8")));
         return out
     }
-    var SB_TPL_ERR = { net: "ما في اتصال بالسيرفر. تأكد من النت.", off: "خدمة القوالب مش مركّبة على السيرفر لسا.", "bad id": "رقم الجهاز مش معروف. سكّر اللوحة وافتحها.", day: "نزّلت القوالب مرات كتير. جرّب بعد كم ساعة.", timeout: "السيرفر تأخّر. جرّب كمان مرة.", changed: "القوالب تحدّثت وهي بتنزل. جرّب كمان مرة.", server: "السيرفر ما قدر يقرا ملف القوالب." };
+    var SB_TPL_ERR = { net: "لا يوجد اتصال بالسيرفر. تأكد من الإنترنت.", off: "خدمة القوالب غير مهيّأة على السيرفر بعد.", "bad id": "رقم الجهاز غير معروف. أغلق اللوحة وافتحها.", day: "نُزّلت القوالب مرات كثيرة. حاول بعد بضع ساعات.", timeout: "تأخّر السيرفر في الاستجابة. حاول مرة أخرى.", changed: "تحدّثت القوالب أثناء التنزيل. حاول مرة أخرى.", server: "تعذّرت على السيرفر قراءة ملف القوالب." };
     function sbTplErr(a0) {
         var k = a0 && a0.error || "net";
         // السيرفر القديم ما بيعرف طلب القوالب، فبيرد كأنه طلب مسؤول
         if (!SB_TPL_ERR[k] && "device" !== k) k = "off";
-        return Object.assign(new Error("device" === k ? "جهازك لسا مش معتمد لتنزيل القوالب. ابعت هالرقم للمسؤول: " + sbAiId() + "." : SB_TPL_ERR[k]), { code: k })
+        return Object.assign(new Error("device" === k ? "جهازك غير معتمد بعد لتنزيل القوالب. أرسل هذا الرقم إلى المسؤول: " + sbAiId() + "." : SB_TPL_ERR[k]), { code: k })
     }
     async function sbTplAsk(q0) {
         for (var t = 0;; t++) {
@@ -10591,13 +10591,13 @@
         var inPack = function(d) { try { return e.readdirSync(r.join(d, "MOGRT")).filter(function(x) { return "." !== x[0] && /\.mogrt$/i.test(x) && z[2].test(x.replace(/\.mogrt$/i, "").trim()) }).map(function(x) { return r.join(d, "MOGRT", x) }).filter(function(x) { return sha(x) === z[5] })[0] || "" } catch (x) { return "" } };
         try {
             var fp = inPack(sbTplLast()) || inPack(await sbTplPack(function(s) { f(s) }));
-            if (!fp) throw new Error("مش موجود بملف القوالب");
+            if (!fp) throw new Error("غير موجود في ملف القوالب");
             var v = await F(fp, !1);
             named && ["id", "color", "pick", "ref", "fav"].forEach(function(k) { null != cur[k] && (v[k] = cur[k]) }), named && null != cur.colorIdx && (v.colorIdx = cur.colorIdx);
-            f("موقرت «" + z[1] + "» عندك " + (named ? "نسخة قديمة" : "ناقص") + "، فاستعملت النسخة الصح من ملف القوالب.", "ok");
+            f("موقرت «" + z[1] + "» لديك " + (named ? "نسخة قديمة" : "ناقص") + "، فاستعملت النسخة الصح من ملف القوالب.", "ok");
             return v
         } catch (x) {
-            f("موقرت «" + z[1] + "» عندك " + (named ? "نسخة قديمة وممكن ينزل حجمه غلط" : "ناقص") + "، وما قدرت أجيب الصح من ملف القوالب: " + (x && x.message || x), "w");
+            f("موقرت «" + z[1] + "» لديك " + (named ? "نسخة قديمة وقد يظهر حجمه غير صحيح" : "ناقص") + "، وتعذّر جلب النسخة الصحيحة من ملف القوالب: " + (x && x.message || x), "w");
             return cur
         }
     }
@@ -10620,18 +10620,18 @@
             try { e.readdirSync(sbTplRoot()).forEach(function(k) { var z = /^pack-[\w-]+\.new(\d{13})$/.exec(k); z && tag - z[1] > 36e5 && e.rmSync(r.join(sbTplRoot(), k), { recursive: !0, force: !0 }) }) } catch (x) {}
             e.mkdirSync(tmp, { recursive: !0 });
             try {
-                say("أنزّل القوالب (مرة وحدة بس)… 0%");
+                say("جارٍ تنزيل القوالب (مرة واحدة فقط)… 0%");
                 var lane = async function() {
                     for (; next < cnt;) {
                         var k = next++, a0 = await sbTplAsk({ i: k, rev: inf.rev }), b0 = Buffer.from(String(a0.d || ""), "base64");
-                        if (b0.length !== Math.min(inf.part, inf.size - k * inf.part)) throw new Error("التنزيل ناقص. جرّب كمان مرة.");
-                        buf[k] = b0, got += b0.length, say("أنزّل القوالب (مرة وحدة بس)… " + Math.round(100 * got / inf.size) + "%")
+                        if (b0.length !== Math.min(inf.part, inf.size - k * inf.part)) throw new Error("التنزيل غير مكتمل. حاول مرة أخرى.");
+                        buf[k] = b0, got += b0.length, say("جارٍ تنزيل القوالب (مرة واحدة فقط)… " + Math.round(100 * got / inf.size) + "%")
                     }
                 };
                 await Promise.all([lane(), lane(), lane()].map(function(q0) { return q0.catch(function(x) { throw next = cnt, x }) }));
                 e.writeFileSync(zip, Buffer.concat(buf)), buf = [];
                 await new Promise(function(ok, bad) { a.execFile("win32" === process.platform ? "tar" : "/usr/bin/tar", ["-xf", zip, "-C", tmp], { windowsHide: !0, maxBuffer: 1e7 }, function(x, so, se) { x ? bad(new Error("فك القوالب: " + String(se || x.message).slice(0, 160))) : ok() }) });
-                if (!sbTplFind(r.join(tmp, "RAW"))) throw new Error("ملف القوالب ما فيه مشروع الخام");
+                if (!sbTplFind(r.join(tmp, "RAW"))) throw new Error("ملف القوالب لا يحتوي على مشروع الخام");
                 e.writeFileSync(r.join(tmp, "ok.txt"), inf.rev);
                 e.renameSync(tmp, dir)
             } finally {
@@ -10651,17 +10651,17 @@
     window.SBTpl = { pack: sbTplPack, last: sbTplLast, find: sbTplFind, local: sbTplLocal };
     // has(name) = هاد السيكونس قالب مقبول للتبويب. بيرجّع true إذا استورد القالب، false إذا كان موجود أصلاً
     async function sbTplEnsure(has, say) {
-        var chk = async function() { var L = await m("sb_listSequences"); if (!L || !L.ok) throw new Error("افتح مشروع بريمير أول (حتى لو فاضي) وجرّب كمان مرة."); return (L.list || []).some(function(x) { return has(String(x.name).trim()) }) };
+        var chk = async function() { var L = await m("sb_listSequences"); if (!L || !L.ok) throw new Error("افتح مشروع بريمير أولًا (ولو كان فارغًا) ثم حاول مرة أخرى."); return (L.list || []).some(function(x) { return has(String(x.name).trim()) }) };
         if (await chk()) return !1;
         await (sbTplBusy = sbTplBusy || (async function() {
             var t0 = await sbTplFiles(say);
             say("أستورد القالب للمشروع المفتوح…");
             var im = await m("sb_importTemplate", t0.prj, t0.dir, SB_TPL.bin);
-            if (!im || !im.ok) throw new Error("استيراد القالب: " + (im && im.error || "بريمير ما رد"));
-            f("📥 المشروع المفتوح ما فيه القالب، فجبته وحطيته بمجلد «" + SB_TPL.bin + "»" + (im.relinked ? " وربطت " + im.relinked + " ملف" : "") + ".", "ok");
+            if (!im || !im.ok) throw new Error("استيراد القالب: " + (im && im.error || "لم يستجب بريمير"));
+            f("📥 المشروع المفتوح لا يحتوي على القالب، فأُضيف إليه في مجلد «" + SB_TPL.bin + "»" + (im.relinked ? " وربطت " + im.relinked + " ملف" : "") + ".", "ok");
             (im.missing || []).length && f("ملفات ناقصة بالقالب: " + im.missing.join("، "), "w")
         })().finally(function() { sbTplBusy = null }));
-        if (!await chk()) throw new Error("القالب انستورد بس ما لقيت فيه السيكونس المطلوب.");
+        if (!await chk()) throw new Error("استُورد القالب، لكن لم يُعثر فيه على السيكونس المطلوب.");
         return !0
     }
     async function sbQuoteTplPopulate() {
@@ -10777,7 +10777,7 @@
         var mainK = q.whiteKey;
         i("q-lines").innerHTML = q.lines.map(function(ln, idx) {
             var yel = spkKey(ln) !== mainK;
-            return '<div class="rc-row" style="display:flex;gap:8px;align-items:center;margin:4px 0"><button type="button" class="link" data-qs="' + idx + '" title="' + (yel ? "متحدث تاني (أصفر) — " + String(ln.spk || "").replace(/"/g, "") + " · اكبس ليصير الضيف" : "الضيف (أبيض) · اكبس ليصير متحدث تاني أصفر") + '" style="min-width:22px;font-size:15px">' + (yel ? "🟡" : "⚪") + '</button><span class="muted" dir="ltr" style="min-width:48px">' + fmt(ln.start) + "</span><input data-qi=\"" + idx + '" type="text" dir="auto" style="flex:1" value="' + String(ln.text || "").replace(/"/g, "&quot;") + '"><button type="button" class="q-del" data-qd="' + idx + '" title="احذف هالسطر" aria-label="احذف هالسطر">✕</button></div>'
+            return '<div class="rc-row" style="display:flex;gap:8px;align-items:center;margin:4px 0"><button type="button" class="link" data-qs="' + idx + '" title="' + (yel ? "متحدث آخر (أصفر) — " + String(ln.spk || "").replace(/"/g, "") + " · اضغط لتحويله إلى الضيف" : "الضيف (أبيض) · اضغط لتحويله إلى متحدث آخر (أصفر)") + '" style="min-width:22px;font-size:15px">' + (yel ? "🟡" : "⚪") + '</button><span class="muted" dir="ltr" style="min-width:48px">' + fmt(ln.start) + "</span><input data-qi=\"" + idx + '" type="text" dir="auto" style="flex:1" value="' + String(ln.text || "").replace(/"/g, "&quot;") + '"><button type="button" class="q-del" data-qd="' + idx + '" title="احذف هذا السطر" aria-label="احذف هذا السطر">✕</button></div>'
         }).join(""), i("q-lines").querySelectorAll("button[data-qd]").forEach(function(bt) {
             // ✕ جنب كل سطر: بيشيله من الترجمة (والعدد بيتحدّث)
             bt.onclick = function() {
@@ -10809,7 +10809,7 @@
             if (!txt.trim()) return void f("الصق سكربت الاقتباس أولاً.", "w");
             sbAiQRun = null, sbQuoteNotes();
             var q = SubQuote.parse(txt);
-            q.hookNote && f("🪝 السكربت فيه هوك — تخطّيته هو ونصوصه (ما بيدخل بالترجمة ولا بالاسم)، ورح أذكّرك فيه بعد البناء.", "w");
+            q.hookNote && f("🪝 يحتوي السكربت على هوك — استُبعد مع نصوصه (لا يدخل في الترجمة ولا في الاسم)، وسيظهر تذكير به بعد البناء.", "w");
             // سطر ملاحظة متل «كلام المذيعة باللون الأصفر» (بلا توقيت) مش ترجمة
             q.lines = (q.lines || []).filter(function(l) { return !(null == l.start && /باللون\s*(?:ال)?[أا]صفر/.test(l.text || "") && String(l.text || "").length < 70) });
             sbQuoteShow(q);
@@ -10820,7 +10820,7 @@
     });
     function sbQuoteShow(q) {
             var nYel = sbQuoteMarkYellow(q);
-            c.quote = q, sbQuoteRender(q), i("q-state").textContent = "تم: " + q.lines.length + " سطر ترجمة" + (nYel ? "، منها " + nYel + " بالأصفر من تلوين المحرر." : "."), nYel && f("🟡 علّمت " + nYel + " سطر أصفر متل ما لوّنهم المحرر بالسكربت.", "ok"), f("حلّلت سكربت الاقتباس: العنوان، " + (q.guestName ? "الضيف (" + q.guestName + ")، " : "") + q.lines.length + " سطر ترجمة بتوقيت.", "ok")
+            c.quote = q, sbQuoteRender(q), i("q-state").textContent = "تم: " + q.lines.length + " سطر ترجمة" + (nYel ? "، منها " + nYel + " بالأصفر من تلوين المحرر." : "."), nYel && f("🟡 علّمت " + nYel + " سطر أصفر كما لوّنها المحرر في السكربت.", "ok"), f("حلّلت سكربت الاقتباس: العنوان، " + (q.guestName ? "الضيف (" + q.guestName + ")، " : "") + q.lines.length + " سطر ترجمة بتوقيت.", "ok")
     }
     // ملاحظات السكربت بتضل ظاهرة تحت زر «حلّل» لحد السكربت الجاي
     function sbQuoteNotes(items) {
@@ -10838,22 +10838,22 @@
                 SBNote.play("review");
                 var pk = await new Promise(function(ok) {
                     var A = ["🎬 توقيت الترجمة (" + rv.conf.subs + ")", function() { ok("subs") }], B = ["🔗 تايم كود اللينك (" + rv.conf.link + ")", function() { ok("link") }];
-                    SBNote.pop({ title: "⚠ في ٢ تايم كود مختلفين بالسكربت", msg: "تحت اللينك مكتوب " + rv.conf.link + "، بس الترجمة توقيتها " + rv.conf.subs + ". " + ("link" === rv.conf.rec ? "الأغلب توقيت الترجمة محسوب من بداية المقطع." : "الأغلب تايم كود اللينك غلط.") + " على أي واحد أمشي؟", picks: "link" === rv.conf.rec ? [B, A] : [A, B] })
+                    SBNote.pop({ title: "⚠ في ٢ تايم كود مختلفين بالسكربت", msg: "المكتوب تحت الرابط " + rv.conf.link + "، لكن توقيت الترجمة " + rv.conf.subs + ". " + ("link" === rv.conf.rec ? "الأغلب توقيت الترجمة محسوب من بداية المقطع." : "على الأغلب تايم كود الرابط غير صحيح.") + " أيّهما أعتمد؟", picks: "link" === rv.conf.rec ? [B, A] : [A, B] })
                 });
                 if (c.quote !== q || (i("q-text").value || "") !== txt) return;
                 SubQuote.settle(q, pk), sbQuoteRender(q);
                 head.push("⏱ السكربت فيه ٢ تايم كود (" + rv.conf.link + " و " + rv.conf.subs + ")، ومشيت على " + ("subs" === pk ? "توقيت الترجمة." : "تايم كود اللينك."))
             }
-            var nt = head.concat(rv.w.map(function(t) { return "⚠ " + t }), q.hookNote ? ["🪝 في هوك، بتعمله بإيدك: «" + q.hookNote + "»"] : [], rv.n.map(function(t) { return (/موسيقى/.test(t) ? "🎵 " : "📝 ") + "المحرر كاتب: «" + t + "»" }));
+            var nt = head.concat(rv.w.map(function(t) { return "⚠ " + t }), q.hookNote ? ["🪝 يوجد هوك يُنفَّذ يدويًا: «" + q.hookNote + "»"] : [], rv.n.map(function(t) { return (/موسيقى/.test(t) ? "🎵 " : "📝 ") + "المحرر كاتب: «" + t + "»" }));
             sbQuoteNotes(nt), nt.forEach(function(t) { f(t, "w") });
             nt.length > head.length && (SBNote.play("review"), SBNote.pop({ title: rv.w.length ? "⚠ السكربت بدو مراجعة" : "📌 انتبه لهدول بالسكربت", items: nt, max: 12 }));
             // كتابة توقيت ما بنعرفها: منبيّنها للمستخدم، ومنبعتها لشيت الأخطاء حتى نضيفها للأداة
             if (q.warn && q.warn.length) {
-                i("q-state").textContent += " ⚠️ " + q.warn.length + " سطر ما فهمت توقيته";
-                f("⚠️ في " + q.warn.length + " سطر شكله توقيت بس ما فهمت كتابته، فما نزل كسبتايتل لحاله: «" + q.warn.slice(0, 3).join("» · «") + "»" + (q.warn.length > 3 ? " …" : "") + " — اكتبه متل 00:12 - 00:15 أو كمّل وهو بيتسجّل للمطوّر.", "w");
+                i("q-state").textContent += " ⚠️ " + q.warn.length + " سطر تعذّر فهم توقيته";
+                f("⚠️ في " + q.warn.length + " سطر يبدو توقيتًا لكن تعذّر فهم صيغته، فلم يُنزَّل كسبتايتل مستقل: «" + q.warn.slice(0, 3).join("» · «") + "»" + (q.warn.length > 3 ? " …" : "") + " — اكتبه بصيغة 00:12 - 00:15، أو تابع وسيُسجَّل للمطوّر.", "w");
                 try { telErr("سكربت اقتباس: كتابة توقيت غير معروفة (" + q.warn.length + " سطر)", "الأسطر:\n" + q.warn.join("\n")) } catch (x) {}
             } else if (!q.lines.length && /\d{1,2}\s*[:.،\s]\s*\d{2}/.test(txt)) {
-                f("⚠️ ما لقيت ولا سطر ترجمة بتوقيت، مع إنو بالسكربت أرقام شكلها توقيت. تأكد إنو في عنوان «السابتيتل» فوق الترجمة.", "w");
+                f("⚠️ لم يُعثر على أي سطر ترجمة بتوقيت، مع أن السكربت يحتوي على أرقام تشبه التوقيت. تأكد من وجود عنوان «السابتيتل» فوق الترجمة.", "w");
                 try { telErr("سكربت اقتباس: صفر أسطر ترجمة", txt.slice(0, 3e3)) } catch (x) {}
             }
             // رابط فيديو باللينك ← بلّش ننزّله بالخلفية فوراً (الفيديو كامل، والمقاطع بتنقص بالتايم لاين)
@@ -10875,7 +10875,7 @@
         if (!sbAiOn() || sbAiVer < 3 || !SubQuote.fromAI) return !1;
         var F = ["q-title", "q-source", "q-location", "q-gname", "q-gtitle"], vals = function() { return F.map(function(id) { return (i(id) || {}).value }).join("\n|") },
             was = JSON.stringify(q), wasF = vals(), me = { q: q }, fl = null, end = "";
-        try { fl = sbFlow("quoteai", i("q-parse"), "أحلّل السكربت", [{ k: "read", n: "قراءة السكربت" }, { k: "ai", n: "كلود بيفحص الضيف والمصدر والترجمة والتوقيت" }, { k: "ai2", n: "فحص تاني أدق" }, { k: "cards", n: "تعبئة البيانات" }], "خلص التحليل") } catch (x) {}
+        try { fl = sbFlow("quoteai", i("q-parse"), "أحلّل السكربت", [{ k: "read", n: "قراءة السكربت" }, { k: "ai", n: "كلود يراجع الضيف والمصدر والترجمة والتوقيت" }, { k: "ai2", n: "مراجعة ثانية أدق" }, { k: "cards", n: "تعبئة البيانات" }], "اكتمل التحليل") } catch (x) {}
         fl && (fl.go("read"), fl.go("ai", "المحلّل العادي لقى " + q.lines.length + " سطر ترجمة"));
         var same = function() { return sbAiQRun === me && c.quote === q && (i("q-text").value || "") === txt };
         sbAiQRun = me;
@@ -10885,25 +10885,25 @@
                 for (var lv = 1; !got && lv <= 2 && same(); lv++) {
                     2 === lv && fl && fl.go("ai2", why);
                     var a = await sbAiAsk(txt, lv, "quote");
-                    if (!a || !a.ok) { why = SB_AI_ERR[a && a.error] || "ما رد جواب مفهوم"; if (a && "answer" === a.error) continue; break }
+                    if (!a || !a.ok) { why = SB_AI_ERR[a && a.error] || "لم تصل استجابة مفهومة"; if (a && "answer" === a.error) continue; break }
                     var m0 = SubQuote.fromAI(a.data, txt, JSON.parse(was));
                     if (m0.why) { why = m0.why; continue }
                     // ناقص رابط أو سطر أو توقيت: منسأل الموديل الأقوى مرة، وإذا وافقه منعتمد
                     if ((m0.miss.length || m0.lost.length) && 1 === lv) { why = "في سطر أو رابط أو توقيت ناقص"; continue }
                     got = m0
                 }
-                if (!same()) end = "تركت شغلك متل ما هو";
-                else if (JSON.stringify(q) !== was || vals() !== wasF) end = "تركت تعديلك متل ما هو", f("كلود خلّص، بس إنت عدّلت بالبيانات، فتركت شغلك متل ما هو.", "w");
+                if (!same()) end = "أُبقي عملك كما هو";
+                else if (JSON.stringify(q) !== was || vals() !== wasF) end = "أُبقي تعديلك كما هو", f("انتهى كلود، لكنك عدّلت البيانات، فأُبقي عملك كما هو.", "w");
                 else if (got) {
                     fl && fl.go("cards"), sbAiQMem[txt] = got;
                     var d = got.diff;
                     d.length && (res = JSON.parse(JSON.stringify(got.q)), sbQuoteShow(res));
                     end = d.length ? "كلود عدّل: " + d.join("، ") : "كلود وافق على النتيجة";
                     f(d.length ? "✨ " + end + ". راجع البيانات." : "✨ كلود راجع السكربت ووافق على نفس النتيجة.", "ok");
-                    got.lost.length && f("كلود نسي توقيت المقطع المكتوب بالسكربت، فخلّيت توقيت المحلّل العادي.", "w");
-                    got.miss.length && f("⚠ كلود ما اعتبر هدول من الاقتباس: «" + got.miss.slice(0, 4).join("» · «") + "» — إذا بدك ياهم، راجع السكربت.", "w")
-                } else end = "كمّلت بالمحلّل العادي", f("كلود ما زبط (" + why + ") — كمّلت بنتيجة المحلّل العادي.", "w")
-            } catch (x) { end = "كمّلت بالمحلّل العادي", f("كلود ما زبط — كمّلت بنتيجة المحلّل العادي.", "w") }
+                    got.lost.length && f("أغفل كلود توقيت المقطع المكتوب في السكربت، فاعتُمد توقيت المحلّل العادي.", "w");
+                    got.miss.length && f("⚠ لم يعتبر كلود ما يلي من الاقتباس: «" + got.miss.slice(0, 4).join("» · «") + "» — إذا أردته فراجع السكربت.", "w")
+                } else end = "استُكمل بالمحلّل العادي", f("تعذّر استخدام كلود (" + why + ") — اعتُمدت نتيجة المحلّل العادي.", "w")
+            } catch (x) { end = "استُكمل بالمحلّل العادي", f("تعذّر استخدام كلود — اعتُمدت نتيجة المحلّل العادي.", "w") }
             fl && fl.end("ok", end);
             // سكربت جديد أو «حذف النصوص» وكلود شغّال: ما منلمس إشي
             if (sbAiQRun !== me) return;
@@ -11033,20 +11033,20 @@
             o.msg && (tx.textContent = o.msg, tx.hidden = !1);
             var its = (o.items || []).filter(function(z) { return z !== o.msg });
             its.slice(0, o.max || 6).forEach(function(z) { var li = document.createElement("li"); li.textContent = String(z).replace(/^[\s⚠️✖•-]+/, "").slice(0, 220), ul.appendChild(li) });
-            its.length > (o.max || 6) && (function() { var li = document.createElement("li"); li.textContent = "وكمان " + (its.length - (o.max || 6)) + " بالتفاصيل تحت", ul.appendChild(li) })();
+            its.length > (o.max || 6) && (function() { var li = document.createElement("li"); li.textContent = "وأيضًا " + (its.length - (o.max || 6)) + " في التفاصيل أدناه", ul.appendChild(li) })();
             ul.hidden = !its.length;
             var add = function(t, cls, fn) { var b = document.createElement("button"); b.type = "button", b.className = cls, b.textContent = t, b.onclick = function() { ov.remove(), fn && fn() }, ac0.appendChild(b); return b };
             if (o.picks) { o.picks.forEach(function(z, k) { add(z[0], k ? "sb-dlfail-skip" : "sb-dlfail-upload", z[1]) }), document.body.appendChild(ov), sbForceRepaint(), setTimeout(sbForceRepaint, 50); return ov }
-            o.retry && add("🔄 جرّب مرة تانية", "sb-dlfail-upload", o.retry);
-            add(o.retry ? "إغلاق" : "تمام", o.retry ? "sb-dlfail-skip" : "sb-dlfail-upload");
+            o.retry && add("🔄 حاول مرة أخرى", "sb-dlfail-upload", o.retry);
+            add(o.retry ? "إغلاق" : "حسنًا", o.retry ? "sb-dlfail-skip" : "sb-dlfail-upload");
             document.body.appendChild(ov), sbForceRepaint(), setTimeout(sbForceRepaint, 50);
             return ov
         };
         return {
             on: on, play: play, pop: pop,
             // خلص: بلا ملاحظات صوت بس، ومع ملاحظات صوت المراجعة + النافذة
-            done: function(what, items) { items && items.length ? (play("review"), pop({ title: "✓ خلص " + what + "، بس في إشي بدو مراجعة", items: items })) : play("ok") },
-            fail: function(what, msg, items, retry) { play("fail"), pop({ title: "⚠ وقف " + what, msg: msg, items: items, retry: retry }) }
+            done: function(what, items) { items && items.length ? (play("review"), pop({ title: "✓ اكتمل " + what + "، مع وجود ما يحتاج إلى مراجعة", items: items })) : play("ok") },
+            fail: function(what, msg, items, retry) { play("fail"), pop({ title: "⚠ توقّف " + what, msg: msg, items: items, retry: retry }) }
         }
     })();
     var sbNoteTap = null, sbNoteItems = null;
@@ -11062,17 +11062,17 @@
     function sbWhy(w) {
         w = String(w || "");
         if (!/ERROR|HTTP|Errno|curl|yt-dlp/i.test(w)) return w.slice(0, 220);
-        return /timed? ?out|curl: \(28\)|\(28\)/i.test(w) ? "الموقع ما ردّ بالوقت المطلوب." :
-            /404|410|not found|removed|deleted|no longer available|unavailable/i.test(w) ? "الرابط مش شغّال، أو الفيديو انحذف." :
-            /login|log in|sign in|private|cookies|401|403|rate-?limit|429/i.test(w) ? "الموقع رافض أو بده تسجيل دخول." :
+        return /timed? ?out|curl: \(28\)|\(28\)/i.test(w) ? "لم يستجب الموقع في الوقت المحدد." :
+            /404|410|not found|removed|deleted|no longer available|unavailable/i.test(w) ? "الرابط لا يعمل، أو حُذف الفيديو." :
+            /login|log in|sign in|private|cookies|401|403|rate-?limit|429/i.test(w) ? "رفض الموقع الطلب أو يتطلّب تسجيل دخول." :
             /resolve|ENOTFOUND|network|connection|getaddrinfo/i.test(w) ? "في مشكلة بالاتصال مع الموقع." :
-            /unsupported url|no video/i.test(w) ? "ما لقيت فيديو بهالرابط." : "الموقع ما سمح بالتنزيل. التفاصيل بالسجل تحت."
+            /unsupported url|no video/i.test(w) ? "لم يُعثر على فيديو في هذا الرابط." : "لم يسمح الموقع بالتنزيل. التفاصيل في السجل أدناه."
     }
     // فيديو ما نزل وقت البناء: البناء بيستنى قرار المستخدم ← { file } أو { retry } أو {} (تخطي)
     function sbAskVideo(url, why, hold, what) {
         return new Promise(function(ok) {
             var es = function(s) { return String(s || "").replace(/[&<>]/g, function(c) { return "&#" + c.charCodeAt(0) + ";" }) };
-            var ms = hold && "string" === typeof hold.msg && hold.msg || "⚠ " + (what || "الفيديو") + " ما نزل" + '<span class="sb-note-w">' + es(sbWhy(why)) + "</span>";
+            var ms = hold && "string" === typeof hold.msg && hold.msg || "⚠ " + (what || "الفيديو") + " لم يُنزَّل" + '<span class="sb-note-w">' + es(sbWhy(why)) + "</span>";
             sbDlFailModal(url, function(fp) { ok({ file: fp }) }, function() { hold && hold.fb && hold.fb(), ok({}) }, ms, function() { ok({ retry: !0 }) })
         })
     }
@@ -11151,7 +11151,7 @@
                 box.classList.remove("is-run"), box.classList.add("is-" + state);
                 if ("ok" === state) { set(cur, "ok"), rows[cur].dt.hidden = !0; for (var q = cur + 1; q < steps.length; q++) set(q, "skip"); bar.style.width = "100%" }
                 else set(cur, "err"), rows[cur].dt.textContent = t || last, rows[cur].dt.hidden = !(t || last);
-                box.querySelector(".sbf-ht b").textContent = "ok" === state ? doneT || "خلص البناء" : failT || "وقف البناء";
+                box.querySelector(".sbf-ht b").textContent = "ok" === state ? doneT || "اكتمل البناء" : failT || "توقّف البناء";
                 sub.textContent = "ok" === state ? t || "" : steps[cur].n, "ok" === state || box.classList.add("is-open")
             },
             kill: function() { over = !0, clearInterval(iv), box.remove(), SB_FLOWS[id] === api && delete SB_FLOWS[id] }
@@ -11174,18 +11174,18 @@
                 var nIt = nEnd(), nT = st && st.textContent || "", nOk = !errT && (fl && fl.done ? "ok" === fl.done[0] : /^تم/.test(nT)), nW = "quote" === id ? "الاقتباس" : "الخام";
                 if (nOk) SBNote.done(nW, nIt);
                 // ناقص خانة وإنت لسا كابس (أول ثانيتين وبلا خطأ): الرسالة بالكرت بتكفي
-                else if (!/^وقّفت/.test(nT) && (nIt.length || errT || Date.now() - nT0 > 2500)) SBNote.fail("بناء " + nW, String(errT || fl && fl.done && fl.done[1] || nT || nIt[nIt.length - 1] || nIt.last || "ما كمّل البناء").slice(0, 260), nIt, function() { btn && btn.click() })
+                else if (!/^(وقّفت|أُوقف)/.test(nT) && (nIt.length || errT || Date.now() - nT0 > 2500)) SBNote.fail("بناء " + nW, String(errT || fl && fl.done && fl.done[1] || nT || nIt[nIt.length - 1] || nIt.last || "لم يكتمل البناء").slice(0, 260), nIt, function() { btn && btn.click() })
             } catch (x) { console.log("[note]", x) }
         }
     }
     var SB_FLOW_Q = [
         { k: "dl", n: "تنزيل الفيديو", pre: !0, re: /تنزيل الفيديو/, src: function() { return i("q-dlst") } },
         { k: "seq", n: "تجهيز السيكونس", re: /أنسخ سيكونس/ },
-        { k: "hear", n: "سماع المقابلة وتحديد البداية والنهاية", re: /أجهّز المقطع|بسمع المقابلة|ما فيه وقت نهاية/ },
+        { k: "hear", n: "سماع المقابلة وتحديد البداية والنهاية", re: /تجهيز المقطع|تحديد (بداية المقابلة|أول جملة)|التحقق من بداية|بلا وقت نهاية/ },
         { k: "place", n: "وضع الفيديو على التايم لاين", re: /^أضع |أزيح باقي/ },
-        { k: "cut", n: "تقطيع المشاهد وتتبّع الوجه", re: /بتتبّع وجه/ },
+        { k: "cut", n: "تقطيع المشاهد وتتبّع الوجه", re: /تتبّع وجه|تحديد الأشخاص|ضبط مستوى صوت/ },
         { k: "ttl", n: "تعبئة العنوان والاسم والمصدر", re: /أعدّل الموقرتات|الهايلايت/ },
-        { k: "match", n: "مطابقة الترجمة مع كلام الضيف", re: /أسمع كلام|سكتات الضيف|^MMS|الأذن التانية|أطابق كلمات|أربط الترجمة|ترانسكربت/ },
+        { k: "match", n: "مطابقة الترجمة مع كلام الضيف", re: /تحليل كلام الضيف|وقفات كلام|^MMS|التحقق من كلام|مطابقة (كلمات|الترجمة)|ترانسكربت/ },
         { k: "subs", n: "تنزيل السبتايتل", re: /أنزّل السبتايتل|أبني تراك كابشن/ }
     ], SB_FLOW_R = [
         { k: "seq", n: "تجهيز السيكونس" },
@@ -11195,10 +11195,10 @@
     ];
     function sbQuoteDownload(url, silent, extra, win) {
         var st = sbQuoteDlEl(url), plat = sbPlatformName(url), trimBase = 0;
-        st.textContent = "🎬 لقيت فيديو " + ("الفيديو" === plat ? "" : plat + " ") + "باللينك — بنزّله…";
+        st.textContent = "🎬 عُثر على فيديو " + ("الفيديو" === plat ? "" : plat + " ") + "في الرابط — جارٍ تنزيله…";
         var useFile = async function(fp) {
             var imp = await m("sb_importFile", fp, "01_Video");
-            if (imp && imp.ok === !1) throw new Error("ما قدرت أستورد الملف للمشروع: " + (imp.error || ""));
+            if (imp && imp.ok === !1) throw new Error("تعذّر استيراد الملف إلى المشروع: " + (imp.error || ""));
             var nm = r.basename(fp);
             extra || (i("q-vfile").value = nm, c.quoteBase = { file: nm, b: trimBase }), st.textContent = "✓ الفيديو جاهز بالمشروع: " + nm, st.className = "rc-st ok";
             return nm
@@ -11206,7 +11206,7 @@
         return new Promise(function(res, rej) {
             var t = { hold: silent ? null : {}, onSkip: function() { sbSkipBuild("quote", url) }, url: url, from: win ? win.from : null, to: win ? win.to : null, forceCut: !!win, pi: 1, _st: st, onPicked: function(fp) {
                 trimBase = 0, useFile(fp).then(function(nm) {
-                    f("استخدمت الفيديو اللي رفعته: " + nm, "ok"), res(nm);
+                    f("استُخدم الفيديو الذي رفعته: " + nm, "ok"), res(nm);
                     // كان البناء واقف على هالفيديو ← كمّله لحاله
                     !extra && c.quoteBuildWaiting && (c.quoteBuildWaiting = !1, yt(sbQuoteBuild))
                 }, function(e2) { f(String(e2.message || e2), "e") })
@@ -11216,7 +11216,7 @@
                 return useFile(rv.file)
             }).then(res, function(err) {
                 // الفشل: زر «ارفع الفيديو من جهازك» ظاهر جنب الحالة؛ لما يرفع، onPicked بيكمّل
-                st.textContent = "⚠ ما قدرت أنزّل الفيديو — ارفعه من جهازك 👇", st.className = "rc-st e";
+                st.textContent = "⚠ تعذّر تنزيل الفيديو — ارفعه من جهازك 👇", st.className = "rc-st e";
                 rej(err)
             })
         })
@@ -11245,7 +11245,7 @@
         var out = [];
         if ("darwin" === process.platform && sbFacesCur()) {
             for (var i = 0; i < files.length; i += 40) {
-                msg && msg("بلاقي الأشخاص باللقطات… " + Math.min(files.length, i + 40) + "/" + files.length);
+                msg && msg("تحديد الأشخاص في اللقطات… " + Math.min(files.length, i + 40) + "/" + files.length);
                 var ch = files.slice(i, i + 40), rr = await sbRunErr(SB_FACES_BIN, ch, 3e5), ls = rr.out.trim().split(/\r?\n/);
                 if (ls.length !== ch.length) { out = null; break }
                 ls.forEach(function(l) { try { var d = JSON.parse(l); out.push(d && !d.error ? d : null) } catch (x) { out.push(null) } })
@@ -11253,7 +11253,7 @@
             if (out) return out;
             out = []
         }
-        for (var k = 0; k < files.length; k++) msg && msg("بلاقي الأشخاص باللقطات… " + (k + 1) + "/" + files.length), out.push(await sbFaceDetect(files[k]));
+        for (var k = 0; k < files.length; k++) msg && msg("تحديد الأشخاص في اللقطات… " + (k + 1) + "/" + files.length), out.push(await sbFaceDetect(files[k]));
         return out
     }
     // مين بيتسنتر بكل لقطة: كل شخص (جسم + وجه)، ومنجمّعهم عبر الفريمات حسب مكانهم.
@@ -11496,22 +11496,22 @@
         try {
             bt && (bt.disabled = !0);
             var sq = await m("sb_activeSeq");
-            if (!sq || !sq.ok || !sq.id) throw new Error("افتح السيكونس اللي عدّلت فيه أول");
+            if (!sq || !sq.ok || !sq.id) throw new Error("افتح السيكونس الذي عدّلت فيه أولًا");
             var snap = sbLearn.snaps[sq.id];
-            if (!snap) throw new Error("هالسيكونس ما انبنى فيه اقتباس من الإضافة بعد هالتحديث، فما عندي نسخة أصلية أقارن فيها. ابنِ اقتباس، عدّل، وبعدين اكبس.");
+            if (!snap) throw new Error("لم يُبنَ في هذا السيكونس اقتباس من الإضافة بعد هذا التحديث، فلا تتوفر نسخة أصلية للمقارنة. ابنِ اقتباسًا وعدّله ثم اضغط.");
             var rd = await m("sb_readSubs", snap.names || []);
-            if (!rd || !rd.ok) throw new Error(rd && rd.error || "ما قدرت أقرأ الكابشنات");
-            if (!rd.items.length) throw new Error("ما لقيت كابشنات بالسيكونس");
+            if (!rd || !rd.ok) throw new Error(rd && rd.error || "تعذّرت قراءة الكابشنات");
+            if (!rd.items.length) throw new Error("لا توجد كابشنات في السيكونس");
             var res = sbLearnDiff(snap.items, rd.items, snap.src);
             sbLearnApply(res);
             sbLearnSnap(sq.id, rd.items, snap.names); // النسخة الجديدة صارت الأصل — الكبسة التانية ما بتعدّ نفس التعديل مرتين
             var ld = sbLearnLead(), parts = [];
-            res.join.length && parts.push(res.join.length + " مكان ما لازم ينقص (" + res.join.slice(0, 3).map(function(x) { return "«" + x + "»" }).join("، ") + ")");
+            res.join.length && parts.push(res.join.length + " موضع لا يجوز القص عنده (" + res.join.slice(0, 3).map(function(x) { return "«" + x + "»" }).join("، ") + ")");
             res.cut.length && parts.push(res.cut.length + " مكان قص جديد (" + res.cut.slice(0, 3).map(function(x) { return "«" + x.replace(" ", " | ") + "»" }).join("، ") + ")");
-            res.moved.length && parts.push("صلّحت توقيت " + res.moved.length + " كابشن" + (res.pairs.length ? " — حفظت " + res.pairs.length + " ربط كلمة بكلام الضيف (" + res.pairs.slice(0, 3).map(function(x) { return "«" + x.replace("\t", "» = ") }).join("، ") + ")" : snap.src ? "" : " (هالسيكونس انبنى قبل ما أحفظ كلام الضيف، فمن الاقتباس الجاي بتعلّم منها كمان)"));
-            ld && parts.push("الكابشن " + (ld < 0 ? "بيتقدّم " : "بيتأخّر ") + Math.abs(ld).toFixed(2) + " ث");
-            parts.length ? f("🧠 تعلّمت من تعديلك: " + parts.join(" · ") + ". من الاقتباس الجاي بطبّقهم لحالي.", "ok") : f("🧠 ما لقيت تعديلات جديدة على القص أو التوقيت بهالسيكونس.", "w");
-            res.textEdits && f("ملاحظة: في " + res.textEdits + " كلمة متغيّرة بالنص — هاي ما بتعلّمها، لأنه النص لازم يضل من السكربت.", "w")
+            res.moved.length && parts.push("صلّحت توقيت " + res.moved.length + " كابشن" + (res.pairs.length ? " — حفظت " + res.pairs.length + " ربط كلمة بكلام الضيف (" + res.pairs.slice(0, 3).map(function(x) { return "«" + x.replace("\t", "» = ") }).join("، ") + ")" : snap.src ? "" : " (بُني هذا السيكونس قبل حفظ كلام الضيف، وابتداءً من الاقتباس التالي ستُتعلَّم منه أيضًا)"));
+            ld && parts.push("الكابشن " + (ld < 0 ? "يتقدّم " : "يتأخّر ") + Math.abs(ld).toFixed(2) + " ث");
+            parts.length ? f("🧠 تعلّمت من تعديلك: " + parts.join(" · ") + ". ستُطبَّق تلقائيًا ابتداءً من الاقتباس التالي.", "ok") : f("🧠 لا توجد تعديلات جديدة على القص أو التوقيت في هذا السيكونس.", "w");
+            res.textEdits && f("ملاحظة: في " + res.textEdits + " كلمة متغيّرة في النص — لا تُتعلَّم، لأن النص يجب أن يبقى من السكربت.", "w")
         } catch (x) {
             f("🧠 " + (x.message || x), "w")
         } finally {
@@ -11524,14 +11524,14 @@
         var bt = document.createElement("button");
         bt.id = "q-learn", bt.type = "button", bt.className = "pill";
         bt.textContent = "🧠 تعلّم من تعديلي";
-        bt.title = "عدّل الكابشنات ببريمير متل ما بدك (دمج، قص، تقديم)، وبعدين اكبس هون وهو السيكونس مفتوح: الإضافة بتقارن مع اللي عملته وبتحفظ ذوقك للمرات الجاية";
+        bt.title = "عدّل الكابشنات في بريمير كما تريد (دمج، قص، تقديم)، ثم اضغط هنا والسيكونس مفتوح: تقارن الإضافة النتيجة بما أنشأته وتحفظ أسلوبك للمرات القادمة";
         bt.onclick = sbLearnFromEdits;
         var st = document.createElement("span");
         st.id = "q-learn-st", st.className = "muted", st.style.cssText = "font-size:11px;cursor:pointer";
-        st.title = "كبسة = امسح كل اللي تعلّمته";
+        st.title = "اضغط لمسح كل ما تعلّمته الإضافة";
         st.textContent = sbLearnCount() ? "محفوظ: " + sbLearnCount() + " درس" : "";
         st.onclick = function() {
-            if (!sbLearnCount() || !confirm("أمسح كل اللي تعلّمته الإضافة من تعديلاتك؟")) return;
+            if (!sbLearnCount() || !confirm("هل تريد مسح كل ما تعلّمته الإضافة من تعديلاتك؟")) return;
             sbLearn.join = {}, sbLearn.cut = {}, sbLearn.noEnd = {}, sbLearn.endOk = {}, sbLearn.lead = [], sbLearn.pairs = {}, sbLearnSave(), st.textContent = "", f("انمسح التعلّم.", "ok")
         };
         qb.parentNode.insertBefore(st, qb.nextSibling), qb.parentNode.insertBefore(bt, qb.nextSibling)
@@ -11642,7 +11642,7 @@
             to && to.id !== t.id && (x.mg = to.id, sw++);
             return !0
         });
-        (sw || dr) && f("🧠 من تعديلاتك السابقة: " + (sw ? "بدّلت نوع " + sw + " موقرت" : "") + (sw && dr ? " · " : "") + (dr ? "شلت " + dr + " موقرت من نوع بتمسحه عادة" : "") + ".", "ok");
+        (sw || dr) && f("🧠 من تعديلاتك السابقة: " + (sw ? "بدّلت نوع " + sw + " موقرت" : "") + (sw && dr ? " · " : "") + (dr ? "أُزيل " + dr + " موقرت من نوع تحذفه عادةً" : "") + ".", "ok");
         return out
     }
     // كسر أسطر الموقرت متل ما المونتير بيكسرها
@@ -11673,9 +11673,9 @@
         try {
             bt && (bt.disabled = !0);
             var rd = await m("sb_readMogrts");
-            if (!rd || !rd.ok || !rd.id) throw new Error(rd && rd.error || "افتح السيكونس اللي عدّلت فيه أول");
+            if (!rd || !rd.ok || !rd.id) throw new Error(rd && rd.error || "افتح السيكونس الذي عدّلت فيه أولًا");
             var M = sbMgL(), snap = M.snaps[rd.id];
-            if (!snap) throw new Error("هالسيكونس ما نزلت فيه موقرتات من الإضافة بعد هالتحديث، فما عندي نسخة أصلية أقارن فيها. نزّل الموقرتات، عدّل، وبعدين اكبس.");
+            if (!snap) throw new Error("لم تُنزَّل في هذا السيكونس موقرتات من الإضافة بعد هذا التحديث، فلا تتوفر نسخة أصلية للمقارنة. نزّل الموقرتات وعدّلها ثم اضغط.");
             var res = sbMgDiff(snap.items, rd.items);
             sbMgApply(res), M.snaps[rd.id] = { t: Date.now(), items: rd.items }, sbLearnSave(); // النسخة الجديدة صارت الأصل
             var moved = res.t.filter(function(x) { return Math.abs(x.ds) >= .04 || Math.abs(x.de) >= .04 }).length,
@@ -11685,8 +11685,8 @@
             res.drop.length && parts.push("مسحت " + res.drop.length);
             movd && parts.push("مكان/حجم " + movd);
             res.join.length + res.cut.length && parts.push("كسر الأسطر بـ" + (res.join.length + res.cut.length) + " مكان");
-            parts.length ? f("🧠 تعلّمت من تعديلك عالموقرتات: " + parts.join(" · ") + ". كل درس بيتطبّق لحاله لما يتكرّر (مرتين–تلاتة).", "ok") : f("🧠 ما لقيت تعديلات جديدة عالموقرتات بهالسيكونس من آخر مرة.", "ok");
-            res.added && f("ملاحظة: في " + res.added + " موقرت انضاف بإيدك — هاد ما بتعلّمه لسا.", "w")
+            parts.length ? f("🧠 تعلّمت من تعديلك عالموقرتات: " + parts.join(" · ") + ". يُطبَّق كل درس تلقائيًا عند تكرّره (مرتين إلى ثلاث).", "ok") : f("🧠 لا توجد تعديلات جديدة على الموقرتات في هذا السيكونس منذ آخر مرة.", "ok");
+            res.added && f("ملاحظة: في " + res.added + " موقرت أُضيف يدويًا — لا يُتعلَّم بعد.", "w")
         } catch (x) {
             f("🧠 " + (x.message || x), "w")
         } finally {
@@ -11698,15 +11698,15 @@
         if (!pb || i("mg-learn")) return;
         var bt = document.createElement("button");
         bt.id = "mg-learn", bt.type = "button", bt.className = "pill";
-        bt.textContent = "🧠 تعلّم من تعديلي عالموقرتات";
-        bt.title = "بعد ما تنزّل الموقرتات وتعدّلهم ببريمير (توقيت، نوع، مكان وحجم، كسر الأسطر) اكبس هون وهو السيكونس مفتوح: الإضافة بتقارن مع اللي نزّلته وبتطبّق ذوقك بالبناء الجاي";
+        bt.textContent = "🧠 تعلّم من تعديلي على الموقرتات";
+        bt.title = "بعد تنزيل الموقرتات وتعديلها في بريمير (التوقيت، النوع، المكان والحجم، كسر الأسطر) اضغط هنا والسيكونس مفتوح: تقارن الإضافة النتيجة بما نزّلته وتطبّق أسلوبك في البناء التالي";
         bt.onclick = sbMgLearnFromEdits;
         var st = document.createElement("span");
         st.id = "mg-learn-st", st.className = "muted", st.style.cssText = "font-size:11px;cursor:pointer";
-        st.title = "كبسة = امسح كل اللي تعلّمته عن الموقرتات";
+        st.title = "اضغط لمسح كل ما تعلّمته الإضافة عن الموقرتات";
         st.textContent = sbMgCount() ? "محفوظ: " + sbMgCount() + " درس" : "";
         st.onclick = function() {
-            if (!sbMgCount() || !confirm("أمسح كل اللي تعلّمته الإضافة من تعديلاتك عالموقرتات؟")) return;
+            if (!sbMgCount() || !confirm("هل تريد مسح كل ما تعلّمته الإضافة من تعديلاتك على الموقرتات؟")) return;
             var sn = sbMgL().snaps; sbLearn.mg = { snaps: sn }, sbMgL(), sbLearnSave(), st.textContent = "", f("انمسح تعلّم الموقرتات.", "ok")
         };
         pb.parentNode.insertBefore(st, pb.nextSibling), pb.parentNode.insertBefore(bt, pb.nextSibling)
@@ -11718,7 +11718,7 @@
     function sbFmtDur(d) { d = Math.round(+d || 0); return d ? Math.floor(d / 60) + ":" + ("0" + d % 60).slice(-2) : "" }
     async function sbTgScan(url) {
         var mm = /(?:t|telegram)\.me\/(?:s\/)?(c\/)?([\w]+)\/(\d+)/i.exec(url);
-        if (!mm) throw new Error("رابط تيليغرام مش مفهوم");
+        if (!mm) throw new Error("رابط تيليغرام غير مفهوم");
         var chan = mm[2], id = +mm[3], base = "https://t.me/" + (mm[1] ? "c/" : "") + chan + "/", out = r.join(n.tmpdir(), "sb_tgscan_" + Date.now() + ".json");
         await new Promise(function(ok, bad) {
             a.execFile(tgBin(), ["chat", "export", "-c", chan, "-T", "id", "-i", Math.max(1, id - 12) + "," + (id + 12), "--all", "--raw", "-o", out], { timeout: 9e4, maxBuffer: 8 * 1024 * 1024 }, function(err, so, se) { err && !e.existsSync(out) ? bad(new Error("tdl: " + String(se || err.message).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").slice(-200))) : ok() })
@@ -11726,7 +11726,7 @@
         var D = JSON.parse(e.readFileSync(out, "utf8"));
         try { e.unlinkSync(out) } catch (x) {}
         var ms = D.messages || [], me = ms.filter(function(x) { return +x.id === id })[0];
-        if (!me) throw new Error("ما لقيت المنشور — يمكن انحذف أو القناة خاصة ومش مشترك فيها");
+        if (!me) throw new Error("لم يُعثر على المنشور — ربما حُذف، أو أن القناة خاصة ولست مشتركًا فيها");
         var gid = me.raw && me.raw.GroupedID, grp = gid && "0" !== String(gid) ? ms.filter(function(x) { return x.raw && String(x.raw.GroupedID) === String(gid) }) : [me];
         grp.sort(function(x, y) { return x.id - y.id });
         var items = [];
@@ -11756,7 +11756,7 @@
             maxMs = maxMs || 35e3;
             return new Promise(function(resolve, reject) {
                 var exe = sbChromePath();
-                if (!exe) return reject(new Error("ما لقيت Chrome أو Edge على الجهاز"));
+                if (!exe) return reject(new Error("لم يُعثر على Chrome أو Edge على الجهاز"));
                 var prof = fs.mkdtempSync(path.join(os.tmpdir(), "sb_br_")), proc = null, ws = null, done = !1, id = 0, cbs = {}, found = {}, list = [], title = "", t0 = Date.now(), timers = [];
                 var finish = function(err) {
                     if (done) return;
@@ -11775,7 +11775,7 @@
                     if (!u || !/^https?:/i.test(u) || bad.test(u) || found[u.split("#")[0]]) return;
                     var isV = /\.(m3u8|mpd)(\?|$)/i.test(u) || /mpegurl|dash\+xml/i.test(mime || "") || (/^video\//i.test(mime || "") || /\.mp4(\?|$)/i.test(u)) && (!len || len > 3e5);
                     if (!isV) return;
-                    found[u.split("#")[0]] = 1, list.push({ url: u, mime: mime || "", len: len || 0 }), prog("لقيت الفيديو بالصفحة…");
+                    found[u.split("#")[0]] = 1, list.push({ url: u, mime: mime || "", len: len || 0 }), prog("عُثر على الفيديو في الصفحة…");
                     // لقينا ملف قائمة (m3u8/mpd): منستنى ثانيتين كمان لو في جودة أعلى، وبعدين خلص
                     timers.push(setTimeout(finish, 2500))
                 };
@@ -11799,17 +11799,17 @@
                     if (v.x && v.y) for (var ev of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type: ev, x: v.x, y: v.y, button: "left", clickCount: 1 }, sid)
                 };
                 proc = cpm.spawn(exe, ["--headless=new", "--remote-debugging-port=0", "--remote-allow-origins=*", "--user-data-dir=" + prof, "--no-first-run", "--no-default-browser-check", "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--window-size=1280,900", "--disable-extensions", "about:blank"], { windowsHide: !0, stdio: "ignore" });
-                proc.on("error", function(x) { finish(x) }), proc.on("exit", function() { done || finish(new Error("المتصفح سكّر لحاله")) });
-                timers.push(setTimeout(function() { finish(list.length ? null : new Error("ما لقيت فيديو بالصفحة حتى بعد ما شغّلتها")) }, maxMs));
+                proc.on("error", function(x) { finish(x) }), proc.on("exit", function() { done || finish(new Error("أُغلق المتصفح تلقائيًا")) });
+                timers.push(setTimeout(function() { finish(list.length ? null : new Error("لم يُعثر على فيديو في الصفحة حتى بعد تشغيلها")) }, maxMs));
                 prog("بفتح الصفحة بمتصفح مخفي وبشغّل الفيديو…");
                 // Chrome بيكتب البورت بملف DevToolsActivePort
                 var waitPort = function() {
                     if (done) return;
                     var f = path.join(prof, "DevToolsActivePort");
-                    if (!fs.existsSync(f) || fs.readFileSync(f, "utf8").split("\n").length < 2) return void(Date.now() - t0 > 2e4 ? finish(new Error("المتصفح المخفي ما اشتغل")) : timers.push(setTimeout(waitPort, 200)));
+                    if (!fs.existsSync(f) || fs.readFileSync(f, "utf8").split("\n").length < 2) return void(Date.now() - t0 > 2e4 ? finish(new Error("تعذّر تشغيل المتصفح المخفي")) : timers.push(setTimeout(waitPort, 200)));
                     var ln = fs.readFileSync(f, "utf8").split("\n");
                     ws = new WebSocket("ws://127.0.0.1:" + ln[0].trim() + ln[1].trim());
-                    ws.onerror = function() { finish(new Error("ما قدرت أتصل بالمتصفح المخفي")) };
+                    ws.onerror = function() { finish(new Error("تعذّر الاتصال بالمتصفح المخفي")) };
                     ws.onmessage = function(ev) {
                         var m; try { m = JSON.parse(ev.data) } catch (x) { return }
                         if (m.id && cbs[m.id]) return cbs[m.id](m), void delete cbs[m.id];
@@ -11853,7 +11853,7 @@
     }
     async function sbSniffStatic(pg) {
         var res = await Ut(String(pg).replace(/^http:/i, "https:"), 0);
-        if (res.status >= 400) throw new Error("الصفحة رجّعت " + res.status);
+        if (res.status >= 400) throw new Error("أعادت الصفحة الرمز " + res.status);
         var base = res.url || pg, h0 = String(res.body || "").replace(/\\u002F/gi, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&"),
             seen = {}, out = [], m;
         var add = function(u) {
@@ -11888,7 +11888,7 @@
         for (var k = 0; k < S.length; k++) {
             try {
                 var raw = await jt(v, S[k][1].concat(["-J", "--flat-playlist", "--no-warnings", Ot(url)])), d = JSON.parse(String(raw).trim().split(/\n/).pop());
-                if (!d) throw new Error("ما رجع إشي");
+                if (!d) throw new Error("لم تصل أي نتيجة");
                 var en = d.entries && d.entries.length ? d.entries : null;
                 if (!en) return { items: [{ kind: d.vcodec === "none" && /^(jpe?g|png|webp)$/i.test(d.ext || "") ? "photo" : "video", dur: d.duration || 0, title: d.title || "", url: url, pi: 1 }], note: "" };
                 return { items: en.map(function(x, q) { return { kind: x.ie_key === "Image" || /^(jpe?g|png|webp)$/i.test(x.ext || "") ? "photo" : "video", dur: x.duration || 0, title: x.title || "", url: url, pi: q + 1 } }), note: "" }
@@ -11902,7 +11902,7 @@
                 last = last || x
             }
         }
-        throw last || new Error("ما قدرت أقرا الرابط")
+        throw last || new Error("تعذّرت قراءة الرابط")
     }
     async function sbDlScan(url) {
         if (sbIsTg(url) && tgReady()) {
@@ -11910,8 +11910,8 @@
                 var its = await sbtgScan(url);
                 its.length || (sbTgNoMedia[url] = 1);
                 return { items: its, note: its.length ? "" : "لا يحتوي هذا المنشور على فيديو أو صورة قابلة للتحميل (ربما بث مباشر أو نص فقط)." }
-            } catch (x) { if (/ما لقيت المنشور|مش لقناة/.test(x.message)) throw x }
-            try { return await sbTgScan(url) } catch (x) { if (/ما لقيت المنشور/.test(x.message)) throw x }
+            } catch (x) { if (/لم يُعثر على المنشور|مش لقناة|ليس لقناة/.test(x.message)) throw x }
+            try { return await sbTgScan(url) } catch (x) { if (/لم يُعثر على المنشور/.test(x.message)) throw x }
         }
         if (/\.(jpe?g|png|webp|gif|mp4|mov|m4v|webm)(\?|$)/i.test(url)) return { items: [{ kind: /\.(mp4|mov|m4v|webm)/i.test(url) ? "video" : "photo", dur: 0, title: r.basename(url.split("?")[0]), url: url, pi: 1 }], note: "" };
         if (sbIgCode(url)) try {
@@ -11942,7 +11942,7 @@
         if (null != to && to <= from) return { err: "وقت النهاية قبل البداية" };
         if (dur > 0 && from >= dur) return { err: "البداية بعد نهاية الفيديو (مدته " + ie(Math.round(dur)) + ")" };
         dur > 0 && null != to && to > dur && (to = null);
-        if (0 === from && null == to) return { err: "هذا الفيديو كامل، استعمل زر «تحميل كامل»" };
+        if (0 === from && null == to) return { err: "هذا الفيديو كامل، استخدم زر «تحميل كامل»" };
         return { from: from, to: to }
     }
     function sbDlTab() {
@@ -12367,7 +12367,7 @@
 
     function sbChunkAtoms(atoms, opt) {
         opt = opt || {};
-        var MAXC = opt.maxChars || 34, MAXW = opt.maxWords || 7, TGT = opt.target || 24;
+        var MAXC = opt.maxChars || 34, MAXW = opt.maxWords || 7, TGT = opt.target || 24, OVER = opt.over || 2; // over: كم حرف زيادة مسموح (بكلفة) حتى ما تنكسر جملة بنصها
         var nrm = function (w) { return String(w || "").replace(/[ً-ْٰـ]/g, "").replace(/[أإآ]/g, "ا").replace(/[^؀-ۿA-Za-z0-9]/g, ""); };
         var NO_END = /^(في|من|الى|على|عن|مع|بين|حتى|لدى|عند|منذ|نحو|خلال|ضد|حول|دون|بعد|قبل|امام|وراء|تحت|فوق|ب|ل|ك|و|ف|ثم|او|ام|بل|لكن|ولكن|لان|لانني|لانه|لانها|ان|انه|انها|انني|اننا|انهم|كان|كانت|كانوا|كنت|كنا|كانتا|يكون|تكون|لذا|لذلك|اذن|لا|ولا|لن|لم|ما|قد|وقد|لقد|كل|بعض|اي|هل|يا|الذي|التي|الذين|اللذين|اللواتي|اللاتي|هذا|هذه|هؤلاء|ذلك|تلك|هناك|حيث|كما|مثل|غير|سوى|اذا|لو|عندما|بينما|حين|لكي|كي|الا|يجب|يمكن|يمكنك|يمكنني|يمكننا|لا يمكن|اريد|نريد|نحن|انا|هو|هي|هم|انت|انتم|كيف|لماذا|متى|اين|ماذا|جدا|لمن|ممن|فيما|بما|مما|عما|اكثر|اقل|نحو|حوالي|قرابة|بنسبة|وبنسبة|بنسبه|بقيمة|بقيمه|بمبلغ|بحوالي|بنحو|بلغ|بلغت|يبلغ|تبلغ)$/;
         var NO_START = /^(به|بها|بهم|بهما|بهن|بي|بنا|بك|بكم|له|لها|لهم|لهما|لي|لنا|لك|لكم|منه|منها|منهم|مني|منا|فيه|فيها|فيهم|عليه|عليها|عليهم|علي|علينا|اليه|اليها|اليهم|اليهما|الي|الينا|عنه|عنها|عنهم|معه|معها|معهم|معي|معنا|عنده|عندها|عندهم|ايضا|جدا|فقط|ابدا|حقا|معا|كثيرا|بالفعل|بالكامل|فعلا|فعليا|ذلك|هناك|هنا|نفسه|نفسها|انفسهم)$/;
@@ -12376,7 +12376,7 @@
         if (n <= 1) return [atoms];
         var info = atoms.map(function (a) {
             var first = a[0], last = a[a.length - 1];
-            return { w: a.length, c: a.map(function (x) { return x.replace(/[،,.؟?!:؛"«»]/g, ""); }).join(" ").length, f: nrm(first), l: nrm(last), p: /[،,.؟?!:؛]["»”]?$/.test(last), tn: /ً[اى]?$|اً$|ىً$/.test(String(first).replace(/[،,.؟?!:؛"«»]+$/, "")), num: /^[\d٠-٩][\d٠-٩.,٫%]*$/.test(String(last).replace(/[،,.؟?!:؛"«»]+$/, "")) };
+            return { w: a.length, c: a.map(function (x) { return x.replace(/[،,.؟?!:؛"«»]/g, ""); }).join(" ").length, f: nrm(first), l: nrm(last), p: /[،,.؟?!:؛]["»”]?$/.test(last), tn: /ً[اى]?$|اً$|ىً$/.test(String(first).replace(/[،,.؟?!:؛"«»]+$/, "")), ps: /^[وف]?[\u0621-\u064A]\u064F[\u0621-\u064A]{2}\S?$/.test(String(last).replace(/[،,.؟?!:؛"«»]+$/, "")), num: /^[\d٠-٩][\d٠-٩.,٫%]*$/.test(String(last).replace(/[،,.؟?!:؛"«»]+$/, "")) };
         });
         var cut = function (k) { // قص بين atoms[k-1] و atoms[k]
             var a = info[k - 1], b = info[k], s = 0;
@@ -12396,11 +12396,20 @@
             NO_END.test(a.l) && (s += 30);
             NO_START.test(b.f) && (s += 25);
             !a.p && START_OK.test(b.f) && (s -= 6);
+            // «ما قال لنا الشعب الأمريكي | إنه يريده»
+            OVER > 2 && !a.p && /^(انه|انها|انهم|اننا|انني)$/.test(b.f) && !NO_END.test(a.l) && (s -= 10);
             // القطعة الجديدة بتبلّش بحرف جر («في السودان»، «إلى الميليشيا») = مكان طبيعي للقص
             !a.p && /^(في|من|الى|على|عن|مع|بين|خلال|ضد|حول|نحو|لدى|عند)$/.test(b.f) && !NO_END.test(a.l) && (s -= 6);
             // «الفتيات | الصغيرات» / «إدخال | المساعدات»: كلمة معرّفة بعد اسم = صفة أو إضافة
             var relB = /^(التي|الذي|الذين|اللواتي|اللاتي|اللذين|اللتين)$/.test(b.f);
-            !a.p && /^ال/.test(b.f) && !START_OK.test(b.f) && !relB && (s += /^ال/.test(a.l) ? 22 : /ة$|^(اصحاب|زياده|زيادة|سكان|كبرى|كبري|معظم|اغلب|جميع|عدد|نسبه|نسبة|رئيس|وزير|وزارة|دول|مكاتب|صناديق|ارباح|ضرائب|قيمة|حجم|اسعار|ملايين|مليارات|الاف|آلاف|مئات|عشرات|بقية|باقي|نصف|ثلث|ربع|منطقة|مدينة|قطاع)$/.test(a.l) ? 26 : /(ها|هم|هما|هن|نا|كم)$/.test(a.l) ? 22 : 10);
+            !a.p && /^ال/.test(b.f) && !START_OK.test(b.f) && !relB && (s += /^ال/.test(a.l) ? (OVER > 2 ? 40 : 22) : /ة$|^(اصحاب|زياده|زيادة|سكان|كبرى|كبري|معظم|اغلب|جميع|عدد|نسبه|نسبة|رئيس|وزير|وزارة|دول|مكاتب|صناديق|ارباح|ضرائب|قيمة|حجم|اسعار|ملايين|مليارات|الاف|آلاف|مئات|عشرات|بقية|باقي|نصف|ثلث|ربع|منطقة|مدينة|قطاع)$/.test(a.l) ? 26 : /(ها|هم|هما|هن|نا|كم)$/.test(a.l) ? 22 : 10);
+            // «ملفات | إبستين»، «مبالغ | أكبر»: اسم نكرة قبل آخر كلمة بالجملة/قبل اسم = إضافة أو صفة
+            OVER > 2 && !a.p && /^[وبلفك]?(?!ال)\S{2,}ات$/.test(a.l) && !START_OK.test(b.f) && !/^(في|من|على|الى|عن|مع|ل\S*|ب\S*)$/.test(b.f) && (s += 20);
+            // «فُرض | نظام»: فعل مبني للمجهول (مشكّل بضمّة) ما بينفصل عن اللي بعده · «باهتمام | إدارة ترمب»: مضاف قبل اسم مركّب
+            OVER > 2 && !a.p && a.ps && (s += 24);
+            OVER > 2 && !a.p && b.w > 1 && /^[وف]?[بلك]\S{4,}$/.test(a.l) && !START_OK.test(b.f) && (s += 24);
+            // «ومنذ ذلك الحين | …»: ظرف الافتتاح بيسكّر لحاله
+            OVER > 2 && /^(الحين|الوقت)$/.test(a.l) && k > 1 && /^(ذلك|هذا|نفس)$/.test(info[k - 2].l) && (s -= 8);
             // «زيادة | ضريبية»: اسم نكرة وبعده صفته النكرة
             !a.p && /ة$/.test(a.l) && !/^ال/.test(b.f) && /(ية|يه|ة)$/.test(b.f) && !START_OK.test(b.f) && (s += 34);
             // «الأقل | دخلاً»، «أكثر | قليلاً»: التمييز/الحال المنوّن بيلحق اللي قبله
@@ -12418,8 +12427,8 @@
                 var w = 0, c = -1;
                 for (var k = j; k < i; k++) w += info[k].w, c += info[k].c + 1;
                 // حرف أو حرفين زيادة عن الحد مسموح بكلفة (أحسن من قصّة بتكسر المعنى زي «المثير | للاهتمام»)
-                if ((c > MAXC + 2 || w > MAXW) && i - j > 1) break;
-                var cost = Math.abs(c - TGT) * 0.25 + (w === 1 ? 14 : w === 2 ? 4 : 0) + (c < 10 ? 6 : 0) + (c > MAXC ? (c - MAXC) * 9 : 0) + (j > 0 ? cut(j) : 0) + 2;
+                if ((c > MAXC + OVER || w > MAXW + (OVER > 2 ? 1 : 0)) && i - j > 1) break;
+                var cost = Math.abs(c - TGT) * 0.25 + (w === 1 ? 14 : w === 2 ? 4 : 0) + (c < 10 ? 6 : 0) + (c > MAXC ? (c - MAXC) * (OVER > 2 ? 4 : 9) : 0) + (j > 0 ? cut(j) : 0) + 2;
                 dp[j] + cost < dp[i] && (dp[i] = dp[j] + cost, from[i] = j);
             }
         }
@@ -12443,7 +12452,7 @@
         R.sort(function(a, b) { return a.from - b.from });
         var out = [];
         R.forEach(function(x) { var pv = out[out.length - 1]; pv && pv.to != null && x.from <= pv.to + .05 ? pv.to = Math.max(pv.to, x.to) : out.push(x) });
-        f("🎞 في " + add.length + " سطر ترجمة برّا الوقت المكتوب تحت اللينك، فزدت الفيديو ليغطّيهم: " + out.map(function(x) { return sbQuoteMmss(x.from) + "–" + sbQuoteMmss(x.to) }).join(" ، "), "w");
+        f("🎞 في " + add.length + " سطر ترجمة خارج الوقت المكتوب تحت الرابط، فمُدّد الفيديو ليشملها: " + out.map(function(x) { return sbQuoteMmss(x.from) + "–" + sbQuoteMmss(x.to) }).join(" ، "), "w");
         return out
     }
     // السكربت فيه وقت بداية بس (بدون نهاية): النهاية كانت تخمين من عدد الكلمات (2.6 كلمة/ث) — ضيف بيحكي على مهله
@@ -12476,7 +12485,7 @@
         try {
             await Z(ffFind() || "ffmpeg", ["-v", "error", "-y", "-i", src, "-ss", String(from), "-t", String(win), "-ac", "1", "-ar", "16000", "-f", "wav", wav]);
             var mlx = "mlx" === (i("o-engine") ? i("o-engine").value : "") && "darwin" === process.platform;
-            await nt(eng, wav, null, js, "large-v3", function(pc) { bst && (bst.textContent = "السكربت ما فيه وقت نهاية — بسمع وين بيخلص الضيف كلامه… " + pc) }, mlx, null, 6e5, "auto");
+            await nt(eng, wav, null, js, "large-v3", function(pc) { bst && (bst.textContent = "السكربت بلا وقت نهاية — تحديد نهاية كلام الضيف… " + pc) }, mlx, null, 6e5, "auto");
             var W = SubAlign.flatten(JSON.parse(e.readFileSync(js, "utf8"))).map(function(w) { return { n: sbArNorm(w.t), s: w.s, e: w.e } }).filter(function(w) { return w.n });
             var T = lines.map(function(l) { return l.text || "" }).join(" ").split(/\s+/).map(sbArNorm).filter(Boolean);
             if (T.length < 4 || !W.length) return null;
@@ -12511,15 +12520,15 @@
     async function sbQuoteFindSpan(src, from, to, lines, bst) {
         var eng = K();
         src = await sbQuoteSrc(src);
-        if (!eng) return { err: "محرك التعرّف على الكلام مش منزّل" };
-        if (!src) return { err: "ما لقيت ملف الفيديو" };
+        if (!eng) return { err: "محرك التعرّف على الكلام غير منزّل" };
+        if (!src) return { err: "لم يُعثر على ملف الفيديو" };
         var PAD = 8, w0 = Math.max(0, from - PAD), wav = r.join(n.tmpdir(), "sb_qspan_" + Date.now() + ".wav"), js = wav.replace(/\.wav$/, ".json");
         try {
             await Z(ffFind() || "ffmpeg", ["-v", "error", "-y", "-ss", String(w0), "-i", src, "-t", String(to + PAD - w0), "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", wav]);
-            var mlx = "mlx" === (i("o-engine") ? i("o-engine").value : "") && "darwin" === process.platform, say = function(pc) { bst && (bst.textContent = "بسمع المقابلة وبحدّد بدايتها ونهايتها من الصوت… " + pc) };
+            var mlx = "mlx" === (i("o-engine") ? i("o-engine").value : "") && "darwin" === process.platform, say = function(pc) { bst && (bst.textContent = "تحديد بداية المقابلة ونهايتها من الصوت… " + pc) };
             try { await nt(eng, wav, null, js, "large-v3", say, mlx, null, 6e5, "auto") } catch (x) { if (!mlx) throw x; await nt(eng, wav, null, js, "large-v3", say, !1, null, 6e5, "auto") }
             var W = SubAlign.flatten(JSON.parse(e.readFileSync(js, "utf8"))), db = sbWavDb(wav), sp = null;
-            if (!W.length) return { err: "ما سمعت كلام بالمقطع" };
+            if (!W.length) return { err: "لم يُرصد كلام في المقطع" };
             if (SubQuote.isArabicSpeech(W)) {
                 var A = W.map(function(w) { return sbArNorm(w.t) }), T = lines.map(function(l) { return l.text || "" }).join(" ").split(/\s+/).map(sbArNorm).filter(Boolean);
                 var sim = function(x, y) { return x === y || x.length >= 3 && y.length >= 3 && (x.indexOf(y) === 0 || y.indexOf(x) === 0 || x.slice(0, 3) === y.slice(0, 3) && Math.abs(x.length - y.length) <= 2) };
@@ -12531,20 +12540,30 @@
             }
             // النص الأصلي مكتوب بالسكربت: من أول كلمة مترجمة بالزبط، مش من أول الجملة اللي قبلها
             sp || (sp = SubQuote.scriptSpan(W, lines, db)) && (Math.abs(sp.from + w0 - from) > 8 || Math.abs(sp.to + w0 - to) > 8 || !(sp.to > sp.from + 2)) && (sp = null);
-            var byTx = !!sp && !SubQuote.isArabicSpeech(W);
+            var arG = SubQuote.isArabicSpeech(W), byTx = !!sp && !arG, how = sp ? "tx" : "", a1 = null;
+            byTx && (a1 = lines.filter(function(l) { return l && l.text })[0]);
+            // النص الأصلي مش مكتوب: منفهم معنى كلام الضيف ومنلاقي وين بيقول أول جملة مترجمة وآخر جملة
+            if (!sp && !arG && xlReady()) try {
+                bst && (bst.textContent = "تحديد أول جملة مترجمة في كلام الضيف…");
+                var ask = SubQuote.meanAsk(W, lines, from - w0, to - w0);
+                ask && (sp = SubQuote.meanSpan(W, await runXAlign([], [], ask), from - w0, to - w0, db));
+                sp && !(sp.to > sp.from + 2) && (sp = null);
+                sp && (how = sp.sureA && sp.sureZ ? "mean" : sp.sureA ? "meanA" : "meanZ", sp.sureA && (byTx = !0, a1 = { text: "x", orig: W.slice(sp.k0, sp.k0 + 9).map(function(w) { return w.t }).join(" ") }))
+            } catch (x) { console.log("[span mean]", x) }
+            how || arG || (how = "sent");
             sp || (sp = SubQuote.sentenceSpan(W, from - w0, to - w0, db));
-            if (!sp) return { err: "ما لقيت بداية ونهاية جملة قريبة من وقت المحرر" };
+            if (!sp) return { err: "لم تُعثر على بداية ونهاية جملة قريبة من وقت المحرر" };
             // Whisper بيغلط ببداية الكلمة بشي 0.3 ث لما يكون الكلام ملزوق (بيضل ذيل الكلمة اللي قبل): المحرك التاني بيأكد البداية على كم ثانية بس
             if (byTx && qwWanted()) {
                 var x0 = Math.max(0, sp.from - 3), wv2 = wav.replace(/\.wav$/, "_a.wav");
                 try {
-                    bst && (bst.textContent = "بتأكد من أول كلمة…");
+                    bst && (bst.textContent = "التحقق من بداية المقطع…");
                     await Z(ffFind() || "ffmpeg", ["-v", "error", "-y", "-ss", String(x0), "-i", wav, "-t", "10", "-ac", "1", "-ar", "16000", "-f", "wav", wv2]);
-                    var qa = await runQwenEar(wv2, 10), sq = SubQuote.scriptSpan(qa && qa.words, lines.filter(function(l) { return l && l.text }).slice(0, 1), db && db.slice(Math.round(100 * x0)));
+                    var qa = await runQwenEar(wv2, 10), sq = SubQuote.scriptSpan(qa && qa.words, a1 ? [a1] : [], db && db.slice(Math.round(100 * x0)));
                     sq && Math.abs(sq.from + x0 - sp.from) <= 1.5 && (sp.from = sq.from + x0)
                 } catch (x) { console.log("[span start]", x) } finally { try { e.unlinkSync(wv2) } catch (x) {} }
             }
-            return { from: Math.round((w0 + sp.from) * 100) / 100, to: Math.round((w0 + sp.to) * 100) / 100, first: W.slice(sp.k0, sp.k0 + 4).map(function(w) { return String(w.t).trim() }).join(" "), last: W.slice(Math.max(sp.k0, sp.k1 - 3), sp.k1 + 1).map(function(w) { return String(w.t).trim() }).join(" ") }
+            return { how: how, from: Math.round((w0 + sp.from) * 100) / 100, to: Math.round((w0 + sp.to) * 100) / 100, first: W.slice(sp.k0, sp.k0 + 4).map(function(w) { return String(w.t).trim() }).join(" "), last: W.slice(Math.max(sp.k0, sp.k1 - 3), sp.k1 + 1).map(function(w) { return String(w.t).trim() }).join(" ") }
         } catch (x) { return { err: _sbFlat(x.message || x) } } finally { try { e.unlinkSync(wav) } catch (x) {} try { e.unlinkSync(js) } catch (x) {} }
     }
     function sbMediaDur(fp) {
@@ -12569,14 +12588,14 @@
     // فيديو الاقتباس ما نزل: ارفع / جرّب / تخطي. بيرجّع اسم الملف بالمشروع أو "" للتخطي
     async function sbQuoteAsk(url, err, win, extra, what, bst) {
         for (var why = err;;) {
-            bst.textContent = "مستني قرارك: " + what + " ما نزل";
+            bst.textContent = "بانتظار قرارك: تعذّر تنزيل " + what;
             var h0 = {}, pk = await sbAskVideo(url, why && why.message || why, h0, what), st = sbQuoteDlEl(url);
             if (!pk.file && !pk.retry) return "";
-            sbDlClean(st), bst.textContent = pk.retry ? "أستنّى تنزيل الفيديو…" : "أستورد الفيديو…";
+            sbDlClean(st), bst.textContent = pk.retry ? "بانتظار اكتمال تنزيل الفيديو…" : "أستورد الفيديو…";
             try {
                 if (pk.retry) return await sbQuoteDownload(url, !1, extra, win);
                 var fp = await Ft(pk.file, ffFind(), function(s) { bst.textContent = s }), im = await m("sb_importFile", fp, "01_Video");
-                if (im && !1 === im.ok) throw new Error("ما قدرت أستورد الملف للمشروع: " + (im.error || ""));
+                if (im && !1 === im.ok) throw new Error("تعذّر استيراد الملف إلى المشروع: " + (im.error || ""));
                 var nm = r.basename(fp);
                 extra || (i("q-vfile").value = nm, c.quoteBase = { file: nm, b: 0 }), st && (st.textContent = "✓ الفيديو جاهز بالمشروع: " + nm, st.className = "rc-st ok");
                 return nm
@@ -12589,7 +12608,7 @@
         try { res = await sbFlowRun("quote", i("q-build"), "أبني الاقتباس", ai ? [{ k: "ai", n: "فحص السكربت" }].concat(SB_FLOW_Q) : SB_FLOW_Q, "q-bstate", async function(fl) { ai && (fl && fl.go("ai"), await ai.pr, q = c.quote); return sbQuoteBuild1() }) } finally { sbQuoteUnshift(q) }
         // السكربت فيه هوك: الأداة تخطّته (بيتعمل بالإيد) — منذكّر فيه بعد البناء
         var qn = q ? SubQuote.review(q).n : [];
-        q && (q.hookNote || qn.length) && c.quoteVideo && c.quoteVideo !== qv0 && (q.hookNote && f("🪝 تذكير: بالسكربت في هوك ما نزّلته — اعمله بإيدك: «" + q.hookNote + "»", "w"), sbHookReminder(q.hookNote, qn));
+        q && (q.hookNote || qn.length) && c.quoteVideo && c.quoteVideo !== qv0 && (q.hookNote && f("🪝 تذكير: يحتوي السكربت على هوك لم يُنزَّل — نفّذه يدويًا: «" + q.hookNote + "»", "w"), sbHookReminder(q.hookNote, qn));
         return res
     }
     function sbHookReminder(txt, notes) {
@@ -12597,9 +12616,9 @@
         ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99999;display:flex;align-items:center;justify-content:center;direction:rtl";
         var bx = document.createElement("div");
         bx.style.cssText = "background:#1e1f24;color:#eee;border:1px solid #c0392b;border-radius:10px;padding:16px;width:86%;display:flex;flex-direction:column;gap:10px;font-size:13px";
-        bx.innerHTML = '<div style="font-size:15px;font-weight:700">🪝 لا تنسى الهوك</div><div style="color:#bbb">السكربت فيه هوك، والأداة ما نزّلته — اعمله بإيدك على التايم لاين:</div><div class="t" style="background:#26272e;border-radius:6px;padding:8px;white-space:pre-wrap;line-height:1.7"></div><button class="pill" style="align-self:flex-start">تمام</button>';
+        bx.innerHTML = '<div style="font-size:15px;font-weight:700">🪝 لا تنسَ الهوك</div><div style="color:#bbb">يحتوي السكربت على هوك لم تنزّله الأداة — نفّذه يدويًا على التايم لاين:</div><div class="t" style="background:#26272e;border-radius:6px;padding:8px;white-space:pre-wrap;line-height:1.7"></div><button class="pill" style="align-self:flex-start">حسنًا</button>';
         bx.querySelector(".t").textContent = String(txt || "").split(" | ").join("\n");
-        txt || (bx.children[0].textContent = "📌 لا تنسى ملاحظات المحرر", bx.children[1].textContent = "هدول مكتوبين بالسكربت، والأداة ما بتعملهم لحالها:", bx.children[2].remove());
+        txt || (bx.children[0].textContent = "📌 لا تنسى ملاحظات المحرر", bx.children[1].textContent = "هذه مكتوبة في السكربت، والأداة لا تنفّذها تلقائيًا:", bx.children[2].remove());
         notes && notes.length && (function() {
             if (txt) { var h = document.createElement("div"); h.style.cssText = "color:#bbb", h.textContent = "📌 وملاحظات المحرر:", bx.insertBefore(h, bx.lastChild) }
             var t = document.createElement("div"); t.style.cssText = "background:#26272e;border-radius:6px;padding:8px;white-space:pre-wrap;line-height:1.7", t.textContent = notes.map(function(x) { return (/موسيقى/.test(x) ? "🎵 " : "• ") + x }).join("\n"), bx.insertBefore(t, bx.lastChild)
@@ -12623,7 +12642,7 @@
         var vfile = (i("q-vfile").value || "").trim(), noVid = !1, skQ = c.quoteSkipU || "";
         c.quoteSkipU = "";
         if (!vfile && sbQuoteVideoUrl(q)) {
-            bst.textContent = "أستنّى تنزيل الفيديو…";
+            bst.textContent = "بانتظار اكتمال تنزيل الفيديو…";
             var dlTimer = null;
             try {
                 if (skQ === sbQuoteVideoUrl(q)) throw 0;
@@ -12633,14 +12652,14 @@
                 c.quoteDl = null;
                 var qk = dlE === 0 ? "" : await sbQuoteAsk(sbQuoteVideoUrl(q), dlE, sbQuoteWin(q), !1, "فيديو الاقتباس", bst);
                 if (qk) vfile = qk;
-                else noVid = !0, sbNoteAdd("الاقتباس انبنى بلا فيديو: حط الفيديو بإيدك على V" + d("q-vtrack", 1) + " وراجع توقيت الترجمة، لأنها نازلة على توقيت السكربت");
+                else noVid = !0, sbNoteAdd("بُني الاقتباس بلا فيديو: ضع الفيديو يدويًا على V" + d("q-vtrack", 1) + " وراجع توقيت الترجمة، لأنها موضوعة على توقيت السكربت");
             }
         }
         if (!vfile && !noVid) return bst.textContent = "اكتب اسم ملف الفيديو.", void f("اكتب اسم ملف الفيديو كما أضفته للمشروع.", "w");
         var MV = q.videos && q.videos.length > 1 ? q.videos : null, vFiles = { 1: vfile };
         if (MV) for (var mvi = 1; mvi < MV.length; mvi++) {
             var mvv = MV[mvi];
-            bst.textContent = "أستنّى تنزيل الفيديو " + mvv.vid + "…";
+            bst.textContent = "بانتظار اكتمال تنزيل الفيديو " + mvv.vid + "…";
             try {
                 if (skQ === mvv.url) throw 0;
                 (c.quoteDlX = c.quoteDlX || {})[mvv.vid] || (c.quoteDlX[mvv.vid] = sbQuoteDownload(mvv.url, !1, !0));
@@ -12649,14 +12668,14 @@
                 (c.quoteDlX = c.quoteDlX || {})[mvv.vid] = null;
                 var qkx = dlX === 0 ? "" : await sbQuoteAsk(mvv.url, dlX, null, !0, "الفيديو " + mvv.vid, bst);
                 if (qkx) { vFiles[mvv.vid] = qkx; continue }
-                vFiles[mvv.vid] = null, sbNoteAdd("الفيديو " + mvv.vid + " ما نزل، ومكانه فاضي عالتايم لاين");
+                vFiles[mvv.vid] = null, sbNoteAdd("الفيديو " + mvv.vid + " لم يُنزَّل، ومكانه فارغ على التايم لاين");
                 continue;
-                return bst.textContent = "تعذّر تنزيل الفيديو " + mvv.vid + ".", void f("تعذّر تنزيل الفيديو " + mvv.vid + " (" + mvv.url + "): " + String(dlX && dlX.message || dlX).slice(0, 300) + " — نزّله وجرّب «ابنِ» كمان مرة.", "e")
+                return bst.textContent = "تعذّر تنزيل الفيديو " + mvv.vid + ".", void f("تعذّر تنزيل الفيديو " + mvv.vid + " (" + mvv.url + "): " + String(dlX && dlX.message || dlX).slice(0, 300) + " — نزّله ثم اضغط «ابنِ» مرة أخرى.", "e")
             }
         }
         // الفيديو نزل مقصوص (بس المقطع المطلوب): أوقات السكربت بتنزاح لتطابق الملف
         var qB = !MV && c.quoteBase && c.quoteBase.b > 0 && c.quoteBase.file === vfile ? c.quoteBase.b : 0;
-        qB && (sbQuoteShift(q, qB), f("✂ نزّلت المقطع المطلوب بس من الفيديو (من " + sbQuoteMmss(qB) + ") بدل الفيديو كامل", "ok"));
+        qB && (sbQuoteShift(q, qB), f("✂ نُزّل المقطع المطلوب فقط من الفيديو (من " + sbQuoteMmss(qB) + ") بدل الفيديو كاملًا", "ok"));
         // كل مقطع بيعرف فيديوه: الملف والوقت الحقيقي فيه (بدون إزاحة «مساحة الوقت»)
         var qvOf = function(rg) { return rg && rg.vid ? rg.vid : 1 }, qvFile = function(rg) { var k9 = qvOf(rg); return k9 in vFiles ? vFiles[k9] : vfile }, qvOff = function(rg) { return (qvOf(rg) - 1) * QV_OFF },
             qvR = function(x, rg) { return null == x ? x : x - qvOff(rg) };
@@ -12680,14 +12699,14 @@
             });
             a = await m("sb_activeSeq");
             if (a && a.ok && a.id === targetSeqId) return !0;
-            return bst.textContent = "توقّف — السيكونس النشط تغيّر.", f("توقّفت قبل " + label + ": السيكونس النشط ببريمير تغيّر عن السيكونس المقصود لهذا البناء (يمكن فتحت أو ضغطت سيكونس تانية وقت ما كانت الأداة شغّالة). افتح السيكونس الصحيح من جديد وأعد تشغيل البناء عشان ما يتوزّع شي على سيكونس غلط.", "e"), !1
+            return bst.textContent = "توقّف — السيكونس النشط تغيّر.", f("توقّفت قبل " + label + ": السيكونس النشط في بريمير تغيّر عن السيكونس المقصود لهذا البناء (ربما فتحت سيكونسًا آخر أثناء عمل الأداة). افتح السيكونس الصحيح وأعد تشغيل البناء حتى لا توضع العناصر في سيكونس آخر.", "e"), !1
         }
         if (i("q-clone") && i("q-clone").checked && i("q-tpl")) {
             // القالب مش بالمشروع المفتوح؟ بينزل لحاله وبينستورد قبل النسخ
             var qSv = sbTplSaved("sb.qtpl");
             try {
                 await sbTplEnsure(function(x) { return x === qSv || /^خام\s*ترجمة$/.test(x) || /اقتباس|quote/i.test(x) }, function(s0) { bst.textContent = s0 }) && await sbQuoteTplPopulate()
-            } catch (x) { return bst.textContent = "ما قدرت أجيب القالب.", void f("ما قدرت أجيب قالب الاقتباس: " + String(x && x.message || x) + " لم أغيّر شيئاً بالتايم لاين.", "e") }
+            } catch (x) { return bst.textContent = "تعذّر جلب القالب.", void f("تعذّر جلب قالب الاقتباس: " + String(x && x.message || x) + " لم أغيّر شيئاً بالتايم لاين.", "e") }
         }
         if (i("q-clone") && i("q-clone").checked && i("q-tpl") && i("q-tpl").value) {
             var baseName = (cleanPunct(q.title) || q.guestName || "اقتباس").replace(/[\\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
@@ -12719,7 +12738,7 @@
         var vtrack = d("q-vtrack", 1),
             ttrack = d("q-ttrack", 10);
         if (!await ensureSeq("وضع الفيديو")) return;
-        bst.textContent = "أجهّز المقطع…";
+        bst.textContent = "جارٍ تجهيز المقطع…";
         // the clip's usable range: an explicit "mm:ss - mm:ss" field if the script has one, otherwise fall
         // back to the span the سابتيتل lines themselves cover (min start → max end) — a hook-variant script
         // often has no top-level range field at all.
@@ -12754,25 +12773,27 @@
         tFrom = ranges[0].from, tTo = ranges[ranges.length - 1].to;
         var qLast = q.lines[q.lines.length - 1];
         if (!noVid && !MV && ranges.length === 1 && tFrom != null && qLast && qLast.estEnd && !(q.timeRange && q.timeRange.to != null) && !(q.ranges || []).some(function(rr) { return rr && rr.to != null })) {
-            bst.textContent = "السكربت ما فيه وقت نهاية — بسمع الفيديو كله وبمشي مع السكربت لآخر كلمة…";
+            bst.textContent = "السكربت بلا وقت نهاية — تحليل الفيديو كاملًا لتحديد نهاية كلام الضيف…";
             var qEnd = await sbQuoteFindEnd(qvFile(ranges[0]), tFrom, tTo, q.lines, bst);
-            qEnd && qEnd > tFrom + 2 ? (f("⏱ السكربت فيه وقت بداية بس — سمعت الصوت ولقيت الضيف بيخلص كلامه عند " + sbQuoteMmss(qEnd) + " (بدل التخمين " + sbQuoteMmss(tTo) + ").", "ok"), ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1) : (qEnd = await sbMediaDur(await sbQuoteSrc(qvFile(ranges[0]))), qEnd && qEnd > tFrom + 2 ? (ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1, f("⚠ السكربت فيه وقت بداية بس، وما قدرت أحدّد من الصوت وين بيخلص الضيف — أخدت الفيديو لآخره (" + sbQuoteMmss(qEnd) + ") والترجمة رح تنحط على الكلام من الصوت. قصّ الزيادة بالتايم لاين، أو اكتب النهاية بالسكربت (مثلاً «00:24 - 02:47»).", "w")) : f("⚠ السكربت فيه وقت بداية بس وما قدرت أقرأ الصوت — اكتب النهاية بالسكربت (مثلاً «00:24 - 02:47») وابنِ من جديد.", "e"))
+            qEnd && qEnd > tFrom + 2 ? (f("⏱ السكربت فيه وقت بداية فقط — حُدّدت نهاية كلام الضيف من الصوت عند " + sbQuoteMmss(qEnd) + " (بدل التخمين " + sbQuoteMmss(tTo) + ").", "ok"), ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1) : (qEnd = await sbMediaDur(await sbQuoteSrc(qvFile(ranges[0]))), qEnd && qEnd > tFrom + 2 ? (ranges[0].to = tTo = qEnd, qLast.end = qEnd, qLast.estEnd = !1, f("⚠ السكربت فيه وقت بداية فقط، وتعذّر تحديد نهاية كلام الضيف من الصوت — أُخذ الفيديو حتى آخره (" + sbQuoteMmss(qEnd) + ") وستوضع الترجمة على الكلام من الصوت. قصّ الزيادة على التايم لاين، أو اكتب النهاية في السكربت (مثلًا «00:24 - 02:47»).", "w")) : f("⚠ السكربت فيه وقت بداية فقط وتعذّرت قراءة الصوت — اكتب النهاية في السكربت (مثلًا «00:24 - 02:47») وابنِ من جديد.", "e"))
         }
         // تحديد البداية والنهاية من الصوت بدل أوقات المحرر (بيغلط بثانية أحياناً)
         if (!noVid && !MV && ranges.length === 1 && !(q.hook && q.hook.start != null && q.hook.text) && ranges[0].from != null && ranges[0].to != null && ranges[0].to - ranges[0].from <= 900) {
-            bst.textContent = "بسمع المقابلة وبحدّد بدايتها ونهايتها من الصوت…";
+            bst.textContent = "تحديد بداية المقابلة ونهايتها من الصوت…";
             var spn = await sbQuoteFindSpan(qvFile(ranges[0]), ranges[0].from, ranges[0].to, q.lines, bst), s2 = function(t) { t += qB; return Math.floor(t / 60) + ":" + ("0" + (t % 60).toFixed(1)).slice(-4) };
             if (!spn.err && Math.abs(spn.from - ranges[0].from) <= 8 && Math.abs(spn.to - ranges[0].to) <= 8 && spn.to > spn.from + 2) {
                 f("🎧 حدّدت المقطع من الصوت: " + s2(spn.from) + " «" + spn.first + "…» لحد " + s2(spn.to) + " «…" + spn.last + "» (المحرر كاتب " + s2(ranges[0].from) + " – " + s2(ranges[0].to) + ")", "ok");
+                "mean" === spn.how && f("🧠 النص الأصلي غير مكتوب في السكربت: حُدّدت أول جملة مترجمة وآخر جملة من معنى كلام الضيف.", "ok");
+                "sent" !== spn.how && "meanA" !== spn.how && "meanZ" !== spn.how || f("⚠ تعذّر التأكد من موضع " + ("sent" === spn.how ? "أول وآخر جملة مترجمة" : "meanA" === spn.how ? "آخر جملة مترجمة" : "أول جملة مترجمة") + "، فاعتُمدت أقرب جملة إلى تايم كود المحرر. راجع " + ("sent" === spn.how ? "البداية والنهاية" : "meanA" === spn.how ? "النهاية" : "البداية") + ".", "w");
                 ranges = [{ from: spn.from, to: spn.to }], tFrom = spn.from, tTo = spn.to
-            } else f("ما قدرت أحدّد بداية ونهاية المقابلة من الصوت (" + (spn.err || "النتيجة بعيدة عن وقت المحرر") + ") — أخدت أوقات المحرر.", "w")
+            } else f("تعذّر تحديد بداية المقابلة ونهايتها من الصوت (" + (spn.err || "النتيجة بعيدة عن وقت المحرر") + ") — أخدت أوقات المحرر.", "w")
         }
         // تايم كود بعد نهاية الفيديو = رقم غلط بالسكربت
         if (!noVid) for (var kr = 0; kr < ranges.length; kr++) {
             var rk = ranges[kr], fk = qvFile(rk), dk = 0;
             try { fk && rk.from != null && (dk = await sbMediaDur(await sbQuoteSrc(fk))) } catch (x) {}
             var rf = MV ? qvR(rk.from, rk) : rk.from, rt = rk.to == null ? null : MV ? qvR(rk.to, rk) : rk.to;
-            dk > 0 && (rf >= dk || rt != null && rt > dk + 2) && f("⚠ التايم كود " + sbQuoteMmss(rf + (MV ? 0 : qB)) + (rt != null ? " - " + sbQuoteMmss(rt + (MV ? 0 : qB)) : "") + " بعد نهاية الفيديو. راجع التوقيت بالسكربت.", "w")
+            dk > 0 && (rf >= dk || rt != null && rt > dk + 2) && f("⚠ التايم كود " + sbQuoteMmss(rf + (MV ? 0 : qB)) + (rt != null ? " - " + sbQuoteMmss(rt + (MV ? 0 : qB)) : "") + " بعد نهاية الفيديو. راجع التوقيت في السكربت.", "w")
         }
         bst.textContent = "أضع الفيديو على التايم لاين…";
         var vr, dur, hookDur = 0;
@@ -12781,7 +12802,7 @@
         if (!qvFile(ranges[0])) {
             vr = { ok: !0, path: "" }, dur = qvLen(ranges[0]);
             segs.push({ from: ranges[0].from || 0, to: (ranges[0].from || 0) + dur, at: 0, vid: qvOf(ranges[0]), path: "" });
-            f("كمّلت بلا فيديو: حجزت مكانه " + Math.round(10 * dur) / 10 + " ث على V" + vtrack + ".", "w")
+            f("اكتمل البناء بلا فيديو: حُجز مكانه " + Math.round(10 * dur) / 10 + " ث على V" + vtrack + ".", "w")
         } else if (q.hook && q.hook.start != null && q.hook.text) {
             bst.textContent = "أضع الهوك ثم الفيديو الرئيسي…";
             vr = await m("sb_placeQuoteVideoHook", vfile, vtrack, q.hook.start, q.hook.end, ranges[0].from, ranges[0].to, null);
@@ -12792,7 +12813,7 @@
             if (hookDur > 0) {
                 bst.textContent = "أزيح باقي العناصر على التايم لاين بعد الهوك…";
                 var shr = await m("sb_shiftTracksForHook", vr.clipName || "", hookDur);
-                shr && shr.ok ? f("أُزيحت باقي العناصر (العنوان/الاسم/المصدر/المكان والجرافيكس) بمقدار " + Math.round(hookDur * 10) / 10 + " ث عشان تبلش بعد الهوك تماماً." + (shr.log && shr.log.length ? " (" + shr.log.join(" | ") + ")" : ""), "ok") : f("تعذّر إزاحة باقي العناصر على التايم لاين بعد الهوك: " + (shr && shr.error || "غير معروف"), "e")
+                shr && shr.ok ? f("أُزيحت باقي العناصر (العنوان/الاسم/المصدر/المكان والجرافيكس) بمقدار " + Math.round(hookDur * 10) / 10 + " ث لتبدأ بعد الهوك تمامًا." + (shr.log && shr.log.length ? " (" + shr.log.join(" | ") + ")" : ""), "ok") : f("تعذّر إزاحة باقي العناصر على التايم لاين بعد الهوك: " + (shr && shr.error || "غير معروف"), "e")
             }
         } else {
             vr = await m("sb_placeQuoteVideo", qvFile(ranges[0]), vtrack, 0, null, qvR(ranges[0].from, ranges[0]), qvR(ranges[0].to, ranges[0]));
@@ -12810,18 +12831,18 @@
             if (!await ensureSeq("وضع الفيديو")) return;
             var vr2 = await m("sb_placeQuoteVideo", qvFile(ranges[rgi]), vtrack, dur, null, qvR(ranges[rgi].from, ranges[rgi]), qvR(ranges[rgi].to, ranges[rgi]));
             if (!vr2 || !vr2.ok || !vr2.dur) { f("تعذّر وضع المقطع " + (rgi + 1) + " (" + ranges[rgi].from + "–" + ranges[rgi].to + " ث): " + (vr2 && vr2.error || "غير معروف"), "e"); continue }
-            segs.push({ from: ranges[rgi].from, to: ranges[rgi].from + vr2.dur, at: dur, vid: qvOf(ranges[rgi]), path: vr2.path || "" }), f("وضعت المقطع " + (rgi + 1) + " (" + ranges[rgi].from + "–" + ranges[rgi].to + " ث) بعد اللي قبله — " + Math.round(vr2.dur * 10) / 10 + " ث.", "ok"), dur += vr2.dur
+            segs.push({ from: ranges[rgi].from, to: ranges[rgi].from + vr2.dur, at: dur, vid: qvOf(ranges[rgi]), path: vr2.path || "" }), f("وضعت المقطع " + (rgi + 1) + " (" + ranges[rgi].from + "–" + ranges[rgi].to + " ث) بعد السابق — " + Math.round(vr2.dur * 10) / 10 + " ث.", "ok"), dur += vr2.dur
         }
         // تتبّع وجه المتحدث (sb.qface = "0" بيطفيه)
         if ("0" !== p("sb.qface", "1") && vr.path) for (var fsi = 0; fsi < segs.length; fsi++) {
             if (!segs[fsi].path) continue;
             try {
-                bst.textContent = "بتتبّع وجه المتحدث…";
+                bst.textContent = "تتبّع وجه المتحدث…";
                 var fOff = ((segs[fsi].vid || 1) - 1) * QV_OFF;
                 var fsh = await sbFaceShots(segs[fsi].path || vr.path, segs[fsi].from - fOff, segs[fsi].to - fOff, function(t0) { bst.textContent = t0 });
-                if (!fsh || !fsh.shots.length) { f("تتبّع الوجه: ما قدرت أحلّل الفيديو — خلّيته بالنص.", "w"); break }
+                if (!fsh || !fsh.shots.length) { f("تتبّع الوجه: تعذّر تحليل الفيديو — أُبقي في المنتصف.", "w"); break }
                 var ftr = await m("sb_faceTrack", { track: vtrack, start: segs[fsi].at, srcW: fsh.srcW, shots: fsh.shots });
-                ftr && ftr.ok ? f("🎯 تتبّع وجه المتحدث" + (segs.length > 1 ? " (مقطع " + (fsi + 1) + ")" : "") + ": " + fsh.shots.length + " لقطة — " + fsh.shots.map(function(s0) { return Math.round(10 * (s0.from - segs[fsi].from)) / 10 + "ث " + (null == s0.fx ? "نص" : (s0.np > 1 ? "الضيف من " + s0.np : "وجه") + (s0.moving ? " (بيلحقه)" : "")) }).join("، ") + (ftr.cuts ? " — قصّيت الفيديو " + ftr.cuts + " مرّة على التايم لاين" : "") + (ftr.note ? " — " + ftr.note : "") + (ftr.log && ftr.log.length ? " (" + ftr.log.join("; ") + ")" : ""), "ok") : f("تتبّع الوجه: " + (ftr && ftr.error || "تعذّر"), "w")
+                ftr && ftr.ok ? f("🎯 تتبّع وجه المتحدث" + (segs.length > 1 ? " (مقطع " + (fsi + 1) + ")" : "") + ": " + fsh.shots.length + " لقطة — " + fsh.shots.map(function(s0) { return Math.round(10 * (s0.from - segs[fsi].from)) / 10 + "ث " + (null == s0.fx ? "نص" : (s0.np > 1 ? "الضيف من " + s0.np : "وجه") + (s0.moving ? " (يتبعه)" : "")) }).join("، ") + (ftr.cuts ? " — قصّيت الفيديو " + ftr.cuts + " مرّة على التايم لاين" : "") + (ftr.note ? " — " + ftr.note : "") + (ftr.log && ftr.log.length ? " (" + ftr.log.join("; ") + ")" : ""), "ok") : f("تتبّع الوجه: " + (ftr && ftr.error || "تعذّر"), "w")
             } catch (eF) { f("تتبّع الوجه: " + (eF.message || eF), "w") }
         }
         // صوت فيديو الاقتباس: أعلى نقطة فيه دايماً ‎-6 dB (القيمة: sb.qvol)
@@ -12829,7 +12850,7 @@
             var qVol = parseFloat(p("sb.qvol", "-6")), qVp = [vr.path || ""].concat(segs.map(function(s0) { return s0.path || "" })).filter(function(z, k, A0) { return z && A0.indexOf(z) === k });
             isFinite(qVol) || (qVol = -6);
             // أعلى نقطة بصوت كل فيديو (بالجزء المستخدم بس) بتصير على الرقم بالزبط: العالي بينزل والواطي بينرفع
-            bst.textContent = "بظبط صوت الفيديو…";
+            bst.textContent = "ضبط مستوى صوت الفيديو…";
             for (var qvi = 0; qvi < qVp.length; qvi++) {
                 var pk = null;
                 for (var qsi = 0; qsi < segs.length; qsi++) {
@@ -12841,10 +12862,10 @@
                 // صوت شبه ساكت (تحت ‎-50) = ما في كلام ينرفع؛ وبريمير بيرفع لحد ‎+15 بس
                 var low = null != pk && pk < -50, gn = null == pk || low ? Math.min(0, qVol) : Math.max(-60, Math.min(15, Math.floor(10 * (qVol - pk) + .001) / 10)),
                     qVr = await m("sb_clipVol", [qVp[qvi]], gn), nmV = qVp.length > 1 ? " (" + r.basename(qVp[qvi]).slice(0, 30) + ")" : "", sg = (gn > 0 ? "+" : "") + gn;
-                if (!qVr || !qVr.ok || !qVr.set) f("ما قدرت أظبط صوت الفيديو" + nmV + ": " + (qVr && qVr.error || "ما لقيت صوته على التايم لاين"), "w");
-                else if (null == pk) f("⚠ ما قدرت أقيس صوت الفيديو" + nmV + " — حطيته " + sg + " dB، تأكد منه.", "w");
+                if (!qVr || !qVr.ok || !qVr.set) f("تعذّر ضبط صوت الفيديو" + nmV + ": " + (qVr && qVr.error || "لم يُعثر على صوته على التايم لاين"), "w");
+                else if (null == pk) f("⚠ تعذّر قياس صوت الفيديو" + nmV + " — ضُبط على " + sg + " dB، تأكد منه.", "w");
                 else if (low) f("⚠ صوت الفيديو" + nmV + " شبه ساكت (أعلى نقطة " + pk + " dB) — تأكد منه.", "w");
-                else f("🔉 صوت الفيديو" + nmV + ": أعلى نقطة كانت " + pk + " dB، " + (gn > 0 ? "رفعته " : gn < 0 ? "نزّلته " : "خلّيته ") + sg + " dB وصار أعلاه " + Math.round(10 * (pk + gn)) / 10 + " dB.", pk + gn < qVol - .5 ? "w" : "ok")
+                else f("🔉 صوت الفيديو" + nmV + ": أعلى نقطة كانت " + pk + " dB، " + (gn > 0 ? "رُفع " : gn < 0 ? "خُفض " : "ضُبط على ") + sg + " dB وأصبح أعلى مستوى له " + Math.round(10 * (pk + gn)) / 10 + " dB.", pk + gn < qVol - .5 ? "w" : "ok")
             }
         } catch (eVol) { f("صوت الفيديو: " + (eVol.message || eVol), "w") }
         c.quoteVideo = {
@@ -12892,7 +12913,7 @@
             Object.keys(fr.filled || {}).forEach(function(k) {
                 var r = fr.filled[k];
                 f("   [" + k + "] V" + r.track + " “" + r.name + "”: " + (r.ok ? r.note || "تم التعديل" : r.error || "فشل"), r.ok ? "ok" : "e")
-            }), (fr.missing || []).length && f("ما لقيت على السيكونس كليب يطابق: " + fr.missing.join("، ") + ". الكليبات الموجودة فعلياً: " + (fr.clips || []).join(" | "), "w");
+            }), (fr.missing || []).length && f("لا يوجد في السيكونس كليب يطابق: " + fr.missing.join("، ") + ". الكليبات الموجودة فعلياً: " + (fr.clips || []).join(" | "), "w");
             // غيّر أيقونة المصدر لتطابق منصة اللينك (يوتيوب/فيسبوك/تيليغرام/...) — موقرت المصدر بوضع الاقتباس
             // كليب جاهز على السيكونس (ما بينزل من المكتبة من جديد)، فبقرا تعريفه مباشرة من مساره لمعرفة خيارات
             // قائمة الأيقونة، وبعدين غيّرها بالكود عبر sb_setMogrtMenu.
@@ -12927,9 +12948,9 @@
                         }
                     if (idx >= 0) {
                         var mr = await m("sb_setMogrtMenu", srcRes.track, srcRes.name, "ايقون|أيقون|icon", idx);
-                        mr && mr.ok ? f("غيّرت أيقونة المصدر لتطابق منصة الرابط.", "ok") : f("تعذّر تغيير أيقونة المصدر: " + (mr && mr.error || "غير معروف"), "w")
-                    } else f("ما لقيت أيقونة تطابق منصة الرابط ضمن خيارات موقرت المصدر: " + iconMenu.options.join(" ، "), "w")
-                } else plat || f("ما تعرّفت على منصة اللينك (" + q.link + ") لتغيير أيقونة المصدر.", "w")
+                        mr && mr.ok ? f("غُيّرت أيقونة المصدر لتطابق منصة الرابط.", "ok") : f("تعذّر تغيير أيقونة المصدر: " + (mr && mr.error || "غير معروف"), "w")
+                    } else f("لا توجد أيقونة تطابق منصة الرابط ضمن خيارات موقرت المصدر: " + iconMenu.options.join(" ، "), "w")
+                } else plat || f("تعذّر التعرّف على منصة الرابط (" + q.link + ") لتغيير أيقونة المصدر.", "w")
             } catch (te) {
                 f("تعذّر قراءة خيارات أيقونة المصدر: " + String(te.message || te), "w")
             }
@@ -12946,9 +12967,9 @@
                 fr.filled.name && fr.filled.name.ok && mvV.guest && mvJobs.push(["الاسم", fr.filled.name, [cleanPunct(mvV.guest.name), cleanPunct(mvV.guest.title || "")], -1]);
                 for (var mj = 0; mj < mvJobs.length; mj++) {
                     var J = mvJobs[mj], sr = await m("sb_quoteSplitAt", { track: J[1].track, name: J[1].name, at: mvSeg.at, texts: J[2], menuRe: J[3] >= 0 ? "ايقون|أيقون|icon" : "", menuVal: J[3] >= 0 ? J[3] : null });
-                    sr && sr.ok ? f("فيديو " + mvV.vid + ": " + J[0] + " «" + J[2].filter(Boolean).join(" — ") + "» من " + sbQuoteMmss(mvSeg.at), "ok") : f("فيديو " + mvV.vid + ": ما قدرت أغيّر " + J[0] + " — " + (sr && sr.error || "غير معروف") + " (عدّله بإيدك من " + sbQuoteMmss(mvSeg.at) + ")", "w")
+                    sr && sr.ok ? f("فيديو " + mvV.vid + ": " + J[0] + " «" + J[2].filter(Boolean).join(" — ") + "» من " + sbQuoteMmss(mvSeg.at), "ok") : f("فيديو " + mvV.vid + ": تعذّر تغيير " + J[0] + " — " + (sr && sr.error || "غير معروف") + " (عدّله يدويًا من " + sbQuoteMmss(mvSeg.at) + ")", "w")
                 }
-                mvV.guest || f("فيديو " + mvV.vid + ": ما في اسم ضيف إله بالتوصيف.", "w")
+                mvV.guest || f("فيديو " + mvV.vid + ": لا يوجد له اسم ضيف في التوصيف.", "w")
             }
         } else f("تعذّر تعديل موقرتات العنوان/المصدر/المكان/الاسم: " + (fr && fr.error || "غير معروف"), "e");
         // نص الهوك الكامل بينحط على موقرت "AJ_Highlight 02" من المكتبة — مش نسخة وحدة فيها كل النص، إنما عدة
@@ -12956,7 +12977,7 @@
         // الهايلايت بوضع الراو بالضبط). التوقيت لكل نسخة متناسب مع عدد كلماتها من إجمالي كلمات الهوك.
         if (q.hook && q.hook.text) {
             var hlMogrt = await sbMgGood("HL2", Wt(/AJ[_\s]*Highlight\s*0?2|هايلايت\s*0?2/i));
-            if (!hlMogrt) f('ما لقيت موقرت "AJ_Highlight 02" بمكتبتك — تأكد إنه مسجّل فيها بنفس الاسم تقريباً، أو خبرني الاسم الصحيح.', "w");
+            if (!hlMogrt) f('لم يُعثر على موقرت "AJ_Highlight 02" في مكتبتك — تأكد من وجوده بهذا الاسم تقريبًا.', "w");
             else {
                 bst.textContent = "أنزّل موقرتات الهايلايت للهوك…";
                 var hlWords = cleanPunct(q.hook.text).split(/\s+/).filter(Boolean),
@@ -13001,7 +13022,7 @@
                     hlOk = hlR && hlR.ok && hlR.results ? hlR.results.filter(function(t) {
                         return t.ok
                     }).length : 0;
-                hlOk === hlItems.length ? f("نزّلت " + hlOk + " موقرت هايلايت للهوك (" + hlChunks.map(function(c) {
+                hlOk === hlItems.length ? f("أُنزل " + hlOk + " موقرت هايلايت للهوك (" + hlChunks.map(function(c) {
                     return c.join(" ")
                 }).join(" | ") + ") على V" + hlR.track + ".", "ok") : f("نزّل " + hlOk + " من " + hlItems.length + " موقرت هايلايت للهوك." + (hlR && hlR.error ? " خطأ: " + hlR.error : ""), hlOk ? "w" : "e")
             }
@@ -13068,13 +13089,13 @@
         }
         var pauses = null,
             ptPath = (i("q-ptranscript") && i("q-ptranscript").value || "").trim();
-        MV && f("الاقتباس من كذا فيديو: الترجمة نازلة على توقيت السكربت (بدون مطابقة مع الصوت).", "w");
-        noVid && f("الترجمة نازلة على توقيت السكربت لأنه ما في فيديو.", "w");
+        MV && f("الاقتباس من عدة فيديوهات: الترجمة موضوعة على توقيت السكربت (دون مطابقة مع الصوت).", "w");
+        noVid && f("وُضعت الترجمة على توقيت السكربت لعدم وجود فيديو.", "w");
         if (!noVid && !MV && ptPath && e.existsSync(ptPath)) {
             bst.textContent = "أقرأ ترانسكربت بريمير…";
             try {
                 var ptWords = sbParsePremiereTranscriptWords(ptPath);
-                if (!ptWords.length) f("ما لقيت كلمات بتوقيت بملف ترانسكربت بريمير — تأكد إنه مصدّر من Export transcript (json)… بعد ما خلص التفريغ. رح أكمل بدونه.", "w");
+                if (!ptWords.length) f("لا توجد كلمات بتوقيت في ملف ترانسكربت بريمير — تأكد أنه مصدَّر من Export transcript (json)… بعد انتهاء التفريغ. ستُستكمل العملية دونه.", "w");
                 else {
                     // نفس افتراض توقيت السابتيتل بالسكربت: الترانسكربت مصدّر من الكليب المصدر الكامل (Source Monitor)،
                     // فبنرجّعه لنفس توقيت الكليب المقصوص على التايم لاين (نطرح tFrom).
@@ -13086,10 +13107,10 @@
                         var pm2 = pGap2 >= .08 ? mapT(ptWords[pwi2 - 1].e + pGap2 / 2) : null;
                         null != pm2 && pauses.push(pm2)
                     }
-                    f("قريت ترانسكربت بريمير (" + ptWords.length + " كلمة، " + pauses.length + " سكتة) — الكابشن رح يتقص عندها. (افتراض: صدّرته من الكليب المصدر الكامل بالـ Source Monitor — إذا طلع التوقيت مزاح، قولّي عشان أعدّل الافتراض)", "ok")
+                    f("قريت ترانسكربت بريمير (" + ptWords.length + " كلمة، " + pauses.length + " وقفة) — سيُقصّ الكابشن عندها. (يُفترض أنك صدّرته من الكليب المصدر الكامل في Source Monitor؛ إذا ظهر التوقيت مزاحًا فأبلغ المطوّر)", "ok")
                 }
             } catch (errPt) {
-                f("تعذّر قراءة ملف ترانسكربت بريمير (رح أكمل من غيره): " + String(errPt.message || errPt), "w"), pauses = null
+                f("تعذّرت قراءة ملف ترانسكربت بريمير (ستُستكمل العملية دونه): " + String(errPt.message || errPt), "w"), pauses = null
             }
         }
         if (!MV && !pauses && i("q-pause-align") && i("q-pause-align").checked && vr.path && e.existsSync(vr.path)) {
@@ -13114,18 +13135,18 @@
                 if (!engineBin && !qHasOrig && mmsWanted()) {
                     var transcriptText = q.lines.map(function(l) { return l.text }).filter(Boolean).join(" ");
                     if (transcriptText.trim()) {
-                        bst.textContent = "أحلّل سكتات الضيف بدقّة (MMS)…";
+                        bst.textContent = "تحليل وقفات كلام الضيف (MMS)…";
                         try {
                             pWords = await runMMSAlign(pauseWav, transcriptText, function(m) { bst.textContent = "MMS… " + m });
                             pWords && pWords.length && (usedMMS = !0)
                         } catch (eMms) {
-                            f("تعذّر استخدام نموذج المحاذاة (رح أكمل بالمحرك العادي): " + _sbFlat(eMms.message || eMms), "w"), pWords = null
+                            f("تعذّر استخدام نموذج المحاذاة (سيُستخدم المحرك العادي): " + _sbFlat(eMms.message || eMms), "w"), pWords = null
                         }
                     }
                 }
                 if (!pWords || !pWords.length) {
                     if (engineBin) {
-                        bst.textContent = "أسمع كلام الضيف وأطابقه مع الترجمة…";
+                        bst.textContent = "تحليل كلام الضيف ومطابقته مع الترجمة…";
                         var pauseJson = r.join(n.tmpdir(), "SubtitleBuilder_QuotePause_" + Date.now() + ".json"),
                             // اقتباس بيحتاج دقة أعلى من فيديوغراف (مطابقة سكتات على مستوى الكلمة بلغات مختلفة)،
                             // فبنستخدم دايماً large-v3 هون بدل ما ناخد موديل تبويب فيديوغراف (o-model) اللي ممكن
@@ -13134,7 +13155,7 @@
                             pMlx = "mlx" === (i("o-engine") ? i("o-engine").value : "") && "darwin" === process.platform;
                         try {
                             try {
-                                await nt(engineBin, pauseWav, null, pauseJson, pModel, function(pc) { bst.textContent = "أسمع كلام الضيف… " + pc }, pMlx, null, 6e5, "auto")
+                                await nt(engineBin, pauseWav, null, pauseJson, pModel, function(pc) { bst.textContent = "تحليل كلام الضيف… " + pc }, pMlx, null, 6e5, "auto")
                             } catch (eAlign) {
                                 if (!pMlx) throw eAlign;
                                 await nt(engineBin, pauseWav, null, pauseJson, pModel, null, !1, null, 6e5, "auto")
@@ -13145,30 +13166,30 @@
                                 e.unlinkSync(pauseJson)
                             } catch (t) {}
                         }
-                    } else if (!usedMMS) f("محرك التعرّف على الكلام مش منزّل — الترجمة رح تنزل على توقيت السكربت. نزّله من زر «⬇️ تنزيل المحرك» بقسم الاقتباس.", "w")
+                    } else if (!usedMMS) f("محرك التعرّف على الكلام غير منزّل — ستوضع الترجمة على توقيت السكربت. نزّله من زر «⬇️ تنزيل المحرك» في قسم الاقتباس.", "w")
                 }
                 pWords && pWords.length && vadRel && (pWords = sbClampWords(pWords, vadRel));
                 // 🎧 الأذن التانية: Qwen بيسمع نفس الصوت لحاله ومنقارن (الكلام المتفق عليه أكيد، Whisper لحاله بالسكوت = هلوسة، الاختلاف = شك)
                 qEarDoubts = [];
                 if (pWords && pWords.length && !usedMMS && qwWanted()) {
-                    var qwT0 = Date.now(), qwIv = setInterval(function() { bst.textContent = "🎧 الأذن التانية (Qwen) عم تسمع كلام الضيف… " + Math.round((Date.now() - qwT0) / 1e3) + " ث" }, 1e3);
+                    var qwT0 = Date.now(), qwIv = setInterval(function() { bst.textContent = "🎧 التحقق من كلام الضيف بالمحرك الثاني (Qwen)… " + Math.round((Date.now() - qwT0) / 1e3) + " ث" }, 1e3);
                     try {
                         var qwR = await runQwenEar(pauseWav, c.quoteVideo.tTo - c.quoteVideo.tFrom), ear = SubQuote.secondEar(pWords, qwR, vadRel);
                         if (ear.used) {
                             pWords = ear.words;
                             qEarDoubts = ear.doubts.map(function(d) { return { s: c.quoteVideo.tFrom + d.s, e: c.quoteVideo.tFrom + d.e, why: d.why, w: d.w, q: d.q } });
-                            f("🎧 الأذن التانية (" + (qwR.language || "?") + "): اتفقت مع Whisper على " + Math.round(100 * ear.agree) + "% من الكلام" + (ear.retimed ? " · صلّحت توقيت " + ear.retimed + " كلمة" : "") + (ear.dropped ? " · شالت " + ear.dropped + " كلمة هلوسة بالسكوت" : "") + (ear.added ? " · زادت " + ear.added + " كلمة فوّتها Whisper" : "") + (ear.doubts.length ? " · " + ear.doubts.length + " مكان شك رح يطلع بالمراجعة" : "") + " (" + ((Date.now() - qwT0) / 1e3).toFixed(0) + " ث)", ear.doubts.length ? "w" : "ok")
-                        } else f("🎧 الأذن التانية (" + (qwR.language || "?") + ") ما اتفقت مع Whisper كفاية (" + Math.round(100 * ear.agree) + "%) — يمكن اللغة مش مدعومة عندها (متل العبري). كمّلت على Whisper لحاله.", "w")
-                    } catch (qwE) { f("🎧 الأذن التانية ما اشتغلت: " + _sbFlat(qwE.message || qwE) + " — كمّلت على Whisper لحاله.", "w") } finally { clearInterval(qwIv) }
+                            f("🎧 التحقق بالمحرك الثاني (" + (qwR.language || "?") + "): تطابق مع Whisper بنسبة " + Math.round(100 * ear.agree) + "% من الكلام" + (ear.retimed ? " · صُحّح توقيت " + ear.retimed + " كلمة" : "") + (ear.dropped ? " · حُذفت " + ear.dropped + " كلمة غير منطوقة" : "") + (ear.added ? " · أُضيفت " + ear.added + " كلمة لم يلتقطها Whisper" : "") + (ear.doubts.length ? " · " + ear.doubts.length + " موضع يحتاج إلى مراجعة" : "") + " (" + ((Date.now() - qwT0) / 1e3).toFixed(0) + " ث)", ear.doubts.length ? "w" : "ok")
+                        } else f("🎧 المحرك الثاني (" + (qwR.language || "?") + ") لم يتطابق مع Whisper بالقدر الكافي (" + Math.round(100 * ear.agree) + "%)، وقد تكون اللغة غير مدعومة فيه (كالعبرية). تابعت بالاعتماد على Whisper وحده.", "w")
+                    } catch (qwE) { f("🎧 تعذّر تشغيل المحرك الثاني: " + _sbFlat(qwE.message || qwE) + " — تابعت بالاعتماد على Whisper وحده.", "w") } finally { clearInterval(qwIv) }
                 }
                 var qArSpeech = !!(pWords && pWords.length && !usedMMS && SubQuote.isArabicSpeech(pWords));
                 // الضيف بيحكي عربي ← MMS بيحاذي نص السكربت نفسه على الصوت (أدق حدود كلمات من Whisper)، ومنقارنه مع Whisper جملة جملة
                 if (qArSpeech && !qHasOrig && mmsWanted() && qScriptText.trim()) {
-                    bst.textContent = "أطابق كلمات السكربت مع صوت الضيف بدقة (MMS)…";
+                    bst.textContent = "مطابقة كلمات السكربت مع صوت الضيف (MMS)…";
                     try {
                         var mmsRaw = await runMMSAlign(pauseWav, qScriptText, function(m) { bst.textContent = "MMS… " + m });
                         mmsRaw && mmsRaw.length && (mmsW = mmsRaw.map(function(w) { return { t: w.t, s: c.quoteVideo.tFrom + w.s, e: c.quoteVideo.tFrom + w.e } }))
-                    } catch (eMms2) { f("MMS ما زبط (رح أعتمد على Whisper): " + _sbFlat(eMms2.message || eMms2), "w") }
+                    } catch (eMms2) { f("تعذّر استخدام MMS (سيُعتمد على Whisper): " + _sbFlat(eMms2.message || eMms2), "w") }
                 }
                 if (usedMMS && pWords && pWords.length) {
                     // MMS لحاله (ما في Whisper): كلماته هي كلمات السكربت نفسها
@@ -13182,7 +13203,7 @@
                         rtN = { words: 0, speech: 0, snap: 0, script: 0 };
                     if (mmsW) {
                         var mg = SubQuote.mergeMMS(rtL, mmsW);
-                        rtL = mg.lines, mg.used && f("MMS: " + mg.used + " من " + mg.total + " جملة أخدت حدود الكلمات الدقيقة" + (mg.used < mg.total ? " (الباقي على Whisper لأنه MMS اختلف معه)" : "") + ".", "ok")
+                        rtL = mg.lines, mg.used && f("MMS: " + mg.used + " من " + mg.total + " جملة أخدت حدود الكلمات الدقيقة" + (mg.used < mg.total ? " (الباقي على Whisper لاختلاف MMS معه)" : "") + ".", "ok")
                     }
                     // الضيف بلغة تانية: Gemini بيربط الترجمة بكلامه بالمعنى (جملة جملة وجوّا كل جملة) — إذا في مفتاح
                     var gKey = (i("q-geminikey") && i("q-geminikey").value || p("sb.geminikey", "") || "").trim();
@@ -13192,39 +13213,39 @@
                     if (!qArSpeech && rtL.length) {
                         if (xlReady()) {
                             try {
-                                bst.textContent = "أربط الترجمة بكلام الضيف بالمعنى (نموذج محلي)…";
+                                bst.textContent = "مطابقة الترجمة مع كلام الضيف حسب المعنى…";
                                 var xT0 = Date.now(), xr = await runXAlign(srcW.map(function(w) { return w.t }), rtL.map(function(l) { return l.text }), SubQuote.alignHints(rtL, srcW)),
                                     xa = SubQuote.applyAnchors(rtL, srcW, xr, !0);
-                                if (xa.used) rtL = xa.lines, sbQKeep = xa.keep || [], xlUsed = !0, f("ربطت " + xa.used + " جملة بكلام الضيف بالمعنى (محلي، " + ((Date.now() - xT0) / 1e3).toFixed(1) + " ث)" + (sbQKeep.length ? " · أسامي ما بتنقسم: " + sbQKeep.join("، ") : "") + ".", "ok")
+                                if (xa.used) rtL = xa.lines, sbQKeep = xa.keep || [], xlUsed = !0, f("ربطت " + xa.used + " جملة بكلام الضيف بالمعنى (محلي، " + ((Date.now() - xT0) / 1e3).toFixed(1) + " ث)" + (sbQKeep.length ? " · أسماء لا تُقسم: " + sbQKeep.join("، ") : "") + ".", "ok")
                             } catch (xE) { f("الربط المحلي: " + _sbFlat(xE.message || xE) + " — بكمّل بغيره.", "w") }
                         } else if (e.existsSync(mmsPaths().python)) xlInstall().catch(function() {})
                     }
                     if (!xlUsed && !qArSpeech && gKey && (!i("q-ai-align") || i("q-ai-align").checked)) {
-                        bst.textContent = "أربط الترجمة بكلام الضيف بالمعنى (Gemini)…";
+                        bst.textContent = "مطابقة الترجمة مع كلام الضيف حسب المعنى (Gemini)…";
                         try {
                             // عدّاد بيمشي كل ثانية + زر «تخطّى» (بيوقف الطلب وبيكمّل بالطريقة العادية)
                             var gT0 = Date.now(), gNc = 0;
                             bst.innerHTML = '<span id="gm-st"></span> <button type="button" class="pill" id="gm-skip" style="padding:1px 8px;font-size:11px">تخطّى Gemini</button>';
-                            var gTick = function() { var e0 = i("gm-st"); e0 && (e0.textContent = "أربط الترجمة بكلام الضيف بالمعنى (Gemini)… " + Math.round((Date.now() - gT0) / 1e3) + " ث" + (gNc ? " · وصل " + gNc + " حرف" : " · لسا ما رد")) };
+                            var gTick = function() { var e0 = i("gm-st"); e0 && (e0.textContent = "أربط الترجمة بكلام الضيف بالمعنى (Gemini)… " + Math.round((Date.now() - gT0) / 1e3) + " ث" + (gNc ? " · وصل " + gNc + " حرف" : " · لا استجابة بعد")) };
                             gTick();
                             var gIv = setInterval(function() { gTick() }, 1e3);
                             var gSkip = !1, gPrompt = SubQuote.geminiPrompt(rtL, srcW), gRes;
                             var gSkipR, gSkipP = new Promise(function(r) { gSkipR = r });
-                            i("gm-skip").onclick = function() { gSkip = !0, gSkipR({ model: "", notes: ["تخطّيته إنت"] }), window.__sbGemAbort && window.__sbGemAbort("تخطّيته إنت") };
+                            i("gm-skip").onclick = function() { gSkip = !0, gSkipR({ model: "", notes: ["تخطّيته"] }), window.__sbGemAbort && window.__sbGemAbort("تخطّيته") };
                             var gSay = function(t0) { gTick = function() { var e0 = i("gm-st"); e0 && (e0.textContent = t0() ) } },
-                                gLbl = function(m) { return function() { return "أربط الترجمة بكلام الضيف (Gemini «" + m + "»)… " + Math.round((Date.now() - gT0) / 1e3) + " ث" + (gNc ? " · وصل " + gNc + " حرف" : " · لسا ما رد") } };
+                                gLbl = function(m) { return function() { return "أربط الترجمة بكلام الضيف (Gemini «" + m + "»)… " + Math.round((Date.now() - gT0) / 1e3) + " ث" + (gNc ? " · وصل " + gNc + " حرف" : " · لا استجابة بعد") } };
                             try {
                                 // الموديل: اللي اختاره الفحص التلقائي آخر ٦ ساعات، وإلا منفحص هلقيت ومنختار أحسن واحد شغّال
                                 var gAuto = {};
                                 try { gAuto = JSON.parse(p("sb.geminiAuto", "{}")) || {} } catch (x) {}
                                 var gModel = gAuto.m && Date.now() - (gAuto.t || 0) < 216e5 ? gAuto.m : "";
                                 if (!gModel) {
-                                    gT0 = Date.now(), gSay(function() { return "بدوّر على أحسن موديل Gemini شغّال على حسابك… " + Math.round((Date.now() - gT0) / 1e3) + " ث" }), gTick();
+                                    gT0 = Date.now(), gSay(function() { return "جارٍ البحث عن أفضل نموذج Gemini متاح في حسابك… " + Math.round((Date.now() - gT0) / 1e3) + " ث" }), gTick();
                                     var pk = await Promise.race([sbGeminiPick(gKey), gSkipP]);
                                     f("Gemini: " + pk.notes.join(" · "), pk.model ? "ok" : "w");
-                                    if (gSkip) throw new Error("تخطّيته إنت");
-                                    if (!pk.model) throw new Error("ولا موديل Gemini رد على حسابك الآن");
-                                    gModel = pk.model, f("اخترت «" + gModel + "» (أحسن موديل ردّ).", "ok")
+                                    if (gSkip) throw new Error("تخطّيته");
+                                    if (!pk.model) throw new Error("لم يستجب أي نموذج Gemini في حسابك الآن");
+                                    gModel = pk.model, f("اخترت «" + gModel + "» (أفضل نموذج استجاب).", "ok")
                                 }
                                 gT0 = Date.now(), gNc = 0, gSay(gLbl(gModel)), gTick();
                                 try {
@@ -13232,8 +13253,8 @@
                                 } catch (eG1) {
                                     if (gSkip) throw eG1;
                                     // الموديل علق بالطلب الحقيقي: منشيله ومنختار غيره مرة وحدة
-                                    f("«" + gModel + "» ما كمّل: " + _sbFlat(eG1.message || eG1) + " — بجرّب موديل تاني.", "w");
-                                    gT0 = Date.now(), gSay(function() { return "بدوّر على موديل Gemini تاني… " + Math.round((Date.now() - gT0) / 1e3) + " ث" }), gTick();
+                                    f("«" + gModel + "» لم يكتمل: " + _sbFlat(eG1.message || eG1) + " — جارٍ تجربة نموذج آخر.", "w");
+                                    gT0 = Date.now(), gSay(function() { return "جارٍ البحث عن نموذج Gemini آخر… " + Math.round((Date.now() - gT0) / 1e3) + " ث" }), gTick();
                                     h("sb.geminiAuto", "{}");
                                     var pk2 = await Promise.race([sbGeminiPick(gKey, [gModel]), gSkipP]);
                                     f("Gemini: " + pk2.notes.join(" · "), pk2.model ? "ok" : "w");
@@ -13246,9 +13267,9 @@
                             var ga = SubQuote.applyAnchors(rtL, srcW, gRes, !0);
                             // الأسامي اللي Gemini قال ما تنقسم (مثلاً «غادي آيزنكوت») بتنضاف للعبارات الممنوع قصها
                             sbQKeep = ga.keep || [], sbQKeep.length && console.log("[gemini] keep: " + sbQKeep.join(" | "));
-                            ga.used ? (rtL = ga.lines, f("Gemini ربط " + ga.used + " جملة بكلام الضيف بالمعنى (وبدايات الكابشنات جوّاها).", "ok")) : f("Gemini ما رجّع ربط صالح — كمّلت بالطريقة العادية.", "w")
-                        } catch (eG) { f("Gemini (ربط الترجمة): " + _sbFlat(eG.message || eG) + " — كمّلت بالطريقة العادية.", "w") }
-                    } else if (!xlUsed && !qArSpeech && !gKey) f("💡 الضيف بيحكي بلغة تانية: إذا حطيت مفتاح Gemini (بقسم التحقق بالذكاء الاصطناعي) بربط كل كابشن بكلام الضيف بالمعنى بدقة أعلى.", "ok")
+                            ga.used ? (rtL = ga.lines, f("Gemini ربط " + ga.used + " جملة بكلام الضيف بالمعنى (وبدايات الكابشنات جوّاها).", "ok")) : f("لم يُرجع Gemini ربطًا صالحًا — استُخدمت الطريقة العادية.", "w")
+                        } catch (eG) { f("Gemini (ربط الترجمة): " + _sbFlat(eG.message || eG) + " — استُكمل بالطريقة العادية.", "w") }
+                    } else if (!xlUsed && !qArSpeech && !gKey) f("💡 الضيف يتحدث بلغة أخرى: عند إضافة مفتاح Gemini (في قسم التحقق بالذكاء الاصطناعي) يُربط كل كابشن بكلام الضيف حسب المعنى بدقة أعلى.", "ok")
                     rtL.forEach(function(l) { rtN[l.how] = (rtN[l.how] || 0) + 1 });
                     rtN.mms && (rtN.words = (rtN.words || 0) + rtN.mms), rtN.ai && (rtN.speech = (rtN.speech || 0) + rtN.ai);
                     q = Object.assign({}, q, { lines: rtL });
@@ -13262,10 +13283,10 @@
                         var pm1 = pGap >= .12 ? mapT(c.quoteVideo.tFrom + pWords[pwi - 1].e + pGap / 2) : null;
                         null != pm1 && pauses.push(pm1)
                     }
-                    f("حلّلت سكتات الضيف بـ" + (usedMMS ? "MMS" : "المحرك المحلي") + " (" + pauses.length + " سكتة) — الكابشن رح يتقص عندها بدل القسمة الحسابية.", "ok")
+                    f("حلّلت سكتات الضيف بـ" + (usedMMS ? "MMS" : "المحرك المحلي") + " (" + pauses.length + " وقفة) — سيُقصّ الكابشن عندها بدل القسمة الحسابية.", "ok")
                 }
             } catch (errPause) {
-                f("تعذّر تحليل سكتات الضيف (رح أكمل بالقسمة الحسابية العادية): " + String(errPause.message || errPause), "w"), pauses = null
+                f("تعذّر تحليل وقفات الضيف (ستُستخدم القسمة الحسابية): " + String(errPause.message || errPause), "w"), pauses = null
             } finally {
                 try {
                     e.unlinkSync(pauseWav)
@@ -13434,7 +13455,7 @@
             // سطر واحد قصير ضمن المنطقة الآمنة بالفريم الطولي (34 حرف كان يطلع برّا). القيمة: sb.qmaxc
             // وأسطر السكربت نفسها (المحرر بيكسر الجملة بسطر جديد) = نقاط قص إجبارية: «وثانيا بالطبع» | «وقف أي نوع…»
             var QMX = Math.max(12, Math.min(40, parseInt(p("sb.qmaxc", "24"), 10) || 24)),
-                qOpt = { maxChars: QMX, maxWords: Math.max(3, Math.round(QMX / 4.6)), target: Math.round(QMX * .72) },
+                qOpt = { maxChars: QMX, maxWords: Math.max(3, Math.round(QMX / 4.6)), target: Math.round(QMX * .72), over: 6 },
                 parts = ln.parts && ln.parts.length > 1 ? ln.parts : [ln.text],
                 atoms = atomizeWords(words), chunks = [];
             parts.forEach(function(pt) {
@@ -13532,6 +13553,7 @@
         // ✂ القصّة بين كابشنين على حد جملة/فاصلة/سكتة بكلام الضيف إذا قريب (مش قبل آخر كلمة بالجملة ولا بعد «and Mayor»)
         try {
             cues.sort(function(a2, b2) { return a2.start - b2.start });
+            cues.forEach(function(x) { x.al = x.start });
             var nCut = qWords ? SubQuote.snapCuts(cues, qWords, { minDur: .8 }) : 0;
             nCut && f("✂ زحت " + nCut + " قصّة بين كابشنين لنهاية الجملة/الفاصلة بكلام الضيف.", "ok")
         } catch (eCut) { console.log("[snapCuts]", eCut) }
@@ -13559,7 +13581,7 @@
                     nOk = nOk && !(nW(nx.text) === 1 && FWD.test(endW(nx.text))),
                     tgt = pOk && nOk ? (fwd ? "n" : cLen(pv.text) <= cLen(nx.text) ? "p" : "n") : pOk && !(fwd && nx) ? "p" : nOk ? "n" : pOk ? "p" : "";
                 if ("p" === tgt) { pv.text = pv.text + " " + cu.text, pv.end = cu.end, cues.splice(mi, 1), mi -= 2, nMg++; mi < -1 && (mi = -1); continue }
-                if ("n" === tgt) { nx.text = cu.text + " " + nx.text, nx.start = cu.start, nx.sb = cu.sb, nx.ls = cu.ls, cues.splice(mi, 1), mi--, nMg++; continue }
+                if ("n" === tgt) { nx.text = cu.text + " " + nx.text, nx.start = cu.start, nx.al = cu.al, nx.sb = cu.sb, nx.ls = cu.ls, cues.splice(mi, 1), mi--, nMg++; continue }
                 if (du >= MINC) continue;
                 // ما بينفع يندمج: بياخد وقت من الجار الأطول (بدون ما ينزل الجار تحت الحد)
                 var need = MINC - du, L0 = mi > 0 ? cues[mi - 1] : null, R0 = mi + 1 < cues.length ? cues[mi + 1] : null,
@@ -13573,7 +13595,7 @@
             // آخر كابشن بيضل لآخر الفيديو (إذا الفرق ≤ ٢.٥ ث) — ما بيختفي قبل ما يخلص الكادر
             var lastC = cues[cues.length - 1];
             lastC && dur && dur > lastC.end && dur - lastC.end <= 2.5 && (lastC.end = dur);
-            (nMg || nSt) && f("⏱ " + (nMg ? "دمجت " + nMg + " كابشن قصير/كلمة لحالها مع جاره" : "") + (nMg && nSt ? " · " : "") + (nSt ? "طوّلت " + nSt + " كابشن ليصير بينقرا (من وقت جاره)" : "") + ".", "ok")
+            (nMg || nSt) && f("⏱ " + (nMg ? "دمجت " + nMg + " كابشن قصير أو من كلمة واحدة مع مجاوره" : "") + (nMg && nSt ? " · " : "") + (nSt ? "طوّلت " + nSt + " كابشن لتسهيل قراءته (من وقت مجاوره)" : "") + ".", "ok")
         } catch (eMg) { console.log("[merge]", eMg) }
         if (qVad && cues.length) try {
             var vs = qVad.map(function(v) { return { s: mapT(v.s), e: mapT(v.e) } }).filter(function(v) { return null != v.s && null != v.e && v.e > v.s }).sort(function(x, y) { return x.s - y.s });
@@ -13616,8 +13638,16 @@
                 b > .04 && (cq.end += b, N.start = cq.end);
                 (u > .04 || a > .04 || b > .04) && nRd++
             });
-            nRd && f("👁 عطيت " + nRd + " سبتايتل وقت أكتر ليلحق ينقرا.", "ok")
+            nRd && f("👁 أُطيلت مدة " + nRd + " سبتايتل لتسهيل قراءتها.", "ok")
         } catch (eRd) { console.log("[read]", eRd) }
+        // 🎯 القصّات جوّا كل جملة سوا: على سكتة الضيف وعلى الكلمة اللي بتقابلها بالمعنى، مع وقت كافي للقراءة.
+        // (ضيف عربي: الكلمة بتطلع مع صوتها، ما منلمسها)
+        try {
+            if (!qArSpeech && qWords) {
+                var nFit = SubQuote.fitCuts(cues, qWords, (qVad || []).map(function(v) { return { s: mapT(v.s), e: mapT(v.e) } }).filter(function(v) { return null != v.s && null != v.e && v.e > v.s }));
+                nFit && f("🎯 ضُبطت بداية " + nFit + " سبتايتل على سكتات الضيف وكلماته.", "ok")
+            }
+        } catch (eFit) { console.log("[fitCuts]", eFit) }
         // حارس: كل كلمة بالكابشنات لازم تكون من السكربت نفسه (الأدوات بتحدد الأوقات بس، ما بتكتب نص)
         try {
             var scrW = {}, nW0 = function(w) { return normAr(cleanPunct(String(w || ""))).replace(/[^\u0600-\u06FFA-Za-z0-9]/g, "") };
@@ -13625,9 +13655,9 @@
             JSON.stringify(c.quote || {}).split(/[\s"\\]+/).forEach(function(w) { var k = nW0(w); k && (scrW[k] = 1) });
             var extra = [];
             cues.forEach(function(cq) { String(cq.text || "").split(/\s+/).forEach(function(w) { var k = nW0(w); k && !scrW[k] && extra.indexOf(w) < 0 && extra.push(w) }) });
-            extra.length && f("⚠ في كلمات بالكابشنات مش موجودة بالسكربت: " + extra.slice(0, 10).join("، ") + " — بلّغني فيها.", "w")
+            extra.length && f("⚠ توجد في الكابشنات كلمات غير موجودة في السكربت: " + extra.slice(0, 10).join("، ") + " — بلّغني فيها.", "w")
         } catch (xG) {}
-        if (!cues.length) return await setIO(), bst.textContent = "تم وضع الفيديو. ما في أسطر ترجمة صالحة للتراك.", void f("ما في أسطر ترجمة بحدود الفيديو المقصوص لأبنيها كتراك كابشن.", "w");
+        if (!cues.length) return await setIO(), bst.textContent = "تم وضع الفيديو. لا توجد أسطر ترجمة صالحة.", void f("لا توجد أسطر ترجمة ضمن حدود الفيديو المقصوص لبناء تراك الكابشن.", "w");
         // 🔎 المراجعة قبل التطبيق: كل كابشن فيه شك (توقيت غريب، ما انربط، المحركين اختلفوا) بيطلع بقائمة — إنت بتقرر تكمّل أو توقف
         if (!MV && "0" !== p("sb.qReview", "1")) try {
             var rvVad = (qVad || []).map(function(v) { return { s: mapT(v.s), e: mapT(v.e) } }).filter(function(v) { return null != v.s && null != v.e && v.e > v.s }),
@@ -13635,10 +13665,10 @@
                 rvC = cues.slice().sort(function(a2, b2) { return a2.start - b2.start }),
                 rv = SubQuote.reviewCues(rvC, rvD, rvVad);
             if (rv.length) {
-                f("🔎 المراجعة: " + rv.length + " من " + rvC.length + " كابشن بدهم نظرة.", "w");
+                f("🔎 المراجعة: " + rv.length + " من " + rvC.length + " كابشن تحتاج إلى مراجعة.", "w");
                 SBNote.play("review");
-                if (!await sbQuoteReview(rv, rvC.length)) return bst.textContent = "وقّفت قبل التطبيق — ما انحط إشي.", void await setIO()
-            } else f("🔎 المراجعة: كل الكابشنات (" + rvC.length + ") توقيتها ونصها تمام.", "ok")
+                if (!await sbQuoteReview(rv, rvC.length)) return bst.textContent = "أُوقف البناء قبل التطبيق — لم تُضَف أي ترجمة.", void await setIO()
+            } else f("🔎 المراجعة: كل الكابشنات (" + rvC.length + ") سليمة التوقيت والنص.", "ok")
         } catch (rvE) { console.log("[review]", rvE) }
         if (!await ensureSeq("بناء تراك الترجمة")) return;
         // السبتايتل بموقرت السبتايتل تبع الفيديوغراف (AJ_Subtitle): الضيف الأساسي (أكتر جمل بالسكربت) أبيض،
@@ -13683,10 +13713,10 @@
             if (cr && cr.ok) try { await m("sb_labelClips", cr.track, capItems.map(function(t) { return { start: t.start, label: t.label } })) } catch (t) {}
             // 🧠 نسخة من الكابشنات زي ما عملناها — عشان «تعلّم من تعديلي» يقارن معها
             if (cr && cr.ok) try { var lsq = await m("sb_activeSeq"); lsq && lsq.ok && sbLearnSnap(lsq.id, capItems.map(function(t) { return { s: t.start, e: t.end, t: t.lines[0] } }), [capW.name, capY.name], "undefined" != typeof srcW && srcW && srcW.map ? srcW.map(function(x) { return [x.t, Math.round(x.s * 1e3) / 1e3] }) : null) } catch (t) {}
-            f("نزّلت " + cOk + " من " + capItems.length + " سبتايتل بموقرت «" + capW.name + "» على V" + (cr && cr.track || capTrk) + (nY ? " — " + (capItems.length - nY) + " أبيض (" + (mainSpk || q.guestName || "الضيف") + ") و" + nY + " أصفر (" + Object.keys(spkCount).filter(function(k) { return k !== mainSpk }).map(function(k) { return k || "بدون اسم" }).join("، ") + ")" : " (أبيض)") + "." + (cr && cr.error ? " خطأ: " + cr.error : ""), cOk === capItems.length ? "ok" : cOk ? "w" : "e");
+            f("أُنزل " + cOk + " من " + capItems.length + " سبتايتل بموقرت «" + capW.name + "» على V" + (cr && cr.track || capTrk) + (nY ? " — " + (capItems.length - nY) + " أبيض (" + (mainSpk || q.guestName || "الضيف") + ") و" + nY + " أصفر (" + Object.keys(spkCount).filter(function(k) { return k !== mainSpk }).map(function(k) { return k || "بدون اسم" }).join("، ") + ")" : " (أبيض)") + "." + (cr && cr.error ? " خطأ: " + cr.error : ""), cOk === capItems.length ? "ok" : cOk ? "w" : "e");
             return bst.textContent = "تم ✓ (فيديو + " + cOk + " سبتايتل)", void await setIO()
         }
-        f("ما لقيت موقرت السبتايتل (AJ_Subtitle) بمكتبتك — رح أنزّل الترجمة كتراك كابشن متل قبل.", "w");
+        f("لم يُعثر على موقرت السبتايتل (AJ_Subtitle) في مكتبتك — ستُنزَّل الترجمة كتراك كابشن.", "w");
         bst.textContent = "أبني تراك كابشن للترجمة…";
         var info = await m("sb_info");
         if (!info || !info.ok) return bst.textContent = "تعذّر قراءة معلومات السيكونس.", void f("تعذّر قراءة الفريم ريت: " + (info && info.error || ""), "e");
@@ -13706,7 +13736,7 @@
         }]);
         if (!br || !br.ok) return bst.textContent = "تعذّر بناء تراك الكابشن.", void f("تعذّر بناء تراك الكابشن: " + (br && br.error || "غير معروف"), "e");
         (br.results || []).forEach(function(t) {
-            t.ok ? f("تم إنشاء تراك كابشن الترجمة (" + cues.length + " سطر). حدّد الستايل من لوحة Captions بالبريمير.", "ok") : f("تعذّر إنشاء تراك الكابشن: " + (t.error || "ملف SRT موجود في فولدر Subtitles بالمشروع، اسحبه للتايم لاين يدوياً إن لزم.") + " — المسار: " + srtPath, "e")
+            t.ok ? f("تم إنشاء تراك كابشن الترجمة (" + cues.length + " سطر). حدّد الستايل من لوحة Captions بالبريمير.", "ok") : f("تعذّر إنشاء تراك الكابشن: " + (t.error || "ملف SRT موجود في مجلد Subtitles في المشروع، اسحبه إلى التايم لاين يدويًا إن لزم.") + " — المسار: " + srtPath, "e")
         }), bst.textContent = "تم ✓ (فيديو + تراك كابشن ترجمة)", await setIO()
     }
     // زر «🗑️ حذف النصوص» للفيديوغراف: بيمسح السكربت ورابط المستند والجدول والروابط والسجل (الصوت بيضل)
@@ -13736,7 +13766,7 @@
             sbQuoteNotes(), ["q-state", "q-bstate"].forEach(function(id) { i(id) && (i(id).textContent = "") });
             i("q-st2") && (i("q-st2").hidden = !0), i("q-st3") && (i("q-st3").hidden = !0);
             var dl = i("q-dlst");
-            dl && dl.parentNode && dl.parentNode.remove();
+            dl && dl.parentNode && (dl.closest(".actions") || dl.parentNode).remove();
             c.quote = null, c.quoteVideo = null, c.quoteDl = null, c.quoteBuildWaiting = !1;
             var logEl = i("log");
             logEl && (logEl.innerHTML = "")
@@ -13750,7 +13780,7 @@
             ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99999;display:flex;align-items:center;justify-content:center;direction:rtl";
             var bx = document.createElement("div");
             bx.style.cssText = "background:#1e1f24;color:#eee;border:1px solid #3a3b44;border-radius:10px;padding:14px;width:92%;max-height:82vh;display:flex;flex-direction:column;gap:10px;font-size:12px";
-            bx.innerHTML = '<div style="font-size:14px;font-weight:700">🔎 مراجعة قبل التطبيق</div><div style="color:#bbb">' + items.length + " من " + total + ' كابشن فيهم إشي بدّه نظرة. باقي الكابشنات تمام.</div><div id="qrv-list" style="overflow:auto;display:flex;flex-direction:column;gap:6px"></div><div style="display:flex;gap:8px;justify-content:flex-start"><button type="button" class="pill" id="qrv-ok" style="background:#2f7d4f;color:#fff">✓ طبّق هيك</button><button type="button" class="pill" id="qrv-no">✕ وقّف (بدي أعدّل)</button></div>';
+            bx.innerHTML = '<div style="font-size:14px;font-weight:700">🔎 مراجعة قبل التطبيق</div><div style="color:#bbb">' + items.length + " من " + total + ' كابشن يحتاج إلى مراجعة. باقي الكابشنات سليمة.</div><div id="qrv-list" style="overflow:auto;display:flex;flex-direction:column;gap:6px"></div><div style="display:flex;gap:8px;justify-content:flex-start"><button type="button" class="pill" id="qrv-ok" style="background:#2f7d4f;color:#fff">✓ طبّق كما هو</button><button type="button" class="pill" id="qrv-no">✕ إيقاف للتعديل</button></div>';
             var L = bx.querySelector("#qrv-list");
             items.forEach(function(it) {
                 var d = document.createElement("div");
@@ -13772,11 +13802,11 @@
     function sbQuoteEngineUi() {
         var lab = i("q-pause-align") && i("q-pause-align").closest("label");
         if (!lab) return;
-        lab.lastChild && 3 === lab.lastChild.nodeType && (lab.lastChild.textContent = " طابق الترجمة العربية مع كلام الضيف الفعلي (المحرك بيسمع الفيديو بلغته الأصلية، والترجمة من السكربت)");
+        lab.lastChild && 3 === lab.lastChild.nodeType && (lab.lastChild.textContent = " طابق الترجمة العربية مع كلام الضيف الفعلي (يحلّل المحرك الفيديو بلغته الأصلية، والترجمة من السكربت)");
         var row = i("q-engine");
         row || (row = document.createElement("div"), row.id = "q-engine", row.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;margin:4px 0 8px", lab.parentNode.insertBefore(row, lab.nextSibling));
         var ok = !!K(), model = r.join(n.homedir(), ".cache", "huggingface", "hub", "models--mlx-community--whisper-large-v3-mlx");
-        row.innerHTML = ok ? '<span style="color:#7bd88f">✔ محرك التعرّف على الكلام منزّل' + (e.existsSync(model) ? "" : " (أول استعمال بينزّل نموذج اللغة ~3 جيجا)") + "</span>" : '<span style="color:#ffb347">⚠️ محرك التعرّف على الكلام مش منزّل — بدونه الترجمة بتنزل على توقيت السكربت</span><button id="q-engine-install" class="pill" type="button" style="background:#ffb347;color:var(--card2)">⬇️ تنزيل المحرك</button>';
+        row.innerHTML = ok ? '<span style="color:#7bd88f">✔ محرك التعرّف على الكلام منزّل' + (e.existsSync(model) ? "" : " (أول استخدام ينزّل نموذج اللغة، نحو 3 جيجابايت)") + "</span>" : '<span style="color:#ffb347">⚠️ محرك التعرّف على الكلام غير منزّل — دونه توضع الترجمة على توقيت السكربت</span><button id="q-engine-install" class="pill" type="button" style="background:#ffb347;color:var(--card2)">⬇️ تنزيل المحرك</button>';
         ok || (i("q-engine-install").onclick = async function() {
             this.disabled = !0, this.textContent = "جاري التنزيل… (دقائق)";
             await yt(tt);
@@ -13886,14 +13916,14 @@
             var rq = require("https").get(base + "models?pageSize=200&key=" + encodeURIComponent(key), { timeout: 2e4 }, function(r) { var d = ""; r.setEncoding("utf8"), r.on("data", function(c0) { d += c0 }), r.on("end", function() { res({ status: r.statusCode, body: d }) }) });
             rq.on("timeout", function() { rq.destroy(), res({ status: 0, body: "" }) }), rq.on("error", function(e) { res({ status: -1, body: String(e.message) }) })
         });
-        if (L.status !== 200) return { model: "", notes: [L.status === 0 ? "جوجل ما رد على قائمة الموديلات خلال 20 ث" : L.status === 400 || L.status === 403 ? "المفتاح مرفوض (" + L.status + "): " + String(L.body).replace(/\s+/g, " ").slice(0, 140) : "قائمة الموديلات رجّعت " + L.status] };
+        if (L.status !== 200) return { model: "", notes: [L.status === 0 ? "لم تستجب جوجل لطلب قائمة النماذج خلال 20 ث" : L.status === 400 || L.status === 403 ? "المفتاح مرفوض (" + L.status + "): " + String(L.body).replace(/\s+/g, " ").slice(0, 140) : "أعادت قائمة النماذج " + L.status] };
         var names = [];
         try { names = (JSON.parse(L.body).models || []).filter(function(m) { return (m.supportedGenerationMethods || []).indexOf("generateContent") > -1 }).map(function(m) { return String(m.name).replace(/^models\//, "") }) } catch (x) {}
         var ver = function(n) { return parseFloat((/gemini-(\d+(?:\.\d+)?)/.exec(n) || [])[1]) || 0 },
             score = function(n) { return (/flash/i.test(n) ? 1e3 : /pro/i.test(n) ? 0 : -1e3) + ver(n) * 10 - (/lite/i.test(n) ? 3 : 0) - (/preview|exp/i.test(n) ? 5 : 0) - (/\d{3,}$|-\d{2}-\d{2}$/.test(n) ? 1 : 0) };
         var cands = names.filter(function(n) { return /^gemini-/i.test(n) && (exclude || []).indexOf(n) < 0 && !/image|tts|audio|live|embed|vision|thinking|native|computer|robotics|learnlm|nano/i.test(n) })
             .sort(function(a, b) { return score(b) - score(a) || a.length - b.length }).slice(0, 8);
-        notes.push("بحسابك " + names.length + " موديل، جرّبت: " + cands.join("، "));
+        notes.push("بحسابك " + names.length + " نموذج، جُرّب: " + cands.join("، "));
         if (!cands.length) return { model: "", notes: notes };
         onStep && onStep(cands.length);
         // كلهم مع بعض. أول ما يرد واحد منستنى ٣ ثواني بالكتير لعل يرد واحد أحسن منه بالترتيب، وبعدين منختار
@@ -13904,7 +13934,7 @@
             cands.forEach(function(m, k) {
                 var t0 = Date.now();
                 sbHttpsPostJson(base + "models/" + encodeURIComponent(m) + ":generateContent?key=" + encodeURIComponent(key), { contents: [{ parts: [{ text: "Reply with: ok" }] }], generationConfig: { maxOutputTokens: 20 } }, 25e3)
-                    .then(function(r) { return r.status === 200 ? { ok: 1, ms: Date.now() - t0 } : { err: "رد " + r.status } }, function() { return { err: "ما رد" } })
+                    .then(function(r) { return r.status === 200 ? { ok: 1, ms: Date.now() - t0 } : { err: "رد " + r.status } }, function() { return { err: "لم يستجب" } })
                     .then(function(r) {
                         res[k] = r, left--;
                         // كل اللي قبله بالترتيب خلصوا (فشلوا) وهو ردّ = هو الأحسن، خلص
@@ -13914,9 +13944,9 @@
                     })
             })
         });
-        res = res.map(function(x) { return x || { err: "ما رد" } });
+        res = res.map(function(x) { return x || { err: "لم يستجب" } });
         var ok = cands.filter(function(m, k) { return res[k].ok });
-        notes.push("ردّوا: " + (ok.length ? ok.map(function(m) { return m + " (" + (res[cands.indexOf(m)].ms / 1e3).toFixed(1) + " ث)" }).join("، ") : "ولا واحد"));
+        notes.push("ردّوا: " + (ok.length ? ok.map(function(m) { return m + " (" + (res[cands.indexOf(m)].ms / 1e3).toFixed(1) + " ث)" }).join("، ") : "لا شيء"));
         var best = ok[0] || "";
         best && h("sb.geminiAuto", JSON.stringify({ m: best, t: Date.now() }));
         return { model: best, notes: notes }
@@ -13928,7 +13958,7 @@
             function finish(fn, arg) { done || (done = !0, clearTimeout(it), clearTimeout(mt), fn(arg)) }
             function fail(msg) { try { req.destroy() } catch (x) {} finish(reject, new Error(msg)) }
             window.__sbGemAbort = fail;
-            function idle() { var ms = raw ? idleMs : Math.max(idleMs, 45e3); clearTimeout(it), it = setTimeout(function() { fail(text ? "Gemini (" + model + ") وقف بالنص (" + Math.round(idleMs / 1e3) + " ث بلا رد) بعد " + text.length + " حرف." : "Gemini (" + model + ") ما بلّش يرد خلال " + Math.round(Math.max(idleMs, 45e3) / 1e3) + " ث — الموديل مشغول أو بطيء الآن، جرّب موديل تاني (Flash أسرع).") }, ms) }
+            function idle() { var ms = raw ? idleMs : Math.max(idleMs, 45e3); clearTimeout(it), it = setTimeout(function() { fail(text ? "Gemini (" + model + ") وقف بالنص (" + Math.round(idleMs / 1e3) + " ث بلا استجابة) بعد " + text.length + " حرف." : "Gemini (" + model + ") لم يبدأ الاستجابة خلال " + Math.round(Math.max(idleMs, 45e3) / 1e3) + " ث — النموذج مشغول أو بطيء الآن، جرّب نموذجًا آخر (Flash أسرع).") }, ms) }
             var body = JSON.stringify(bodyObj), u = new URL(url),
                 req = require("https").request({ hostname: u.hostname, path: u.pathname + u.search, method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } }, function(res) {
                     res.setEncoding("utf8");
@@ -13951,7 +13981,7 @@
                     res.on("error", function(e) { finish(reject, e) })
                 });
             req.on("error", function(e) { finish(reject, e) });
-            idle(), mt = setTimeout(function() { fail("Gemini (" + model + ") طوّل أكتر من " + Math.round(maxMs / 6e4) + " دقايق.") }, maxMs);
+            idle(), mt = setTimeout(function() { fail("Gemini (" + model + ") استغرق أكثر من " + Math.round(maxMs / 6e4) + " دقايق.") }, maxMs);
             req.write(body), req.end()
         })
     }
@@ -13990,7 +14020,7 @@
                 finish(reject, e)
             }), req.on("timeout", function() {
                 req.destroy();
-                finish(reject, new Error("انتهت مهلة الاتصال بـ Gemini (" + Math.round((timeoutMs || 90000) / 1e3) + " ث) من غير رد. تأكد من اتصال الإنترنت أو جرب موديل أسرع."))
+                finish(reject, new Error("انتهت مهلة الاتصال بـ Gemini (" + Math.round((timeoutMs || 90000) / 1e3) + " ث) دون استجابة. تأكد من اتصال الإنترنت أو جرّب نموذجًا أسرع."))
             }), req.write(body), req.end()
         })
     }
@@ -14003,8 +14033,8 @@
             model = (i("q-geminimodel") && i("q-geminimodel").value || "").trim() || "gemini-3.8-flash";
         if (!key) return st.textContent = "اكتب مفتاح Gemini API أولاً.", void f("اكتب مفتاح Gemini API بخانة التحقق بالذكاء الاصطناعي.", "w");
         if (!q || !q.lines || !q.lines.length) return st.textContent = "حلّل السكربت أولاً.", void f("حلّل سكربت الاقتباس أولاً (الخطوة ١).", "w");
-        if (vid && vid.multi) return st.textContent = "الفحص الذكي لسا بيشتغل على فيديو واحد بس.", void f("الفحص الذكي لسا مش مدعوم لاقتباس من كذا فيديو.", "w");
-        if (!vid || !vid.path) return st.textContent = "ابنِ الاقتباس أولاً.", void f("اضغط «ابنِ الاقتباس على التايم لاين» أولاً عشان أعرف مسار الفيديو ومدى القص.", "w");
+        if (vid && vid.multi) return st.textContent = "الفحص الذكي يعمل حاليًا على فيديو واحد فقط.", void f("الفحص الذكي لا يدعم بعد الاقتباس من عدة فيديوهات.", "w");
+        if (!vid || !vid.path) return st.textContent = "ابنِ الاقتباس أولاً.", void f("اضغط «ابنِ الاقتباس على التايم لاين» أولًا لتحديد مسار الفيديو ومدى القص.", "w");
         if (!e.existsSync(vid.path)) return st.textContent = "ملف الفيديو غير موجود.", void f("ملف الفيديو غير موجود على القرص: " + vid.path, "e");
         out.textContent = "", st.textContent = "أستخرج الصوت…";
         var ff = ffFind() || "ffmpeg",
@@ -14056,12 +14086,12 @@
             try {
                 e.unlinkSync(wav)
             } catch (t) {}
-            if (resp.status < 200 || resp.status >= 300) return st.textContent = "خطأ من Gemini.", void f((503 === resp.status || 429 === resp.status ? "Gemini مزدحم حالياً حتى بعد عدة محاولات. جرّب موديل ثاني من القائمة أو حاول بعد شوي. " : "خطأ من Gemini ") + "(HTTP " + resp.status + "): " + resp.body.slice(0, 300), "e");
+            if (resp.status < 200 || resp.status >= 300) return st.textContent = "خطأ من Gemini.", void f((503 === resp.status || 429 === resp.status ? "Gemini مزدحم حاليًا حتى بعد عدة محاولات. جرّب نموذجًا آخر من القائمة أو حاول بعد قليل. " : "خطأ من Gemini ") + "(HTTP " + resp.status + "): " + resp.body.slice(0, 300), "e");
             var data = JSON.parse(resp.body),
                 text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts.map(function(p) {
                     return p.text || ""
                 }).join("") || "";
-            if (!text.trim()) return st.textContent = "رد فاضي.", void f("Gemini ما رجّع نص. الرد الخام: " + resp.body.slice(0, 300), "w");
+            if (!text.trim()) return st.textContent = "رد فارغ.", void f("لم يُرجع Gemini نصًا. الاستجابة الخام: " + resp.body.slice(0, 300), "w");
             var scriptSide = "ترجمة السكربت (المعتمدة):\n" + q.lines.map(function(ln) {
                 return ln.text
             }).join(" ");
@@ -14213,7 +14243,7 @@
             }
         }), i("new-proj") && (i("new-proj").onclick = function() {
             var mode = p("sb.mode", "vg");
-            saveCurrentToHistory(), clearProject(), ee(mode), f("بدأت مشروعاً جديداً. شغلك السابق محفوظ بالسجلّ فوق.", "ok")
+            saveCurrentToHistory(), clearProject(), ee(mode), f("بدأت مشروعًا جديدًا. عملك السابق محفوظ في السجلّ أعلاه.", "ok")
         }), i("history-sel") && (renderHistSel(), i("history-sel").onchange = function() {
             var idx = parseInt(this.value, 10);
             if (this.value = "", !isNaN(idx)) {
@@ -14265,9 +14295,9 @@
         if (!inp) return;
         var lbl = inp.closest("label");
         if (lbl) lbl.childNodes.forEach(function (node) {
-            if (node.nodeType === 3 && /تاريخ\s*اليوم/.test(node.textContent)) node.textContent = node.textContent.replace(/تاريخ\s*اليوم/, "تاريخ الواقعة اليدوي (احتياطي لو ما كان بالسكربت)")
+            if (node.nodeType === 3 && /تاريخ\s*اليوم/.test(node.textContent)) node.textContent = node.textContent.replace(/تاريخ\s*اليوم/, "تاريخ الواقعة اليدوي (احتياطي إذا لم يكن في السكربت)")
         });
-        inp.placeholder = "اتركه فاضي لو ما في تاريخ للواقعة"
+        inp.placeholder = "اتركه فارغًا إذا لم يكن للواقعة تاريخ"
     } catch (e) {}
 }();
 
@@ -14290,7 +14320,7 @@
             if (!document.getElementById("q-now") && document.getElementById("raw-now")) {
                 var qn = document.createElement("button");
                 qn.type = "button", qn.id = "q-now", qn.className = "pill danger", qn.textContent = "🔴 نسخة أحمر «الآن»";
-                qn.title = "بينسخ السيكونس المفتوح باسمه + «الآن»، وبيلوّن العنوان أحمر وبيبدّل اللوقو لـ AJA Now";
+                qn.title = "ينسخ السيكونس المفتوح باسمه + «الآن»، ويلوّن العنوان بالأحمر ويبدّل اللوقو إلى AJA Now";
                 qn.onclick = function() { window.__sbNowExtra = ["AJ - Name"], document.getElementById("raw-now").click(), window.__sbNowExtra = null };
                 act.appendChild(qn);
             }
@@ -14342,7 +14372,7 @@
             if (gen && eng && !document.getElementById("sb-set-tools")) {
                 var bx = document.createElement("div");
                 bx.id = "sb-set-tools", bx.className = "sb-loc";
-                bx.innerHTML = '<p class="muted">🧰 الأدوات والنماذج على هالجهاز</p><div class="sb-loc-row" id="sb-set-tools-row"></div>';
+                bx.innerHTML = '<p class="muted">🧰 الأدوات والنماذج على هذا الجهاز</p><div class="sb-loc-row" id="sb-set-tools-row"></div>';
                 gen.insertBefore(bx, gen.firstChild);
                 eng.className = "pill" + (eng.classList.contains("sbe-missing") ? " sbe-missing" : ""), eng.style.cssText = "", bx.querySelector("#sb-set-tools-row").appendChild(eng);
             }
@@ -14513,7 +14543,7 @@
         '<div class="sb-loc" id="sb-loc-ref"><p class="muted">🔗 مجلد الإحالات على الجهاز</p><div class="sb-loc-row"><span class="sb-loc-path">—</span><button type="button" class="pill">📂 تغيير</button></div></div>' +
         '<div id="sb-settings-credit"><p class="muted">المطوّر</p><p id="sb-dev-name">Motaz Wael</p></div>' +
         '<div id="sb-settings-ver"><p class="muted" id="sb-ver-label">رقم الإصدار</p><p id="sb-ver-num">—</p></div>' +
-        '<div class="sb-loc" id="sb-set-note"><p class="muted">🔔 صوت التنبيه</p><div class="sb-loc-row"><label class="chk" style="flex:1"><input type="checkbox" id="sb-note-on"> صوت لما يخلص الشغل أو يتعطّل</label><button type="button" class="pill" id="sb-note-try">▶ اسمعه</button></div></div>' +
+        '<div class="sb-loc" id="sb-set-note"><p class="muted">🔔 صوت التنبيه</p><div class="sb-loc-row"><label class="chk" style="flex:1"><input type="checkbox" id="sb-note-on"> صوت عند انتهاء العمل أو توقّفه</label><button type="button" class="pill" id="sb-note-try">▶ استمع</button></div></div>' +
         '<div id="sb-settings-lang"><p class="muted" id="sb-lang-label">لغة الواجهة</p>' +
         '<div id="sb-lang-btns"><button type="button" data-lang="ar" class="on">العربية</button><button type="button" data-lang="en">English</button></div>' +
         "</div>" +
@@ -14554,17 +14584,17 @@
             var el = overlay.querySelector("#" + id + " .sb-loc-path"); if (!el) return;
             var ok = v && fsL.existsSync(v);
             el.textContent = v ? "\u2066" + v + "\u2069" : fallback, el.title = v || "", el.style.color = v && !ok ? "var(--warn)" : "";
-            v && !ok && (el.textContent += "  (مش موجود)")
+            v && !ok && (el.textContent += "  (غير موجود)")
         };
         set("sb-loc-thumb", LS("sb.thumbtpl") || "/Volumes/Crucial X9/الهوية الجديدة/ثمبنيل الفديوغراف + الخام/Thumbnail story + HD V03.psd", "—");
-        set("sb-loc-ref", LS("sb.refdir"), "بتدوّر عليه لحالها (مجلد Floating Live) — أو اختاره");
+        set("sb-loc-ref", LS("sb.refdir"), "تبحث عنه الإضافة تلقائيًا (مجلد Floating Live) — أو اختره");
     };
     overlay.querySelector("#sb-loc-thumb button").onclick = function () {
-        var rr = window.cep.fs.showOpenDialog(!1, !1, "اختار قالب الثمبنيل (PSD)", "", ["psd", "psb"]);
+        var rr = window.cep.fs.showOpenDialog(!1, !1, "اختر قالب الثمبنيل (PSD)", "", ["psd", "psb"]);
         rr && rr.data && rr.data[0] && (localStorage.setItem("sb.thumbtpl", rr.data[0]), locShow())
     };
     overlay.querySelector("#sb-loc-ref button").onclick = function () {
-        var rr = window.cep.fs.showOpenDialog(!1, !0, "اختار مجلد الإحالات", localStorage.getItem("sb.refdir") || "");
+        var rr = window.cep.fs.showOpenDialog(!1, !0, "اختر مجلد الإحالات", localStorage.getItem("sb.refdir") || "");
         rr && rr.data && rr.data[0] && (localStorage.setItem("sb.refdir", rr.data[0]), locShow())
     };
     function openModal() { locShow(), overlay.hidden = !1 }
@@ -14882,6 +14912,23 @@
         try { return localStorage.getItem("sb.lang") || "ar" } catch (e) { return "ar" }
     })();
 
+    // نصوص index.html (ما بيتحدّث مع التحديثات) بصياغة فصحى
+    var SB_AR = [
+        ["أسماء/عبارات ما تنقص بين كابشنين", "أسماء أو عبارات لا تُقسم بين كابشنين (سطر لكل واحدة، مثال: دونالد ترامب)"],
+        ["في هذا السكربت ضيف/مقابلة فعلاً", "في هذا السكربت ضيف أو مقابلة (فعّل الخيار فقط إذا كنت متأكدًا، وإلا فلن يوضع أي اسم ضيف)"],
+        ["لو الفراغ بين عنصرين أقل", "إذا كان الفراغ بين عنصرين أقل من هذه القيمة يلتصقان دون فراغ. القيمة الكبيرة تجعل الموقرتات ملتصقة ببعضها ويتعذّر تطويلها بالسحب على التايم لاين."],
+        ["احذف من النص كل كلمة ما تطابقت", "احذف من النص كل كلمة لم تتطابق مع الصوت (تنبيه: المطابقة الصوتية ليست مضمونة ١٠٠٪، وقد تُحذف كلمات قالها المعلّق فعلًا مثل «هذا». ملاحظات المونتاج وأسماء المصادر تُحذف دائمًا بغض النظر عن هذا الخيار)"]
+    ];
+    function sbArText(v) { for (var k = 0; k < SB_AR.length; k++) if (0 === v.indexOf(SB_AR[k][0])) return SB_AR[k][1]; return null }
+    function sbArFix() {
+        try {
+            var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false), nd, L = [];
+            while (nd = w.nextNode()) L.push(nd);
+            L.forEach(function (t) { var v = t.nodeValue.trim(), x = v && sbArText(v); x && (null == t.__sbOrig && (t.__sbOrig = t.nodeValue), t.nodeValue = t.nodeValue.replace(v, function () { return x })) });
+            [].forEach.call(document.querySelectorAll("[title]"), function (el) { var v = el.getAttribute("title"), x = v && sbArText(v); x && (null == el.__sbOrig_title && (el.__sbOrig_title = v), el.setAttribute("title", x)) })
+        } catch (e) {}
+    }
+
     function sbTranslateSubtree(root, lang) {
         if (!root) return;
         try {
@@ -14918,6 +14965,7 @@
     }
 
     var sbCurLang = ORIG_LANG;
+    "en" !== ORIG_LANG && setTimeout(sbArFix, 0);
 
     function sbApplyLang(lang) {
         sbCurLang = lang;
@@ -14926,6 +14974,7 @@
             document.documentElement.setAttribute("dir", "en" === lang ? "ltr" : "rtl"), document.documentElement.setAttribute("lang", lang)
         } catch (e) {}
         sbTranslateSubtree(document.body, lang);
+        "en" !== lang && sbArFix();
         try {
             Array.prototype.slice.call(overlay.querySelectorAll("#sb-lang-btns button")).forEach(function (b) {
                 b.classList.toggle("on", b.getAttribute("data-lang") === lang)
@@ -14969,7 +15018,7 @@
 
 // بصمات الملفات اللي المُحدِّثات القديمة ما بتعرفها (قائمة ملفاتها ثابتة، فكان main.js يتحدّث وتبويب «شبكات» يضل قديم
 // والرقم مكتوب «آخر إصدار»). عند كل فتح: أي ملف بصمته غير هدول بينزل من جديد لحاله. السطر بينكتب تلقائياً وقت النشر (stamp.py).
-var SB_SUMS = {"js/quote.js": "71bfa08b22a7425a", "js/net.js": "c8b6cfe5dd00a264", "jsx/net.jsx": "bb5be0015a29088b", "js/sbtrack.py": "329ad1bbc633e172", "js/debate.js": "596ad9aaaab3c830", "jsx/debate.jsx": "cfa06b0684f6438e", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "3f6e5aa13652216e", "js/xalign.py": "8e11bdb1beaa944a", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
+var SB_SUMS = {"js/quote.js": "6f9df04f04a55d32", "js/net.js": "883e917af1266d96", "jsx/net.jsx": "b1724749cccc1089", "js/sbtrack.py": "8227dbab9c88a2d4", "js/debate.js": "3f3d9a48734c054d", "jsx/debate.jsx": "7b85aa963f8beffb", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "3f6e5aa13652216e", "js/xalign.py": "8a16d0b2da69eea4", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
 window.SBHeal = async function(files) {
     var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
     "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
@@ -15179,7 +15228,7 @@ window.SBHeal = async function(files) {
         var d = document.createElement("div");
         d.id = "sb-keys-note", d.setAttribute("dir", "rtl");
         d.style.cssText = "position:fixed;top:6px;left:6px;right:6px;z-index:99999;background:#2b2140;border:1px solid #7c5cff;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.6;color:#fff";
-        d.innerHTML = "⌨️ عشان الأسهم تمشي جوّا خانات الإضافة (بريمير بيبلعها): افتح <b>System Settings ← Privacy &amp; Security ← Accessibility</b> وفعّل <b>Adobe Premiere Pro</b> (إذا مش موجود: زر + واختاره من Applications). بعدها ارجع كبّس بالخانة. <a href='#' style='color:#c9b8ff'>تمام</a>";
+        d.innerHTML = "⌨️ لتعمل الأسهم داخل خانات الإضافة (يستحوذ عليها بريمير): افتح <b>System Settings ← Privacy &amp; Security ← Accessibility</b> وفعّل <b>Adobe Premiere Pro</b> (إذا لم يكن موجودًا: زر + ثم اختره من Applications). بعدها عد وانقر في الخانة. <a href='#' style='color:#c9b8ff'>تمام</a>";
         d.querySelector("a").onclick = function (ev) { ev.preventDefault(), d.remove() };
         document.body.appendChild(d)
     };
@@ -15415,11 +15464,11 @@ window.SBHeal = async function(files) {
     function netTidy() {
         var x = document.getElementById("sn-nexp");
         x && !x.hidden && (x.hidden = !0, x.style.setProperty("display", "none", "important"));
-        Array.prototype.forEach.call(document.querySelectorAll("#view-net .sn-hint"), function (h) { /^بيعمل سيكونس جديد عمودي/.test(h.textContent.trim()) && h.remove() });
+        Array.prototype.forEach.call(document.querySelectorAll("#view-net .sn-hint"), function (h) { /^(بيعمل سيكونس جديد عمودي|يُنشئ سيكونسًا عموديًا)/.test(h.textContent.trim()) && h.remove() });
         // رسالة «اعمل السيكونس» كانت تقول «وبعدين اكسبورت»
         var m = document.getElementById("sn-nmsg");
         m && !m.__sbObs && (m.__sbObs = 1, new MutationObserver(function () {
-            var t = m.textContent, t2 = t.replace(/،\s*وبعدين «اكسبورت»\./, ".");
+            var t = m.textContent, t2 = t.replace(/،\s*ثم «اكسبورت»\./, ".");
             t2 !== t && (m.textContent = t2);
         }).observe(m, { childList: !0, characterData: !0, subtree: !0 }));
     }

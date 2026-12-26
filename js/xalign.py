@@ -2,7 +2,7 @@
 # ومنلاقي أحسن ربط بالترتيب بين كلمات الترجمة وكلمات الكلام (DP). الخرج بنفس شكل رد Gemini:
 # [{"l":0,"from":0,"to":12,"anchors":[[ar,src],...],"keep":[]}]
 # الاستعمال: python xalign.py <model_dir> <in.json> <out.json>   (in = {"src":[...], "lines":[...]})
-import sys, json, re
+import sys, json, re, math
 import torch
 from transformers import AutoTokenizer, AutoModel
 
@@ -84,13 +84,70 @@ def part_cuts(tok, model, src, gaps, parts, f, t):
     return cuts[::-1]
 
 
+def free_chain(tok, model, src, gaps, parts, pri, head):
+    """وين بتبلّش (head) أو بتخلص أول/آخر أسطر الترجمة بكلام الضيف — بالمعنى، والكلام الزيادة قبلها/بعدها ببلاش.
+    pri = خصم بُعد كل كلمة عن وقت المحرر. الخرج: (كلمة البداية، كلمة النهاية، متوسط تشابه المعنى)"""
+    M, n = len(src), len(parts)
+    ex = [max(1.0, len(p.split()) * 1.35) for p in parts]  # العربي أقصر من أغلب اللغات
+    mx = int(min(22, max(ex) * 2.2 + 2))
+    sp = [(a, b) for a in range(M) for b in range(a, min(M, a + mx))]
+    P = span_vecs(tok, model, parts)
+    V = span_vecs(tok, model, [" ".join(src[a:b + 1]) for a, b in sp])
+    C = (P @ V.T).tolist()
+
+    def bound(k):  # قبل الكلمة k حد جملة/سكتة
+        v = 0.0
+        if k <= 0 or k >= M: return 0.08
+        if re.search(r"[.?!؟。…][\"'”»)]*$", src[k - 1]): v += 0.12
+        elif re.search(r"[,;:،؛]$", src[k - 1]): v += 0.06
+        if gaps and gaps[k] >= 0.25: v += 0.05
+        return v
+    INF = -1e9
+    best = [[(INF, -1, 0.0)] * M for _ in range(n)]
+    for i in range(n):
+        for k, (a, b) in enumerate(sp):
+            v = C[i][k] - 0.12 * abs(math.log((b - a + 1) / ex[i])) + bound(a) * (1.0 if i == 0 else 0.6)
+            if i == 0:
+                if head: v -= pri[a]
+                pv, pc = 0.0, 0.0
+            else:
+                if a == 0 or best[i - 1][a - 1][0] <= INF: continue
+                pv, _, pc = best[i - 1][a - 1]
+            if i == n - 1:
+                v += bound(b + 1) * 0.6
+                if not head: v -= pri[b]
+            if pv + v > best[i][b][0]: best[i][b] = (pv + v, a, pc + C[i][k])
+    e = max(range(M), key=lambda b: best[n - 1][b][0])
+    if best[n - 1][e][0] <= INF: return None
+    b = e
+    for i in range(n - 1, 0, -1): b = best[i][b][1] - 1
+    return best[0][b][1], e, best[n - 1][e][2] / n
+
+
+def edges_main(tok, model, D, fout):
+    """D: src, gaps, t (بداية كل كلمة), head/tail (أسطر)، from/to (وقت المحرر)"""
+    src, T, gaps = [str(w) for w in D["src"]], D["t"], D["gaps"]
+    M, R = 75, {}
+    for key, head in (("head", True), ("tail", False)):
+        P = D[key]
+        if not P: continue
+        c = min(range(len(T)), key=lambda i: abs(T[i] - D["from" if head else "to"]))
+        lo = max(0, c - (32 if head else 43)); hi = min(len(src), lo + M)
+        lo = max(0, hi - M)
+        pri = [0.012 * max(0.0, abs(t - D["from" if head else "to"]) - 1.0) for t in T[lo:hi]]
+        g = free_chain(tok, model, src[lo:hi], gaps[lo:hi], P, pri, head)
+        if g: R[key] = [lo + g[0], lo + g[1], round(g[2], 3)]
+    json.dump(R, open(fout, "w"))
+
+
 def main():
     mdir, fin, fout = sys.argv[1], sys.argv[2], sys.argv[3]
     D = json.load(open(fin, encoding="utf8"))
     src = [clean(w) for w in D["src"]]
-    lines = [[clean(w) for w in str(t).split()] for t in D["lines"]]
+    lines = [[clean(w) for w in str(t).split()] for t in D.get("lines") or []]
     tok = AutoTokenizer.from_pretrained(mdir)
     model = AutoModel.from_pretrained(mdir).eval()
+    if D.get("edges"): return edges_main(tok, model, D, fout)
     # الكلام كله بمرة (بقطع ~200 كلمة عشان حد الطول)
     S = []
     for a in range(0, len(src), 200):

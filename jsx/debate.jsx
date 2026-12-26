@@ -98,7 +98,7 @@ function sbd_build(specJson) {
   try {
     var spec = typeof specJson === 'string' ? eval('(' + specJson + ')') : specJson;
     var tpl = _sdTemplateSeq(spec.tpl);
-    if (!tpl) return _sbJson({ ok: false, error: 'ما لقيت سيكونس «' + spec.tpl + '» بالمشروع المفتوح. افتح مشروع قالب نقاش الساعة.' });
+    if (!tpl) return _sbJson({ ok: false, error: 'لم يُعثر على سيكونس «' + spec.tpl + '» في المشروع المفتوح. افتح مشروع قالب نقاش الساعة.' });
     // مواد القالب (القيم والخطوط بتنسخ من استعمالها بسيكونس القالب)
     var tplItems = {}, MG = ['AJ _Highlight 05', 'AJ - Question', 'AJ - Name', 'AJ - Split Screen'];
     var srcPath = '';
@@ -126,12 +126,12 @@ function sbd_build(specJson) {
     tpl.clone();
     var seq = null;
     for (i = 0; i < app.project.sequences.numSequences; i++) if (!before[String(app.project.sequences[i].sequenceID)]) seq = app.project.sequences[i];
-    if (!seq) return _sbJson({ ok: false, error: 'ما انعملت نسخة من سيكونس القالب.' });
+    if (!seq) return _sbJson({ ok: false, error: 'تعذّر إنشاء نسخة من سيكونس القالب.' });
     seq.name = String(spec.name || 'نقاش الساعة').replace(/[\\\/:*?"<>|]/g, ' ').substr(0, 80);
     var seqId = String(seq.sequenceID);
     app.project.openSequence(seqId);
     seq = app.project.activeSequence;
-    if (String(seq.sequenceID) !== seqId) return _sbJson({ ok: false, error: 'ما قدرت أفتح النسخة.' });
+    if (String(seq.sequenceID) !== seqId) return _sbJson({ ok: false, error: 'تعذّر فتح النسخة.' });
     // فريمات السيكونس = فريمات الفيديو (القالب 23.976 والفيديو 25 مثلًا): لما يختلفوا، بداية كل قطعة بتنزل
     // بين فريمين وبيطلع فريم من اللقطة اللي قبل بكادر اللقطة الجديدة. منغيّر فريمات النسخة لفريمات الفيديو
     var fpsFix = '';
@@ -146,7 +146,7 @@ function sbd_build(specJson) {
           var nowTpf = Number(seq.timebase) || 0;
           fpsFix = Math.abs(nowTpf - wantTpf) <= wantTpf * 0.0005 ? 'ok' : 'fail';
         } catch (efr) { fpsFix = 'fail'; log.push('فريمات السيكونس: ' + efr); }
-        fpsFix === 'fail' && log.push('السيكونس ' + (254016000000 / curTpf).toFixed(3) + ' فريم والفيديو ' + Number(spec.fps).toFixed(3) + '، وما قدرت أغيّرها؛ ممكن يطلع فريم من اللقطة السابقة عند القطع. خلّي سيكونس القالب بنفس فريمات الفيديو.');
+        fpsFix === 'fail' && log.push('السيكونس ' + (254016000000 / curTpf).toFixed(3) + ' فريم والفيديو ' + Number(spec.fps).toFixed(3) + '، وتعذّر تغييرها؛ وقد يظهر فريم من اللقطة السابقة عند القطع. اجعل سيكونس القالب بعدد فريمات الفيديو نفسه.');
       }
     }
     // 2) نشيل محتوى القالب: الفيديو والصوت الأصلي، والموقرتات (هايلايت/سؤال/اسم/سبليت)
@@ -196,7 +196,7 @@ function sbd_build(specJson) {
         vid.setOutPoint(_sdTk(P.b, srcTpf), 4); vid.setInPoint(_sdTk(P.a, srcTpf), 4); vid.setOutPoint(_sdTk(P.b, srcTpf), 4);
         V1.overwriteClip(vid, _sdTk(P.at, seqTpf));
         var got = _sdAt(V1, P.at);
-        if (!got) { log.push('قطعة ' + pi + ' ما نزلت'); continue; }
+        if (!got) { log.push('قطعة ' + pi + ' لم تُنزَّل'); continue; }
         placed++;
         var mo = _sdMotion(got);
         if (mo) {
@@ -349,7 +349,7 @@ function sbd_build(specJson) {
         var hE = Number((spec.bounds || [])[0]) || hookEnd || 5;
         var r1 = place('AJ _Highlight 05', hlTrackA, 0, hE), r2 = place('AJ _Highlight 05', hlTrackA + 1, 0, hE);
         if (r2) { var mo3 = _sdMotion(r2), p3 = mo3 && _sdParam(mo3, ['Position', 'الموضع'], 0); try { p3.setValue([hlX, hlY + 0.072], true); } catch (x3) {} }
-        (r1 || r2) && log.push('حطّيت موقرت الهوك فاضي بأول السيكونس، عبّيه من نصوص الهوك بالخطوة ١');
+        (r1 || r2) && log.push('وُضع موقرت الهوك فارغًا في أول السيكونس، املأه من نصوص الهوك في الخطوة ١');
       }
     }
     // السؤال: حركة الدخول بأوله، وبآخره نفس الحركة بالعكس (نسخة تانية من الموقرت = أول qIntro ثانية منه، معكوسة)
@@ -375,7 +375,7 @@ function sbd_build(specJson) {
           okR = _sdReverseAt(hlTrackA, qCut, log);
         } catch (eq3) { log.push('نهاية السؤال: ' + eq3); }
         try { qIt.clearInPoint(4); qIt.clearOutPoint(4); } catch (eq2) {}
-        if (!okR) { qr = _sdAt(seq.videoTracks[hlTrackA], qCut); try { qr && qr.remove(false, false); qc.end = _sdTk(qEnd, seqTpf); } catch (eq4) {} log.push('ما قدرت أعكس حركة السؤال بآخره، فخليته قطعة وحدة'); }
+        if (!okR) { qr = _sdAt(seq.videoTracks[hlTrackA], qCut); try { qr && qr.remove(false, false); qc.end = _sdTk(qEnd, seqTpf); } catch (eq4) {} log.push('تعذّر عكس حركة السؤال في نهايته، فأُبقي قطعة واحدة'); }
       }
     }
     for (var nn = 0; nn < (spec.names || []).length; nn++) {
@@ -443,7 +443,7 @@ function sbd_build(specJson) {
             var G2 = vcl.components[kz]; G2.properties[1].setValue([0.51354, 0.30463], true); try { G2.properties[2].setValue(true, true); } catch (eu) {}
             G2.properties[3].setValue(50, true); if (/Geometry$/.test(String(G2.matchName))) G2.properties[4].setValue(50, true); done = true; break;
           }
-          done || log.push('تقسيم الشاشة: ما قدرت أصغّر المتحدّث، صغّره بإيدك');
+          done || log.push('تقسيم الشاشة: تعذّر تصغير المتحدّث، صغّره يدويًا');
         } catch (esp) { log.push('تقسيم الشاشة: ' + esp); }
       }
     } else if (hasSp) place('AJ - Split Screen', hlTrackA, end, end + 10) && (spl = 'end');
@@ -459,14 +459,14 @@ function sbd_sceneStart(fp) {
   try {
     var f = new File(fp), it = _sdByPath(app.project.rootItem, f.fsName);
     if (!it) { var bin = _sbRootBin('نقاش الساعة', true) || app.project.rootItem; app.project.importFiles([f.fsName], true, bin, false); it = _sdByPath(app.project.rootItem, f.fsName); }
-    if (!it) return _sbJson({ ok: false, error: 'ما قدرت أستورد الفيديو.' });
+    if (!it) return _sbJson({ ok: false, error: 'تعذّر استيراد الفيديو.' });
     try { it.clearInPoint(); it.clearOutPoint(); } catch (e0) {}
     var orig = app.project.activeSequence ? String(app.project.activeSequence.sequenceID) : '';
     for (var i = app.project.sequences.numSequences - 1; i >= 0; i--) if (String(app.project.sequences[i].name) === 'sb_scene_tmp') app.project.deleteSequence(app.project.sequences[i]);
     var before = {}; for (i = 0; i < app.project.sequences.numSequences; i++) before[String(app.project.sequences[i].sequenceID)] = 1;
     app.project.createNewSequenceFromClips('sb_scene_tmp', [it]);
     var made = null; for (i = 0; i < app.project.sequences.numSequences; i++) if (!before[String(app.project.sequences[i].sequenceID)]) made = app.project.sequences[i];
-    if (!made) return _sbJson({ ok: false, error: 'ما انعملت السيكونس المؤقتة.' });
+    if (!made) return _sbJson({ ok: false, error: 'تعذّر إنشاء السيكونس المؤقت.' });
     app.project.openSequence(made.sequenceID);
     var sq = app.project.activeSequence; sq.videoTracks[0].clips[0].setSelected(true, true);
     var r = sq.performSceneEditDetectionOnSelection('ApplyCuts', false, 'MediumSensitivity');
@@ -550,7 +550,7 @@ function _sdRedAll(seq, RED, log) {
     var tr = seq.videoTracks[t];
     for (var c = 0; c < tr.clips.numItems; c++) {
       var cl = tr.clips[c], nm = String(cl.name);
-      if (RED.hasOwnProperty(nm)) { if (_sdMgMenu(cl, colRe, RED[nm])) n++; else if (log.length < 20) log.push('ما قدرت أغيّر لون «' + nm + '»'); }
+      if (RED.hasOwnProperty(nm)) { if (_sdMgMenu(cl, colRe, RED[nm])) n++; else if (log.length < 20) log.push('تعذّر تغيير لون «' + nm + '»'); }
     }
   }
   return n;
@@ -563,11 +563,11 @@ function sbd_toNow(argJson) {
     if (!src) return _sbJson({ ok: false, error: 'افتح السيكونس المطلوب تحويله لنسخة «الآن» أولًا.' });
     var nm0 = String(src.name), nm = /الرئيسية/.test(nm0) ? nm0.replace(/الرئيسية/, 'الآن') : nm0 + ' - الآن';
     var seq = _sdCloneSeq(src, nm);
-    if (!seq) return _sbJson({ ok: false, error: 'ما انعملت نسخة من السيكونس.' });
+    if (!seq) return _sbJson({ ok: false, error: 'تعذّر إنشاء نسخة من السيكونس.' });
     var seqId = String(seq.sequenceID);
     app.project.openSequence(seqId);
     seq = app.project.activeSequence;
-    if (String(seq.sequenceID) !== seqId) return _sbJson({ ok: false, error: 'ما قدرت أفتح النسخة الجديدة.' });
+    if (String(seq.sequenceID) !== seqId) return _sbJson({ ok: false, error: 'تعذّر فتح النسخة الجديدة.' });
     var seqTpf = 0; try { seqTpf = Number(seq.timebase) || 0; } catch (etb) {}
     var red = _sdRedAll(seq, RED, log), logo = 0, nests = 0;
     // الشعار: قائمة «Menu Control» جوّا موقرت Logo AJA
@@ -587,15 +587,15 @@ function sbd_toNow(argJson) {
     }
     for (var k = 0; k < todo.length; k++) {
       var T = todo[k], ns = _sdSeqOfItem(T.pi);
-      if (!ns) { log.push('ما لقيت سيكونس نهاية السؤال'); continue; }
+      if (!ns) { log.push('لم يُعثر على سيكونس نهاية السؤال'); continue; }
       var nc = _sdCloneSeq(ns, String(ns.name) + ' - الآن');
-      if (!nc) { log.push('ما انعملت نسخة من نهاية السؤال'); continue; }
+      if (!nc) { log.push('تعذّر إنشاء نسخة من نهاية السؤال'); continue; }
       _sdRedAll(nc, RED, log);
       app.project.openSequence(seqId); seq = app.project.activeSequence;
       var old = _sdAt(seq.videoTracks[T.t], T.a); try { old && old.remove(false, false); } catch (e2) {}
       try { seq.videoTracks[T.t].overwriteClip(nc.projectItem, _sdTk(T.a, seqTpf)); } catch (e3) { log.push('نهاية السؤال: ' + e3); continue; }
       var put = _sdAt(seq.videoTracks[T.t], T.a); if (put) { try { put.end = _sdTk(T.b, seqTpf); } catch (e4) {} }
-      if (_sdReverseAt(T.t, T.a, log)) nests++; else log.push('ما قدرت أعكس نهاية السؤال بنسخة «الآن»');
+      if (_sdReverseAt(T.t, T.a, log)) nests++; else log.push('تعذّر عكس نهاية السؤال في نسخة «الآن»');
     }
     app.project.openSequence(seqId);
     return _sbJson({ ok: true, name: String(app.project.activeSequence.name), red: red, logo: logo, nest: nests, log: log });

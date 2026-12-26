@@ -467,12 +467,12 @@ function sbn_projPath() {
 function sbn_rigid(spec) {
   try {
     var seq = app.project.activeSequence;
-    if (!seq) return _snJson({ ok: false, error: 'ما في سيكونس مفتوح.' });
-    if (spec.seqId && String(seq.sequenceID) !== spec.seqId) return _snJson({ ok: false, error: 'السيكونس المفتوح مش نفس اللي حددت منه الكليب.' });
+    if (!seq) return _snJson({ ok: false, error: 'لا يوجد سيكونس مفتوح.' });
+    if (spec.seqId && String(seq.sequenceID) !== spec.seqId) return _snJson({ ok: false, error: 'السيكونس المفتوح يختلف عن الذي حدّدت منه الكليب.' });
     var ti = _snFind(seq, spec.ref);
-    if (!ti) return _snJson({ ok: false, error: 'ما لقيت الكليب — حدده من جديد.' });
+    if (!ti) return _snJson({ ok: false, error: 'لم يُعثر على الكليب — حدّده من جديد.' });
     var mo = _snMotion(ti);
-    if (!mo) return _snJson({ ok: false, error: 'ما لقيت Motion على الكليب.' });
+    if (!mo) return _snJson({ ok: false, error: 'لم يُعثر على Motion على الكليب.' });
     var pp = _snParam(mo, ['Position', 'الموضع'], 0), sp = _snParam(mo, ['Scale', 'الحجم'], 1);
     var up = _snParam(mo, ['Uniform Scale', 'تحجيم منتظم'], 3), rp = _snParam(mo, ['Rotation', 'الدوران'], 4);
     var W = Number(seq.frameSizeHorizontal), H = Number(seq.frameSizeVertical);
@@ -498,7 +498,7 @@ function sbn_rigid(spec) {
         try { eff = qe.project.getVideoEffectByName('Transform'); } catch (eE) {}
         if (!qi || !eff) return _snJson({ ok: false, error: 'تعذّر إضافة Transform للعنصر' });
         qi.addVideoEffect(eff); tf = _snTf(ti);
-        if (!tf) return _snJson({ ok: false, error: 'Transform انضاف بس ما لقيته' });
+        if (!tf) return _snJson({ ok: false, error: 'أُضيف Transform لكن لم يُعثر عليه' });
       }
       // Motion ثابت، والحركة كلها على Transform (عشان الموشن بلور)
       var b = spec.base || {};
@@ -517,7 +517,7 @@ function sbn_rigid(spec) {
       _snKeysOn(rp, keys, 4, function (k) { return Number(k[4]); });
       if (!n && keys[0][1] == null) n = keys.length;
     }
-    return _snJson({ ok: n > 0, keys: n, error: n ? '' : 'ما انحط ولا كيفريم' });
+    return _snJson({ ok: n > 0, keys: n, error: n ? '' : 'لم يُضَف أي كيفريم' });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
 function _sbComp(ti, re) { for (var i = ti.components.numItems - 1; i >= 0; i--) if (re.test(String(ti.components[i].displayName))) return ti.components[i]; return null; }

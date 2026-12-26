@@ -35,7 +35,7 @@ def video_info(cap):
     if not fps or fps != fps or fps > 240: fps = 25.0
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     ok, fr = cap.read()
-    if not ok: raise RuntimeError("الفيديو ما فيه فريمات مقروءة")
+    if not ok: raise RuntimeError("لا توجد في الفيديو فريمات مقروءة")
     h, w = fr.shape[:2]
     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
     return {"fps": fps, "frames": n, "w": w, "h": h, "dur": (n / fps if n else 0)}
@@ -54,7 +54,7 @@ def make_tracker():
         if hasattr(cv2, f): return getattr(cv2, f)()
     if hasattr(cv2, "TrackerCSRT"): return cv2.TrackerCSRT.create()
     if hasattr(cv2, "legacy") and hasattr(cv2.legacy, "TrackerCSRT_create"): return cv2.legacy.TrackerCSRT_create()
-    raise RuntimeError("نسخة OpenCV ما فيها CSRT (لازم opencv-contrib-python)")
+    raise RuntimeError("نسخة OpenCV لا تتضمن CSRT (يلزم opencv-contrib-python)")
 
 def imwrite_safe(path, img, params=None):
     """cv2.imwrite بيفشل بصمت بمسارات فيها حروف عربي على ويندوز — منكتب عبر imencode وبنرمي خطأ لو فشل."""
@@ -1596,7 +1596,7 @@ def cmd_rigid(cfg_path):
     def mk():
         t = PlaneTracker(gI, box_px, load_mask(cfg, W, H, k)); t.sim = True; return t
     tr = mk()
-    if tr.ref_pts is None or len(tr.ref_pts) < 10: raise RuntimeError("المربع ما فيه تفاصيل كفاية للتتبع — كبّره شوي أو ارسمه على جزء فيه حواف وتفاصيل")
+    if tr.ref_pts is None or len(tr.ref_pts) < 10: raise RuntimeError("لا يحتوي المربع على تفاصيل كافية للتتبع — كبّره قليلًا أو ارسمه على جزء فيه حواف وتفاصيل")
     res = {fi: (np.eye(3), "init")}
     total = max(1, f1 - f0); done = [0]
     def tick():
@@ -1737,7 +1737,7 @@ def plane_sam2(cfg, cap, fps, f0, f1, fi, W, H, k, box_px, click):
     ms = sam2_masks(cols, j0, float(click[0]), float(click[1]), progress)
     gs = [cv2.cvtColor(c, cv2.COLOR_BGR2GRAY) for c in cols]
     m0 = ms[j0]
-    if m0 is None or not m0.any(): raise RuntimeError("SAM 2 ما لقى الشي بفريم البداية")
+    if m0 is None or not m0.any(): raise RuntimeError("لم يعثر SAM 2 على الجسم في فريم البداية")
     K = np.diag([k, k, 1.0]); Ki = np.diag([1.0 / k, 1.0 / k, 1.0])
     def full(Hm):
         F = Ki @ Hm @ K
@@ -1801,7 +1801,7 @@ def cmd_plane(cfg_path):
     if cfg.get("sam2") and click and sam2_ready():
         return plane_sam2(cfg, cap, fps, f0, f1, fi, W, H, k, box_px, click)
     tr = PlaneTracker(gI, box_px, mask)
-    if tr.ref_pts is None or len(tr.ref_pts) < 12: raise RuntimeError("المربع ما فيه تفاصيل كفاية للتتبع — ارسمه على جزء فيه شبابيك/حواف/تفاصيل")
+    if tr.ref_pts is None or len(tr.ref_pts) < 12: raise RuntimeError("لا يحتوي المربع على تفاصيل كافية للتتبع — ارسمه على جزء فيه نوافذ أو حواف أو تفاصيل")
     gp = gI
     for idx in range(fi + 1, f1 + 1):
         ok, fr = cap.read()
@@ -1903,12 +1903,12 @@ def cmd_sam2get():
                 if not b: break
                 f.write(b); got += len(b); progress(0.7 + 0.29 * got / float(SAM2_SIZE))
         os.replace(SAM2_CKPT + ".part", SAM2_CKPT)
-    if not sam2_ready(): raise RuntimeError("تثبيت SAM 2 ما كمل")
+    if not sam2_ready(): raise RuntimeError("لم يكتمل تثبيت SAM 2")
     progress(1.0); out({"ok": True})
 
 def cmd_segment(path, sec, nx, ny, dst):
     if not sam_ready():
-        out({"ok": False, "need": "model", "error": "نموذج تحديد العناصر مش منزّل"}); return
+        out({"ok": False, "need": "model", "error": "نموذج تحديد العناصر غير منزّل"}); return
     cap = open_video(path); info = video_info(cap)
     seek(cap, int(round(float(sec) * info["fps"])))
     ok, fr = cap.read()
@@ -1916,7 +1916,7 @@ def cmd_segment(path, sec, nx, ny, dst):
     H, W = fr.shape[:2]
     m, sc = sam_mask(fr, float(nx) * W, float(ny) * H)
     ys, xs = np.nonzero(m)
-    if len(xs) < 20: raise RuntimeError("ما قدرت أحدد شي هون — جرّب تكبس بنص الشي")
+    if len(xs) < 20: raise RuntimeError("تعذّر تحديد جسم هنا — اضغط في وسط الجسم")
     imwrite_safe(dst, m * 255)
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
     cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -1996,7 +1996,7 @@ def cmd_follow(cfg_path):
                 cxy = np.float32([[box_px[0] + box_px[2] / 2.0, box_px[1] + box_px[3] / 2.0]])
                 _, _, lg0 = pred.add_new_points_or_box(stt, frame_idx=j0, obj_id=1, box=bxx)
                 m0 = ((lg0[0, 0] > 0).cpu().numpy().astype(np.uint8) * 255)
-                if not m0.any(): raise RuntimeError("SAM 2 ما لقى الشي جوّا المربع — ارسم المربع على الشي نفسه")
+                if not m0.any(): raise RuntimeError("لم يعثر SAM 2 على الجسم داخل المربع — ارسم المربع على الجسم نفسه")
                 area0 = float((m0 > 0).sum())
                 def mstat(m):
                     ys, xs = np.nonzero(m)
@@ -2043,7 +2043,7 @@ def cmd_follow(cfg_path):
                         prev_m, prev_g = mb, gb
                         tick(0.84)
         else:
-            if FollowTracker(gI, box_px).ref_pts is None: raise RuntimeError("المربع ما فيه تفاصيل كفاية للتتبع — كبّره شوي على الشي")
+            if FollowTracker(gI, box_px).ref_pts is None: raise RuntimeError("لا يحتوي المربع على تفاصيل كافية للتتبع — كبّره قليلًا حول الجسم")
             for d in (1, -1):
                 tr = FollowTracker(gI, box_px); j = j0; gp = gI
                 while 0 <= j + d < n:
@@ -2081,12 +2081,12 @@ def cmd_register(media_img, seq_img):
     if da is None or db is None or len(pa) < 10 or len(pb) < 10: raise RuntimeError("تفاصيل قليلة")
     mt = cv2.BFMatcher(cv2.NORM_L2).knnMatch(da, db, k=2)
     good = [m for m, n in (x for x in mt if len(x) == 2) if m.distance < 0.72 * n.distance]
-    if len(good) < 15: raise RuntimeError("ما تطابقت الصورتين")
+    if len(good) < 15: raise RuntimeError("لم تتطابق الصورتان")
     A = np.float32([pa[m.queryIdx].pt for m in good]) / ka; B = np.float32([pb[m.trainIdx].pt for m in good]) / kb
     M, inl = cv2.estimateAffinePartial2D(A, B, method=cv2.RANSAC, ransacReprojThreshold=4.0, maxIters=5000, confidence=0.999)
-    if M is None or int(inl.sum()) < 15: raise RuntimeError("ما تطابقت الصورتين")
+    if M is None or int(inl.sum()) < 15: raise RuntimeError("لم تتطابق الصورتان")
     sc = math.hypot(M[0, 0], M[1, 0]); rot = math.degrees(math.atan2(M[1, 0], M[0, 0]))
-    if abs(rot) > 3 or sc <= 0: raise RuntimeError("الفيديو مدوّر")
+    if abs(rot) > 3 or sc <= 0: raise RuntimeError("الفيديو مُدار")
     tx, ty = float(M[0, 2]), float(M[1, 2])
     # حافة الشاشة (0 و wb) بإحداثيات الفيديو، بنسبة من عرضه/طوله
     v = [(-tx / sc) / wa, (-ty / sc) / ha, ((wb - tx) / sc) / wa, ((hb - ty) / sc) / ha]
@@ -2529,7 +2529,7 @@ def cmd_debate(cfg_path):
                 cutfix += sum(1 for p, q in zip(C, C2) if p != q); C = sorted(set(C2))
             shots = [(C[j], C[j + 1] - 1) for j in range(len(C) - 1) if C[j + 1] - 1 >= C[j]]
         else:
-            shots = scan_shots(cap, f0, f1, fps, lambda i, fr: None, lambda p: progress(.95 * (base + .4 * p * (t1 - t0)) / tot, "بقرأ اللقطات"))
+            shots = scan_shots(cap, f0, f1, fps, lambda i, fr: None, lambda p: progress(.95 * (base + .4 * p * (t1 - t0)) / tot, "قراءة اللقطات"))
         out_sh = []
         for si, (a, b) in enumerate(shots):
             keys, tracks = shot_speaker_face(cap, a, b, fps, fid) if fid is not None else shot_speaker(cap, a, b, fps)
@@ -2564,7 +2564,7 @@ def cmd_debate(cfg_path):
                            "x": (float(np.mean([k[1] for k in sk])) if sk else .5), "keys": ([] if static else [[round(k[0], 3), round(k[1], 4)] for k in sk]),
                            "spk": spk, "talk": round(talk, 3), "dis": int(getattr(scan_shots, "dis", {}).get(a, 0))})
             done_s = (b - f0) / fps
-            progress(.95 * (base + .4 * (t1 - t0) + .6 * done_s) / tot, "بلاقي مين بيحكي")
+            progress(.95 * (base + .4 * (t1 - t0) + .6 * done_s) / tot, "تحديد المتحدث")
         res.append({"t0": t0, "t1": t1, "shots": out_sh}); done += max(.1, t1 - t0)
     # تجميع اللقطات لأشخاص: العدد معروف من السكربت (الضيوف + المذيع)، فمنجمّع لحد ما يوصل له
     N = len(sigs); want = max(1, int(cfg.get("people", 3)))

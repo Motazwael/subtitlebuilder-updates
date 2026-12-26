@@ -258,7 +258,7 @@
             if (a == null || b == null || b <= a) { bad = bad || "مقطع " + (i + 1); return; }
             x.ranges.push({ t0: a, w0: val(r.first_words), t1: b, w1: val(r.last_words), g: gi(r.guest), v: vi(r.video), n: i });
         });
-        if (bad) return { why: "«" + bad.slice(0, 60) + "» مش مكتوب بالسكربت" };
+        if (bad) return { why: "«" + bad.slice(0, 60) + "» غير مكتوب في السكربت" };
         if (!x.ranges.length) x.videos.forEach(function (v, i) { v.n && x.ranges.push({ t0: 0, w0: "", t1: null, w1: "", g: null, v: i, n: x.ranges.length, full: true }); });
         x.url = x.videos.length ? x.videos[0].url : "";
         var real = function (a) { return a.filter(function (r) { return !r.full; }).length; };
@@ -424,7 +424,7 @@
             SC.forEach(function (ws, i) { ws.forEach(function (w) { var z = fz(w); if (z) { T.push(z); own.push(i); } }); });
             var A = align(W, T, h.t, .01), mk = function (tm) { return SC.map(function (ws, i) { return { rows: kashida(rows(ws)), s: tm ? tm[i] : null }; }); };
             if (!A || A.cov < .45) {
-                out.warn.push("الهوك " + no + ": ما سمعته بالفيديو، فوضعته حسب الوقت المكتوب. راجعه.");
+                out.warn.push("الهوك " + no + ": لم يُرصد في الفيديو، فوُضع حسب الوقت المكتوب. راجعه.");
                 var b0 = h.t1 || h.t + 8; out.hooks.push({ a: h.t, b: b0, segs: [[h.t, b0]], scr: mk(), guess: true, v: h.v || 0 }); return;
             }
             A.cov < .75 && out.warn.push("الهوك " + no + ": سمعت " + Math.round(A.cov * 100) + "% من كلامه، راجع بدايته ونهايته");
@@ -454,7 +454,7 @@
             var no = (r.n != null ? r.n : ri) + 1, near = function (t) { return W.filter(function (w) { return Math.abs(w.s - t) < 16; }); };
             var one = function (txt, t, end) {
                 var T = fzw(txt); if (!T.length) return null;
-                var N = near(t), A = align(N, T, end ? t : t, T.length < 3 ? .05 : .03); if (!A || A.cov < .55) { out.warn.push("المقطع " + no + ": ما سمعت «" + txt + "» قرب " + Math.floor(t / 60) + ":" + ("0" + Math.floor(t % 60)).slice(-2) + "، فاعتمدت الوقت المكتوب"); return null; }
+                var N = near(t), A = align(N, T, end ? t : t, T.length < 3 ? .05 : .03); if (!A || A.cov < .55) { out.warn.push("المقطع " + no + ": لم يُرصد «" + txt + "» قرب " + Math.floor(t / 60) + ":" + ("0" + Math.floor(t % 60)).slice(-2) + "، فاعتمدت الوقت المكتوب"); return null; }
                 return end ? snapEnd(env, W, W.indexOf(N[A.last])) : snapStart(env, W, W.indexOf(N[A.first]));
             };
             var a = one(r.w0, r.t0), b = r.full ? null : one(r.w1, r.t1, true);
@@ -765,7 +765,7 @@
                     if (U.protocol !== "https:" || !/(^|\.)(google|googleusercontent)\.com$/.test(U.hostname)) return end({ error: "رابط غير معروف" });
                     var rq = require("https").request({ hostname: U.hostname, path: U.pathname + U.search, method: data ? "POST" : "GET", headers: data ? { "Content-Type": "text/plain;charset=utf-8", "Content-Length": data.length } : {} }, function (r) {
                         if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && left) { r.resume(); return go(new URL(r.headers.location, u).href, null, left - 1); }
-                        var b = []; r.on("data", function (c) { b.push(c); }); r.on("end", function () { try { end(JSON.parse(Buffer.concat(b).toString("utf8"))); } catch (e) { end({ error: "السيرفر ما بيدعمه" }); } });
+                        var b = []; r.on("data", function (c) { b.push(c); }); r.on("end", function () { try { end(JSON.parse(Buffer.concat(b).toString("utf8"))); } catch (e) { end({ error: "السيرفر لا يدعمه" }); } });
                     });
                     rq.on("error", function () { end({ error: "لا اتصال" }); }); rq.end(data || undefined);
                 } catch (e) { end({ error: "لا اتصال" }); }
@@ -789,10 +789,10 @@
             var q = await aiNet(AI_URL, JSON.stringify({ a: "ai", kind: "debate", id: aiId(), text: text, lv: lv }), 90000);
             if (!q || !q.ok) { why = String(q && q.error || "لا رد"); if (q && q.error === "answer") continue; break; }
             var m = D.fromAI(q.data, text, R);
-            if (m.x) { AI_MEM[text] = m.x; log(D.sameAs(m.x, R) ? "كلود راجع السكربت ووافق على القراءة" : "كلود صحّح قراءة السكربت، راجع الملخّص فوق", "ok"); return; }
+            if (m.x) { AI_MEM[text] = m.x; log(D.sameAs(m.x, R) ? "كلود راجع السكربت ووافق على القراءة" : "صحّح كلود قراءة السكربت، راجع الملخّص أعلاه", "ok"); return; }
             why = m.why;
         }
-        log("كلود ما زبط (" + why.slice(0, 120) + ")، كمّلت بالقارئ العادي", "e");
+        log("تعذّر استخدام كلود (" + why.slice(0, 120) + ")، استُكمل بالقارئ العادي", "e");
     }
     function summary() {
         var x = AI_MEM[$("sdb-script").value] || D.parse($("sdb-script").value); S.script = x;
@@ -888,7 +888,7 @@
             if (num && parts.length > 1) {
                 var nm = function (q) { return D.digits(q.name).replace(/\.[^.]+$/, "").trim(); }, re1 = new RegExp("(^|\\D)0*" + num + "(\\D|$)");
                 pick = parts.filter(function (q) { return nm(q).replace(/^0+/, "") === String(num); })[0] || parts.filter(function (q) { return re1.test(nm(q)); })[0];
-                if (!pick) throw new Error("ما لقيت الفيديو رقم " + num + " في مجلد درايف. الموجود: " + parts.map(function (q) { return q.name; }).join("، "));
+                if (!pick) throw new Error("لم يُعثر على الفيديو رقم " + num + " في مجلد درايف. الموجود: " + parts.map(function (q) { return q.name; }).join("، "));
             }
             id = pick.id; log("في المجلد: " + pick.name);
         }
@@ -907,7 +907,7 @@
         catch (e1) {
             var yt = ytBin();
             if (!yt) throw e1;
-            log("التنزيل المباشر من درايف ما زبط (" + String(e1.message || e1).slice(0, 120) + ")، بجرّب yt-dlp", "e");
+            log("تعذّر التنزيل المباشر من درايف (" + String(e1.message || e1).slice(0, 120) + ")، بجرّب yt-dlp", "e");
             try { fs.unlinkSync(out); } catch (e2) {}
             await run(yt, ["--ffmpeg-location", path.dirname(FF), "--newline", "-o", out, "https://drive.google.com/file/d/" + id + "/view"], function (l) { var m = /(\d+(?:\.\d+)?)%/.exec(l); m && st(lbl + " " + m[1] + "%", "run"); });
             return out;
@@ -933,7 +933,7 @@
                             var dl = /"downloadUrl":"([^"]+)"/.exec(body), cf = /name="confirm"\s+value="([^"]+)"/.exec(body) || /confirm=([0-9A-Za-z_-]+)/.exec(body), uu = /name="uuid"\s+value="([^"]+)"/.exec(body);
                             if (dl) return get(dl[1].replace(/\\u003d/g, "=").replace(/\\u0026/g, "&").replace(/\\\//g, "/"), hops + 1);
                             if (cf) return get("https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=" + cf[1] + (uu ? "&uuid=" + uu[1] : ""), hops + 1);
-                            rej(new Error(/permission|not found|access|quota|exceeded/i.test(body) ? "جوجل درايف: الملف غير متاح، تأكّد أن المشاركة «أي شخص لديه الرابط»." : "جوجل درايف رجّع صفحة بدل الفيديو."));
+                            rej(new Error(/permission|not found|access|quota|exceeded/i.test(body) ? "جوجل درايف: الملف غير متاح، تأكّد أن المشاركة «أي شخص لديه الرابط»." : "أعاد جوجل درايف صفحة بدل الفيديو."));
                         });
                         return;
                     }
@@ -967,7 +967,7 @@
             throw e;
         }
         var prj = window.SBTpl.find(d);
-        if (!prj) throw new Error("ملف القوالب ما فيه بروجكت نقاش الساعة.");
+        if (!prj) throw new Error("ملف القوالب لا يحتوي على مشروع نقاش الساعة.");
         TPL_DIR = d;
         return window.SBTpl.local(prj, d);
     }
@@ -1069,7 +1069,7 @@
             var r = path.join(projDir, "نقاش - " + String(title || "بلا عنوان").replace(/[\\\/:*?"<>|\n\r\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 70));
             out = { root: r, video: path.join(r, "فيديو"), exp: path.join(r, "اكسبورت") };
             fs.mkdirSync(out.video, { recursive: true }); fs.mkdirSync(out.exp, { recursive: true });
-            log("ما في مجلد لليوم، فعملت مجلد المادة جنب المشروع. بتختاره من «📁 مجلد اليوم» فوق.", "e");
+            log("لم يُحدَّد مجلد لليوم، فأُنشئ مجلد المادة بجانب المشروع. يمكنك اختياره من «📁 مجلد اليوم» في الأعلى.", "e");
         }
         out.k = k; return (S.mat = out);
     }
@@ -1112,11 +1112,11 @@
         st("أسمع الهوك وأطراف المقاطع" + tag + "…", "run");
         var W = await listen(wav, base, WN, say), lost = sub.hooks.filter(function (h) { return D.hear(W, h.text, h.t).cov < .7; });
         if (lost.length) {
-            log(lost.length > 1 ? "في هوكات مش عند الوقت المكتوب، فبسمع الفيديو كله لألاقيها" : "الهوك " + (lost[0].n + 1) + " مش عند الوقت المكتوب، فبسمع الفيديو كله لألاقيه");
-            var F = await listen(wav, base, [[0, Math.ceil(dur)]], function (p) { st("أسمع الفيديو كله لألاقي الهوك" + tag + "… " + p + "%", "run"); });
+            log(lost.length > 1 ? "توجد هوكات ليست عند الوقت المكتوب، وجارٍ تحليل الفيديو كاملًا للعثور عليها" : "الهوك " + (lost[0].n + 1) + " ليس عند الوقت المكتوب، وجارٍ تحليل الفيديو كاملًا للعثور عليه");
+            var F = await listen(wav, base, [[0, Math.ceil(dur)]], function (p) { st("يُستمع إلى الفيديو كاملًا للعثور على الهوك" + tag + "… " + p + "%", "run"); });
             lost.forEach(function (h) {
                 var a = D.hear(W, h.text, h.t), f = D.hear(F, h.text, h.t); if (f.cov <= a.cov + .05 || f.cov < .5) return;
-                log("لقيت الهوك " + (h.n + 1) + " عند " + Math.floor(f.s / 60) + ":" + ("0" + Math.floor(f.s % 60)).slice(-2) + " (المكتوب " + Math.floor(h.t / 60) + ":" + ("0" + Math.floor(h.t % 60)).slice(-2) + ")", "ok");
+                log("عُثر على الهوك " + (h.n + 1) + " عند " + Math.floor(f.s / 60) + ":" + ("0" + Math.floor(f.s % 60)).slice(-2) + " (المكتوب " + Math.floor(h.t / 60) + ":" + ("0" + Math.floor(h.t % 60)).slice(-2) + ")", "ok");
                 h.t = f.s; h.t1 = null;
                 var x0 = f.s - 5, x1 = f.e + 5; W = W.filter(function (w) { return w.e < x0 || w.s > x1; }).concat(F.filter(function (w) { return w.e >= x0 && w.s <= x1; }));
             });
@@ -1129,7 +1129,7 @@
             summary(); var x = S.script, txt0 = $("sdb-script").value;
             if (txt0.trim()) {
                 $("sdb-go").disabled = true; setStep(1, "run");
-                try { await aiScript(txt0, x); } catch (e0) { log("كلود ما زبط، كمّلت بالقارئ العادي", "e"); }
+                try { await aiScript(txt0, x); } catch (e0) { log("تعذّر استخدام كلود، واعتُمد القارئ العادي", "e"); }
                 if ($("sdb-script").value !== txt0) throw new Error("تغيّر السكربت أثناء قراءته، اضغط الزر مرة ثانية.");
                 summary(); x = S.script;
             }
@@ -1190,14 +1190,14 @@
                 S.vtag = nv > 1 ? " " + (vi + 1) + " من " + nv : "";
                 go(VL[vi].file ? "hear" + vi : "dl" + vi, VL[vi].file ? "" : "جارٍ التحقّق من الرابط…");
                 var vid = VL[vi].file ? fsPath(VL[vi].file) : await getVideo(dir, VL[vi].url, VL[vi].n, oldDir).catch(function (e) { e = e instanceof Error ? e : new Error(String(e)); e.noVideo = true; throw e; });
-                if (VL[vi].file && !fs.existsSync(vid)) throw Object.assign(new Error("ما لقيت ملف الفيديو على الجهاز: " + vid), { noVideo: true });
+                if (VL[vi].file && !fs.existsSync(vid)) throw Object.assign(new Error("لم يُعثر على ملف الفيديو على الجهاز: " + vid), { noVideo: true });
                 if (VL[vi].file) vid = withExt(dir, vid);
                 S.videos.push(vid);
                 log("الفيديو" + S.vtag + ": " + path.basename(vid), "ok");
                 // «الفيديو كامل»: نهايته من الملف نفسه
                 if (x.ranges.some(function (r) { return r.full && (nv > 1 ? r.v : 0) === vi; })) {
                     var du = await vidDur(vid);
-                    if (!du) throw new Error("ما قدرت أعرف مدة الفيديو: " + path.basename(vid));
+                    if (!du) throw new Error("تعذّرت معرفة مدة الفيديو: " + path.basename(vid));
                     x.ranges.forEach(function (r) { r.full && (nv > 1 ? r.v : 0) === vi && (r.t1 = Math.floor((du - .04) * 25) / 25); });
                 }
                 // الهوكات والمقاطع اللي من هالفيديو بس
@@ -1226,7 +1226,7 @@
                 }
                 sc.id && jsx("sbd_sceneEnd", sc.id + "|" + (sc.orig || ""), 20000);
                 if (cuts.length > 2) log("وجد بريمير " + Math.max(0, cuts.length - 2) + " قطعًا" + S.vtag, "ok");
-                else { cuts = []; log("ما كمل كشف القطعات ببريمير" + S.vtag + "، فالأداة رح تكشفها بنفسها من الفيديو", "e"); }
+                else { cuts = []; log("لم يكتمل كشف القطعات في بريمير" + S.vtag + "، وستكشفها الأداة تلقائيًا من الفيديو", "e"); }
                 // المحرك: مين بيحكي ووين وجهه
                 go("who" + vi, "");
                 st("جارٍ تحديد المتحدّث في كل لقطة" + S.vtag + "…", "run");
@@ -1309,8 +1309,8 @@
                 var r = await jsx("sbd_build", JSON.stringify(spec), 600000);
                 if (!r.ok) throw new Error(r.error);
                 log("«" + r.name + "»: " + r.placed + " مقطعًا، و" + r.mg + " قالب نص" + (r.mgLib ? " (" + r.mgLib + " من مكتبة الموقرتات)" : ""), "ok");
-                r.fpsFix === "ok" && log("غيّرت فريمات السيكونس إلى " + (+spec.fps).toFixed(3) + " مثل الفيديو، عشان القطعات تيجي على الفريم الصح.", "ok");
-                r.split === "in" ? log("تقسيم الشاشة جاهز على التايم لاين: فوق المتحدّث وتحت الاستوديو. حرّكه أو قصّه أو مدّه متل ما بدك.", "ok") : r.split && log("ما في لقطة واسعة للاستوديو، فوضعت قالب تقسيم الشاشة آخر السيكونس، اسحبه لمكانه.", "ok");
+                r.fpsFix === "ok" && log("غيّرت فريمات السيكونس إلى " + (+spec.fps).toFixed(3) + " مثل الفيديو، لتأتي القطعات على الفريم الصحيح.", "ok");
+                r.split === "in" ? log("تقسيم الشاشة جاهز على التايم لاين: المتحدّث في الأعلى والاستوديو في الأسفل. حرّكه أو قصّه أو مدّه كما تريد.", "ok") : r.split && log("لا توجد لقطة واسعة للاستوديو، فوُضع قالب تقسيم الشاشة في آخر السيكونس، اسحبه إلى مكانه.", "ok");
                 (r.log || []).forEach(function (l) { log(l, "e"); nBad.push(l); });
             }
             st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done"); window.SBTel && window.SBTel("deb"); window.SBNote && SBNote.done("بناء نقاش الساعة", nBad); $("sdb-now").disabled = false;
@@ -1350,7 +1350,8 @@
         ".sdt-ov .pill.on{background:var(--accent,#2f6bff);border-color:var(--accent,#2f6bff);color:#fff}",
         ".sdt-ov textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;font-weight:700;text-align:center;resize:vertical}",
         ".sdt-msg{margin-top:8px;font-size:12.5px;line-height:1.7;min-height:21px;color:var(--muted,#8c94a4)}.sdt-msg.ok{color:var(--ok,#3dd68c)}.sdt-msg.err{color:var(--err,#ff6b6b)}",
-        ".sdt-ov input[type=range]{flex:1;min-width:60px}"
+        ".sdt-ov input[type=range]{flex:1;min-width:60px}",
+        ".sdt-vd{margin-bottom:8px;padding:8px;border-radius:12px;border:1px solid var(--line,#2f3542)}.sdt-vd[hidden]{display:none}.sdt-vd img{display:block;width:100%;height:170px;object-fit:contain;border-radius:8px;background:#000}.sdt-vd-r input{direction:ltr}.sdt-g-h .pill{flex:1 1 auto;padding:0 8px;white-space:nowrap}.sdt-vd-r .pill{flex:none;width:34px;padding:0}.sdt-vd-r{display:flex;align-items:center;gap:6px;margin:8px 0;font-size:11.5px}.sdt-vd .vs{min-width:48px;text-align:center}"
     ].join("");
     function fu(p, v) { return "file://" + (IS_WIN ? "/" : "") + encodeURI(String(p).replace(/\\/g, "/")).replace(/#/g, "%23").replace(/\?/g, "%3F") + (v ? "?" + v : ""); }
     // لقطات كل ضيف من التحليل: مين بيحكي بكل لقطة (spk) ← الضيف اللي المستخدم أكّد اسمه
@@ -1414,7 +1415,7 @@
             if (g) { var z = new Image(); z.src = fu(g); z.style.cssText = "left:0;top:0;width:252px"; el.appendChild(z); return; }
             if (s.t > 2) {   // فوق الراس فاضي لحد ما الفوتوشوب يولّده (بلا بلور)
                 var gp = document.createElement("div"), D0 = SIDE[i]; gp.className = "sdt-gap"; gp.style.height = s.t * q + "px";
-                gp.innerHTML = '<span style="position:absolute;left:' + D0.x0 * q + "px;width:" + (D0.x1 - D0.x0) * q + 'px;top:50%;transform:translateY(-50%)">بيتولّد مع<br>المعاينة أو الحفظ</span>'; el.appendChild(gp);
+                gp.innerHTML = '<span style="position:absolute;left:' + D0.x0 * q + "px;width:" + (D0.x1 - D0.x0) * q + 'px;top:50%;transform:translateY(-50%)">يُولَّد مع<br>المعاينة أو الحفظ</span>'; el.appendChild(gp);
             }
             var im = new Image(); im.src = fu(s.f.file); im.style.cssText = "left:" + s.l * q + "px;top:" + s.t * q + "px;width:" + s.f.w * s.k * q + "px;" + (s.flip ? "transform:scaleX(-1)" : ""); el.appendChild(im);
         });
@@ -1424,8 +1425,10 @@
         [0, 1].forEach(function (i) {
             var s = TH.s[i], c = $("sdt-c" + i);
             c.querySelector("b").innerHTML = "<i>" + (i ? "يمين" : "يسار") + "</i>" + h(s.name || "ضيف");
+            if (c.__slot && c.__slot !== s.name) c.querySelector(".sdt-vd").hidden = true;   // تبدّلت الجهات: الشريط كان للضيف التاني
+            c.__slot = s.name;
             c.querySelector(".fl").classList.toggle("on", !!s.flip);
-            var z = c.querySelector("input"); z.disabled = !s.f; if (s.f) z.value = Math.round(s.k / s.k0() * 100);
+            var z = c.querySelector("input.sz"); z.disabled = !s.f; if (s.f) z.value = Math.round(s.k / s.k0() * 100);
             var fr = c.querySelector(".sdt-fr"); fr.innerHTML = "";
             (s.frames || []).forEach(function (f) { var im = new Image(); im.src = fu(f.file); im.className = f === s.f ? "on" : ""; im.onclick = function () { if (TH.busy) return; s.f = f; s.userFlip = null; TH.swapped = true; thFace(); thDirty(); }; fr.appendChild(im); });
             var vr = c.querySelector(".vr"); vr.innerHTML = "";
@@ -1481,13 +1484,62 @@
         } catch (e) { TH === me && thMsg(String(e.message || e), "err"); }
         TH === me && thBusy(false);
     }
-    async function thImage(i) {
-        var r = window.cep.fs.showOpenDialog(false, false, "اختر صورة الضيف", "", ["jpg", "jpeg", "png"]); if (!r || !r.data || !r.data.length) return;
+    // «لقطة من الفيديو»: شريط على مدة الفيديو، واللقطة المختارة بتصير صورة الضيف (نفس طريق «صورة من جهازك»)
+    function thVid(i, c) {
+        var me = TH, V = { file: "", dur: 0, fps: 25, run: false, next: null, slot: null }, q = function (x) { return c.querySelector(x); }, box = q(".sdt-vd"), vt = q(".vt");
+        var tx = function (t) { return Math.floor(t / 60) + ":" + ("0" + (t % 60).toFixed(1)).slice(-4); };
+        var cut = async function (t, out, vf) {
+            for (var n = 0, T = [t, Math.max(0, t - .1), Math.max(0, t - .5)]; n < T.length && !fs.existsSync(out); n++)
+                await run(FF, ["-v", "error", "-y", "-ss", T[n].toFixed(3), "-i", V.file, "-frames:v", "1", "-vf", vf, "-q:v", "2", "-update", "1", out]);
+            if (!fs.existsSync(out)) throw new Error("تعذّر استخراج اللقطة");
+        };
+        var show = async function (t) {
+            q(".vs").textContent = tx(t);
+            if (V.run) { V.next = t; return; }
+            V.run = true; var fl = path.join(me.dir, "pv" + i + "_" + Date.now() + ".jpg"), of = V.file;
+            try { await cut(t, fl, "scale=trunc(iw*sar/2+0.5)*2:ih,setsar=1,scale=-2:340"); if (of === V.file) q(".sdt-vd img").src = "data:image/jpeg;base64," + fs.readFileSync(fl).toString("base64"); }
+            catch (e) { TH === me && thMsg(String(e.message || e), "err"); }
+            try { fs.unlinkSync(fl); } catch (e) {}
+            V.run = false; var nx = V.next; V.next = null; if (nx != null && TH === me) show(nx);
+        };
+        var go = function (t) { vt.value = Math.min(+vt.max, Math.max(0, t)); show(+vt.value); };
+        var load = async function (file, at) {
+            var o = await run(FF, ["-hide_banner", "-i", file]).catch(function (e) { return String(e.full || e.message || ""); });
+            if (TH !== me) return;
+            var d = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(o), f = /([\d.]+) fps/.exec(o);
+            if (!d) { thMsg("تعذّرت قراءة الفيديو: " + path.basename(file), "err"); return; }
+            V.file = file; V.dur = 3600 * d[1] + 60 * d[2] + +d[3]; V.fps = f && +f[1] || 25;
+            vt.max = Math.max(0, V.dur - 1 / V.fps).toFixed(3); vt.step = (1 / V.fps).toFixed(5); box.hidden = false; go(at || 0);
+        };
+        var shots = function () { var s = TH.s[i], g = s.g != null ? thShots(s.g) : null; return g && g.video === V.file ? g.shots : []; };
+        var pick = function () { var r = window.cep.fs.showOpenDialog(false, false, "اختر الفيديو", "", ["mp4", "mov", "mxf", "m4v", "mkv"]); if (r && r.data && r.data.length) load(fsPath(r.data[0]), 0); };
+        q(".vd").onclick = function () {
+            if (TH.busy) return; if (!box.hidden && V.slot === TH.s[i]) { box.hidden = true; return; }
+            var s = TH.s[i], g = s.g != null ? thShots(s.g) : null, v = g && g.video || S.video || (S.videos || [])[0]; V.slot = s;
+            if (v && fs.existsSync(v)) load(v, s.f && s.f.t != null ? s.f.t : g && g.shots[0] ? (g.shots[0][0] + g.shots[0][1]) / 2 : 0); else pick();
+        };
+        vt.oninput = function () { show(+vt.value); };
+        q(".vp").onclick = function () { go(+vt.value - 1 / V.fps); }; q(".vn").onclick = function () { go(+vt.value + 1 / V.fps); };
+        q(".vf").onclick = pick;
+        q(".vj").onclick = function () {   // نص اللقطة الجاية اللي بيحكي فيها هالضيف
+            var L = shots().map(function (x) { return (x[0] + x[1]) / 2; }).sort(function (a, b) { return a - b; }), t = +vt.value;
+            if (!L.length) { thMsg("لم تُحدَّد مواضع هذا الضيف في هذا الفيديو. حرّك الشريط إلى اللقطة المطلوبة."); return; }
+            go(L.filter(function (x) { return x > t + .05; })[0] || L[0]);
+        };
+        q(".vg").onclick = async function () {
+            if (TH.busy || !V.file) return; var t = +vt.value, fl = path.join(me.dir, "shot" + i + "_" + Date.now() + ".png"); thBusy(true); thMsg("جارٍ وضع اللقطة…");
+            try { await cut(t, fl, "scale=trunc(iw*sar/2+0.5)*2:ih,setsar=1"); }
+            catch (e) { if (TH === me) { thMsg(String(e.message || e), "err"); thBusy(false); } return; }
+            TH === me && thImage(i, fl, t);
+        };
+    }
+    async function thImage(i, file, t) {
+        if (!file) { var r = window.cep.fs.showOpenDialog(false, false, "اختر صورة الضيف", "", ["jpg", "jpeg", "png"]); if (!r || !r.data || !r.data.length) return; file = fsPath(r.data[0]); }
         var me = TH, s = TH.s[i]; thBusy(true);
         try {
-            var o = path.join(TH.dir, "img.json"); await thPy("dthumb", { items: [{ image: fsPath(r.data[0]), tag: i + "_" + Date.now() }], dir: TH.dir, out: o });
+            var o = path.join(TH.dir, "img.json"); await thPy("dthumb", { items: [{ image: file, tag: i + "_" + Date.now() }], dir: TH.dir, out: o });
             if (TH !== me) return;
-            var f = JSON.parse(fs.readFileSync(o, "utf8")).items[0].frames[0]; s.frames = [f].concat(s.frames).slice(0, 9); s.f = f; s.userFlip = null; TH.swapped = true; thFace(); thDirty(); thMsg("");
+            var f = JSON.parse(fs.readFileSync(o, "utf8")).items[0].frames[0]; if (t != null) f.t = t; s.frames = [f].concat(s.frames).slice(0, 9); s.f = f; s.userFlip = null; TH.swapped = true; thFace(); thDirty(); thMsg("");
         } catch (e) { TH === me && thMsg(String(e.message || e), "err"); }
         TH === me && thBusy(false);
     }
@@ -1502,7 +1554,7 @@
         try { await window.SBTpl.pack(function (m) { TH === me && thMsg(m); }); t = thTplNow(); } catch (e) { why = String(e.message || e) + " "; }
         if (t) { TH === me && (thMsg(""), $("sdt-tplw").hidden = true); return t; }
         TH === me && ($("sdt-tplw").hidden = false);
-        throw new Error(why || "قالب ثمبنيل النقاش مش موجود بملف القوالب لسا.");
+        throw new Error(why || "قالب ثمبنيل النقاش غير موجود في ملف القوالب بعد.");
     }
     function thTplPick() {
         var r = window.cep.fs.showOpenDialog(false, false, "اختر قالب «ثمبنيل النقاش» (PSD)", "", ["psd", "psb"]);
@@ -1525,7 +1577,7 @@
             me.jpg = o.jpg; $("sdt-open").hidden = false;
             thMsg("✓ حُفظ" + (want && o.psd ? " ومعه PSD" : "") + " في: " + path.basename(path.dirname(path.dirname(o.jpg))) + " / " + path.basename(path.dirname(o.jpg)), "ok");
             log("الثمبنيل: " + o.jpg, "ok"); window.SBNote && SBNote.play && SBNote.play("ok");
-        } catch (e) { thMsg("ما انحفظ: " + String(e.message || e), "err"); }
+        } catch (e) { thMsg("تعذّر الحفظ: " + String(e.message || e), "err"); }
     }
     async function thMake(manual, quiet) {
         if (TH.busy) return;
@@ -1536,7 +1588,7 @@
         var me = TH, tmp = path.join(TH.dir, "ps_" + Date.now()); thBusy(true); TH.fin = ""; thDraw();
         try {
             var tpl = await thTpl(); if (TH !== me) return;
-            thMsg("أجهّز الصورتين…");
+            thMsg("جارٍ تجهيز الصورتين…");
             var P = await thPy("dprep", { items: TH.s.map(function (s, i) { return { file: s.f.file, flip: !!s.flip, rect: { l: s.l, t: s.t, w: s.f.w * s.k, h: s.f.h * s.k }, W: TW, H: TB, src: path.join(me.dir, "src" + i + "_" + Date.now() + ".jpg"), full: path.join(me.dir, "full" + i + "_" + Date.now() + ".jpg") }; }) });
             var duo = [];
             for (var i = 0; i < 2; i++) {
@@ -1562,9 +1614,9 @@
             if (!b.ok) throw new Error(b.error || "لم يكتمل الثمبنيل");
             if (manual) S.thMan = { doc: b.doc, jpg: jpg };
             if (TH !== me) return;
-            if (manual) { thDraw(); thMark(true); thManUi(); thMsg("مفتوح بالفوتوشوب. عدّل براحتك، وبعدها ارجع هون واضغط «احفظ تعديل الفوتوشوب».", "ok"); return thBusy(false); }
+            if (manual) { thDraw(); thMark(true); thManUi(); thMsg("مفتوح في الفوتوشوب. عدّله ثم عد إلى هنا واضغط «احفظ تعديل الفوتوشوب».", "ok"); return thBusy(false); }
             me.fin = tj; me.out = { tmp: tj, psd: q.outPsd || "", jpg: jpg }; thDraw(); thMark(true);
-            thMsg("هاي المعاينة النهائية. اضغط «💾 احفظ الثمبنيل» لحفظها.", "ok"); if (quiet) return thBusy(false), true;
+            thMsg("هذه هي المعاينة النهائية. اضغط «💾 احفظ الثمبنيل» لحفظها.", "ok"); if (quiet) return thBusy(false), true;
             window.SBNote && SBNote.play && SBNote.play("ok");
         } catch (e) { if (TH === me) { thMsg(String(e.message || e), "err"); window.SBNote && SBNote.play && SBNote.play("fail"); } }
         TH === me && thBusy(false);
@@ -1589,8 +1641,10 @@
         TH = { dir: dir, now: !!(x.ids && x.ids.length === 1 && x.ids[0] === "now"), s: [thSlot(G[1] && G[1].name || "الضيف الثاني", G[1] ? 1 : null), thSlot(G[0] && G[0].name || "الضيف الأول", G[0] ? 0 : null)], fin: "", busy: false, un: [], cur: null };
         if (!$("sdt-css")) { var c = document.createElement("style"); c.id = "sdt-css"; c.textContent = THCSS; document.head.appendChild(c); }
         var card = function (i) {
-            return '<div class="sdt-g" id="sdt-c' + i + '"><div class="sdt-g-h"><b></b><button type="button" class="pill sm fl">اقلب</button><button type="button" class="pill sm im">صورة من جهازك</button></div>' +
-                '<div class="sdt-fr"></div><div class="sdt-row" style="margin-top:6px;font-size:11.5px"><span>الحجم</span><input type="range" min="60" max="200" value="100"></div><div class="sdt-row vr" style="margin-top:4px;font-size:11.5px"></div></div>';
+            return '<div class="sdt-g" id="sdt-c' + i + '"><div class="sdt-g-h"><b></b><button type="button" class="pill sm fl">اقلب</button><button type="button" class="pill sm vd">لقطة من الفيديو</button><button type="button" class="pill sm im">صورة من جهازك</button></div>' +
+                '<div class="sdt-vd" hidden><img alt=""><div class="sdt-vd-r" dir="ltr"><button type="button" class="pill sm vp" title="الفريم السابق" aria-label="الفريم السابق">‹</button><input type="range" class="vt" min="0" max="1" step="0.04" value="0" aria-label="موضع اللقطة"><button type="button" class="pill sm vn" title="الفريم التالي" aria-label="الفريم التالي">›</button><span class="vs">0:00.0</span></div>' +
+                '<div class="sdt-row"><button type="button" class="pill sm primary vg">استخدم هذه اللقطة</button><button type="button" class="pill sm vj" title="ينتقل إلى موضع آخر يتحدّث فيه هذا الضيف">موضع آخر لهذا الضيف</button><button type="button" class="pill sm vf">فيديو آخر</button></div></div>' +
+                '<div class="sdt-fr"></div><div class="sdt-row" style="margin-top:6px;font-size:11.5px"><span>الحجم</span><input type="range" class="sz" min="60" max="200" value="100"></div><div class="sdt-row vr" style="margin-top:4px;font-size:11.5px"></div></div>';
         };
         var o = document.createElement("div"); o.id = "sdt-ov"; o.className = "sdt-ov"; o.dir = "rtl";
         o.innerHTML = '<div class="sdt-box"><div class="sdt-hd"><h2>ثمبنيل النقاش</h2><button type="button" class="pill primary" id="sdt-save">💾 احفظ الثمبنيل</button><button type="button" class="pill sm" id="sdt-x">إغلاق</button></div><div class="sdt-main">' +
@@ -1598,9 +1652,9 @@
             '<img class="sdt-tpl" id="sdt-tp" hidden><div class="sdt-wt" id="sdt-wt" hidden>جارٍ تجهيز القالب…</div><img class="sdt-fin" id="sdt-fin" hidden></div>' +
             '<div class="sdt-seg"><button type="button" id="sdt-id0">الرئيسية</button><button type="button" id="sdt-id1">الآن</button></div>' +
             '<button type="button" class="pill" id="sdt-go">👁️ معاينة نهائية</button>' +
-            '<div class="sdt-tools"><button type="button" id="sdt-undo" title="يرجع آخر خطوة" disabled><i>↶</i>تراجع</button><button type="button" id="sdt-swap" title="بدّل الضيفين بين اليمين واليسار"><i>⇄</i>بدّل الجهتين</button><button type="button" id="sdt-ps" title="يفتح الثمبنيل بطبقاته في الفوتوشوب لتعدّله بيدك"><i class="ps">Ps</i>عدّل بالفوتوشوب</button></div>' +
+            '<div class="sdt-tools"><button type="button" id="sdt-undo" title="التراجع عن آخر خطوة" disabled><i>↶</i>تراجع</button><button type="button" id="sdt-swap" title="بدّل الضيفين بين اليمين واليسار"><i>⇄</i>بدّل الجهتين</button><button type="button" id="sdt-ps" title="يفتح الثمبنيل بطبقاته في الفوتوشوب لتعدّله بيدك"><i class="ps">Ps</i>عدّل بالفوتوشوب</button></div>' +
             '<button type="button" class="pill" id="sdt-mansave" hidden>احفظ تعديل الفوتوشوب</button>' +
-            '<div class="sdt-ft"><label><input type="checkbox" id="sdt-psd"> احفظ PSD كمان</label><button type="button" id="sdt-open" hidden>افتح المجلد</button></div>' +
+            '<div class="sdt-ft"><label><input type="checkbox" id="sdt-psd"> احفظ PSD أيضًا</label><button type="button" id="sdt-open" hidden>افتح المجلد</button></div>' +
             '<div class="sdt-msg" id="sdt-msg"></div><div class="sdt-ft" id="sdt-tplw" hidden><button type="button" id="sdt-tpl">اختر القالب من جهازي</button></div></div>' +
             '<div class="sdt-side"><textarea id="sdt-title" rows="3" placeholder="العنوان (سطران أو ثلاثة)"></textarea><div style="height:8px"></div>' + card(1) + card(0) +
             '</div></div></div>';
@@ -1616,7 +1670,8 @@
             var c = $("sdt-c" + i);
             c.querySelector(".fl").onclick = function () { var s = TH.s[i]; if (!s.f || TH.busy) return; s.l = (SIDE[i].x0 + SIDE[i].x1) - (s.l + s.f.w * s.k); s.flip = !s.flip; s.userFlip = 1; thAuto(i, s); thDirty(); };
             c.querySelector(".im").onclick = function () { TH.busy || thImage(i); };
-            c.querySelector("input").oninput = function () {   // التكبير حوالين مركز الوجه بالقالب
+            thVid(i, c);
+            c.querySelector("input.sz").oninput = function () {   // التكبير حوالين مركز الوجه بالقالب
                 var s = TH.s[i]; if (!s.f || TH.busy) return; var k = s.k0() * this.value / 100, r = k / s.k, cx = SIDE[i].cx, cy = 660; s.l = cx - (cx - s.l) * r; s.t = cy - (cy - s.t) * r; s.k = k; thClamp(i, s); thDirty();
             };
             var el = $("sdt-h" + i);
