@@ -1368,7 +1368,11 @@
 
     // ===== ربط الترجمة بكلام ضيف بلغة تانية — محلي (بدل Gemini) =====
     // نموذج متعدد اللغات صغير (~480 ميغا) بيشتغل ببايثون MMS نفسه، بثواني، بدون نت ولا مفتاح (js/xalign.py)
-    function xlPaths() { return { py: mmsPaths().python, dir: r.join(n.homedir(), ".subtitlebuilder", "models", "xling-minilm"), script: r.join(extRoot, "js", "xalign.py") } }
+    // البايثون: بيئة MMS إذا موجودة، وإلا بيئة Qwen (فيها torch وtransformers جاهزين). قبل كان مربوط بـMMS بس —
+    // وهي أداة فيديوغراف (ومش متاحة لويندوز)، فالربط ما كان ينزل عند أغلب الأجهزة
+    var _xlPy = "";
+    function xlPys() { return [mmsPaths().python, qwPaths().py].filter(function(x) { return e.existsSync(x) }) }
+    function xlPaths() { return { py: _xlPy || xlPys()[0] || qwPaths().py, dir: r.join(n.homedir(), ".subtitlebuilder", "models", "xling-minilm"), script: r.join(extRoot, "js", "xalign.py") } }
     var _xlOk = null, _xlInst = null;
     // فحص المحرك بيوقّف اللوحة لحد دقيقة — إذا فشل منتذكّر الفشل لباقي الجلسة (بينمسح بعد التثبيت) بدل ما يتجمّد كل مرة
     var _xlBad = !1, _qwBad = !1;
@@ -1377,16 +1381,22 @@
         if (_xlBad) return !1;
         var P = xlPaths();
         if (!e.existsSync(P.py) || !e.existsSync(r.join(P.dir, "model.safetensors")) || !e.existsSync(P.script)) return !1;
-        try { return a.execFileSync(P.py, ["-c", "import transformers, torch"], { stdio: "ignore", timeout: 6e4 }), _xlOk = !0 } catch (x) { return _xlBad = !0, !1 }
+        for (var L = xlPys(), k = 0; k < L.length; k++) try { return a.execFileSync(L[k], ["-c", "import transformers, torch"], { stdio: "ignore", timeout: 6e4 }), _xlPy = L[k], _xlOk = !0 } catch (x) {}
+        return _xlBad = !0, !1
     }
     function xlInstall() {
         if (_xlInst) return _xlInst;
-        var P = xlPaths();
-        if (!e.existsSync(P.py)) return Promise.reject(new Error("يتطلّب تثبيت نموذج MMS (يحتوي على Python وtorch)"));
+        if (!xlPys().length) return Promise.reject(new Error("يتطلّب تثبيت محرك التحقق من الكلام (Qwen) أولًا"));
         _xlInst = (async function() {
+            // البيئة اللي فيها كل المكتبات أول، وإلا اللي فيها torch (منكمّل عليها الناقص). بيئة لسا عم تتثبّت: ما منلمسها
+            var L = xlPys(), full = "", half = "";
+            for (var k = 0; k < L.length && !full; k++) null !== await sbExecOk(L[k], ["-c", "import torch, transformers, tokenizers, safetensors, huggingface_hub"], 9e4) ? full = L[k] : half || null === await sbExecOk(L[k], ["-c", "import torch"], 9e4) || (half = L[k]);
+            if (!full && !half) throw new Error("بيئة Python غير مكتملة — ثبّت محرك التحقق من الكلام (Qwen) أولًا");
+            _xlPy = full || half;
+            var P = xlPaths();
             f("جارٍ تنزيل نموذج الربط المحلي بين اللغات في الخلفية (مرة واحدة، نحو 480 ميغابايت)…", "w");
             var xlL = function(m) { fLive("dl-xl", m, "w") };
-            await Z(P.py, ["-m", "pip", "install", "transformers", "tokenizers", "safetensors", "huggingface_hub"], xlL);
+            full || await Z(P.py, ["-m", "pip", "install", "transformers", "tokenizers", "safetensors", "huggingface_hub"], xlL);
             e.mkdirSync(P.dir, { recursive: !0 });
             var xlW = sbWatch(P.dir, 470 * 1048576, "⬇️ نموذج الربط بين اللغات", xlL);
             try { await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', local_dir=sys.argv[1], allow_patterns=['config.json','model.safetensors','tokenizer*','special_tokens_map.json','sentencepiece*','unigram.json'])", P.dir]) } finally { xlW() }
@@ -3185,6 +3195,16 @@
         } catch (x) {}
     }, 1500);
     setTimeout(function() { sbLockPing() }, 9e4);
+    // نموذج الربط بين اللغات: إذا المحرك موجود والنموذج ناقص بينزل لحاله بعد دقيقتين من فتح اللوحة (مش وقت الشغل)
+    ! function xlAuto(left) {
+        setTimeout(function() {
+            try {
+                if (e.existsSync(r.join(xlPaths().dir, "model.safetensors"))) return;
+                if (c.busy || !xlPys().length) return void(left > 0 && xlAuto(left - 1));
+                xlInstall().then(function() { sbLockPing() }, function() {})
+            } catch (x) {}
+        }, 12e4)
+    }(5);
     // شكل أسطر الموقرت: «تلقائي» = بيختار أحسن شكل من الأربعة حسب المعنى (هرم، هرم مقلوب، الطويل بالنص)
     setTimeout(function() {
         try {
@@ -4982,6 +5002,10 @@
         check: async function() { return { ok: qwReady() } },
         install: function(msg) { return qwInstall(msg) }
     }, {
+        id: "xling", kind: "ai", auto: !0, dep: ["qwear"], size: "~480 ميغا", name: "نموذج الربط بين اللغات", need: "للاقتباس", use: "يربط الترجمة العربية بكلام الضيف غير العربي حسب المعنى، ويُنزَّل تلقائيًا بعد محرك التحقق من الكلام",
+        check: async function() { return { ok: e.existsSync(r.join(xlPaths().dir, "model.safetensors")) && xlPys().length > 0 } },
+        install: async function(msg) { msg("جارٍ تنزيل نموذج الربط بين اللغات (~480 ميغا)…"); await xlInstall() }
+    }, {
         id: "faces", kind: "ai", size: "~1 ميغا", name: "win32" === process.platform ? "كاشف الوجوه (Windows)" : "كاشف الأشخاص (macOS Vision)", need: "للثمبنيل وتتبّع الوجه في الاقتباس", use: "عند وجود أكثر من شخص في اللقطة، يحدّد المتحدث ويضعه في منتصف الكادر",
         check: async function() {
             if ("win32" === process.platform) return { ok: !!sbFacesPs1(), note: "مدمج في ويندوز 10/11 (للوجوه فقط)" };
@@ -5010,6 +5034,7 @@
         ytdlp: function() { return [_t, "win32" === process.platform ? 18e6 : 36e6] },
         engine: function() { return [r.join(n.homedir(), "collectpro-env"), "win32" === process.platform ? 2.6e9 : 1.35e9] },
         whisper: function() { return sbEngMlx() ? [SB_WHISPER_DIR, 3.08e9] : [r.join(n.homedir(), ".cache", "whisper"), 3.09e9] },
+        xling: function() { return [xlPaths().dir, 4.9e8] },
         // المكتبات (~1.6 غيغا) + نموذج السمع والتوقيت (ماك ~6.3 غيغا، ويندوز ~3.6)
         qwear: function() { var P = qwPaths(); return [[P.venv, r.dirname(P.asr)], "win32" === process.platform ? 5.2e9 : 7.9e9] }
     };
@@ -5028,7 +5053,7 @@
         return tot
     }
     // ترتيب التنزيل حسب الأولوية: مدير البرامج ← Python ← ffmpeg ← yt-dlp ← المحرك ← النموذج ← الباقي
-    var SB_ENGINE_ORDER = ["python", "ffmpeg", "ytdlp", "engine", "whisper", "track", "faces", "ps", "mms", "qwear", "gemini"];
+    var SB_ENGINE_ORDER = ["python", "ffmpeg", "ytdlp", "engine", "whisper", "track", "faces", "ps", "mms", "qwear", "xling", "gemini"];
     // ماك: أحدث python3.X منزّل (لنعرض إصداره)
     function sbPyNewest() {
         var best = "", bv = 0;
@@ -5050,7 +5075,8 @@
     function sbEngOpt(eng) { return /اختياري/.test(eng.need) }
     function sbEngCanInstall(eng) { return !!eng.install && (!eng.macInstall || "darwin" === process.platform) }
     // ناقص «أساسي» = لازم ينزل ومنقدر ننزّله أو نعطي طريقة يدوية (فوتوشوب مثلاً بس معلومة — ما منحسبه ناقص)
-    function sbEngNeeded(rw) { return !rw.st.ok && !sbEngOpt(rw.eng) && (sbEngCanInstall(rw.eng) || !!rw.eng.manual || !!rw.eng.field) }
+    // auto: بينزل لحاله بالخلفية، فما منعدّه ناقص ولا منزعج المحرر فيه إلا إذا ما في بيئة يشتغل عليها
+    function sbEngNeeded(rw) { return !rw.st.ok && !rw.eng.auto && !sbEngOpt(rw.eng) && (sbEngCanInstall(rw.eng) || !!rw.eng.manual || !!rw.eng.field) }
     function sbEsc2(t) { return String(null == t ? "" : t).replace(/[&<>"]/g, function(ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch] }) }
     function sbEnginesPopup() {
         var old = document.getElementById("eng-modal");
@@ -13218,7 +13244,7 @@
                                     xa = SubQuote.applyAnchors(rtL, srcW, xr, !0);
                                 if (xa.used) rtL = xa.lines, sbQKeep = xa.keep || [], xlUsed = !0, f("ربطت " + xa.used + " جملة بكلام الضيف بالمعنى (محلي، " + ((Date.now() - xT0) / 1e3).toFixed(1) + " ث)" + (sbQKeep.length ? " · أسماء لا تُقسم: " + sbQKeep.join("، ") : "") + ".", "ok")
                             } catch (xE) { f("الربط المحلي: " + _sbFlat(xE.message || xE) + " — بكمّل بغيره.", "w") }
-                        } else if (e.existsSync(mmsPaths().python)) xlInstall().catch(function() {})
+                        } else if (xlPys().length) xlInstall().catch(function() {})
                     }
                     if (!xlUsed && !qArSpeech && gKey && (!i("q-ai-align") || i("q-ai-align").checked)) {
                         bst.textContent = "مطابقة الترجمة مع كلام الضيف حسب المعنى (Gemini)…";
