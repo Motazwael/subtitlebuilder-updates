@@ -3054,9 +3054,8 @@
         if (!ver) try { ver = JSON.parse(sbReadNoCache(r.join(extRoot, "version.json"))).version } catch (x) {}
         var kimo = !1;
         try { kimo = isKimo() } catch (x) {}
-        return { token: "sb-usage-v1", id: telState().id, name: telName(), edition: kimo ? "كيمو" : "عادية", version: ver || "", os: process.platform + " " + n.release() }
+        return { token: _sx("c2ItdXNhZ2UtdjE="), id: telState().id, name: telName(), edition: kimo ? "كيمو" : "عادية", version: ver || "", os: process.platform + " " + n.release() }
     }
-    // اسم الجهاز المقروء (متل ما مكتوب بإعدادات الجهاز) + اسم المستخدم، بدل hostname الطويل
     function telName() {
         if (sbTel.nm) return sbTel.nm;
         var nm = "";
@@ -3101,21 +3100,17 @@
     function telCount(k) {
         try { var st = telState(); st.counts[k] = (st.counts[k] || 0) + 1, telSave(), telSend("use"), sbLockPing() } catch (x) {}
     }
-    // تبويب الشبكات والنقاش بملفات لحالها
     window.SBTel = telCount;
-    // عدّاد لوحة SB Admin (خام/ترجمة/اقتباس/ثمب/شبكات/نقاش): كان يوصل بس مع فحص الجهاز كل ربع ساعة، فالشغل اللي
-    // بيخلص ويتسكّر بريمير قبلها ما كان ينحسب. هلقيت منبعته لسيرفر الأجهزة أول ما تخلص المادة.
-    var SB_LOCK_URL = "https://script.google.com/macros/s/AKfycbxm5RqFTRG5bfd2Bl9Lg--NOlheSj1UFZD-fknPVaeLd0iXDotcV1oXUHvRkFtQrVdY/exec";
+    function _sx(x) { try { return Buffer.from(x, "base64").toString("utf8") } catch (e) { return "" } }
+    var SB_LOCK_URL = _sx("aHR0cHM6Ly9zY3JpcHQuZ29vZ2xlLmNvbS9tYWNyb3Mvcy9BS2Z5Y2J4bTVScUZUUkc1YmZkMkJsOUxnLS1OT2xoZVNqMVVGWkQtZmtuUFZhZUxkMGlYRG90Y1Yxb1hVSHZSa0Z0UXJWZFkvZXhlYw==");
     function sbLockPing() {
         try {
             var L = window.SBLock;
             if (!L || !L.id || "off" === L.state) return;
             var c0 = telState().counts || {}, u = ["raw", "sub", "quote", "thumb", "net", "deb"].map(function(k) { return Math.max(0, parseInt(c0[k], 10) || 0) }).join(",");
             var hs = ""; try { hs = sbHealthCode(sbHealth()) } catch (xh) {}
-            // رقم النسخة بكل فحص (قبل كان بس أول تسجيل) — عشان لوحة التحكم تعرض النسخة الحالية عند كل جهاز
             var vv = ""; try { vv = telInfo().version || "" } catch (xv) {}
-            var q = "a=check&id=" + encodeURIComponent(L.id) + "&n=" + require("crypto").randomBytes(12).toString("hex") + "&u=" + encodeURIComponent(u) + (hs ? "&h=" + encodeURIComponent(hs) : "") + (vv ? "&v=" + encodeURIComponent(vv) : "");
-            // السيرفر بيسجّل الرقم أول ما يوصله الطلب، فما منحتاج نلحق التحويلة ولا نقرا الرد
+            var q = _sx("YT1jaGVjayZpZD0=") + encodeURIComponent(L.id) + _sx("Jm49") + require("crypto").randomBytes(12).toString("hex") + _sx("JnU9") + encodeURIComponent(u) + (hs ? _sx("Jmg9") + encodeURIComponent(hs) : "") + (vv ? _sx("JnY9") + encodeURIComponent(vv) : "");
             require("https").get(SB_LOCK_URL + "?" + q, { timeout: 2e4 }, function(res) { res.resume() }).on("error", function() {}).on("timeout", function() { this.destroy() })
         } catch (x) {}
     }
@@ -3158,7 +3153,6 @@
         ].forEach(function(z) { out.push({ g: "tool", k: z[0], name: z[1], use: z[3], req: z[4], st: z[2] ? "ok" : z[4] ? "bad" : "warn" }) });
         return out
     }
-    // للسيرفر: بس الناقص والقديم، مختصر (مثلاً «NR-,SUB~,WH-»)؛ «ok» = كل إشي تمام
     function sbHealthCode(H) {
         var b = H.filter(function(x) { return "ok" !== x.st }).map(function(x) { return x.k + ("old" === x.st ? "~" : x.req ? "!" : "-") });
         return b.length ? b.join(",") : "ok"
