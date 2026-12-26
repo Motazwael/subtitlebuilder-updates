@@ -330,12 +330,15 @@ function sbd_build(specJson) {
     // موضع الصف الأول من الهايلايت بالقالب
     var hlX = 0.5, hlY = 0.5;
     try { var hm = _sdMotion(tplItems['AJ _Highlight 05'].clip), hv = _sdParam(hm, ['Position', 'الموضع'], 0).getValue(); if (hv && hv.length > 1 && Number(hv[1]) > 0.2 && Number(hv[1]) < 0.8) { hlX = Number(hv[0]); hlY = Number(hv[1]); } } catch (ehp) {}
+    // ما في هايلايت بالقالب يحدد الموضع: صفوف معتز (الأول ٠.٤٢١٣ والتاني ٠.٥٠٨٩ من ارتفاع الشاشة) وباللون الأبيض
+    var hlTpl = !!(tplItems['AJ _Highlight 05'] && !tplItems['AJ _Highlight 05'].off), HGAP = 0.0875;
+    if (!hlTpl) { hlX = 0.5; hlY = 0.42135; }
     // الصف التاني بتراك فوق الأول (نفس القالب)
     for (var h = 0; h < (spec.hl || []).length; h++) {
       var H = spec.hl[h], trk = H.row === 2 ? hlTrackA + 1 : hlTrackA, c1 = place('AJ _Highlight 05', trk, H.at, H.end);
       if (!c1) continue;
-      // الصف التاني تحت الأول بمسافة واضحة (كانت 0.0526 من ارتفاع الشاشة وطلعت لازقة)
-      if (H.row === 2) { var mo2 = _sdMotion(c1), p2 = mo2 && _sdParam(mo2, ['Position', 'الموضع'], 0); try { p2.setValue([hlX, hlY + 0.072], true); } catch (x) {} }
+      var mo2 = _sdMotion(c1), p2 = mo2 && _sdParam(mo2, ['Position', 'الموضع'], 0); try { p2.setValue([hlX, H.row === 2 ? hlY + HGAP : hlY], true); } catch (x) {}
+      if (!hlTpl) _sdMgColor(c1, 9);
       _sdMgSet(c1, { 'Text': H.text, 'النص': H.text }) && mgN++;
     }
     // الهوك (spec.hlKeep): ما في موقرت هوك بالقالب؟ منحط زوج فاضي بأول التايم لاين من المكتبة، والمونتير بيعبّيه
@@ -353,32 +356,26 @@ function sbd_build(specJson) {
     function qFill(c) {
       if (!c) return;
       _sdMgSet(c, { 'السؤال': spec.q.text }) && mgN++;
-      if (spec.q.text.length > 40) { try { c.getMGTComponent().properties[2].setValue(spec.q.text.length > 55 ? 58 : 66, true); } catch (eqs) {} }
+      if (spec.q.text.length > 40) { try { c.getMGTComponent().properties[2].setValue(spec.q.text.length > 55 ? 58 : 72, true); } catch (eqs) {} }
     }
     if (spec.q && spec.q.text) {
-      // الطول وحركة الدخول [ثواني، فريمات] بفريمات السيكونس
-      var sFps = seqTpf > 0 ? 254016000000 / seqTpf : 25;
-      var toSec = function (v) { return (v && v.length === 2) ? Number(v[0]) + Number(v[1]) / Math.round(sFps) : Number(v) || 0; };
-      var qIn = toSec(spec.q.intro), qEnd = spec.q.len ? Number(spec.q.at) + toSec(spec.q.len) : Number(spec.q.end), qOut = qEnd - qIn;
-      var useRev = qIn > 0 && qOut - Number(spec.q.at) > qIn + 0.5;
-      var qc = place('AJ - Question', hlTrackA, spec.q.at, useRev ? qOut : qEnd); qFill(qc); toBlue(qc, 'AJ - Question');
-      if (useRev && qc) {
-        // متل المونتير: نسخة كاملة الطول من الموقرت بآخره، منقص أول qIn منها (حركة الدخول بس) بنست، ومنعكس النست.
-        // (عكس الموقرت القصير مباشرة بيطلع غلط: الموقرت القصير بيضغط حركته، وبريمير بيقول إنه انعكس وهو ما بيبين صح)
-        var qL = qEnd - Number(spec.q.at), qr = place('AJ - Question', hlTrackA, qOut, qOut + qL); qFill(qr); toBlue(qr, 'AJ - Question');
-        var revOk = false;
-        if (qr) {
-          var nest = _sdNestAt(seq, hlTrackA, qOut, qEnd, seqTpf, log);
-          seq = app.project.activeSequence;
-          if (nest) revOk = _sdReverseAt(hlTrackA, qOut, log);
-          if (!revOk) {
-            // ما زبط؟ منشيل اللي حطيناه ومنرجّع السؤال قطعة وحدة متل القالب
-            var V = seq.videoTracks[hlTrackA];
-            for (var rc = V.clips.numItems - 1; rc >= 0; rc--) { var xc = V.clips[rc]; if (xc.start.seconds > qOut - 0.02 && xc.start.seconds < qOut + 0.02) { try { xc.remove(false, false); } catch (erm2) {} } }
-            var qc2 = _sdAt(V, Number(spec.q.at)); try { qc2 && (qc2.end = _sdTk(qEnd, seqTpf)); } catch (ee2) {}
-            log.push('ما قدرت أعكس حركة السؤال، فخليته قطعة وحدة متل القالب');
-          }
-        }
+      // متل ترتيب معتز: الموقرت بحركة دخوله، وآخره نفس حركة الدخول معكوسة. أول ٠.٣٦ث من الموقرت فاضية، فمنقصها من
+      // القطعة المعكوسة عشان ما يضل فراغ بالآخر (الموقرت نفسه ما إله حركة خروج)
+      var tailL = Number(spec.q.tail) || 0, qEnd = Number(spec.q.end), qCut = qEnd - tailL;
+      var qc = place('AJ - Question', hlTrackA, spec.q.at, qCut); qFill(qc); toBlue(qc, 'AJ - Question');
+      if (qc && tailL > 0) {
+        var qIt = qc.projectItem, qr = null, okR = false;
+        try { qIt.setOutPoint(_sdTk(0.36 + tailL, seqTpf), 4); qIt.setInPoint(_sdTk(0.36, seqTpf), 4); qIt.setOutPoint(_sdTk(0.36 + tailL, seqTpf), 4); } catch (eq1) {}
+        try {
+          seq.videoTracks[hlTrackA].overwriteClip(qIt, _sdTk(qCut, seqTpf)); qr = _sdAt(seq.videoTracks[hlTrackA], qCut);
+          var qm0 = qc.getMGTComponent(), qm1 = qr.getMGTComponent();
+          for (var qp = 0; qp < qm0.properties.numItems; qp++) { try { qm1.properties[qp].setValue(qm0.properties[qp].getValue(), true); } catch (eqp) {} }
+          var qo0 = _sdMotion(qc), qo1 = _sdMotion(qr); for (qp = 0; qp < 2; qp++) { try { qo1.properties[qp].setValue(qo0.properties[qp].getValue(), true); } catch (eqo) {} }
+          qr.end = _sdTk(qEnd, seqTpf);
+          okR = _sdReverseAt(hlTrackA, qCut, log);
+        } catch (eq3) { log.push('نهاية السؤال: ' + eq3); }
+        try { qIt.clearInPoint(4); qIt.clearOutPoint(4); } catch (eq2) {}
+        if (!okR) { qr = _sdAt(seq.videoTracks[hlTrackA], qCut); try { qr && qr.remove(false, false); qc.end = _sdTk(qEnd, seqTpf); } catch (eq4) {} log.push('ما قدرت أعكس حركة السؤال بآخره، فخليته قطعة وحدة'); }
       }
     }
     for (var nn = 0; nn < (spec.names || []).length; nn++) {
@@ -401,14 +398,57 @@ function sbd_build(specJson) {
       }
       if (!place('Logo AJA', lTr, 0, end)) log.push('لم أجد «Logo AJA» في القالب ولا في مكتبة الموقرتات، فالسيكونس بلا شعار');
     }
-    // تقسيم الشاشة: بمكان فاضي آخر السيكونس (بعد آخر الفيديو) جاهز يسحبه المونتير لمكانه
-    var spl = 0;
-    if (tplItems['AJ - Split Screen'] || MGF['AJ - Split Screen']) {
-      var sd = tplItems['AJ - Split Screen'] && tplItems['AJ - Split Screen'].dur > 0.5 ? tplItems['AJ - Split Screen'].dur : 5;
-      place('AJ - Split Screen', hlTrackA, end, end + sd) && (spl = 1);
+    // لقطة استوديو واسعة على V2 (بلا صوت): فوق وصلة انقصت، أو تحت تقسيم الشاشة
+    // بينزل أول بمكان فاضي بعيد آخر السيكونس (عشان صوته ما يمسح صوت الكاميرا)، منشيل صوته، وبعدها بيتحرك لمكانه
+    var parkT = Number(end) + 120;
+    function wideOn(o, scale, xy) {
+      var it = vids[o.v && o.v < vids.length ? o.v : 0], got = null, sq = app.project.activeSequence, len = Number(o.len);
+      try {
+        try { it.clearInPoint(4); it.clearOutPoint(4); } catch (e0) {}
+        it.setOutPoint(_sdTk(Number(o.a) + len, srcTpf), 4); it.setInPoint(_sdTk(o.a, srcTpf), 4); it.setOutPoint(_sdTk(Number(o.a) + len, srcTpf), 4);
+        var pt = _sdTk(parkT, seqTpf); parkT += len + 20;
+        sq.videoTracks[1].overwriteClip(it, pt); got = _sdAt(sq.videoTracks[1], pt.seconds);
+        for (var ta = 0; ta < sq.audioTracks.numTracks; ta++) for (var ca = sq.audioTracks[ta].clips.numItems - 1; ca >= 0; ca--) { var ac = sq.audioTracks[ta].clips[ca]; if (ac.start.seconds > end + 100) ac.remove(false, false); }
+        if (got) {
+          var m = _sdMotion(got); _sdParam(m, ['Scale', 'الحجم', 'المقياس'], 1).setValue(scale, true); _sdParam(m, ['Position', 'الموضع'], 0).setValue(xy, true);
+          var mv = new Time(); mv.ticks = String(Number(_sdTk(o.at, seqTpf).ticks) - Number(got.start.ticks)); got.move(mv);
+          got = _sdAt(app.project.activeSequence.videoTracks[1], Number(o.at));
+        }
+      } catch (e1) { log.push('لقطة الاستوديو: ' + e1); }
+      try { it.clearInPoint(4); it.clearOutPoint(4); } catch (e2) {}
+      return got;
     }
+    var cov = 0;
+    for (var cv = 0; cv < (spec.cover || []).length; cv++) if (wideOn(spec.cover[cv], Number(spec.scale), [spec.cover[cv].pos, 0.5])) cov++;
+    // تقسيم الشاشة: على لقطة للضيف (فوق المتحدّث مصغّر، وتحت الاستوديو). ما في لقطة واسعة = الموقرت آخر السيكونس
+    var spl = 0, hasSp = !!(tplItems['AJ - Split Screen'] || MGF['AJ - Split Screen']);
+    if (hasSp && spec.split) {
+      var SP = spec.split, spE = Number(SP.at) + Number(SP.len), spIt = tplItems['AJ - Split Screen'] && !tplItems['AJ - Split Screen'].off ? tplItems['AJ - Split Screen'].item : null;
+      // أول ٠.٦ث من الموقرت (دخول الكروت) بتبيّن سواد حوالين الفيديو المصغّر: منبلّش بعدها
+      try { spIt && spIt.setInPoint(_sdTk(0.6, seqTpf), 4); } catch (es1) {}
+      var sc0 = place('AJ - Split Screen', hlTrackA, SP.at, spE);
+      try { spIt && spIt.clearInPoint(4); } catch (es2) {}
+      if (sc0) {
+        spl = 'in';
+        // لقطة الاستوديو أعلى من كرتها: منقص من فوقها عشان ما تغطي على المتحدّث
+        var sw0 = wideOn(SP, 80.808, [0.3545, 0.65195]), crp = sw0 && _sdParam(_sdMotion(sw0), ['Crop Top'], null);
+        try { crp && crp.setValue(17.7, true); } catch (ecr) {}
+        try {
+          app.enableQE();
+          var qsq = qe.project.getActiveSequence(), qv = qsq.getVideoTrackAt(0), tfx = qe.project.getVideoEffectByName('Transform'), done = false;
+          for (var qz = 0; qz < qv.numItems; qz++) { var qit = qv.getItemAt(qz); if (String(qit.type) === 'Clip' && Math.abs(qit.start.secs - Number(SP.at)) < 0.03) { qit.addVideoEffect(tfx); break; } }
+          var vcl = _sdAt(seq.videoTracks[0], Number(SP.at));
+          for (var kz = 0; vcl && kz < vcl.components.numItems; kz++) if (/^AE\.ADBE Geometry2?$/.test(String(vcl.components[kz].matchName))) {
+            // في نسختين من Transform (الجديدة Scale وحدة، والقديمة عرض وارتفاع)
+            var G2 = vcl.components[kz]; G2.properties[1].setValue([0.51354, 0.30463], true); try { G2.properties[2].setValue(true, true); } catch (eu) {}
+            G2.properties[3].setValue(50, true); if (/Geometry$/.test(String(G2.matchName))) G2.properties[4].setValue(50, true); done = true; break;
+          }
+          done || log.push('تقسيم الشاشة: ما قدرت أصغّر المتحدّث، صغّره بإيدك');
+        } catch (esp) { log.push('تقسيم الشاشة: ' + esp); }
+      }
+    } else if (hasSp) place('AJ - Split Screen', hlTrackA, end, end + 10) && (spl = 'end');
     try { seq.setInPoint(0); seq.setOutPoint(end); } catch (eio) {}
-    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, mg: mgN, mgLib: mgLib, blue: blueN, split: spl, fpsFix: fpsFix, log: log });
+    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, cover: cov, mg: mgN, mgLib: mgLib, blue: blueN, split: spl, fpsFix: fpsFix, log: log });
   } catch (e) { return _sbJson({ ok: false, error: String(e) + ' @' + (e.line || ''), log: log }); }
 }
 

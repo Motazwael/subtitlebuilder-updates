@@ -310,51 +310,164 @@
         pv && pv.e + .04 > c && (c = Math.min(W[k].s - .02, pv.e + .04));
         return Math.max(0, c);
     }
-    // بيرجع {hooks:[{a,b,lines:[{text,s}]}], ranges:[{a,b}], warn:[]}
-    // سطور الهوك على الشاشة: بعض المحررين بيكتبوا الهوك كله بسطر واحد، فمنقسمه لسطور قصيرة
-    // (متل ما بيكتبها المونتير) عشان كل سطر يبيّن مع كلام الضيف، مش الهوك كله مرة وحدة
-    // سطر الهوك على الشاشة كلمة وحدة (سطرين فوق بعض: «الحالة / الوحيدة»)، وكل سطر بيبيّن مع كلام الضيف.
-    // كلمة قصيرة (في، من، أن، لا…) بتنضم للكلمة اللي بعدها، فالسطر ما بيصير أكتر من كلمتين
-    var HL_MAX = 12;
-    function splitHook(lines) {
-        var out = [], ws = [];
-        lines.forEach(function (l) { ws = ws.concat(String(l).split(/\s+/).filter(Boolean)); });
-        for (var i = 0; i < ws.length; i++) {
-            var w = ws[i], nx = ws[i + 1], bare = w.replace(/[^\u0600-\u06FFA-Za-z0-9]/g, "");
-            if (nx && bare.length <= 3 && !/[،,.؟?!:؛]$/.test(w) && (w + " " + nx).length <= HL_MAX) { out.push(w + " " + nx); i++; }
-            else out.push(w);
+    // ---- مطابقة مرنة: السمّيع بيكتب «وهناك» بدل «هناك» و«اليثوبية» بدل «الإثيوبية»، والمطابقة الحرفية كانت تاكل هالكلمات
+    function fz(w) {
+        return String(w || "").toLowerCase().replace(/[\u064B-\u0652\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/[^\p{L}\p{N}]/gu, "");
+    }
+    function lev(a, b) {
+        var p = [], i, j; for (j = 0; j <= b.length; j++) p[j] = j;
+        for (i = 1; i <= a.length; i++) { var d = p[0]; p[0] = i; for (j = 1; j <= b.length; j++) { var t = p[j]; p[j] = Math.min(p[j] + 1, p[j - 1] + 1, d + (a[i - 1] === b[j - 1] ? 0 : 1)); d = t; } }
+        return p[b.length];
+    }
+    function forms(w) {
+        var o = [w], add = function (x) { x.length >= 2 && o.indexOf(x) < 0 && o.push(x); };
+        /^[وفبلك]/.test(w) && w.length >= 4 && add(w.slice(1));
+        o.slice().forEach(function (x) { /^ال/.test(x) && x.length >= 4 && add(x.slice(2)); /^لل/.test(x) && add(x.slice(2)); });
+        return o;
+    }
+    // السمّيع بيكتب العامية فصحى («إحنا بنحكي» ← «نحن نتحدث»)
+    var SAME = {};
+    "احنا نحن|بنحكي نحكي نتحدث بنتكلم نتكلم|بحكي احكي اتحدث بتكلم|هاد هادا هدا هذا|هاي هادي هذه|مش مو ليس|بدنا نريد|بدي اريد|هلقيت هلا هلق الان|شو ايش ماذا|ليش لماذا|اللي الذي التي|كمان ايضا|هون هنا|لسا مازال|كتير كثيرا".split("|").forEach(function (g, i) { g.split(" ").forEach(function (w) { SAME[w] = i + 1; }); });
+    function like(A, B) {   // 0..1
+        var best = SAME[A[0]] && SAME[A[0]] === SAME[B[0]] ? .92 : 0;
+        A.forEach(function (x, i) { B.forEach(function (y, j) { var v = 1 - lev(x, y) / Math.max(x.length, y.length) - (i || j ? .04 : 0); v > best && (best = v); }); });
+        return best;
+    }
+    // أحسن مكان لجملة T بكلمات W كلها: محاذاة كاملة (بتسمح بكلمة ناقصة أو زايدة). t = الوقت المكتوب، بس لترجيح المتشابه
+    function align(W, T, t, wt) {
+        var n = T.length, m = W.length; if (!n || !m) return null;
+        var TF = T.map(forms), WF = W.map(function (w) { return w.f || (w.f = forms(w.z)); }), H = [], B = [], i, j;
+        for (i = 0; i <= n; i++) { H.push(new Float64Array(m + 1)); B.push(new Uint8Array(m + 1)); if (i) { H[i][0] = -.7 * i; B[i][0] = 2; } }
+        for (j = 0; j <= m; j++) H[0][j] = t == null || j >= m ? 0 : -Math.min(.9, Math.abs(W[j].s - t) * (wt || .01));
+        for (i = 1; i <= n; i++) for (j = 1; j <= m; j++) {
+            var v = like(TF[i - 1], WF[j - 1]), gap = j > 1 && i > 1 ? Math.max(0, W[j - 1].s - W[j - 2].e - 1) * .15 : 0;
+            var x = H[i - 1][j - 1] + (v >= .6 ? v : -1) - Math.min(.6, gap), y = H[i - 1][j] - .7, z = H[i][j - 1] - .3;
+            var k = x >= y && x >= z ? 1 : y >= z ? 2 : 3; H[i][j] = k === 1 ? x : k === 2 ? y : z; B[i][j] = k;
         }
+        var bj = 0; for (j = 1; j <= m; j++) if (H[n][j] > H[n][bj]) bj = j;
+        var at = new Array(n).fill(-1), sum = 0; i = n; j = bj;
+        while (i > 0) { var kk = B[i][j]; if (kk === 1) { var q = like(TF[i - 1], WF[j - 1]); if (q >= .6) { at[i - 1] = j - 1; sum += q; } i--; j--; } else if (kk === 2) i--; else j--; }
+        var hit = at.filter(function (q) { return q >= 0; });
+        return hit.length ? { at: at, first: hit[0], last: hit[hit.length - 1], cov: sum / n } : null;
+    }
+    // ---- القص على الهدوء: env = مستوى الصوت كل ١٠ ملي ثانية (ديسيبل). وقت السمّيع بيغلط ربع ثانية، والهدوء بين الكلمتين هو القص الصح
+    function lvl(env, i) { var s = 0, c = 0; for (var k = i - 1; k <= i + 1; k++) if (env[k] != null) { s += env[k]; c++; } return c ? s / c : 0; }
+    function calm(env, a, b) { var m = null, v = 1e9; for (var i = Math.max(0, Math.round(a * 100)); i <= Math.min(env.length - 1, Math.round(b * 100)); i++) { var q = lvl(env, i); if (q < v) { v = q; m = i; } } return m == null ? null : { i: m, v: v }; }
+    function speech(env, a, b) { var L = env.slice(Math.max(0, Math.round(a * 100)), Math.round(b * 100)).sort(function (x, y) { return x - y; }); return L.length ? L[Math.floor(L.length * .8)] : -20; }
+    // متى فعلًا طلعت الكلمة: السمّيع أحيانًا بيحط بدايتها بالسكتة اللي قبلها، فمنمشي لآخر السكتة
+    function onset(env, W, k, back) {
+        var s = W[k].s, e = W[k].e, pv = W[k - 1]; if (!env) return s;
+        var thr = speech(env, s - .5, e + .4) - 18, run = 0, got = null;
+        for (var i = Math.round(s * 100); i <= Math.round((e - .06) * 100); i++) { if (lvl(env, i) <= thr) run++; else { run >= 14 && (got = i); run = 0; } }
+        if (got != null) return got / 100;
+        var lo = Math.max(0, s - (back || .25), pv ? pv.s + (pv.e - pv.s) * .67 : 0), hi = Math.min(s + .12, (s + e) / 2), c = calm(env, Math.min(lo, hi - .05), hi);
+        if (!c) return s;
+        i = c.i; while (i < hi * 100 && lvl(env, i + 1) < c.v + 8) i++;
+        return i / 100;
+    }
+    function snapStart(env, W, k) { return env ? Math.max(0, onset(env, W, k, .5) - .03) : cutBefore(W, k); }   // قبل أول كلمة بشعرة
+    function snapEnd(env, W, k) {   // أول هدوء بعد آخر كلمة
+        var e = W[k].e, nx = W[k + 1]; if (!env) return cutAfter(W, k);
+        var lo = Math.max(e - .15, (W[k].s + e) / 2), hi = Math.min(e + .5, nx ? Math.max(e + .05, nx.s + (nx.e - nx.s) * .33) : e + .5), c = calm(env, lo, hi);
+        if (!c) return cutAfter(W, k);
+        var i = Math.round(lo * 100); while (i < c.i && lvl(env, i) > c.v + 6) i++;
+        var stop = i + 12; while (i < stop && i < hi * 100 && lvl(env, i + 1) < c.v + 8) i++;   // شوية نفس بعد الكلمة
+        return i / 100;
+    }
+    // ---- سطور الهوك على الشاشة متل ترتيب معتز: كل سطر من السكربت شاشة، ومقسوم صفين فوق بعض (الأول أطول شوي)،
+    // والعبارة القصيرة («لدى الطرفين») صف واحد. السطر الطويل بينقسم شاشات
+    var ROW_MAX = 15, ONE_MAX = 12, PREP = /^(في|من|عن|على|إلى|الى|أن|إن|ان|لا|ما|مع|لم|لن|قد|أو|او|ثم|هو|هي|كل)$/;
+    function jl(a) { return a.join(" "); }
+    function rows(ws) {
+        if (ws.length < 2 || jl(ws).length <= ONE_MAX) return [jl(ws)];
+        var best = null;
+        for (var i = 1; i < ws.length; i++) {
+            var a = jl(ws.slice(0, i)).length, b = jl(ws.slice(i)).length;
+            var c = Math.abs(a - b) + (b > a ? 1.5 : 0) + Math.max(0, a - ROW_MAX) * 3 + Math.max(0, b - ROW_MAX) * 3 + (PREP.test(ws[i - 1]) && ws.length > 2 && i > 1 ? 4 : 0);
+            (!best || c < best.c) && (best = { c: c, i: i });
+        }
+        return [jl(ws.slice(0, best.i)), jl(ws.slice(best.i))];
+    }
+    function screens(lines) {
+        var out = [];
+        lines.forEach(function (l) {
+            var ws = String(l).split(/\s+/).filter(Boolean), cur = [];
+            if (!ws.length) return;
+            var L = jl(ws).length, n = Math.max(1, Math.ceil(L / 26), Math.ceil(ws.length / 5)), goal = L / n;
+            if (n === 1) { out.push(ws); return; }
+            ws.forEach(function (w, i) {
+                cur.push(w); var len = jl(cur).length, left = ws.length - i - 1;
+                if (left && !PREP.test(w) && (/[،,.؟?!:؛]$/.test(w) && cur.length > 1 || len >= goal - 3 && cur.length > 1 && left > 1 || len + 1 + ws[i + 1].length > 28)) { out.push(cur); cur = []; }
+            });
+            cur.length && out.push(cur);
+        });
         return out;
     }
-    function locate(S, Wraw) {
-        var W = Wraw.map(function (w) { return { n: norm(w.t), t: w.t, s: w.s, e: w.e }; }).filter(function (w) { return w.n; });
-        var out = { hooks: [], ranges: [], warn: [] };
+    // كشيدة للصف الأقصر (عسكـــــري، وتعسكــر) متل شغل معتز: بآخر مكان بيقبل المد بالكلمة
+    function kashida(r) {
+        if (r.length < 2 || /ـ/.test(r[0] + r[1])) return r;
+        var d = r[0].length - r[1].length; if (d < 3 || /\s/.test(r[1])) return r;
+        var w = r[1];
+        for (var i = w.length - 2; i > 0; i--) if (/[بتثجحخسشصضطظعغفقكمنهيئ]/.test(w[i]) && /[\u0621-\u064A]/.test(w[i + 1]) && !(w[i] === "ل")) return [r[0], w.slice(0, i + 1) + new Array(Math.min(5, d) + 1).join("ـ") + w.slice(i + 1)];
+        return r;
+    }
+    function cook(Wraw) { return Wraw.map(function (w) { return { z: fz(w.t), t: w.t, s: w.s, e: w.e }; }).filter(function (w) { return w.z; }).sort(function (a, b) { return a.s - b.s; }); }
+    function fzw(t) { return String(t || "").split(/\s+/).map(fz).filter(Boolean); }
+    // قديش السمع مطابق للهوك (0..1): التاب بيستعملها ليقرر إذا لازم يسمع الفيديو كله
+    function hear(Wraw, text, t) { var W = cook(Wraw), A = align(W, fzw(text), t, .01); return A ? { cov: A.cov, s: W[A.first].s, e: W[A.last].e } : { cov: 0 }; }
+    // بيرجع {hooks:[{a, b, segs:[[a,b]..], scr:[{rows, s}]}], ranges:[{a, b}], warn:[]}
+    var PAUSE = 1.2;
+    function locate(S, Wraw, env) {
+        var W = cook(Wraw), out = { hooks: [], ranges: [], warn: [] }, cuts = [];
         S.hooks.forEach(function (h, hi) {
-            var T = words(h.text), f = findSeq(W, T, h.t, 3, 8), HLn = splitHook(h.lines);
-            if (!f) { out.warn.push("الهوك " + ((h.n != null ? h.n : hi) + 1) + ": لم أسمع بدايته قرب " + h.t + " ث، فوضعته حسب الوقت المكتوب"); out.hooks.push({ a: h.t, b: h.t1 || h.t + 8, lines: HLn.map(function (x) { return { text: x, s: null }; }), guess: true, v: h.v || 0 }); return; }
-            var wk = walk(W, f.k, T);
-            wk.got < .7 * T.length && out.warn.push("الهوك " + ((h.n != null ? h.n : hi) + 1) + ": سمعت " + wk.got + " من " + T.length + " كلمة فقط");
-            var a = cutBefore(W, f.k), b = cutAfter(W, wk.last >= 0 ? wk.last : f.k);
-            h.t1 != null && wk.got < .9 * T.length && h.t1 > b && (b = h.t1);   // ما سمع آخره: النهاية المكتوبة
-            // وقت كل سطر من أسطر الهوك (السطر بيبيّن مع أول كلمة فيه)
-            var q = f.k, lines = HLn.map(function (ln) {
-                var LT = words(ln), s = null;
-                for (var z = q; z < W.length && z <= (wk.last >= 0 ? wk.last : q) + 1; z++) if (LT[0] && sim(W[z].n, LT[0])) { s = W[z].s; q = z + LT.length; break; }
-                return { text: ln, s: s };
+            var no = (h.n != null ? h.n : hi) + 1, SC = screens(h.lines), T = [], own = [];
+            SC.forEach(function (ws, i) { ws.forEach(function (w) { var z = fz(w); if (z) { T.push(z); own.push(i); } }); });
+            var A = align(W, T, h.t, .01), mk = function (tm) { return SC.map(function (ws, i) { return { rows: kashida(rows(ws)), s: tm ? tm[i] : null }; }); };
+            if (!A || A.cov < .45) {
+                out.warn.push("الهوك " + no + ": ما سمعته بالفيديو، فوضعته حسب الوقت المكتوب. راجعه.");
+                var b0 = h.t1 || h.t + 8; out.hooks.push({ a: h.t, b: b0, segs: [[h.t, b0]], scr: mk(), guess: true, v: h.v || 0 }); return;
+            }
+            A.cov < .75 && out.warn.push("الهوك " + no + ": سمعت " + Math.round(A.cov * 100) + "% من كلامه، راجع بدايته ونهايته");
+            // كلمات بالأول أو بالآخر ما انسمعت: منترك مكانها
+            var pre = A.at.findIndex(function (q) { return q >= 0; }), post = 0; while (A.at[A.at.length - 1 - post] < 0) post++;
+            var k0 = A.first, k1 = A.last; for (var p = 0; p < pre && k0 > 0 && W[k0].s - W[k0 - 1].e < .4; p++) k0--;
+            for (p = 0; p < post && k1 < W.length - 1 && W[k1 + 1].s - W[k1].e < .4; p++) k1++;
+            var a = snapStart(env, W, k0), b = snapEnd(env, W, k1), segs = [], sa = a, used = {};
+            A.at.forEach(function (q) { q >= 0 && (used[q] = 1); });
+            // وقفة طويلة (أو كلام حدا تاني) بنص الهوك: منقصها
+            for (var k = k0; k < k1; k++) if (W[k + 1].s - W[k].e >= PAUSE) {
+                var c0 = snapEnd(env, W, k), c1 = snapStart(env, W, k + 1);
+                if (c1 - c0 >= .8) { segs.push([sa, c0]); sa = c1; cuts.push([c0, c1]); }
+            }
+            segs.push([sa, b]);
+            // وقت كل شاشة: بداية أول كلمة منها (الكلمة اللي ما انسمعت بتتقدّر من جاراتها)
+            var tm = [], last = a;
+            SC.forEach(function (ws, i) {
+                var f = own.indexOf(i), s = null;
+                if (f >= 0) for (var z = f; z < own.length && own[z] === i; z++) if (A.at[z] >= 0) { var wz = A.at[z], pe = z > f && wz > 0 ? W[wz - 1].e : 0; s = z > f ? Math.max(W[wz].s - (z - f) * .3, Math.min(pe, W[wz].s)) : env ? onset(env, W, wz) : W[wz].s; break; }
+                if (s != null) s = Math.max(s, last + (i ? .3 : 0));
+                tm.push(s); s != null && (last = s);
             });
-            out.hooks.push({ a: a, b: b, lines: lines, v: h.v || 0 });
+            out.hooks.push({ a: a, b: b, segs: segs, scr: mk(tm), v: h.v || 0, cov: A.cov, moved: +(a - h.t).toFixed(2) });
         });
         S.ranges.forEach(function (r, ri) {
-            var a = r.t0, b = r.t1, T0 = words(r.w0), T1 = words(r.w1);
-            var f0 = T0.length ? findSeq(W, T0, r.t0, 4, 6) : null;
-            f0 ? a = cutBefore(W, f0.k) : T0.length && out.warn.push("المقطع " + ((r.n != null ? r.n : ri) + 1) + ": لم أجد «" + r.w0 + "» قرب " + r.t0 + " ث");
-            var f1 = null;
-            if (T1.length) { // آخر كلمة: أقرب مرة بتنقال قبل/بعد التايم كود، وبنمشي لآخرها
-                f1 = findSeq(W, T1, r.t1, 6, 6);
-                if (f1) { var w1 = walk(W, f1.k, T1); b = cutAfter(W, w1.last >= 0 ? w1.last : f1.k); }
-            }
-            f1 || !T1.length || out.warn.push("المقطع " + ((r.n != null ? r.n : ri) + 1) + ": لم أجد «" + r.w1 + "» قرب " + r.t1 + " ث");
-            out.ranges.push({ a: a, b: Math.max(a + 1, b), v: r.v || 0 });
+            var no = (r.n != null ? r.n : ri) + 1, near = function (t) { return W.filter(function (w) { return Math.abs(w.s - t) < 16; }); };
+            var one = function (txt, t, end) {
+                var T = fzw(txt); if (!T.length) return null;
+                var N = near(t), A = align(N, T, end ? t : t, T.length < 3 ? .05 : .03); if (!A || A.cov < .55) { out.warn.push("المقطع " + no + ": ما سمعت «" + txt + "» قرب " + Math.floor(t / 60) + ":" + ("0" + Math.floor(t % 60)).slice(-2) + "، فاعتمدت الوقت المكتوب"); return null; }
+                return end ? snapEnd(env, W, W.indexOf(N[A.last])) : snapStart(env, W, W.indexOf(N[A.first]));
+            };
+            var a = one(r.w0, r.t0), b = r.full ? null : one(r.w1, r.t1, true);
+            var soft = function (t) { var c = env && calm(env, t - .3, t + .4); return c ? c.i / 100 : t; };   // ما انسمعت: أهدى لحظة عند الوقت المكتوب
+            a == null && (a = soft(r.t0)); b == null && (b = r.full ? r.t1 : soft(r.t1)); b = Math.max(a + 1, b);
+            out.ranges.push({ a: a, b: b, segs: [[a, b]], v: r.v || 0 });
+        });
+        // نفس الوقفة اللي انقصت من الهوك بتنقص كمان من المقطع اللي فيه هالجملة
+        out.ranges.forEach(function (r) {
+            cuts.slice().sort(function (x, y) { return x[0] - y[0]; }).forEach(function (c) {
+                var L = r.segs[r.segs.length - 1];
+                if (c[0] > L[0] + .5 && c[1] < L[1] - .5) { r.segs.pop(); r.segs.push([L[0], c[0]], [c[1], L[1]]); }
+            });
         });
         return out;
     }
@@ -385,50 +498,76 @@
             return out;
         }
         var nh = L.hooks.length;
+        // المقطع ممكن يكون كذا قطعة (وقفة انقصت): كل قطعة لحالها، والوصلات بتنحفظ عشان نغطّيها بلقطة الاستوديو
+        var joins = [];
+        function addSegs(r, R) {
+            var out = [], M = [];
+            (r.segs || [[r.a, r.b]]).forEach(function (g, i) { i && joins.push(fr(t)); M.push([g[0], g[1], t]); out = out.concat(addRange(g[0], g[1], R, r.v)); });
+            out.map = function (s) { for (var i = 0; i < M.length; i++) if (s <= M[i][1] + .02 || i === M.length - 1) return M[i][2] + Math.min(M[i][1], Math.max(M[i][0], s)) - M[i][0]; };
+            return out;
+        }
         L.hooks.forEach(function (h, i) {
-            var t0 = t; addRange(h.a, h.b, D.ranges[i], h.v);
-            // نص الهوك: كل سطرين مع بعض — الأول بيبيّن مع أول كلمة فيه، والتاني لما تنقال أول كلمة منه
-            // متل شغل المونتير بالقالب: الزوج الجاي بيبيّن بعد ما تبلّش أول كلمة فيه بـ٠.٣ث (فاللي قبله بيضل لآخر كلامه)،
-            // والسطر التاني قبل كلمته بشوي
-            var Ls = h.lines, toT = function (s, d) { return s == null ? null : fr(Math.min(t, Math.max(t0, t0 + s - h.a + d))); };
-            for (var j = 0; j < Ls.length; j += 2) {
-                var s1 = toT(Ls[j].s, .35), s2 = Ls[j + 1] ? toT(Ls[j + 1].s, -.1) : null, nx = Ls[j + 2] ? toT(Ls[j + 2].s, .35) : null;
-                s1 == null && (s1 = fr(t0 + (t - t0) * j / Ls.length));
-                var e = nx != null ? nx : t;
-                j === 0 && (s1 = t0); // أول سطر من أول الهوك، والباقي ورا بعض بلا فراغ (متل القالب)
-                hl.length && hl[hl.length - 1].end < s1 && j > 0 && (s1 = hl[hl.length - 1].end);
-                hl.push({ text: Ls[j].text, at: s1, end: e, row: 1 });
-                Ls[j + 1] && hl.push({ text: Ls[j + 1].text, at: s2 != null && s2 < e ? Math.max(s2, fr(s1 + .2)) : fr((s1 + e) / 2), end: e, row: 2 });
+            var t0 = t, hp = addSegs(h, D.ranges[i]);
+            // نص الهوك متل ترتيب معتز: كل شاشة بتبلّش مع أول كلمة منها وبتضل لبداية اللي بعدها، والصف التاني ورا الأول بـ٠.٤ث
+            var SC = h.scr || [], at = SC.map(function (q, j) { return !j ? t0 : q.s == null ? null : fr(Math.min(t - .3, Math.max(t0, hp.map(q.s) - .02))); });
+            for (var j = 1; j < at.length; j++) if (at[j] == null) { for (var z = j; z < at.length && at[z] == null; z++); at[j] = fr(at[j - 1] + ((z < at.length ? at[z] : t) - at[j - 1]) / (z - j + 1)); }
+            for (j = 0; j < SC.length; j++) {
+                var e = j + 1 < SC.length ? at[j + 1] : t, len = e - at[j]; if (len < .12) continue;
+                hl.push({ text: SC[j].rows[0], at: at[j], end: e, row: 1 });
+                SC[j].rows[1] && hl.push({ text: SC[j].rows[1], at: fr(at[j] + (len < 1 ? Math.min(.16, len / 3) : .4)), end: e, row: 2 });
             }
             bounds.push(t);
         });
         var hookEnd = t, body = [];
-        L.ranges.forEach(function (r, i) { body = body.concat(addRange(r.a, r.b, D.ranges[nh + i], r.v)); });
+        L.ranges.forEach(function (r, i) { body = body.concat(addSegs(r, D.ranges[nh + i])); });
         // السؤال: على أول قطعة طويلة كفاية بعد الهوك (ما بيقطع على قطعتين)
-        // طول موقرت السؤال ٦ ثواني و١٤ فريم، وحركة دخوله ثانية و١٣ فريم (من علي) — بيتحسبوا بفريمات السيكونس ببريمير
-        // نهاية السؤال المعكوسة ألغيناها بطلب علي (المونتير بيعملها)؛ Q_IN بيضل للرجوع
-        var Q_LEN = [6, 14], Q_IN = [1, 17], QD = Q_LEN[0] + Q_LEN[1] / 25, q = null, busy = [];
+        // الموقرت ٦ ثواني: حركة دخوله، ثبات، وآخره نفس الدخول معكوس (tail) بلا الفراغ اللي بأوله
+        var QT = 1.2, QD = 5.8, q = null, busy = [];
         for (var bi = 0; bi < body.length && S.title; bi++) {
             var P = body[bi], len = P.b - P.a;
-            if (len >= QD + .6) { var qa = fr(P.at + Math.min(1.0, len - QD - .3)); q = { text: S.title, at: qa, end: fr(qa + QD), len: Q_LEN, intro: o.qIntro != null ? o.qIntro : 0 }; busy.push([q.at, q.end]); break; }
+            if (len >= QD + .6) { var qa = fr(P.at + Math.min(1.0, len - QD - .3)); q = { text: S.title, at: qa, end: fr(qa + QD), tail: QT }; busy.push([q.at, q.end]); break; }
         }
         // اسم الضيف: أول ما يبيّن بلقطة طويلة كفاية، وما بيتداخل مع السؤال
         var ND = 5.05, names = [];
         S.guests.forEach(function (g, gi) {
             for (var bi = 0; bi < body.length; bi++) {
                 var P = body[bi]; if (P.spk == null || who[P.spk] !== gi) continue;
-                var s = P.at + .3, e0 = P.at + (P.b - P.a) - .2;
-                busy.forEach(function (z) { s < z[1] && s + ND > z[0] && (s = z[1] + .2); });
+                var s = P.at + 1, e0 = P.at + (P.b - P.a) - .2;
+                busy.forEach(function (z) { s < z[1] + 1.4 && s + ND > z[0] && (s = z[1] + 1.4); });
                 if (s + Math.min(ND, 3) > e0) continue;
                 names.push({ name: g.name, title: g.title, at: fr(s), end: fr(Math.min(s + ND, e0)) }); busy.push([s, s + ND]);
                 break;
             }
         });
+        // لقطة الاستوديو الواسعة (ما فيها متحدّث محدد): الأطول منها
+        var wides = [];
+        D.ranges.forEach(function (R, i) { var v = (i < nh ? L.hooks[i] : L.ranges[i - nh]).v || 0; (R && R.shots || []).forEach(function (s) { s.spk == null && s.t1 - s.t0 > 2 && wides.push({ a: s.t0, b: s.t1, pos: pos(s.x != null ? s.x : .5), v: v }); }); });
+        wides.sort(function (a, b) { return (b.b - b.a) - (a.b - a.a); });
+        var wide = function (len, na, nb, v) { return wides.filter(function (w) { return w.v === v && w.b - w.a >= len + .3 && (w.b <= na || w.a >= nb); })[0]; };
+        // وصلة انقصت على نفس اللقطة الواسعة بتنط: منغطّيها بلقطة واسعة تانية
+        var cover = [];
+        joins.forEach(function (j) {
+            var A = pieces.filter(function (P) { return Math.abs(P.at + P.b - P.a - j) < .03; })[0], B = pieces.filter(function (P) { return Math.abs(P.at - j) < .03; })[0];
+            if (!A || !B || A.spk != null || B.spk != null) return;
+            var c0 = Math.max(A.at, j - 1.6), c1 = Math.min(B.at + B.b - B.a, j + 1.6), w = wide(c1 - c0, A.a - 3, B.b + 3, A.v || 0);
+            w && cover.push({ at: fr(c0), a: fr(w.b - (c1 - c0) - .1), len: fr(c1 - c0), pos: w.pos, v: w.v });
+        });
+        // تقسيم الشاشة متل معتز: على أطول لقطة للضيف، فوق المتحدّث وتحت الاستوديو. ما في لقطة واسعة = الموقرت آخر السيكونس
+        var SL = 7.28, split = null, big = body.filter(function (P) { return P.spk != null && P.b - P.a > SL + 14; }).sort(function (a, b) { return (b.b - b.a) - (a.b - a.a); })[0], sw = big && wide(SL, 0, 0, big.v || 0);
+        if (big && sw) {
+            var s0 = fr(big.at + (big.b - big.a) * .62);
+            busy.forEach(function (z) { s0 < z[1] + 2 && s0 + SL > z[0] - 2 && (s0 = fr(z[1] + 2)); });
+            if (s0 + SL + 1 < big.at + big.b - big.a) {
+                var ix = pieces.indexOf(big), d0 = fr(s0 - big.at), cutP = function (x0, x1, on) { var q = Object.assign({}, big, { at: fr(big.at + x0), a: fr(big.a + x0), b: fr(big.a + x1) }); q.keys = big.keys.filter(function (k) { return k[0] >= q.a - .5 && k[0] <= q.b + .5; }); q.keys.length < 2 && (q.keys.length && (q.pos = q.keys[0][1]), q.keys = []); on && (q.split = 1); return q; };
+                pieces.splice(ix, 1, cutP(0, d0), cutP(d0, d0 + SL, 1), cutP(d0 + SL, big.b - big.a));
+                split = { at: s0, len: SL, a: fr(sw.a + .28), v: sw.v };
+            }
+        }
         pieces.forEach(function (P) { delete P.spk; });
-        return { tpl: o.tpl, name: o.name || S.title, fps: fps, video: o.video, videos: o.videos || [o.video], scale: scale, pieces: pieces, bounds: bounds, hookEnd: hookEnd, end: t, hl: hl, q: q, names: names };
+        return { tpl: o.tpl, name: o.name || S.title, fps: fps, video: o.video, videos: o.videos || [o.video], scale: scale, pieces: pieces, bounds: bounds, hookEnd: hookEnd, end: t, hl: hl, q: q, names: names, cover: cover, split: split };
     }
 
-    var API = { digits: digits, parse: parse, fromAI: fromAI, sameAs: sameAs, tsec: tsec, locate: locate, norm: norm, plan: plan };
+    var API = { digits: digits, parse: parse, fromAI: fromAI, sameAs: sameAs, tsec: tsec, locate: locate, hear: hear, screens: screens, rows: rows, norm: norm, plan: plan };
     root.SBDebate = Object.assign(root.SBDebate || {}, API);
     if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : this);
@@ -607,7 +746,7 @@
         '<div id="sdb-pplw" hidden><p class="sdb-ppl-h">من هذا الشخص؟ اضغط على اسم كل ضيف، والمذيع «المذيع / تجاهل».</p><div id="sdb-ppl"></div></div></div></section>' +
         '<section class="step" id="sdb-s4"><div class="num">٤</div><div class="body"><h2>بناء السيكونس</h2>' +
         '<button id="sdb-build" type="button" class="pill primary sdb-go" disabled>ابنِ السيكونس</button>' +
-        '<p class="sdb-hint">أنسخ سيكونس القالب، وأضع المقاطع والهوك والعنوان واسم كل ضيف.</p>' +
+        '<p class="sdb-hint">أنسخ سيكونس القالب، وأضع المقاطع ونص الهوك والعنوان واسم كل ضيف وتقسيم الشاشة.</p>' +
         '<button id="sdb-now" type="button" class="pill danger sdb-go">حوّل إلى نسخة «الآن»</button>' +
         '<p class="sdb-hint">على السيكونس المفتوح: أنسخه باسم «الآن»، وأبدّل الشعار إلى «الآن»، وأجعل اسم الضيف والسؤال بالأحمر.</p></div></section>' +
         '<section class="step" id="sdb-s5"><div class="num">٥</div><div class="body"><h2>الثمبنيل</h2>' +
@@ -738,7 +877,7 @@
         b.onclick = function () { pickLocal() && analyze(); };
         var fb = $("sbf-deb"); fb && $("sdb-st").hidden ? fb.parentNode.insertBefore(b, fb.nextSibling) : $("sdb-st").appendChild(b);
     }
-    async function getVideo(dir, u, num) {
+    async function getVideo(dir, u, num, old) {
         if (!u) throw new Error("أضف رابط الفيديو أو اختر ملفًا من جهازك.");
         var fid = (/folders\/([\w-]{10,})/.exec(u) || [])[1], id = (/\/file\/d\/([\w-]{10,})/.exec(u) || /[?&]id=([\w-]{10,})/.exec(u) || [])[1];
         if (fid) {
@@ -756,6 +895,7 @@
         if (!id) throw new Error("الرابط ليس رابط درايف معروفًا.");
         var out = path.join(dir, "drive_" + id + ".mp4");
         if (fs.existsSync(out) && fs.statSync(out).size > 1e6) return out;
+        var was = old && path.join(old, path.basename(out)); if (was && fs.existsSync(was) && fs.statSync(was).size > 1e6) return was;   // نازل من قبل بالمكان القديم
         var lbl = "جارٍ تنزيل الفيديو" + (S.vtag || "") + "…";
         st(lbl, "run");
         // تنزيل مباشر من درايف (ما بيحتاج أي أداة)، وyt-dlp احتياط بس إذا موجود على الجهاز
@@ -916,6 +1056,73 @@
         } catch (e) { st(String(e.message || e), "err"); log(String(e.message || e), "e"); }
         b.disabled = false;
     }
+    // مجلد المادة: جوّا مجلد اليوم. ما في مجلد يوم مختار؟ مجلد بتاريخ فوق ملف المشروع (متل 25-12)، وإلا جنب المشروع
+    async function matDirs(title, projDir) {
+        var k = title + "|" + projDir; if (S.mat && S.mat.k === k && fs.existsSync(S.mat.root)) return S.mat;
+        var day = window.sbMat && sbMat.day() || "", out = null;
+        for (var up = projDir, i = 0; !day && up && i < 6; i++, up = path.dirname(up)) if (/^[0-9٠-٩]{1,2}\s*-\s*[0-9٠-٩]{1,2}$/.test(path.basename(up))) day = up;
+        if (day && window.sbMat) {
+            var v = await sbMat.dir({ kind: "deb", title: title, src: "" }, "فيديو", day), e = await sbMat.dir({ kind: "deb", title: title, src: "" }, "اكسبورت", day);
+            v && e && (out = { root: path.dirname(v), video: v, exp: e });
+        }
+        if (!out) {
+            var r = path.join(projDir, "نقاش - " + String(title || "بلا عنوان").replace(/[\\\/:*?"<>|\n\r\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 70));
+            out = { root: r, video: path.join(r, "فيديو"), exp: path.join(r, "اكسبورت") };
+            fs.mkdirSync(out.video, { recursive: true }); fs.mkdirSync(out.exp, { recursive: true });
+            log("ما في مجلد لليوم، فعملت مجلد المادة جنب المشروع. بتختاره من «📁 مجلد اليوم» فوق.", "e");
+        }
+        out.k = k; return (S.mat = out);
+    }
+    // صوت الفيديو كله (خفيف): منه السمع والقص على الهدوء
+    async function pcm(vid, wav) {
+        if (!fs.existsSync(wav)) { await run(FF, ["-v", "error", "-y", "-i", vid, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav + ".tmp.wav"]); fs.renameSync(wav + ".tmp.wav", wav); }
+        var b = fs.readFileSync(wav), i = b.indexOf("data") + 8, n = (b.length - i) >> 1, f = new Float32Array(n);
+        for (var k = 0; k < n; k++) f[k] = b.readInt16LE(i + k * 2) / 32768;
+        return { dur: n / 16000, env: window.SubOnset ? SubOnset.envelope(f, 16000) : null };
+    }
+    // تفريغ قطع من الصوت (كلها بتشغيلة وحدة، عشان الموديل يتحمّل مرة). بيرجع كلمات بتوقيت الفيديو
+    async function listen(wav, base, WN, say) {
+        if (!fs.existsSync(STS)) throw new Error("محرك التفريغ غير مثبّت، ثبّته من «🧰 الأدوات والنماذج».");
+        var jobs = WN.map(function (w) { var g = base + ".h_" + Math.round(w[0] * 10) + "_" + Math.round(w[1] * 10); return { a: w[0], b: w[1], wav: g + ".wav", js: g + ".json" }; }), todo = jobs.filter(function (j) { return !fs.existsSync(j.js); });
+        if (todo.length) {
+            await Promise.all(todo.map(function (j) { return run(FF, ["-v", "error", "-y", "-ss", String(j.a), "-t", String(j.b - j.a), "-i", wav, "-c:a", "pcm_s16le", j.wav]); }));
+            var tot = todo.reduce(function (s, j) { return s + j.b - j.a; }, 0), done = 0, last = 0, ix = 0;
+            var pr = function (l) { var m = /(\d+)%\|.*frames/.exec(l); if (!m) return; var p = +m[1]; if (p < last && ix < todo.length - 1) { done += todo[ix].b - todo[ix].a; ix++; } last = p; say(Math.min(99, Math.round(100 * (done + (todo[ix].b - todo[ix].a) * p / 100) / tot))); };
+            var mlx = !IS_WIN && "arm64" === os.arch(), args = todo.map(function (j) { return j.wav; }).concat(["--language", "ar", "--model", "large-v3"]), outs = ["-o"].concat(todo.map(function (j) { return j.js; }));
+            // MLX بس على ماك Apple Silicon؛ إذا فشل (نسخة stable-ts بدون MLX) منعيد بالعادي
+            try { await run(STS, args.concat(mlx ? ["--mlx_whisper"] : [], outs), pr); }
+            catch (e1) { if (!mlx) throw e1; done = last = ix = 0; await run(STS, args.concat(outs), pr); }
+            todo.forEach(function (j) { try { fs.unlinkSync(j.wav); } catch (e2) {} });
+        }
+        var W = [];
+        jobs.forEach(function (j) { window.SubAlign.flatten(JSON.parse(fs.readFileSync(j.js, "utf8"))).forEach(function (w) { W.push({ t: w.t, s: w.s + j.a, e: w.e + j.a }); }); });
+        return W;
+    }
+    function joinWin(L, dur) {
+        var out = []; L.map(function (w) { return [Math.max(0, Math.floor(w[0])), Math.min(dur, Math.ceil(w[1]))]; }).filter(function (w) { return w[1] - w[0] > 1; }).sort(function (a, b) { return a[0] - b[0]; })
+            .forEach(function (w) { var l = out[out.length - 1]; l && w[0] <= l[1] + 2 ? l[1] = Math.max(l[1], w[1]) : out.push(w); });
+        return out;
+    }
+    // السمع نفسه: حوالين كل هوك وكل بداية ونهاية مقطع. الهوك اللي ما انسمع هناك = المحرر غلطان بالوقت، فمنسمع الفيديو كله ومندوّر عليه
+    async function hearAll(sub, wav, base, dur, tag) {
+        var say = function (p) { st("أسمع الهوك وأطراف المقاطع" + tag + "… " + p + "%", "run"); }, WN = [], est = function (h) { return (h.t1 || h.t + Math.max(12, String(h.text || "").split(/\s+/).length * .7 + 5)); };
+        sub.hooks.forEach(function (h) { WN.push([h.t - 12, est(h) + 12]); });
+        sub.ranges.forEach(function (r) { r.w0 && WN.push([r.t0 - 10, r.t0 + 12]); r.w1 && !r.full && WN.push([r.t1 - 10, r.t1 + 12]); });
+        WN = joinWin(WN, dur); if (!WN.length) return [];
+        st("أسمع الهوك وأطراف المقاطع" + tag + "…", "run");
+        var W = await listen(wav, base, WN, say), lost = sub.hooks.filter(function (h) { return D.hear(W, h.text, h.t).cov < .7; });
+        if (lost.length) {
+            log(lost.length > 1 ? "في هوكات مش عند الوقت المكتوب، فبسمع الفيديو كله لألاقيها" : "الهوك " + (lost[0].n + 1) + " مش عند الوقت المكتوب، فبسمع الفيديو كله لألاقيه");
+            var F = await listen(wav, base, [[0, Math.ceil(dur)]], function (p) { st("أسمع الفيديو كله لألاقي الهوك" + tag + "… " + p + "%", "run"); });
+            lost.forEach(function (h) {
+                var a = D.hear(W, h.text, h.t), f = D.hear(F, h.text, h.t); if (f.cov <= a.cov + .05 || f.cov < .5) return;
+                log("لقيت الهوك " + (h.n + 1) + " عند " + Math.floor(f.s / 60) + ":" + ("0" + Math.floor(f.s % 60)).slice(-2) + " (المكتوب " + Math.floor(h.t / 60) + ":" + ("0" + Math.floor(h.t % 60)).slice(-2) + ")", "ok");
+                h.t = f.s; h.t1 = null;
+                var x0 = f.s - 5, x1 = f.e + 5; W = W.filter(function (w) { return w.e < x0 || w.s > x1; }).concat(F.filter(function (w) { return w.e >= x0 && w.s <= x1; }));
+            });
+        }
+        return W;
+    }
     async function analyze() {
         try {
             S.fl = null; var of = $("sbf-deb"); of && of.remove();
@@ -963,7 +1170,9 @@
                 var near = pd.seqs.filter(function (n) { return nz(n).indexOf("نقاش") >= 0; }).slice(0, 6);
                 throw new Error("لم أجد سيكونس القالب «" + TPL[IDS[0]] + "» في المشروع المفتوح" + (near.length ? ". السيكونسات القريبة: " + near.join("، ") : "") + ".");
             }
-            var dir = path.join(pd.dir, "نقاش الساعة - ملفات"); fs.mkdirSync(dir, { recursive: true });
+            // مجلد المادة جوّا مجلد اليوم («نقاش 1 - العنوان/فيديو» و«اكسبورت») متل باقي التابات
+            var MT = await matDirs(x.title, pd.dir), dir = MT.video, data = path.join(dir, ".sb"), oldDir = path.join(pd.dir, "نقاش الساعة - ملفات"); fs.mkdirSync(data, { recursive: true });
+            log("مجلد المادة: " + MT.root, "ok");
             $("sdb-go").disabled = true; $("sdb-build").disabled = true; $("sdb-ppl").innerHTML = ""; $("sdb-pplw").hidden = true;
             setStep(3, "run"); setStep(4, "");
             var VL = videoList(); if (!VL.length) throw new Error("أضف رابط الفيديو أو اختر ملفًا من جهازك.");
@@ -974,13 +1183,13 @@
             VL.forEach(function (v, i) {
                 var tg = nv > 1 ? " " + (i + 1) : "";
                 v.file || steps.push({ k: "dl" + i, n: "تنزيل الفيديو" + tg, pre: 1 });
-                steps.push({ k: "hear" + i, n: "سماع الهوك" + tg }, { k: "cut" + i, n: "كشف القطعات" + tg }, { k: "who" + i, n: "تحديد المتحدّث" + tg });
+                steps.push({ k: "hear" + i, n: "سماع الهوك وأطراف المقاطع" + tg }, { k: "cut" + i, n: "كشف القطعات" + tg }, { k: "who" + i, n: "تحديد المتحدّث" + tg });
             });
             st(""); try { S.fl = window.SBFlow ? SBFlow("deb", $("sdb-fl").firstChild, "تحليل الفيديو", steps, "اكتمل التحليل", "وقف التحليل") : null; } catch (e5) { S.fl = null; }
             for (var vi = 0; vi < nv; vi++) {
                 S.vtag = nv > 1 ? " " + (vi + 1) + " من " + nv : "";
                 go(VL[vi].file ? "hear" + vi : "dl" + vi, VL[vi].file ? "" : "جارٍ التحقّق من الرابط…");
-                var vid = VL[vi].file ? fsPath(VL[vi].file) : await getVideo(dir, VL[vi].url, VL[vi].n).catch(function (e) { e = e instanceof Error ? e : new Error(String(e)); e.noVideo = true; throw e; });
+                var vid = VL[vi].file ? fsPath(VL[vi].file) : await getVideo(dir, VL[vi].url, VL[vi].n, oldDir).catch(function (e) { e = e instanceof Error ? e : new Error(String(e)); e.noVideo = true; throw e; });
                 if (VL[vi].file && !fs.existsSync(vid)) throw Object.assign(new Error("ما لقيت ملف الفيديو على الجهاز: " + vid), { noVideo: true });
                 if (VL[vi].file) vid = withExt(dir, vid);
                 S.videos.push(vid);
@@ -994,30 +1203,14 @@
                 // الهوكات والمقاطع اللي من هالفيديو بس
                 var sub = { hooks: x.hooks.filter(function (h) { return (nv > 1 ? h.v : 0) === vi; }), ranges: x.ranges.filter(function (r) { return (nv > 1 ? r.v : 0) === vi; }) };
                 if (!sub.hooks.length && !sub.ranges.length) continue;
-                var base = path.join(dir, path.basename(vid).replace(/\.[^.]+$/, ""));
-                // التفريغ للهوك بس: السكربت فيه وقت بدايته بس، فمنسمع من بدايته لآخر كلمة منه عشان نعرف وين بيخلص.
-                // باقي الفيديو بلا تفريغ: المقاطع بأوقات السكربت، وتتبّع بس
-                var W = [];
-                sub.hooks.length && go("hear" + vi, "");
-                for (var hk = 0; hk < sub.hooks.length; hk++) {
-                    var H0 = sub.hooks[hk], nW = String(H0.text || "").split(/\s+/).filter(Boolean).length;
-                    var w0 = Math.max(0, H0.t - 3), w1 = (H0.t1 || H0.t + Math.max(15, nW * 0.7 + 6)) + 6;
-                    var tag = ".hook_" + Math.round(w0 * 10) + "_" + Math.round(w1 * 10), wav = base + tag + ".wav", js = base + tag + ".words.json";
-                    if (!fs.existsSync(js)) {
-                        st("جارٍ سماع الهوك " + (H0.n + 1) + S.vtag + " لمعرفة نهايته…", "run");
-                        await run(FF, ["-v", "error", "-y", "-ss", String(w0), "-t", String(w1 - w0), "-i", vid, "-ac", "1", "-ar", "16000", wav]);
-                        if (!fs.existsSync(STS)) throw new Error("محرك التفريغ غير مثبّت، ثبّته من «🧰 الأدوات والنماذج».");
-                        var stsP = function (l) { var m = /(\d+)%\|/.exec(l); m && st("جارٍ سماع الهوك " + (H0.n + 1) + S.vtag + "… " + m[1] + "%", "run"); };
-                        // MLX بس على ماك Apple Silicon؛ إذا فشل (نسخة stable-ts بدون MLX) منعيد بالعادي
-                        var mlx = !IS_WIN && "arm64" === os.arch();
-                        try { await run(STS, [wav, "--language", "ar", "--model", "large-v3"].concat(mlx ? ["--mlx_whisper"] : []).concat(["-o", js]), stsP); }
-                        catch (e1) { if (!mlx) throw e1; await run(STS, [wav, "--language", "ar", "--model", "large-v3", "-o", js], stsP); }
-                        try { fs.unlinkSync(wav); } catch (e2) {}
-                    }
-                    window.SubAlign.flatten(JSON.parse(fs.readFileSync(js, "utf8"))).forEach(function (wd) { W.push({ t: wd.t, s: wd.s + w0, e: wd.e + w0 }); });
-                }
-                var Lv = D.locate({ hooks: sub.hooks, ranges: [] }, W);
-                Lv.ranges = sub.ranges.map(function (r) { return { a: r.t0, b: r.t1, v: vi }; });
+                var base = path.join(data, path.basename(vid).replace(/\.[^.]+$/, ""));
+                go("hear" + vi, "");
+                var wavF = base + ".wav", au = await pcm(vid, wavF);
+                // نسخة من الهوكات: وقت الهوك اللي انلقى بمكان تاني ما بيغيّر السكربت نفسه
+                sub.hooks = sub.hooks.map(function (h) { return Object.assign({}, h); });
+                var W = await hearAll(sub, wavF, base, au.dur, S.vtag);
+                var Lv = D.locate(sub, W, au.env);
+                sub.ranges.forEach(function (r, j) { var q = Lv.ranges[j]; r.full && (q.a = r.t0, q.b = r.t1, q.segs.length === 1 && (q.segs = [[q.a, q.b]])); q.v = vi; q.b = Math.min(q.b, au.dur); });
                 Lv.hooks.forEach(function (h, j) { h.v = vi; L.hooks[sub.hooks[j].n] = h; });
                 Lv.ranges.forEach(function (r, j) { L.ranges[sub.ranges[j].n] = r; });
                 Lv.warn.forEach(function (w) { log(w, "e"); });
@@ -1038,7 +1231,7 @@
                 go("who" + vi, "");
                 st("جارٍ تحديد المتحدّث في كل لقطة" + S.vtag + "…", "run");
                 var ranges = Lv.hooks.map(function (q) { return [q.a, q.b]; }).concat(Lv.ranges.map(function (r) { return [r.a, r.b]; }));
-                var thumbs = path.join(dir, "people_" + Date.now() + "_" + vi), cfgP = base + ".deb.json", outP = base + ".deb.out.json";
+                var thumbs = path.join(data, "people_" + Date.now() + "_" + vi), cfgP = base + ".deb.json", outP = base + ".deb.out.json";
                 if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
                 fs.writeFileSync(cfgP, JSON.stringify({ video: vid, ranges: ranges, cuts: cuts, fps: sc && sc.fps > 1 ? sc.fps : 0, people: nv > 1 ? 4 : x.guests.length + 1, auto: nv > 1, out: outP, thumbs: thumbs }));
                 await run(PY, [TRK, "debate", cfgP], function (l) { var m = /^PROGRESS ([\d.]+)/.exec(l); m && st("جارٍ تحديد المتحدّث في كل لقطة" + S.vtag + "… " + Math.round(100 * +m[1]) + "%", "run"); });
@@ -1052,7 +1245,7 @@
                 R.engine = R.engine === "classic" ? "classic" : Rv.engine;
             }
             S.vtag = ""; S.video = S.videos[0]; setStep(2, "done");
-            x.hooks.forEach(function (h, i) { L.hooks[i] || (L.hooks[i] = { a: h.t, b: h.t1 || h.t + 8, lines: h.lines.map(function (q) { return { text: q, s: null }; }), guess: true, v: h.v || 0 }); });
+            x.hooks.forEach(function (h, i) { L.hooks[i] || (L.hooks[i] = { a: h.t, b: h.t1 || h.t + 8, scr: D.screens(h.lines).map(function (q) { return { rows: D.rows(q), s: null }; }), guess: true, v: h.v || 0 }); });
             x.ranges.forEach(function (r, i) { L.ranges[i] || (L.ranges[i] = { a: r.t0, b: r.t1, v: r.v || 0 }); });
             R.people = people.length; S.L = L; S.R = R;
             log(S.R.engine === "face" ? "التتبّع بالوجه (مثل شبكات)" : "التتبّع بالمحرك القديم (تعذّر تنزيل نموذج الوجه)", S.R.engine === "face" ? "ok" : "e");
@@ -1112,13 +1305,12 @@
                 var spec = D.plan(S.script, S.L, S.R, who, { tpl: S.tpl[idn], video: S.video, videos: S.videos, name: S.script.title + " - " + IDN[idn] });
                 var mf = await getMogrts(function (m) { st(m, "run"); }), inf = mf.__info; delete mf.__info;
                 spec.mogrts = mf; spec.blue = {};
-                spec.hl = []; spec.hlKeep = true;   // الهوك: موقرته بأول التايم لاين فاضي، والمونتير بيعبّيه من الخانة بالخطوة ١
                 for (var bn of ["AJ - Name", "AJ - Question"]) spec.blue[bn] = inf[bn] ? await blueIdx(inf[bn]) : -1;
                 var r = await jsx("sbd_build", JSON.stringify(spec), 600000);
                 if (!r.ok) throw new Error(r.error);
                 log("«" + r.name + "»: " + r.placed + " مقطعًا، و" + r.mg + " قالب نص" + (r.mgLib ? " (" + r.mgLib + " من مكتبة الموقرتات)" : ""), "ok");
                 r.fpsFix === "ok" && log("غيّرت فريمات السيكونس إلى " + (+spec.fps).toFixed(3) + " مثل الفيديو، عشان القطعات تيجي على الفريم الصح.", "ok");
-                r.split && log("وضعت قالب تقسيم الشاشة في آخر السيكونس بعد نهاية الفيديو، اسحبه إلى مكانه.", "ok");
+                r.split === "in" ? log("تقسيم الشاشة جاهز على التايم لاين: فوق المتحدّث وتحت الاستوديو. حرّكه أو قصّه أو مدّه متل ما بدك.", "ok") : r.split && log("ما في لقطة واسعة للاستوديو، فوضعت قالب تقسيم الشاشة آخر السيكونس، اسحبه لمكانه.", "ok");
                 (r.log || []).forEach(function (l) { log(l, "e"); nBad.push(l); });
             }
             st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done"); window.SBTel && window.SBTel("deb"); window.SBNote && SBNote.done("بناء نقاش الساعة", nBad); $("sdb-now").disabled = false;
@@ -1140,12 +1332,13 @@
         ".sdt-pv.busy{opacity:.55}",
         ".sdt-half{position:absolute;inset:0;overflow:hidden;cursor:grab}.sdt-half img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}",
         ".sdt-gap{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:center;background:repeating-linear-gradient(45deg,#141922 0 8px,#1a202b 8px 16px);color:#8c94a4;font-size:10.5px;text-align:center;direction:rtl}",
-        ".sdt-l{width:252px;position:sticky;top:0}",
+        ".sdt-l{width:252px;position:sticky;top:56px}",
         ".sdt-tpl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.sdt-tpl.old{opacity:.45}",
         ".sdt-wt{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:3px 12px;border-radius:999px;font-size:11px;white-space:nowrap;background:rgba(0,0,0,.65);color:#fff;pointer-events:none;direction:rtl}",
         ".sdt-l button{font:inherit;cursor:pointer}.sdt-l button:disabled{opacity:.4;cursor:default}",
         ".sdt-seg{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-top:10px;padding:3px;border-radius:12px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542)}.sdt-seg button{height:30px;border:0;border-radius:9px;background:none;color:var(--muted,#8c94a4);font-size:12.5px;font-weight:700}.sdt-seg button.on{background:var(--accent,#2f6bff);color:#fff}",
-        "#sdt-go{display:block;width:100%;height:42px;margin:8px 0 0;border-radius:12px}",
+        "#sdt-go{display:block;width:100%;height:36px;margin:8px 0 0;border-radius:12px}",
+        ".sdt-ov .sdt-hd{position:sticky;top:-12px;z-index:5;margin:-14px -14px 10px;padding:12px 14px;border-radius:18px 18px 0 0;background:var(--card,#171b22);border-bottom:1px solid var(--line,#2f3542)}.sdt-hd #sdt-save{flex:none;height:36px;padding:0 16px;font-size:13px}",
         ".sdt-tools{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.sdt-tools button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:50px;padding:0 2px;border-radius:12px;background:var(--card2,#232833);border:1px solid var(--line,#2f3542);color:var(--text,#f4f5f7);font-size:11px;white-space:nowrap}.sdt-tools button:not(:disabled):hover{border-color:var(--accent2,#3a6cff)}.sdt-tools i{font-style:normal;font-size:17px;line-height:1;direction:ltr}.sdt-tools i.ps{font-size:11px;font-weight:700;line-height:15px;padding:0 4px;border:1px solid currentColor;border-radius:4px}#sdt-mansave{display:block;width:100%;height:38px;margin-top:8px;border-radius:12px;border-color:var(--ok,#3dd68c);color:var(--ok,#3dd68c)}#sdt-mansave[hidden],.sdt-ft[hidden]{display:none}",
         ".sdt-ft{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px;margin-top:8px;font-size:12px}.sdt-ft label{display:flex;align-items:center;gap:6px;cursor:pointer}.sdt-ft button{padding:0;border:0;background:none;color:var(--accent2,#6b93ff);font-size:12px;text-decoration:underline}.sdt-ft [hidden]{display:none}",
         ".sdt-fin{position:absolute;inset:0;width:100%;height:100%}",
@@ -1209,7 +1402,7 @@
         if (!TH || TH.busy) return; thMark(true);
         var p = TH.un.pop(); if (!p) return;
         $("sdt-title").value = p.t; TH.now = p.now; TH.swapped = p.sw; TH.s = p.s; TH.fin = ""; TH.cur = null; thDraw(); thMark(true);
-        thMsg("رجعت خطوة. اضغط «جهّز الثمبنيل» لحفظها.");
+        thMsg("رجعت خطوة. اضغط «احفظ الثمبنيل» لحفظها.");
     }
     function thDraw() {
         if (!TH) return;
@@ -1221,7 +1414,7 @@
             if (g) { var z = new Image(); z.src = fu(g); z.style.cssText = "left:0;top:0;width:252px"; el.appendChild(z); return; }
             if (s.t > 2) {   // فوق الراس فاضي لحد ما الفوتوشوب يولّده (بلا بلور)
                 var gp = document.createElement("div"), D0 = SIDE[i]; gp.className = "sdt-gap"; gp.style.height = s.t * q + "px";
-                gp.innerHTML = '<span style="position:absolute;left:' + D0.x0 * q + "px;width:" + (D0.x1 - D0.x0) * q + 'px;top:50%;transform:translateY(-50%)">بيتولّد مع<br>«جهّز الثمبنيل»</span>'; el.appendChild(gp);
+                gp.innerHTML = '<span style="position:absolute;left:' + D0.x0 * q + "px;width:" + (D0.x1 - D0.x0) * q + 'px;top:50%;transform:translateY(-50%)">بيتولّد مع<br>المعاينة أو الحفظ</span>'; el.appendChild(gp);
             }
             var im = new Image(); im.src = fu(s.f.file); im.style.cssText = "left:" + s.l * q + "px;top:" + s.t * q + "px;width:" + s.f.w * s.k * q + "px;" + (s.flip ? "transform:scaleX(-1)" : ""); el.appendChild(im);
         });
@@ -1267,7 +1460,7 @@
     }
     function thKey(i) { var s = TH.s[i]; return s.f ? JSON.stringify([s.f.file, !!s.flip, Math.round(s.l), Math.round(s.t), Math.round(s.k * 1e3)]) : ""; }
     function thSlot(name, g) { return { name: name, g: g, frames: [], f: null, flip: false, userFlip: null, k: 1, l: 0, t: 0, gen: null, k0: function () { return this.f && this.f.box ? 357 / this.f.box[3] : this.f ? Math.max(TB / this.f.h, .5) : 1; } }; }
-    function thBusy(b) { TH && (TH.busy = b, $("sdt-pv").classList.toggle("busy", b), ["sdt-go", "sdt-swap", "sdt-ps", "sdt-mansave"].forEach(function (i) { $(i).disabled = b; }), thUndoUi()); }
+    function thBusy(b) { TH && (TH.busy = b, $("sdt-pv").classList.toggle("busy", b), ["sdt-go", "sdt-save", "sdt-swap", "sdt-ps", "sdt-mansave"].forEach(function (i) { $(i).disabled = b; }), thUndoUi()); }
     async function thPy(cmd, cfg) {
         if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
         var c = path.join(TH.dir, cmd + "_" + Date.now() + ".json"); fs.writeFileSync(c, JSON.stringify(cfg));
@@ -1322,7 +1515,19 @@
         var me = TH, was = thTplNow(); if (!was || !window.SBTpl) return;
         window.SBTpl.pack(function () {}).then(function () { if (TH === me && thTplNow() !== was) { me.ov = {}; me.ovBad = ""; thDraw(); } }).catch(function () {});
     }
-    async function thMake(manual) {
+    // الحفظ: المعاينة الجاهزة بتنتسخ لمجلد المادة. تغيّر إشي أو ما في معاينة؟ منجهّزها أولًا
+    async function thSave() {
+        if (!TH || TH.busy) return; var me = TH, want = $("sdt-psd").checked;
+        if (!me.fin || !me.out || me.fin !== me.out.tmp || want && !me.out.psd) { if (!await thMake(false, true) || TH !== me) return; }
+        try {
+            var o = me.out, pd = o.jpg.replace(/\.jpg$/, ".psd"); fs.mkdirSync(path.dirname(o.jpg), { recursive: true });
+            fs.copyFileSync(o.tmp, o.jpg); want && o.psd && fs.existsSync(o.psd) && fs.copyFileSync(o.psd, pd);
+            me.jpg = o.jpg; $("sdt-open").hidden = false;
+            thMsg("✓ حُفظ" + (want && o.psd ? " ومعه PSD" : "") + " في: " + path.basename(path.dirname(path.dirname(o.jpg))) + " / " + path.basename(path.dirname(o.jpg)), "ok");
+            log("الثمبنيل: " + o.jpg, "ok"); window.SBNote && SBNote.play && SBNote.play("ok");
+        } catch (e) { thMsg("ما انحفظ: " + String(e.message || e), "err"); }
+    }
+    async function thMake(manual, quiet) {
         if (TH.busy) return;
         if (!window.SBThumb) return thMsg("أداة الثمبنيل غير جاهزة، أعد فتح اللوحة.", "err");
         if (!TH.s[0].f || !TH.s[1].f) return thMsg("اختر صورة لكل ضيف أولًا.", "err");
@@ -1348,18 +1553,18 @@
                 duo.push({ file: out, l: 0, t: 0, w: TW });
             }
             var base = (S.script && S.script.title || lines.join(" ")).replace(/[\\\/:*?"<>|\n\r\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 70);
-            var home = S.video && fs.existsSync(path.dirname(S.video)) ? path.dirname(S.video) : me.dir;
-            if (path.basename(home) === "نقاش الساعة - ملفات") home = path.dirname(home);
-            var jpg = path.join(home, base + " - ثمبنيل" + (me.now ? " الآن" : "") + ".jpg"), psd = $("sdt-psd").checked ? jpg.replace(/\.jpg$/, ".psd") : "";
-            var q = { board: "debate", template: tpl, duo: duo, lines: lines, now: !!me.now, outJpg: jpg }; psd && !manual && (q.outPsd = psd);
+            var pj = await jsx("sbd_projDir"), home = pj.ok ? (await matDirs(S.script && S.script.title || base, pj.dir)).exp : path.join(os.homedir(), "Desktop");
+            var jpg = path.join(home, base + " - ثمبنيل" + (me.now ? " الآن" : "") + ".jpg"), wantPsd = $("sdt-psd").checked, tj = path.join(me.dir, "final_" + Date.now() + ".jpg");
+            // المعاينة بتنكتب بمكان مؤقت، وبمكانها الحقيقي بس لما يضغط «احفظ»
+            var q = { board: "debate", template: tpl, duo: duo, lines: lines, now: !!me.now, outJpg: manual ? jpg : tj }; wantPsd && !manual && (q.outPsd = tj.replace(/\.jpg$/, ".psd"));
             if (manual) { var hm = new Date(); q.manual = true; q.docName = base + " - تعديل " + hm.getHours() + "." + ("0" + hm.getMinutes()).slice(-2) + "." + ("0" + hm.getSeconds()).slice(-2); }
             var b = await SBThumb.call(q, tmp, function (m) { TH === me && thMsg(m); });
             if (!b.ok) throw new Error(b.error || "لم يكتمل الثمبنيل");
             if (manual) S.thMan = { doc: b.doc, jpg: jpg };
             if (TH !== me) return;
             if (manual) { thDraw(); thMark(true); thManUi(); thMsg("مفتوح بالفوتوشوب. عدّل براحتك، وبعدها ارجع هون واضغط «احفظ تعديل الفوتوشوب».", "ok"); return thBusy(false); }
-            me.fin = jpg; me.jpg = jpg; thDraw(); thMark(true); $("sdt-open").hidden = false;
-            thMsg("✓ حُفظ: " + path.basename(jpg) + (psd ? " ومعه PSD" : ""), "ok");
+            me.fin = tj; me.out = { tmp: tj, psd: q.outPsd || "", jpg: jpg }; thDraw(); thMark(true);
+            thMsg("هاي المعاينة النهائية. اضغط «💾 احفظ الثمبنيل» لحفظها.", "ok"); if (quiet) return thBusy(false), true;
             window.SBNote && SBNote.play && SBNote.play("ok");
         } catch (e) { if (TH === me) { thMsg(String(e.message || e), "err"); window.SBNote && SBNote.play && SBNote.play("fail"); } }
         TH === me && thBusy(false);
@@ -1388,11 +1593,11 @@
                 '<div class="sdt-fr"></div><div class="sdt-row" style="margin-top:6px;font-size:11.5px"><span>الحجم</span><input type="range" min="60" max="200" value="100"></div><div class="sdt-row vr" style="margin-top:4px;font-size:11.5px"></div></div>';
         };
         var o = document.createElement("div"); o.id = "sdt-ov"; o.className = "sdt-ov"; o.dir = "rtl";
-        o.innerHTML = '<div class="sdt-box"><div class="sdt-hd"><h2>ثمبنيل النقاش</h2><button type="button" class="pill sm" id="sdt-x">إغلاق</button></div><div class="sdt-main">' +
+        o.innerHTML = '<div class="sdt-box"><div class="sdt-hd"><h2>ثمبنيل النقاش</h2><button type="button" class="pill primary" id="sdt-save">💾 احفظ الثمبنيل</button><button type="button" class="pill sm" id="sdt-x">إغلاق</button></div><div class="sdt-main">' +
             '<div class="sdt-l"><div class="sdt-pv" id="sdt-pv"><div class="sdt-half" id="sdt-h1" style="clip-path:polygon(54.4% 0,100% 0,100% 100%,46.8% 100%)"></div><div class="sdt-half" id="sdt-h0" style="clip-path:polygon(0 0,54.4% 0,46.8% 100%,0 100%)"></div>' +
             '<img class="sdt-tpl" id="sdt-tp" hidden><div class="sdt-wt" id="sdt-wt" hidden>جارٍ تجهيز القالب…</div><img class="sdt-fin" id="sdt-fin" hidden></div>' +
             '<div class="sdt-seg"><button type="button" id="sdt-id0">الرئيسية</button><button type="button" id="sdt-id1">الآن</button></div>' +
-            '<button type="button" class="pill primary" id="sdt-go">✨ جهّز الثمبنيل</button>' +
+            '<button type="button" class="pill" id="sdt-go">👁️ معاينة نهائية</button>' +
             '<div class="sdt-tools"><button type="button" id="sdt-undo" title="يرجع آخر خطوة" disabled><i>↶</i>تراجع</button><button type="button" id="sdt-swap" title="بدّل الضيفين بين اليمين واليسار"><i>⇄</i>بدّل الجهتين</button><button type="button" id="sdt-ps" title="يفتح الثمبنيل بطبقاته في الفوتوشوب لتعدّله بيدك"><i class="ps">Ps</i>عدّل بالفوتوشوب</button></div>' +
             '<button type="button" class="pill" id="sdt-mansave" hidden>احفظ تعديل الفوتوشوب</button>' +
             '<div class="sdt-ft"><label><input type="checkbox" id="sdt-psd"> احفظ PSD كمان</label><button type="button" id="sdt-open" hidden>افتح المجلد</button></div>' +
@@ -1404,7 +1609,7 @@
         $("sdt-x").onclick = thClose; $("sdt-title").oninput = thDirty;
         $("sdt-swap").onclick = function () { if (TH.busy) return; TH.s.reverse(); TH.swapped = true; TH.s.forEach(function (s) { s.userFlip = null; }); thFace(); thDirty(); };
         $("sdt-id0").onclick = function () { if (!TH.busy) { TH.now = false; thDirty(); } }; $("sdt-id1").onclick = function () { if (!TH.busy) { TH.now = true; thDirty(); } };
-        $("sdt-go").onclick = function () { thMake(); }; $("sdt-undo").onclick = thUndo;
+        $("sdt-go").onclick = function () { thMake(); }; $("sdt-save").onclick = thSave; $("sdt-undo").onclick = thUndo;
         $("sdt-tpl").onclick = thTplPick; $("sdt-ps").onclick = function () { thMake(true); }; $("sdt-mansave").onclick = thManSave; thManUi();
         $("sdt-open").onclick = function () { if (TH && TH.jpg) IS_WIN ? cp.spawn("explorer", ["/select,", TH.jpg]) : cp.spawn("open", ["-R", TH.jpg]); };
         [0, 1].forEach(function (i) {

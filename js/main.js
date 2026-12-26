@@ -4676,7 +4676,7 @@
     // ===== مجلد شغل اليوم + مجلد لكل مادة =====
     // كل يوم في مجلد بتاريخه (مثلاً 10-12). جوّاه مجلد لكل مادة: «خام 1 - العنوان»، «اقتباس 2 - …»، «فيديوغراف 1 - …»، «قصة قصيرة 1 - …»
     // الفيديوهات اللي بتنزّلها الإضافة ← «فيديو»، والثمبنيل ← «اكسبورت». بدون مجلد يوم: كل شي متل قبل (01_Video جنب المشروع).
-    var MAT_K = { vg: "فيديوغراف", raw: "خام", quote: "اقتباس", story: "قصة قصيرة" }, MAT_VIDEO = "فيديو", MAT_EXPORT = "اكسبورت";
+    var MAT_K = { vg: "فيديوغراف", raw: "خام", quote: "اقتباس", story: "قصة قصيرة", deb: "نقاش" }, MAT_VIDEO = "فيديو", MAT_EXPORT = "اكسبورت";
     function dayToday() { var d = new Date; return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() }
     function dayName() { var d = new Date; return d.getDate() + "-" + (d.getMonth() + 1) }
     function dayDir() {
@@ -4757,8 +4757,8 @@
         return { kind: md, title: t, src: src }
     }
     // مجلد المادة (بينعمل لو مش موجود). بيرجّع "" لو ما في مجلد يوم.
-    async function matDir(M, sub) {
-        var day = dayDir();
+    async function matDir(M, sub, day0) {
+        var day = day0 || dayDir();
         if (!day || !M || !MAT_K[M.kind]) return "";
         if (!matNorm(M.title) && !String(M.src || "").trim()) return "";
         var K = MAT_K[M.kind], R = matReg(day), tk = matNorm(M.title), sk = matHash(M.src), it = null;
