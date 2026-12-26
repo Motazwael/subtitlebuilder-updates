@@ -347,7 +347,16 @@ function _sbMgtSetScale(comp, value) {
     var p = comp.properties[i], dn = '';
     try { dn = String(p.displayName); } catch (e) { continue; }
     if (dn !== 'Scale') continue;
-    try { var v = p.getValue(); if (v && typeof v === 'object' && v.length >= 2) p.setValue([value, value], true); else p.setValue(value, true); return true; } catch (e2) { return false; }
+    // منتأكد إن القيمة ثبتت: بعد الـ import مباشرة بريمير أحياناً بيتجاهلها فبينزل الموقرت بحجمه الكامل. ما ثبتت = false (بينصغّر من Motion)
+    try {
+      for (var t = 0; t < 3; t++) {
+        var v = p.getValue(), arr = v && typeof v === 'object' && v.length >= 2;
+        if (arr) p.setValue([value, value], true); else p.setValue(value, true);
+        var g = p.getValue(); if (Math.abs(Number(arr ? g[0] : g) - value) < 0.5) return true;
+        $.sleep(150);
+      }
+      return false;
+    } catch (e2) { return false; }
   }
   return false;
 }

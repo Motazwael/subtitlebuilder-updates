@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=32
+// SB_THUMB_V=33
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -327,6 +327,32 @@
     app.activeDocument = doc;
   }
   // ملف الشغل بيضل مفتوح بعد كل معاينة (معلّم بـ File Info)، فالتحريك/التكبير و«حفظ» الـ PSD ما بيعيدوا بناء الثمبنيل من الأول
+  // الفوتوشوب بينقل الطبقة لحاله لأرتبورد تاني إذا طلعت عن حدود أرتبوردها وقت التكبير/التحريك، ولما ترجع بتنحط فوق العنوان والشعار.
+  // هون منرجّعها لمكانها (مباشرة فوق صورة القالب) وبنفس الحدود. بترجع true إذا كانت مزاحة
+  function keepPhoto(doc, id, tb) {
+    if (!id || (P && (P.board === 'debate' || P.duo))) return false;
+    var moved = false;
+    for (var t = 0; t < 3; t++) {
+      var ab = find(doc, BOARD), me = -1, an = -1, i;
+      if (!ab) return moved;
+      for (i = 0; i < ab.layers.length; i++) if (ab.layers[i].id === id) me = i;
+      for (i = ab.layers.length - 1; i >= 0 && an < 0; i--) if (i !== me && /^(photo|صور|image|img)/i.test(ab.layers[i].name)) an = i;
+      if (me >= 0 && (an >= 0 ? me === an - 1 : me === ab.layers.length - 1)) break;
+      var L = layerById(doc, id);
+      if (!L) return moved;
+      if (an >= 0) L.move(ab.layers[an], ElementPlacement.PLACEBEFORE);
+      else L.move(ab.layers[ab.layers.length - 1], ElementPlacement.PLACEAFTER);
+      moved = true; log.push('photo back in place (was ' + me + ')');
+      for (i = 0; i < 4; i++) {
+        refreshDoc(doc);
+        L = layerById(doc, id); if (!L) break;
+        var b = bnd(L), dx = Math.round(tb.l - b.l), dy = Math.round(tb.t - b.t);
+        if (!dx && !dy) break;
+        L.translate(dx, dy);
+      }
+    }
+    return moved;
+  }
   function workTag(d) { try { return String(d.info.instructions || ''); } catch (e) { return ''; } }
   function findWork(id) {
     if (!id) return null;
@@ -481,7 +507,9 @@
         fph = fw.activeLayer; fph.name = 'photo';
         log.push('photo replaced');
       }
+      select(fw, fph); var FID = curLayerId();
       fitRect(fph, FAB, P.rect);
+      try { keepPhoto(fw, FID, { l: FAB.l + P.rect.l, t: FAB.t + P.rect.t }); fph = layerById(fw, FID) || fph; } catch (eKp) { log.push('keep err ' + eKp); }
       var ffb = bnd(fph);
       if (P.outJpg) exportJpg(fw, FAB, P.outJpg);
       if (P.outPsd) savePsd(fw, FAB, P.outPsd);
@@ -713,6 +741,7 @@
       }
       refreshDoc(doc);
       try { PH().name = 'photo'; } catch (eNm) {}
+      try { if (keepPhoto(doc, PHID, bnd(PH()))) { ab = find(doc, BOARD) || ab; refreshDoc(doc); } } catch (eKp2) { log.push('keep err ' + eKp2); }
       var fb = bnd(PH());
       var amb = '';
       try { var ar0 = new ActionReference(); ar0.putIdentifier(sTID('layer'), PHID); var bd0 = executeActionGet(ar0).getObjectValue(sTID('bounds')); amb = [bd0.getUnitDoubleValue(sTID('left')), bd0.getUnitDoubleValue(sTID('top')), bd0.getUnitDoubleValue(sTID('right')), bd0.getUnitDoubleValue(sTID('bottom'))].join(','); } catch (eAb) { amb = 'err ' + eAb; }

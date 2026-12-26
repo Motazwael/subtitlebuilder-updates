@@ -142,6 +142,122 @@
         return lab ? { head: m[1].trim(), val: m[2].trim() } : null;
     }
 
+    // ===== ملاحظات المحرر والتايم كود الغلط =====
+    // بيمشي على السطور قبل القراءة: ملاحظات المونتير («استخدم موسيقى مناسبة»، «ملاحظات للمونتير: …») بتنشال من النص حتى ما تنزل
+    // كترجمة أو كاسم ضيف، وبترجع لحالها لننبّه عليها. وكمان التايم كود اللي ما بينقرا أو المكتوب مرتين
+    var NOTE_HEAD = /^[\s*#\-–—•]*(?:ال)?ملاحظ(?:ة|ات|ه)\s*(?:عام[ةه]|مهم[ةه]|هام[ةه]|ل?ل?ل?مونتير|للمونتاج|المونتير|المونتاج|ل?ل?محرر|المحرر)\s*[:：]?\s*(.*)$/,
+        NOTE_INL = /^[\s*#\-–—•]*(?:(?:ال)?ملاحظ(?:ة|ات|ه)|تنويه|note)\s*[:：]\s*(\S.*)$/i,
+        MUS_ADJ = "(?:مناسب|حزين|هادئ|هادي|حماسي|درامي|خفيف|مؤثر|تصويري|قوي|ملحمي|تشويقي|سريع|بطيئ)[ةه]",
+        NOTE_START = new RegExp("^[\\s*#\\-–—•]*(?:رجاء|الرجاء|يرجى|يُرجى|نرجو|أرجو|ارجو|انتبه|استخدم|استخدام|نستخدم|أضف|اضف|إضافة|اضافة|ضع|حط|احذف|حذف|اكتم|كتم|تغطية|تمويه|تشويش|نقسم|تقسيم|قسم الشاشة|بدون موسيقى|موسيقى|مع موسيقى|بهوية)(?=[\\s:：]|$)"),
+        NOTE_ANY = new RegExp("(?:ل?لل?مونتير|المونتير|للمونتاج|موسيقى\\s+" + MUS_ADJ + ")"),
+        // جوّا الترجمة منشيل بس الأكيد (الضيف ممكن يحكي عن الموسيقى)
+        NOTE_SUB = new RegExp("^[\\s*#\\-–—•(\\[]*(?:(?:استخدم|استخدام|أضف|اضف|إضافة|اضافة|ضع|حط|مع|بدون|يرجى|رجاء)\\s+(?:\\S+\\s+)?)?(?:ال)?موسيقى(?:\\s+" + MUS_ADJ + ")?(?:\\s+" + MUS_ADJ + ")?[\\s.)\\]]*$|ل?لل?مونتير|المونتير");
+    function takeNotes(lines) {
+        var res = { notes: [], soft: [], tcLost: [], tcDup: [] }, sec = "", block = false, prevTc = null, first = -1, j;
+        var add = function (l, t, t0) { t = String(t).replace(/^[\s*#\-–—•]+/, "").trim(); t && l.indexOf(t) < 0 && l.push(t); };
+        var isTc = function (s) { return /\d{1,2}\s*[:.]\s*\d{2}/.test(s); };
+        var bare = function (s) { return s.replace(new RegExp(TC_RANGE_RE.source, "gi"), " ").replace(new RegExp(TC_TOKEN_RE.source, "g"), " "); };
+        for (j = 0; j < lines.length && first < 0; j++) (matchLabel(lines[j]) || inlineLabel(lines[j])) && (first = j);
+        for (var x = 0; x < lines.length; x++) {
+            var l = lines[x]; if (!l) continue;
+            // «التايم كود: 1:10 - 1:40» ← التوقيت لحاله
+            var d0 = normDigits(l), noLab = d0.replace(/^[\s*#\-–—•]*(?:ال)?(?:تايم\s*كود|تايمكود|توقيت|time\s*code)(?:\s*(?:المقطع|الفيديو))?\s*[:：\-–—]?\s*/i, "");
+            if (noLab !== d0 && !/[ء-ي]{2}/.test(bare(noLab).replace(/من|إلى|الى|حتى/g, ""))) { lines[x] = l = noLab.trim(); if (!l) continue; }
+            var lab = matchLabel(l), hm = NOTE_HEAD.exec(l), im = NOTE_INL.exec(l);
+            if (hm) { block = true; hm[1] && add(res.notes, hm[1]); lines[x] = ""; continue; }
+            // «ملاحظة: …» تعليمات، مش «ملاحظات: اسم الضيف - صفته»
+            if (im && (sec === "sabtitle" || NOTE_START.test(im[1]) || NOTE_ANY.test(im[1]))) { add(res.notes, im[1]); lines[x] = ""; continue; }
+            var il = lab ? null : inlineLabel(l);
+            if (lab || il) { sec = lab || matchLabel(il.head); block = false; prevTc = null; if (lab || sec !== "link") continue; }
+            var d = normDigits(l), url = /https?:\/\//i.test(l), nw = l.split(/\s+/).length;
+            if (block) { if (url || /^[\s\[(«]*(?:من\s*)?\d{1,2}\s*[:.]\s*\d{2}/.test(d)) block = false; else { add(res.notes, l); lines[x] = ""; continue; } }
+            if (sec === "sabtitle") {
+                if (nw <= 9 && NOTE_SUB.test(l)) { add(res.notes, l); lines[x] = ""; continue; }
+                // توقيتين ورا بعض بلا كلام بينهم (مدى كبير وتحته أجزاؤه = عادي)
+                var nt = normTcLine(d), tm = new RegExp(TC_RANGE_RE.source, "gi").exec(nt) || new RegExp(TC_TOKEN_RE.source, "g").exec(nt);
+                if (tm) {
+                    var a = tcSec(tm[1]), b = tm[2] ? tcSec(tm[2]) : null;
+                    if (prevTc && !(prevTc.b != null && a >= prevTc.a - .05 && (b == null ? a : b) <= prevTc.b + .05) && !(prevTc.a === a && prevTc.b === b)) res.tcDup.push([prevTc.t, l.slice(0, 40)]);
+                    prevTc = /[^\s\d\[\]()|:：.,\-–—~]/.test(bare(nt)) ? null : { a: a, b: b, t: l.slice(0, 40) };
+                } else prevTc = null;
+                continue;
+            }
+            if (sec === "title" || sec === "sub" || sec === "caption") continue;
+            if (url) continue;
+            if (sec === "link" || !sec) {
+                // «من 1:10 إلى 1:40»، «1.10 - 1.40»، ومديين بنفس السطر
+                var rs = [], rm, rr = new RegExp(TC_RANGE_RE.source, "gi"), nl = normTcLine(d).trim();
+                while ((rm = rr.exec(nl))) rs.push(rm[1] + " - " + rm[2]);
+                if (rs.length && !RANGE_RE.test(d) && !/[^\s\d\[\]()|:：.,،\-–—~\/+&و]/.test(nl.replace(new RegExp(TC_RANGE_RE.source, "gi"), " "))) { lines.splice.apply(lines, [x, 1].concat(rs)); x += rs.length - 1; continue; }
+            }
+            if (isTc(d) && !RANGE_RE.test(d) && !CUE_RE.test(d) && sec !== "gtitle" && bare(d).split(/\s+/).filter(function (w) { return /[ء-يa-z]/i.test(w); }).length <= 3) { res.tcLost.push(l.slice(0, 60)); continue; }
+            if (NOTE_START.test(l) || NOTE_ANY.test(l)) { add(res.notes, l); lines[x] = ""; continue; }
+            var words = nw >= 2 && /[ء-ي]{2}/.test(l) && !isTc(d);
+            // كلام تحت اللينك، أو قبل أول عنوان، أو نقاط «-» تحت التوصيف = ملاحظة (بلا ما نشيله)
+            if (words && (sec === "link" || !sec && x < first && nw <= 14 || sec === "desc" && /^[\-–—•*]\s*\S/.test(l) && nw >= 3)) add(res.soft, l);
+        }
+        return res;
+    }
+    // مراجعة السكربت بعد القراءة: { w: مشاكل لازم تنفحص، n: ملاحظات المحرر }
+    function review(q) {
+        var conf = null, w = [], n = [], mm = function (s) { s = Math.round(s); var h = Math.floor(s / 3600); return (h ? h + ":" + ("0" + Math.floor(s % 3600 / 60)).slice(-2) : Math.floor(s / 60)) + ":" + ("0" + s % 60).slice(-2); };
+        var rg = function (r) { return mm(r.from) + (r.to != null ? " - " + mm(r.to) : ""); }, sh = function (t) { t = String(t || "").replace(/\s+/g, " ").trim(); return "«" + (t.length > 45 ? t.slice(0, 45) + "…" : t) + "»"; };
+        var L = q.lines || [], T = L.filter(function (l) { return l.start != null; }), R = (q.ranges || []).filter(function (r) { return r.from != null; }), MV = q.videos && q.videos.length > 1;
+        R.forEach(function (r) { r.to != null && r.to <= r.from && w.push("تايم كود الفيديو مقلوب: " + rg(r) + " (النهاية قبل البداية)."); });
+        if (!MV && R.length > 1) {
+            var ov = R.some(function (a, i) { return R.some(function (b, k) { return k > i && a.to != null && b.to != null && a.from < b.to && b.from < a.to; }); });
+            var em = T.length ? R.filter(function (r) { return !T.some(function (l) { return l.start < (r.to != null ? r.to : Infinity) + 1.5 && (l.end != null ? l.end : l.start) > r.from - 1.5; }); }) : [];
+            w.push("المحرر كاتب " + (R.length === 2 ? "٢ تايم كود" : R.length + " تايم كود") + " للفيديو: " + R.map(rg).join(" و ") + ". " + (em.length && em.length < R.length ? em.map(rg).join(" و ") + " ما إله ولا سطر ترجمة، فممكن يكون غلط." : ov ? "التوقيتات داخلة ببعض، فتأكد مين الصح." : "رح ينزلوا مقطعين ورا بعض. إذا واحد غلط، احذفه من السكربت وحلّل من جديد.".replace("مقطعين", R.length === 2 ? "مقطعين" : "كمقاطع")));
+        }
+        (q.tcDup || []).slice(0, 3).forEach(function (d) { w.push("في توقيتين ورا بعض بلا كلام بينهم: «" + d[0] + "» و «" + d[1] + "». أخدت التاني، فتأكد مين الصح."); });
+        (q.tcLost || []).length && w.push("في تايم كود ما فهمته، فما استعملته: " + q.tcLost.slice(0, 3).map(sh).join(" ، ") + ". اكتبه متل 1:10 - 1:40.");
+        (q.warn || []).length && w.push("في " + q.warn.length + " سطر ترجمة ما فهمت توقيته: " + q.warn.slice(0, 3).map(sh).join(" ، ") + ".");
+        var bad = T.filter(function (l) { return l.end != null && l.end <= l.start; });
+        bad.length && w.push("توقيت مقلوب بالترجمة (النهاية قبل البداية): " + bad.slice(0, 3).map(function (l) { return mm(l.start) + " - " + mm(l.end) + " " + sh(l.text); }).join(" ، "));
+        var back = [], over = [], far = [];
+        T.forEach(function (l, i) {
+            var p = T[i - 1];
+            if (p && (p.vid || 1) === (l.vid || 1) && bad.indexOf(l) < 0 && bad.indexOf(p) < 0) l.start < p.start - .5 ? back.push(l) : p.end != null && l.start < p.end - 1 && over.push(l);
+            var nw = String(l.text || "").split(/\s+/).length; l.end != null && !l.estEnd && l.end - l.start > 25 && nw / (l.end - l.start) < .4 && far.push(l);
+        });
+        var ls = function (a) { return a.slice(0, 3).map(function (l) { return mm(l.start) + " " + sh(l.text); }).join(" ، ") + (a.length > 3 ? " وكمان " + (a.length - 3) : ""); };
+        back.length && w.push("توقيت بيرجع لورا بالترجمة: " + ls(back));
+        over.length && w.push("توقيت داخل بالسطر اللي قبله: " + ls(over));
+        far.length && w.push("مدة طويلة على كلام قليل، ممكن رقم غلط: " + far.slice(0, 3).map(function (l) { return rg({ from: l.start, to: l.end }) + " " + sh(l.text); }).join(" ، "));
+        if (!MV && R.length && T.length && R.every(function (r) { return r.to == null || r.to > r.from; })) {
+            var out = T.filter(function (l) { return bad.indexOf(l) < 0 && !R.some(function (r) { return l.start >= r.from - 1.5 && (r.to == null || (l.end != null && !l.estEnd ? l.end : l.start) <= r.to + 1.5); }); });
+            var dur = R.reduce(function (z, r) { return z + (r.to != null ? r.to - r.from : 0); }, 0), a0 = Math.min.apply(null, T.map(function (l) { return l.start; })), b0 = Math.max.apply(null, T.map(function (l) { return l.end != null ? l.end : l.start; }));
+            // ولا سطر ترجمة جوّا وقت اللينك: واحد منهم غلط، والمستخدم بيقرّر (settle)
+            if (out.length === T.length && T.every(function (l) { return !R.some(function (r) { return l.start < (r.to != null ? r.to : r.from + 5) && (l.end != null ? l.end : l.start) > r.from; }); }))
+                conf = { subs: mm(a0) + " - " + mm(b0), link: R.map(rg).join(" و "), rec: a0 < 3 && R.length === 1 && dur && b0 <= dur + 4 ? "link" : "subs" };
+            out.length && !conf && w.push((out.length === T.length ? "توقيت الترجمة (" + mm(T[0].start) + " - " + mm(T[T.length - 1].end || T[T.length - 1].start) + ") مش نفس تايم كود الفيديو (" + R.map(rg).join(" و ") + ")" : "في " + out.length + " سطر ترجمة برّا تايم كود الفيديو (" + R.map(rg).join(" و ") + "): " + ls(out)) + ". رح أزيد الفيديو ليغطّيهم، فتأكد مين الصح.");
+        }
+        var u = /[?&#](?:t|start)=(\d+)s?(?:&|$|#)/.exec(q.link || "");
+        if (!MV && u && +u[1] > 0 && R.length && !R.some(function (r) { return +u[1] >= r.from - 60 && +u[1] <= (r.to != null ? r.to : r.from) + 60; })) w.push("الرابط نفسه بيفتح عند " + mm(+u[1]) + "، بس المكتوب بالسكربت " + R.map(rg).join(" و ") + ". أنا ماشي على المكتوب.");
+        q.link || (q.links || []).length || w.push("ما لقيت رابط فيديو بالسكربت.");
+        L.length ? T.length || R.length || w.push("ما لقيت ولا تايم كود، لا للفيديو ولا للترجمة.") : w.push("ما لقيت ولا سطر ترجمة. تأكد إنه في عنوان «سابتيتل» فوقها.");
+        q.title || w.push("ما لقيت العنوان الرئيسي.");
+        /[^\s\-–—_.]/.test(q.guestName || "") || w.push("ما لقيت اسم الضيف.");
+        var g = [q.guestName, q.guestTitle].concat((q.guests || []).map(function (x) { return x.name; }), (q.speakers || [])).filter(Boolean);
+        n = (q.notes || []).concat((q.softNotes || []).filter(function (t) { return !g.some(function (x) { return t.indexOf(x) >= 0; }); }));
+        return { w: w, n: n, conf: conf };
+    }
+    // التايم كود تحت اللينك والترجمة مش متطابقين: "subs" = الفيديو من توقيت الترجمة، "link" = الترجمة بتنزاح لوقت اللينك
+    function settle(q, pick) {
+        var L = q.lines || [], T = L.filter(function (l) { return l.start != null; }), R = (q.ranges || []).filter(function (r) { return r.from != null; });
+        if (!T.length || !R.length) return q;
+        // كلام قبل أول تايم كود: منقدّر بدايته من عدد الكلمات (وبعدين البناء بيحدّدها من الصوت)
+        for (var i = L.indexOf(T[0]) - 1; i >= 0; i--) { var nx = L[i + 1].start, nw = String(L[i].text || "").split(/\s+/).length; L[i].end = nx; L[i].start = Math.max(0, nx - Math.max(2, nw / 2.3)); }
+        if (pick === "link") {
+            var d = R[0].from - L[0].start;
+            L.forEach(function (l) { l.start != null && (l.start += d); l.end != null && (l.end += d); });
+            return q;
+        }
+        var a = Math.min.apply(null, L.map(function (l) { return l.start; })), b = Math.max.apply(null, L.map(function (l) { return l.end != null ? l.end : l.start + 3; }));
+        q.ranges = [{ from: a, to: b }]; q.timeRange = { from: a, to: b };
+        return q;
+    }
+
     // Parses one quote-video script block. Returns:
     // { title, source, location, link, timeRange:{from,to}|null, guestName, guestTitle, caption, lines:[{start,end,text}] }
     function parse(raw) {
@@ -164,8 +280,9 @@
             for (var hs = hj; hs < lines.length && (!lines[hs] || /^[\s\-–—_=ـ*•]+$/.test(lines[hs])); hs++) if (lines[hs]) { lines[hs] = ""; break; }
             hookNotes.push(hTxt.join(" ") || "—"), hk = hj - 1;
         }
+        var tn = takeNotes(lines);
         var n = lines.length;
-        var out = { title: "", source: "", location: "", link: "", links: [], timeRange: null, ranges: [], guestName: "", guestTitle: "", speakers: [], guests: [], caption: "", hook: null, hookNote: hookNotes.join(" | "), hookFound: hookNotes.length > 0 || false, lines: [], warn: [] };
+        var out = { title: "", source: "", location: "", link: "", links: [], timeRange: null, ranges: [], guestName: "", guestTitle: "", speakers: [], guests: [], caption: "", hook: null, hookNote: hookNotes.join(" | "), hookFound: hookNotes.length > 0 || false, lines: [], warn: [], notes: tn.notes, softNotes: tn.soft, tcLost: tn.tcLost, tcDup: tn.tcDup };
         // «الفيديو الأول / الفيديو الثاني / فيديو 2» جوّا السابتيتل = الكلام اللي بعده من هالفيديو (اقتباس من كذا رابط)
         var VID_RE = /^[\s*#\-–—•]*(?:ال)?(?:فيديو|مقطع|رابط|لينك)\s*(?:رقم\s*)?(?:ال)?(الأول|الاول|أول|اول|الثاني|التاني|ثاني|تاني|الثالث|التالت|ثالث|الرابع|رابع|الخامس|خامس|\d{1,2})\s*[:：.\-–—]*\s*$/i;
         var VID_N = { "الأول": 1, "الاول": 1, "أول": 1, "اول": 1, "الثاني": 2, "التاني": 2, "ثاني": 2, "تاني": 2, "الثالث": 3, "التالت": 3, "ثالث": 3, "الرابع": 4, "رابع": 4, "الخامس": 5, "خامس": 5 };
@@ -1143,6 +1260,6 @@
         return { from: Math.round(s0 * 100) / 100, to: Math.round(e0 * 100) / 100, k0: k0, k1: k1 };
     }
 
-    g.SubQuote = { sentenceSpan: sentenceSpan, spanEdges: edges, snapCuts: snapCuts, parse: parse, fromAI: fromAI, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, secondEar: secondEar, reviewCues: reviewCues };
+    g.SubQuote = { sentenceSpan: sentenceSpan, spanEdges: edges, snapCuts: snapCuts, parse: parse, review: review, settle: settle, fromAI: fromAI, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, secondEar: secondEar, reviewCues: reviewCues };
     "undefined" != typeof module && module.exports && (module.exports = g.SubQuote);
 }("undefined" != typeof window ? window : this);

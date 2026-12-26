@@ -3674,7 +3674,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=32\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=33\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -10582,6 +10582,24 @@
     }
     function sbTplRoot() { return r.join(n.homedir(), ".subtitlebuilder", "templates") }
     // آخر نسخة نزلت على هالجهاز
+    // الاقتباس: لو نسخة الموظف من موقرت الترجمة/الهايلايت قديمة أو ناقصة (بتنزل كبيرة)، منستعمل النسخة الصح من ملف القوالب
+    async function sbMgGood(key, cur) {
+        var z = SB_HEALTH_MG.filter(function(x) { return x[0] === key })[0], sha = function(fp) { try { return require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex").slice(0, 16) } catch (x) { return "" } },
+            named = cur && z[2].test(String(cur.name || "").trim());
+        if (named && sha(cur.file) === z[5]) return cur;
+        var inPack = function(d) { try { return e.readdirSync(r.join(d, "MOGRT")).filter(function(x) { return "." !== x[0] && /\.mogrt$/i.test(x) && z[2].test(x.replace(/\.mogrt$/i, "").trim()) }).map(function(x) { return r.join(d, "MOGRT", x) }).filter(function(x) { return sha(x) === z[5] })[0] || "" } catch (x) { return "" } };
+        try {
+            var fp = inPack(sbTplLast()) || inPack(await sbTplPack(function(s) { f(s) }));
+            if (!fp) throw new Error("مش موجود بملف القوالب");
+            var v = await F(fp, !1);
+            named && ["id", "color", "pick", "ref", "fav"].forEach(function(k) { null != cur[k] && (v[k] = cur[k]) }), named && null != cur.colorIdx && (v.colorIdx = cur.colorIdx);
+            f("موقرت «" + z[1] + "» عندك " + (named ? "نسخة قديمة" : "ناقص") + "، فاستعملت النسخة الصح من ملف القوالب.", "ok");
+            return v
+        } catch (x) {
+            f("موقرت «" + z[1] + "» عندك " + (named ? "نسخة قديمة وممكن ينزل حجمه غلط" : "ناقص") + "، وما قدرت أجيب الصح من ملف القوالب: " + (x && x.message || x), "w");
+            return cur
+        }
+    }
     function sbTplLast() {
         var root = sbTplRoot(), L = [];
         try { e.readdirSync(root).forEach(function(k) { if (/^pack-[\w-]+$/.test(k)) try { L.push({ d: r.join(root, k), t: e.statSync(r.join(root, k, "ok.txt")).mtimeMs }) } catch (x) {} }) } catch (x) {}
@@ -10788,7 +10806,7 @@
         try {
             var txt = i("q-text").value || "";
             if (!txt.trim()) return void f("الصق سكربت الاقتباس أولاً.", "w");
-            sbAiQRun = null;
+            sbAiQRun = null, sbQuoteNotes();
             var q = SubQuote.parse(txt);
             q.hookNote && f("🪝 السكربت فيه هوك — تخطّيته هو ونصوصه (ما بيدخل بالترجمة ولا بالاسم)، ورح أذكّرك فيه بعد البناء.", "w");
             // سطر ملاحظة متل «كلام المذيعة باللون الأصفر» (بلا توقيت) مش ترجمة
@@ -10803,9 +10821,31 @@
             var nYel = sbQuoteMarkYellow(q);
             c.quote = q, sbQuoteRender(q), i("q-state").textContent = "تم: " + q.lines.length + " سطر ترجمة" + (nYel ? "، منها " + nYel + " بالأصفر من تلوين المحرر." : "."), nYel && f("🟡 علّمت " + nYel + " سطر أصفر متل ما لوّنهم المحرر بالسكربت.", "ok"), f("حلّلت سكربت الاقتباس: العنوان، " + (q.guestName ? "الضيف (" + q.guestName + ")، " : "") + q.lines.length + " سطر ترجمة بتوقيت.", "ok")
     }
+    // ملاحظات السكربت بتضل ظاهرة تحت زر «حلّل» لحد السكربت الجاي
+    function sbQuoteNotes(items) {
+        var bx = i("q-notes"), at = i("q-state") && i("q-state").closest(".actions");
+        if (!items || !items.length) return void(bx && bx.remove());
+        bx || (bx = document.createElement("div"), bx.id = "q-notes", bx.style.cssText = "margin:8px 0;padding:8px 12px;border:1px solid #e0a030;border-radius:12px;font-size:12px;line-height:1.7;text-align:right;direction:rtl;color:var(--text);overflow-wrap:anywhere", at && at.parentNode.insertBefore(bx, at.nextSibling));
+        bx.textContent = "", items.forEach(function(t) { var d = document.createElement("div"); d.textContent = t, bx.appendChild(d) })
+    }
     // بعد ما تثبت القراءة: التنبيهات وتنزيل الفيديو
-    function sbQuoteParsed(q, txt) {
+    async function sbQuoteParsed(q, txt) {
         try {
+            // مراجعة السكربت: تايم كود غلط، هوك، موسيقى، ملاحظات المحرر، أو إشي ما انفهم
+            var rv = SubQuote.review(q), head = [];
+            if (rv.conf) {
+                SBNote.play("review");
+                var pk = await new Promise(function(ok) {
+                    var A = ["🎬 توقيت الترجمة (" + rv.conf.subs + ")", function() { ok("subs") }], B = ["🔗 تايم كود اللينك (" + rv.conf.link + ")", function() { ok("link") }];
+                    SBNote.pop({ title: "⚠ في ٢ تايم كود مختلفين بالسكربت", msg: "تحت اللينك مكتوب " + rv.conf.link + "، بس الترجمة توقيتها " + rv.conf.subs + ". " + ("link" === rv.conf.rec ? "الأغلب توقيت الترجمة محسوب من بداية المقطع." : "الأغلب تايم كود اللينك غلط.") + " على أي واحد أمشي؟", picks: "link" === rv.conf.rec ? [B, A] : [A, B] })
+                });
+                if (c.quote !== q || (i("q-text").value || "") !== txt) return;
+                SubQuote.settle(q, pk), sbQuoteRender(q);
+                head.push("⏱ السكربت فيه ٢ تايم كود (" + rv.conf.link + " و " + rv.conf.subs + ")، ومشيت على " + ("subs" === pk ? "توقيت الترجمة." : "تايم كود اللينك."))
+            }
+            var nt = head.concat(rv.w.map(function(t) { return "⚠ " + t }), q.hookNote ? ["🪝 في هوك، بتعمله بإيدك: «" + q.hookNote + "»"] : [], rv.n.map(function(t) { return (/موسيقى/.test(t) ? "🎵 " : "📝 ") + "المحرر كاتب: «" + t + "»" }));
+            sbQuoteNotes(nt), nt.forEach(function(t) { f(t, "w") });
+            nt.length > head.length && (SBNote.play("review"), SBNote.pop({ title: rv.w.length ? "⚠ السكربت بدو مراجعة" : "📌 انتبه لهدول بالسكربت", items: nt, max: 12 }));
             // كتابة توقيت ما بنعرفها: منبيّنها للمستخدم، ومنبعتها لشيت الأخطاء حتى نضيفها للأداة
             if (q.warn && q.warn.length) {
                 i("q-state").textContent += " ⚠️ " + q.warn.length + " سطر ما فهمت توقيته";
@@ -10866,7 +10906,7 @@
             fl && fl.end("ok", end);
             // سكربت جديد أو «حذف النصوص» وكلود شغّال: ما منلمس إشي
             if (sbAiQRun !== me) return;
-            sbAiQRun = null, (c.quote === q || c.quote === res) && (i("q-text").value || "") === txt && sbQuoteParsed(c.quote, txt)
+            sbAiQRun = null, (c.quote === q || c.quote === res) && (i("q-text").value || "") === txt && await sbQuoteParsed(c.quote, txt)
         })();
         return !0
     }
@@ -10991,10 +11031,11 @@
             var tx = ov.querySelector(".sb-note-t"), ul = ov.querySelector(".sb-note-ls"), ac0 = ov.querySelector(".sb-dlfail-actions");
             o.msg && (tx.textContent = o.msg, tx.hidden = !1);
             var its = (o.items || []).filter(function(z) { return z !== o.msg });
-            its.slice(0, 6).forEach(function(z) { var li = document.createElement("li"); li.textContent = String(z).replace(/^[\s⚠️✖•-]+/, "").slice(0, 220), ul.appendChild(li) });
-            its.length > 6 && (function() { var li = document.createElement("li"); li.textContent = "وكمان " + (its.length - 6) + " بالتفاصيل تحت", ul.appendChild(li) })();
+            its.slice(0, o.max || 6).forEach(function(z) { var li = document.createElement("li"); li.textContent = String(z).replace(/^[\s⚠️✖•-]+/, "").slice(0, 220), ul.appendChild(li) });
+            its.length > (o.max || 6) && (function() { var li = document.createElement("li"); li.textContent = "وكمان " + (its.length - (o.max || 6)) + " بالتفاصيل تحت", ul.appendChild(li) })();
             ul.hidden = !its.length;
             var add = function(t, cls, fn) { var b = document.createElement("button"); b.type = "button", b.className = cls, b.textContent = t, b.onclick = function() { ov.remove(), fn && fn() }, ac0.appendChild(b); return b };
+            if (o.picks) { o.picks.forEach(function(z, k) { add(z[0], k ? "sb-dlfail-skip" : "sb-dlfail-upload", z[1]) }), document.body.appendChild(ov), sbForceRepaint(), setTimeout(sbForceRepaint, 50); return ov }
             o.retry && add("🔄 جرّب مرة تانية", "sb-dlfail-upload", o.retry);
             add(o.retry ? "إغلاق" : "تمام", o.retry ? "sb-dlfail-skip" : "sb-dlfail-upload");
             document.body.appendChild(ov), sbForceRepaint(), setTimeout(sbForceRepaint, 50);
@@ -12525,16 +12566,22 @@
         c.quoteSkipU = sbSkipTake("quote"); // بينقرا مرة وحدة وبينمسح
         try { res = await sbFlowRun("quote", i("q-build"), "أبني الاقتباس", ai ? [{ k: "ai", n: "فحص السكربت" }].concat(SB_FLOW_Q) : SB_FLOW_Q, "q-bstate", async function(fl) { ai && (fl && fl.go("ai"), await ai.pr, q = c.quote); return sbQuoteBuild1() }) } finally { sbQuoteUnshift(q) }
         // السكربت فيه هوك: الأداة تخطّته (بيتعمل بالإيد) — منذكّر فيه بعد البناء
-        q && q.hookNote && c.quoteVideo && c.quoteVideo !== qv0 && (f("🪝 تذكير: بالسكربت في هوك ما نزّلته — اعمله بإيدك: «" + q.hookNote + "»", "w"), sbHookReminder(q.hookNote));
+        var qn = q ? SubQuote.review(q).n : [];
+        q && (q.hookNote || qn.length) && c.quoteVideo && c.quoteVideo !== qv0 && (q.hookNote && f("🪝 تذكير: بالسكربت في هوك ما نزّلته — اعمله بإيدك: «" + q.hookNote + "»", "w"), sbHookReminder(q.hookNote, qn));
         return res
     }
-    function sbHookReminder(txt) {
+    function sbHookReminder(txt, notes) {
         var ov = document.createElement("div");
         ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99999;display:flex;align-items:center;justify-content:center;direction:rtl";
         var bx = document.createElement("div");
         bx.style.cssText = "background:#1e1f24;color:#eee;border:1px solid #c0392b;border-radius:10px;padding:16px;width:86%;display:flex;flex-direction:column;gap:10px;font-size:13px";
         bx.innerHTML = '<div style="font-size:15px;font-weight:700">🪝 لا تنسى الهوك</div><div style="color:#bbb">السكربت فيه هوك، والأداة ما نزّلته — اعمله بإيدك على التايم لاين:</div><div class="t" style="background:#26272e;border-radius:6px;padding:8px;white-space:pre-wrap;line-height:1.7"></div><button class="pill" style="align-self:flex-start">تمام</button>';
-        bx.querySelector(".t").textContent = String(txt).split(" | ").join("\n");
+        bx.querySelector(".t").textContent = String(txt || "").split(" | ").join("\n");
+        txt || (bx.children[0].textContent = "📌 لا تنسى ملاحظات المحرر", bx.children[1].textContent = "هدول مكتوبين بالسكربت، والأداة ما بتعملهم لحالها:", bx.children[2].remove());
+        notes && notes.length && (function() {
+            if (txt) { var h = document.createElement("div"); h.style.cssText = "color:#bbb", h.textContent = "📌 وملاحظات المحرر:", bx.insertBefore(h, bx.lastChild) }
+            var t = document.createElement("div"); t.style.cssText = "background:#26272e;border-radius:6px;padding:8px;white-space:pre-wrap;line-height:1.7", t.textContent = notes.map(function(x) { return (/موسيقى/.test(x) ? "🎵 " : "• ") + x }).join("\n"), bx.insertBefore(t, bx.lastChild)
+        })();
         ov.appendChild(bx), document.body.appendChild(ov);
         bx.querySelector("button").onclick = function() { ov.remove() }
     }
@@ -12697,6 +12744,13 @@
                 f("🎧 حدّدت المقطع من الصوت: " + s2(spn.from) + " «" + spn.first + "…» لحد " + s2(spn.to) + " «…" + spn.last + "» (المحرر كاتب " + s2(ranges[0].from) + " – " + s2(ranges[0].to) + ")", "ok");
                 ranges = [{ from: spn.from, to: spn.to }], tFrom = spn.from, tTo = spn.to
             } else f("ما قدرت أحدّد بداية ونهاية المقابلة من الصوت (" + (spn.err || "النتيجة بعيدة عن وقت المحرر") + ") — أخدت أوقات المحرر.", "w")
+        }
+        // تايم كود بعد نهاية الفيديو = رقم غلط بالسكربت
+        if (!noVid) for (var kr = 0; kr < ranges.length; kr++) {
+            var rk = ranges[kr], fk = qvFile(rk), dk = 0;
+            try { fk && rk.from != null && (dk = await sbMediaDur(await sbQuoteSrc(fk))) } catch (x) {}
+            var rf = MV ? qvR(rk.from, rk) : rk.from, rt = rk.to == null ? null : MV ? qvR(rk.to, rk) : rk.to;
+            dk > 0 && (rf >= dk || rt != null && rt > dk + 2) && f("⚠ التايم كود " + sbQuoteMmss(rf + (MV ? 0 : qB)) + (rt != null ? " - " + sbQuoteMmss(rt + (MV ? 0 : qB)) : "") + " بعد نهاية الفيديو. راجع التوقيت بالسكربت.", "w")
         }
         bst.textContent = "أضع الفيديو على التايم لاين…";
         var vr, dur, hookDur = 0;
@@ -12863,7 +12917,7 @@
         // نسخ متتالية بنفس الموقرت، كل وحدة فيها كلمتين بالكتير، تتوالى على طول مدة الهوك (زي ترتيب كلمات
         // الهايلايت بوضع الراو بالضبط). التوقيت لكل نسخة متناسب مع عدد كلماتها من إجمالي كلمات الهوك.
         if (q.hook && q.hook.text) {
-            var hlMogrt = Wt(/AJ[_\s]*Highlight\s*0?2|هايلايت\s*0?2/i);
+            var hlMogrt = await sbMgGood("HL2", Wt(/AJ[_\s]*Highlight\s*0?2|هايلايت\s*0?2/i));
             if (!hlMogrt) f('ما لقيت موقرت "AJ_Highlight 02" بمكتبتك — تأكد إنه مسجّل فيها بنفس الاسم تقريباً، أو خبرني الاسم الصحيح.', "w");
             else {
                 bst.textContent = "أنزّل موقرتات الهايلايت للهوك…";
@@ -13527,7 +13581,7 @@
         if (!await ensureSeq("بناء تراك الترجمة")) return;
         // السبتايتل بموقرت السبتايتل تبع الفيديوغراف (AJ_Subtitle): الضيف الأساسي (أكتر جمل بالسكربت) أبيض،
         // وأي ضيف تاني (جمله أقل) أصفر. لو الموقرت مش موجود بالمكتبة منرجع لتراك الكابشن متل قبل.
-        var capW = w(p("sb.capmg", "")), capY = w(p("sb.capmg2", "")) || capW;
+        var capW = await sbMgGood("SUB", w(p("sb.capmg", ""))), capY = capW;
         if (capW) {
             var spkCount = {};
             q.lines.forEach(function(l) { var k = l.spk || ""; spkCount[k] = (spkCount[k] || 0) + 1 });
@@ -13617,7 +13671,7 @@
         btn.onclick = function() {
             ["q-text", "q-url", "q-title", "q-source", "q-location", "q-gname", "q-gtitle", "q-vfile"].forEach(function(id) { i(id) && (i(id).value = "") }); sbRawTableHide("q-text");
             i("q-lines") && (i("q-lines").innerHTML = ""), i("q-n") && (i("q-n").textContent = "0");
-            ["q-state", "q-bstate"].forEach(function(id) { i(id) && (i(id).textContent = "") });
+            sbQuoteNotes(), ["q-state", "q-bstate"].forEach(function(id) { i(id) && (i(id).textContent = "") });
             i("q-st2") && (i("q-st2").hidden = !0), i("q-st3") && (i("q-st3").hidden = !0);
             var dl = i("q-dlst");
             dl && dl.parentNode && dl.parentNode.remove();
@@ -14851,80 +14905,43 @@
     document.body ? start() : document.addEventListener("DOMContentLoaded", start)
 })();
 
-// تبويب «شبكات» (تتبع المذيع). بعض التركيبات فيها مُحدِّث قديم بقائمة ملفات ثابتة — بيحدّث main.js بس ما بينزّل
-// ملفات جديدة زي js/net.js (نفس مشكلة سكربت الفوتوشوب، شوف thumbEnsure). فهون main.js بينزّل ملفات «شبكات»
-// بنفسه إذا ناقصة أو أقدم من المطلوب (SB_NET_V)، وبعدين بيشغّلها.
-! function() {
-    var NEED = 10, FILES = ["js/net.js", "jsx/net.jsx", "js/sbtrack.py"];
-    function run(text) {
-        var s = document.createElement("script");
-        text ? s.textContent = text : s.src = "js/net.js";
-        s.onerror = function() {};
-        document.body.appendChild(s)
-    }
-    try {
-        var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
-        "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
-        var root = pa.dirname(p), cur = "";
-        try { cur = fs.readFileSync(pa.join(root, "js", "net.js"), "utf8") } catch (e0) {}
-        var m = /SB_NET_V=(\d+)/.exec(cur);
-        if (m && +m[1] >= NEED) return run();
-        var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
-        "/" !== base.charAt(base.length - 1) && (base += "/");
-        Promise.all(FILES.map(function(rel) {
-            return fetch(base + rel + "?t=" + Date.now(), { cache: "no-store" }).then(function(r) {
-                if (!r.ok) throw new Error(rel + " HTTP " + r.status);
-                return r.text()
-            })
-        })).then(function(tx) {
-            if (!/SB_NET_V=\d+/.test(tx[0])) throw new Error("net.js ناقص");
-            FILES.forEach(function(rel, i) {
-                try {
-                    var f = pa.join(root, rel);
-                    fs.mkdirSync(pa.dirname(f), { recursive: !0 }), fs.writeFileSync(f, tx[i], "utf8")
-                } catch (e1) {}
-            });
-            run(tx[0])
-        }).catch(function() { cur && run() })
-    } catch (t) { run() }
-}();
-
-// تبويب «نقاش الساعة»: صار بالتحديث العام. متل «شبكات»: إذا المُحدِّث القديم ما نزّل ملفاته (أو نسخة أقدم من SB_DEB_V)،
-// main.js بينزّلها بنفسه من نفس مكان التحديثات وبعدين بيشغّل التبويب.
-! function() {
-    var NEED = 36, FILES = ["js/debate.js", "jsx/debate.jsx", "js/sbtrack.py"];
-    function run(text) {
-        var s = document.createElement("script");
-        text ? s.textContent = text : s.src = "js/debate.js";
-        s.onerror = function() {};
-        document.body.appendChild(s)
-    }
-    try {
-        var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
-        "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
-        var root = pa.dirname(p), cur = "";
-        try { cur = fs.readFileSync(pa.join(root, "js", "debate.js"), "utf8") } catch (e0) {}
-        var m = /SB_DEB_V=(\d+)/.exec(cur);
-        if (m && +m[1] >= NEED) return run();
-        var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
-        "/" !== base.charAt(base.length - 1) && (base += "/");
-        Promise.all(FILES.map(function(rel) {
-            return fetch(base + rel + "?t=" + Date.now(), { cache: "no-store" }).then(function(r) {
-                if (!r.ok) throw new Error(rel + " HTTP " + r.status);
-                return r.text()
-            })
-        })).then(function(tx) {
-            if (!/SB_DEB_V=\d+/.test(tx[0])) throw new Error("debate.js ناقص");
-            FILES.forEach(function(rel, i) {
-                try {
-                    var f = pa.join(root, rel);
-                    fs.mkdirSync(pa.dirname(f), { recursive: !0 }), fs.writeFileSync(f, tx[i], "utf8")
-                } catch (e1) {}
-            });
-            run(tx[0])
-        }).catch(function() { cur && run() })
-    } catch (t) { cur && run() }
-}();
+// بصمات الملفات اللي المُحدِّثات القديمة ما بتعرفها (قائمة ملفاتها ثابتة، فكان main.js يتحدّث وتبويب «شبكات» يضل قديم
+// والرقم مكتوب «آخر إصدار»). عند كل فتح: أي ملف بصمته غير هدول بينزل من جديد لحاله. السطر بينكتب تلقائياً وقت النشر (stamp.py).
+var SB_SUMS = {"js/quote.js": "1818021f1a90a874", "js/net.js": "c8b6cfe5dd00a264", "jsx/net.jsx": "bb5be0015a29088b", "js/sbtrack.py": "329ad1bbc633e172", "js/debate.js": "596ad9aaaab3c830", "jsx/debate.jsx": "cfa06b0684f6438e", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "3f6e5aa13652216e", "js/xalign.py": "e9343721cb04d4ca", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
+window.SBHeal = async function(files) {
+    var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
+    "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
+    var root = pa.dirname(p), sha = function(b) { return require("crypto").createHash("sha256").update(b).digest("hex").slice(0, 16) },
+        bad = files.filter(function(rel) { if (!SB_SUMS[rel]) return !1; try { return sha(fs.readFileSync(pa.join(root, rel))) !== SB_SUMS[rel] } catch (x) { return !0 } });
+    if (!bad.length) return !0;
+    var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim(), bases = [];
+    "/" !== base.charAt(base.length - 1) && (base += "/");
+    // رابط الـ commit أول (رابط main ممكن يرجّع نسخة قديمة كم دقيقة بعد النشر)
+    try { var st = JSON.parse(fs.readFileSync(pa.join(root, "update-state.json"), "utf8")); /^[0-9a-f]{40}$/.test(st.commit || "") && /\/main\/$/.test(base) && bases.push(base.replace(/main\/$/, st.commit + "/")) } catch (x) {}
+    bases.push(base);
+    var done = await Promise.all(bad.map(async function(rel) {
+        for (var k = 0; k < bases.length; k++) try {
+            var ac = new AbortController(), tm = setTimeout(function() { ac.abort() }, 20000), b;
+            try { var q = await fetch(bases[k] + rel + "?t=" + Date.now(), { cache: "no-store", signal: ac.signal }); if (!q.ok) continue; b = Buffer.from(await q.arrayBuffer()) } finally { clearTimeout(tm) }
+            if (sha(b) !== SB_SUMS[rel]) continue;
+            var f = pa.join(root, rel), tmp = f + ".sbupd";
+            fs.mkdirSync(pa.dirname(f), { recursive: !0 }), fs.writeFileSync(tmp, b), fs.renameSync(tmp, f);
+            return !0
+        } catch (x) {}
+        return !1
+    }));
+    return done.every(Boolean)
+};
+// تبويبات «شبكات» و«نقاش الساعة»: منتأكد من ملفاتها أول وبعدين منشغّلها (لو ما في نت بيشتغل الموجود)
+[["js/net.js", "jsx/net.jsx", "js/sbtrack.py"], ["js/debate.js", "jsx/debate.jsx"]].reduce(function(prev, files) {
+    var ready = window.SBHeal(files).catch(function() {});
+    return prev.then(function() { return ready }).then(function() {
+        return new Promise(function(ok) {
+            var s = document.createElement("script");
+            s.src = files[0], s.onload = s.onerror = ok, document.body.appendChild(s)
+        })
+    })
+}, Promise.resolve()).then(function() { return window.SBHeal(Object.keys(SB_SUMS)) }).catch(function() {});
 
 // ===== ⓘ شرح مختصر عند المرور بالماوس: النصوص التوضيحية الطويلة بتتحوّل لأيقونة جنب العنوان أو الزر =====
 !function () {

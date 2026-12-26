@@ -588,8 +588,8 @@ function _snRefVals(item, skipId) {
   }
   return null;
 }
-function _snPlaceMogrt(seq, t, item, startSec, endSec) {
-  var tr = seq.videoTracks[t], c, nt = null, ref = _snRefVals(item, seq.sequenceID);
+function _snPlaceMogrt(seq, t, item, startSec, endSec, noRef) {
+  var tr = seq.videoTracks[t], c, nt = null, ref = noRef ? null : _snRefVals(item, seq.sequenceID);
   if (ref && ref.item) item = ref.item;
   tr.overwriteClip(item, startSec);
   for (c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - startSec) < 0.02) nt = tr.clips[c];
@@ -600,6 +600,19 @@ function _snPlaceMogrt(seq, t, item, startSec, endSec) {
   return nt;
 }
 // الموقرت مش بالمشروع: من ملفه مباشرة
+// \u0627\u0644\u0644\u0648\u062c\u0648 \u062f\u0627\u064a\u0645\u0627\u064b \u0623\u0628\u064a\u0636 \u0631\u0633\u0645\u064a: \u0645\u0627 \u0628\u064a\u0646\u0633\u062e \u0644\u0648\u0646\u0647 \u0645\u0646 \u0633\u064a\u0643\u0648\u0646\u0633 \u062a\u0627\u0646\u064a
+function _snLogoWhite(clip) {
+  try {
+    var m = clip.getMGTComponent();
+    for (var k = 0; m && k < m.properties.numItems; k++) {
+      var p = m.properties[k], dn = String(p.displayName);
+      if (dn.indexOf('\u0623\u0628\u064a\u0636') < 0 || dn.indexOf('\u0623\u0633\u0648\u062f') < 0) continue;
+      for (var n = 0; n < 3 && p.getValue() !== true; n++) { p.setValue(true, true); if (p.getValue() !== true) $.sleep(200); }
+      return p.getValue() === true;
+    }
+  } catch (e) {}
+  return false;
+}
 function _snPlaceFile(seq, t, file, endSec) {
   var c = null;
   for (var n = 0; n < 3 && !c; n++) { if (n) $.sleep(400); try { c = seq.importMGT(new File(file).fsName, 0, t, 0); } catch (e) {} }
@@ -686,12 +699,13 @@ function sbn_netBuild(spec) {
     while (seq.videoTracks.numTracks < 3) { qe.project.getActiveSequence().addTracks(1, seq.videoTracks.numTracks, 0); seq = app.project.activeSequence; }
     var sc = strap ? _snPlaceMogrt(seq, 1, strap, 0, Math.min(5, endSec)) : _snPlaceFile(seq, 1, mg.strap, Math.min(5, endSec));
     if (!sc && strap && mg && mg.strap) sc = _snPlaceFile(seq, 1, mg.strap, Math.min(5, endSec));
-    var lc = logo ? _snPlaceMogrt(seq, 2, logo, 0, endSec) : _snPlaceFile(seq, 2, mg.logo, endSec);
+    var lc = logo ? _snPlaceMogrt(seq, 2, logo, 0, endSec, true) : _snPlaceFile(seq, 2, mg.logo, endSec);
     if (!lc && logo && mg && mg.logo) lc = _snPlaceFile(seq, 2, mg.logo, endSec);
+    var lw = lc ? _snLogoWhite(lc) : false;
     var tl = sc && spec.title && spec.title.length ? _snSetTitle(sc, spec.title) : [];
     seq = app.project.activeSequence;
     try { var v1 = seq.videoTracks[0].clips[0]; v1.setSelected(true, true); } catch (e) {}
-    return _snJson({ ok: true, seqId: seq.sequenceID, name: seq.name, end: endSec, strap: !!sc, logo: !!lc, title: tl, fps: 254016000000 / Number(seq.getSettings().videoFrameRate.ticks), w: seq.frameSizeHorizontal, h: seq.frameSizeVertical, fill: Math.round(fill * 100) / 100 });
+    return _snJson({ ok: true, seqId: seq.sequenceID, name: seq.name, end: endSec, strap: !!sc, logo: !!lc, logoWhite: lw, title: tl, fps: 254016000000 / Number(seq.getSettings().videoFrameRate.ticks), w: seq.frameSizeHorizontal, h: seq.frameSizeVertical, fill: Math.round(fill * 100) / 100 });
   } catch (e) { return _snJson({ ok: false, error: String(e) + ' @' + (e.line || '') }); }
 }
 // spec: { seqId, title: [..] | null, out, preset }
