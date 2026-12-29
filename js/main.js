@@ -12670,6 +12670,21 @@
             a.execFile(pr, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", fp], { timeout: 2e4 }, function(err, out) { var d0 = parseFloat(String(out || "")); ok(err || !(d0 > 0) ? null : d0) })
         })
     }
+    // مستوى الكلام نفسه: أعلى نقطة بكل ثانية بالجزء المستخدم (بدون السكوت). طلعة وحدة عالية ما بتمثّل صوت الضيف
+    function sbSecPeaks(file, from, to) {
+        return new Promise(function(ok) {
+            var ar = ["-hide_banner", "-nostats", "-v", "error"];
+            from > 0 && ar.push("-ss", String(from)), to > from && ar.push("-t", String(to - from)), ar.push("-i", file, "-vn", "-sn", "-dn", "-af", "aresample=48000,asetnsamples=n=48000:p=0,astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.Peak_level:file=-", "-f", "null", "-");
+            a.execFile(ffFind() || "ffmpeg", ar, { timeout: 12e4, maxBuffer: 8388608, windowsHide: !0 }, function(err, o) {
+                ok((String(o || "").match(/Peak_level=-?[\d.]+/g) || []).map(function(z) { return parseFloat(z.slice(11)) }).filter(isFinite))
+            })
+        })
+    }
+    function sbSpeechDb(pks) {
+        if (!pks.length) return null;
+        var mx = Math.max.apply(null, pks), v = pks.filter(function(z) { return z > -50 && z > mx - 25 }).sort(function(x, y) { return x - y });
+        return v.length ? v[Math.floor(v.length / 2)] : null
+    }
     // أعلى نقطة صوت (dB) بجزء من ملف، أو null إذا ما انقاس (ما في صوت مثلاً)
     function sbPeakDb(file, from, to) {
         return new Promise(function(ok) {
@@ -12949,17 +12964,22 @@
             // أعلى نقطة بصوت كل فيديو (بالجزء المستخدم بس) بتصير على الرقم بالزبط: العالي بينزل والواطي بينرفع
             bst.textContent = "ضبط مستوى صوت الفيديو…";
             for (var qvi = 0; qvi < qVp.length; qvi++) {
-                var pk = null;
+                var pk = null, sPk = [];
                 for (var qsi = 0; qsi < segs.length; qsi++) {
                     if ((segs[qsi].path || vr.path) !== qVp[qvi]) continue;
                     var vOf = ((segs[qsi].vid || 1) - 1) * QV_OFF, p1 = await sbPeakDb(qVp[qvi], segs[qsi].from - vOf, segs[qsi].to - vOf);
-                    null != p1 && (pk = null == pk ? p1 : Math.max(pk, p1))
+                    null != p1 && (pk = null == pk ? p1 : Math.max(pk, p1)), sPk = sPk.concat(await sbSecPeaks(qVp[qvi], segs[qsi].from - vOf, segs[qsi].to - vOf))
                 }
                 q.hook && q.hook.start != null && q.hook.text && qVp[qvi] === vr.path && null != (p1 = await sbPeakDb(qVp[qvi], q.hook.start, q.hook.end)) && (pk = null == pk ? p1 : Math.max(pk, p1));
                 // صوت شبه ساكت (تحت ‎-50) = ما في كلام ينرفع؛ وبريمير بيرفع لحد ‎+15 بس
                 var low = null != pk && pk < -50, gn = null == pk || low ? Math.min(0, qVol) : Math.max(-60, Math.min(15, Math.floor(10 * (qVol - pk) + .001) / 10)),
-                    qVr = await m("sb_clipVol", [qVp[qvi]], gn), nmV = qVp.length > 1 ? " (" + r.basename(qVp[qvi]).slice(0, 30) + ")" : "", sg = (gn > 0 ? "+" : "") + gn;
-                if (!qVr || !qVr.ok || !qVr.set) f("تعذّر ضبط صوت الفيديو" + nmV + ": " + (qVr && qVr.error || "لم يُعثر على صوته على التايم لاين"), "w");
+                    spk0 = null == pk || low ? null : sbSpeechDb(sPk), bst0 = null == spk0 ? 0 : Math.max(-60, Math.min(20, Math.round(10 * (qVol - spk0)) / 10)), qLm = null,
+                    qVr, nmV = qVp.length > 1 ? " (" + r.basename(qVp[qvi]).slice(0, 30) + ")" : "", sg = (gn > 0 ? "+" : "") + gn;
+                // في طلعات أعلى من الكلام: الكلام بينرفع للرقم، والليمتر بيمسك الطلعات عليه
+                null != spk0 && pk + bst0 > qVol + .3 && (qLm = await m("sb_clipLimit", [qVp[qvi]], bst0, qVol));
+                qLm && qLm.ok && qLm.set || (qLm = null, qVr = await m("sb_clipVol", [qVp[qvi]], gn));
+                if (qLm) f("🔉 صوت الفيديو" + nmV + ": مستوى الكلام كان " + Math.round(10 * spk0) / 10 + " dB، " + (bst0 < 0 ? "خُفض " : "رُفع ") + (bst0 > 0 ? "+" : "") + bst0 + " dB وأصبح عند " + qVol + " dB، وأي نقطة أعلى يوقفها Hard Limiter عند " + qVol + " dB.", "ok");
+                else if (!qVr || !qVr.ok || !qVr.set) f("تعذّر ضبط صوت الفيديو" + nmV + ": " + (qVr && qVr.error || "لم يُعثر على صوته على التايم لاين"), "w");
                 else if (null == pk) f("⚠ تعذّر قياس صوت الفيديو" + nmV + " — ضُبط على " + sg + " dB، تأكد منه.", "w");
                 else if (low) f("⚠ صوت الفيديو" + nmV + " شبه ساكت (أعلى نقطة " + pk + " dB) — تأكد منه.", "w");
                 else f("🔉 صوت الفيديو" + nmV + ": أعلى نقطة كانت " + pk + " dB، " + (gn > 0 ? "رُفع " : gn < 0 ? "خُفض " : "ضُبط على ") + sg + " dB وأصبح أعلى مستوى له " + Math.round(10 * (pk + gn)) / 10 + " dB.", pk + gn < qVol - .5 ? "w" : "ok")
@@ -13274,6 +13294,8 @@
                         var qwR = await runQwenEar(pauseWav, c.quoteVideo.tTo - c.quoteVideo.tFrom), ear = SubQuote.secondEar(pWords, qwR, vadRel);
                         if (ear.used) {
                             pWords = ear.words;
+                            // لغة أجنبية: الترجمة من السكربت، واختلاف المحركين بكتابة كلمة أجنبية ما بيفيد المحرر
+                            (qwR.language && !/arab/i.test(qwR.language) || !SubQuote.isArabicSpeech(pWords)) && (ear.doubts = []);
                             qEarDoubts = ear.doubts.map(function(d) { return { s: c.quoteVideo.tFrom + d.s, e: c.quoteVideo.tFrom + d.e, why: d.why, w: d.w, q: d.q } });
                             f("🎧 التحقق بالمحرك الثاني (" + (qwR.language || "?") + "): تطابق مع Whisper بنسبة " + Math.round(100 * ear.agree) + "% من الكلام" + (ear.retimed ? " · صُحّح توقيت " + ear.retimed + " كلمة" : "") + (ear.dropped ? " · حُذفت " + ear.dropped + " كلمة غير منطوقة" : "") + (ear.added ? " · أُضيفت " + ear.added + " كلمة لم يلتقطها Whisper" : "") + (ear.doubts.length ? " · " + ear.doubts.length + " موضع يحتاج إلى مراجعة" : "") + " (" + ((Date.now() - qwT0) / 1e3).toFixed(0) + " ث)", ear.doubts.length ? "w" : "ok")
                         } else f("🎧 المحرك الثاني (" + (qwR.language || "?") + ") لم يتطابق مع Whisper بالقدر الكافي (" + Math.round(100 * ear.agree) + "%)، وقد تكون اللغة غير مدعومة فيه (كالعبرية). تابعت بالاعتماد على Whisper وحده.", "w")
@@ -15115,7 +15137,7 @@
 
 // بصمات الملفات اللي المُحدِّثات القديمة ما بتعرفها (قائمة ملفاتها ثابتة، فكان main.js يتحدّث وتبويب «شبكات» يضل قديم
 // والرقم مكتوب «آخر إصدار»). عند كل فتح: أي ملف بصمته غير هدول بينزل من جديد لحاله. السطر بينكتب تلقائياً وقت النشر (stamp.py).
-var SB_SUMS = {"js/quote.js": "6f9df04f04a55d32", "js/net.js": "883e917af1266d96", "jsx/net.jsx": "b1724749cccc1089", "js/sbtrack.py": "8227dbab9c88a2d4", "js/debate.js": "16a7488679ba3a3b", "jsx/debate.jsx": "7b85aa963f8beffb", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "3f6e5aa13652216e", "js/xalign.py": "8a16d0b2da69eea4", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
+var SB_SUMS = {"js/quote.js": "695be39459a37ba3", "js/net.js": "883e917af1266d96", "jsx/net.jsx": "b1724749cccc1089", "js/sbtrack.py": "8227dbab9c88a2d4", "js/debate.js": "16a7488679ba3a3b", "jsx/debate.jsx": "7b85aa963f8beffb", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "3f6e5aa13652216e", "js/xalign.py": "8a16d0b2da69eea4", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
 window.SBHeal = async function(files) {
     var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
     "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));

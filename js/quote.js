@@ -1220,7 +1220,7 @@
                 inS || why.push("يبدأ وقت سكوت");
             }
             (doubts || []).forEach(function (dd) {
-                if (dd.e > c0.start && dd.s < c0.end) why.push(dd.why === "diff" ? "المحركين سمعوا كلام مختلف: «" + dd.w + "» / «" + dd.q + "»" : dd.why === "whisper" ? "Whisper سمع «" + dd.w + "» وQwen لا" : "Qwen سمع «" + dd.q + "» وWhisper فوّته");
+                if (dd.e > c0.start && dd.s < c0.end) why.push(dd.why === "diff" ? "سمع المحركان كلامًا مختلفًا: «" + dd.w + "» / «" + dd.q + "»" : dd.why === "whisper" ? "سمع Whisper «" + dd.w + "» ولم يسمعه Qwen" : "سمع Qwen «" + dd.q + "» ولم يلتقطه Whisper");
             });
             k && c0.start < cues[k - 1].end - 0.05 && why.push("متداخل مع السابق");
             why.length && out.push({ i: k, start: c0.start, end: c0.end, text: c0.text, why: why });

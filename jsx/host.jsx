@@ -1769,6 +1769,47 @@ function sb_clipVol(paths, db) {
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
+// يرفع صوت المقاطع boost dB ويوقفه عند max dB بمؤثر Hard Limiter (تبع بريمير). set = 0 إذا المؤثر مش متوفر
+var _SB_LIM = 'e0b23f05-f1a7-4ef7-9b50-7ec3e3002058';
+function _sbLimOf(cl) {
+  for (var k = 0; k < cl.components.numItems; k++) if (String(cl.components[k].matchName).toLowerCase() === _SB_LIM) return cl.components[k];
+  return null;
+}
+function sb_clipLimit(paths, boost, max) {
+  try {
+    app.enableQE();
+    var seq = app.project.activeSequence, set = 0, miss = 0, want = {}, i, c, k, q;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    for (i = 0; i < paths.length; i++) want[_sbNorm(paths[i])] = 1;
+    var qs = qe.project.getActiveSequence(), fx = qe.project.getAudioEffectByName('Hard Limiter'), todo = [];
+    for (i = 0; i < seq.audioTracks.numTracks; i++) {
+      var tr = seq.audioTracks[i], qt = null, qi = [];
+      for (c = 0; c < tr.clips.numItems; c++) {
+        var cl = tr.clips[c], mp = '';
+        try { mp = String(cl.projectItem.getMediaPath() || ''); } catch (e1) {}
+        if (!mp || !want[_sbNorm(mp)]) continue;
+        if (!_sbLimOf(cl)) {
+          if (!qt) { qt = qs.getAudioTrackAt(i); for (k = 0; k < qt.numItems; k++) if (String(qt.getItemAt(k).type) !== 'Empty') qi.push(qt.getItemAt(k)); }
+          if (qi.length === tr.clips.numItems) try { qi[c].addAudioEffect(fx); } catch (e2) {}
+        }
+        _sbLimOf(tr.clips[c]) ? todo.push(tr.clips[c]) : miss++;
+      }
+    }
+    // مقطع واحد ما قبل المؤثر = الكل بيرجع لطريقة المستوى، حتى ما يطلع الصوت مش متساوي
+    if (miss) return _sbJson({ ok: true, set: 0, miss: miss });
+    for (i = 0; i < todo.length; i++) {
+      var ps = _sbLimOf(todo[i]).properties;
+      ps[1].setValue(1 + Number(max) / 100, true); ps[2].setValue(2 / 3 + Number(boost) / 120, true);
+      for (k = 0; k < todo[i].components.numItems; k++) {
+        var vp = todo[i].components[k].properties;
+        for (q = 0; q < vp.numItems; q++) if (/^(Level|مستوى|المستوى)$/i.test(String(vp[q].displayName))) try { vp[q].setValue(_sbDbToLevel(0), true); } catch (e3) {}
+      }
+      set++;
+    }
+    return _sbJson({ ok: true, set: set });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
 function _sbFree(track, a, b, skipRef) {
   try {
     if (track.isLocked && track.isLocked()) return false;
