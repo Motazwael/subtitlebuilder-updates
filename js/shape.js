@@ -15,7 +15,7 @@
     // الكلمة بتنفع للكشيدة؟ (حروف عربية بس، بعد ما نشيل علامات الترقيم والأقواس من الطرفين)
     function ok(w) {
         var c = String(w).replace(/^[^ء-ي]+|[^ء-ي]+$/g, "");
-        if (c.length < 3 || w.indexOf("ـ") >= 0 || /^(الله|لله|بالله)$/.test(c)) return !1;
+        if (c.length < 3 || w.indexOf("ـ") >= 0 || /لله$/.test(c)) return !1;
         for (var i = 0; i < c.length; i++)
             if (!n(c.charAt(i))) return !1;
         return e(w) >= 0
@@ -195,8 +195,8 @@
                 var add = Math.round(k * w[i]) - L[i];
                 // معتدلة: إذا السطر بده كشيدة بياخد 2 أو 3 (مش وحدة بتضيع، ولا 4+ مبالغة)
                 add > 0 && (add = Math.max(2, Math.min(add, 3)));
-                add = Math.min(add, Math.floor(.25 * L[i]), u + 2 - L[i]);
-                return add > 0 ? a(r, add, 3) : r
+                add = Math.min(add, Math.max(2, Math.floor(.25 * L[i])), u + 2 - L[i]);
+                return add > 1 ? a(r, add, 3) : r
             })
         },
         kashidize: a,

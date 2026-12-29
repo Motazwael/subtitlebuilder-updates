@@ -408,7 +408,8 @@
         if (r.length < 2 || /ـ/.test(r[0] + r[1])) return r;
         var d = r[0].length - r[1].length; if (d < 3 || /\s/.test(r[1])) return r;
         var w = r[1];
-        for (var i = w.length - 2; i > 0; i--) if (/[بتثجحخسشصضطظعغفقكمنهيئ]/.test(w[i]) && /[\u0621-\u064A]/.test(w[i + 1]) && !(w[i] === "ل")) return [r[0], w.slice(0, i + 1) + new Array(Math.min(5, d) + 1).join("ـ") + w.slice(i + 1)];
+        var i = /لله$/.test(w) ? -1 : SubShape.bestPos(w); // آخر وصلة ممكنة: نفس قاعدة shape.js
+        if (i > 0) return [r[0], w.slice(0, i + 1) + new Array(Math.min(5, d) + 1).join("ـ") + w.slice(i + 1)];
         return r;
     }
     function cook(Wraw) { return Wraw.map(function (w) { return { z: fz(w.t), t: w.t, s: w.s, e: w.e }; }).filter(function (w) { return w.z; }).sort(function (a, b) { return a.s - b.s; }); }
