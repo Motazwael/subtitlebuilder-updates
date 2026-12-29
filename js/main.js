@@ -9631,6 +9631,21 @@
         }
     }
 
+        // مدة فيديو يوتيوب بالثواني (0 = ما انعرفت، والتنزيل بيكمّل عادي)
+        var SB_YT_LONG = 600, sbYtDurs = {};
+        function sbYtDur(url, pi) {
+            var k = url + "#" + (pi || 1);
+            return sbYtDurs[k] || (sbYtDurs[k] = (async function() {
+                try {
+                    var v = await Lt(!1), S = It(url);
+                    for (var q = 0; q < S.length; q++) try {
+                        var d = parseFloat(String(await jt(v, S[q][1].concat(["--print", "duration", "--skip-download", "--no-warnings", "--playlist-items", String(pi || 1), Ot(url)]))).trim().split(/\n/).pop());
+                        if (d > 0) return d
+                    } catch (x) {}
+                } catch (x) {}
+                return delete sbYtDurs[k], 0
+            })())
+        }
     function Se(t, silent) {
         var seTab = t.lane ? "dl" : t.logTab || sbLogOwner(), f = function(m0, c0) { sbF(m0, c0, seTab) };
         var seMat = t.outDir ? null : t.mat || matCur(null, t.url);
@@ -9667,10 +9682,21 @@
             try {
                 o = JSON.parse(p("sb.dlmap", "{}")) || {}
             } catch (t) {}
+                // الخام: الفيديو بينزل كامل، إلا يوتيوب الطويل (فوق 10 دقايق) بينزل منه المقطع المطلوب بس
+                var sbLong = !1;
+                if (!t.forceCut && !t.lane && null != t.to && t.to > (t.from || 0) && /(^|[\/.])(youtube\.com|youtu\.be)\//i.test(t.url)) {
+                    var lk = t.url + "#v" + Math.max(1, t.pi || 1), lc = lk + "#" + (t.from || 0) + "-" + t.to;
+                    if (o[lc] && e.existsSync(o[lc])) sbLong = !0;
+                    else if (!(o[lk] && e.existsSync(o[lk]))) {
+                        a("أقرأ مدة الفيديو…");
+                        var ld = await sbYtDur(t.url, t.pi);
+                        sbLong = ld > SB_YT_LONG && t.to - (t.from || 0) < .7 * ld
+                    }
+                }
             var s = null == t.from && null != t.to ? 0 : t.from,
                 toSec = t.to,
                 // بداية بلا نهاية = من البداية لآخر الفيديو («*20-inf» عند yt-dlp)
-                l = (t.forceCut || !(!i("raw-trim") || !i("raw-trim").checked)) && null != s && (null != toSec ? toSec > s : s > 0),
+                l = (t.forceCut || sbLong || !(!i("raw-trim") || !i("raw-trim").checked)) && null != s && (null != toSec ? toSec > s : s > 0),
                 u = t.url + "#v" + Math.max(1, t.pi || 1) + (t.pick ? "#p" + t.pick : "") + (l ? "#" + s + "-" + (null != toSec ? toSec : "end") : "");
             // ملفات رفعها المستخدم يدوياً (زر «ارفع الفيديو من جهازك») هي الفيديو الكامل
             // بدون أي قص — حتى لو هاد العنصر إله تايم كود (from/to)، لازم نرجّع trimmed:false
@@ -9691,7 +9717,7 @@
             // بدري جداً قبل ما توصل منطق التنزيل الفعلي أصلاً.
             var x = ffFind();
             if (!x) try { x = await ffAuto(function(m0) { a(m0) }) } catch (ffe) { console.log("[ffmpeg] auto", ffe && ffe.message || ffe) }
-            l && !x && (l = !1);
+            l && !x && (l = !1, u = u.replace(/#[\d.]+-(?:[\d.]+|end)$/, ""));
 
             async function onManualPick(filePath) {
                 sbForceRepaint();
@@ -10313,8 +10339,8 @@
                 var r = await Se({
                         url: t.url,
                         pick: t.pick || "",
-                        from: null,
-                        to: null,
+                        from: t.from,
+                        to: t.to,
                         _st: t._st,
                         pi: n,
                         sub: ""
