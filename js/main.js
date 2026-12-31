@@ -9467,7 +9467,7 @@
             };
             q(".rc-t").value = e.title || "", q(".rc-s").value = e.subtitle || "", q(".rc-url").value = e.url || "", q(".rc-src").value = e.source || "", q(".rc-loc").value = e.location || "", q(".rc-date").value = e.date || "", e.file && (q(".rc-st").textContent = "ملف محلي: " + r.basename(e.file));
             var pv = function() {
-                q(".pt").textContent = me(e.title, d("raw-mxt", 22)).join("  ⏎  "), q(".ps").textContent = me(e.subtitle, d("raw-mxs", 20)).join("  ⏎  ")
+                q(".pt").textContent = me(e.title, d("raw-mxt", 22)).join("  ⏎  "), q(".ps").textContent = me(e.subtitle, d("raw-mxs", 20)).join("  ⏎  "), 0 === gi && a.isConnected && sbLongHint("raw")
             };
             // shared fields: edits apply to every range that belongs to this same video
             var setAll = function(field, val) {
@@ -9553,8 +9553,12 @@
                     clone = {};
                 for (var k2 in e) "_pv" !== k2 && "_st" !== k2 && (clone[k2] = e[k2]);
                 clone.from = null, clone.to = null, clone.pick = "", clone.badFrom = clone.badTo = null, clone.badTimes = null, clone.zoom = !1, ne.clips.splice(last + 1, 0, clone), re(), ke()
-            }, list.appendChild(a)
-        }), i("raw-n") && (i("raw-n").textContent = ne.clips.length ? "(" + ne.clips.length + ")" : "")
+            }, list.appendChild(a);
+            if (0 === gi && i("raw-apply")) {
+                var up = document.createElement("button");
+                up.type = "button", up.className = "pill sb-upd", up.textContent = "حدّث النصوص", up.title = "يكتب النصوص الحالية على السيكونس المفتوح دون إعادة البناء", up.onclick = function() { yt(Ae) }, q(".rc-titles").appendChild(up)
+            }
+        }), i("raw-n") && (i("raw-n").textContent = ne.clips.length ? "(" + ne.clips.length + ")" : ""), setTimeout(function() { sbLongHint("raw") }, 0)
     }
 
     function ye(noFetch) {
@@ -9688,14 +9692,15 @@
     var SB_AI_ERR = { off: "كلود غير مهيّأ على السيرفر", device: "الجهاز غير مفعّل", "bad id": "رقم الجهاز غير معروف", "bad text": "السكربت طويل جدًا", day: "انتهى الحد اليومي لهذا الجهاز", month: "انتهى الحد الشهري", key: "مفتاح كلود لا يعمل", busy: "كلود مشغول حاليًا", timeout: "تأخّرت الاستجابة", net: "لا يوجد اتصال" };
     var sbAiRun = null, sbAiMem = {};
     // «حلّل السكربت»: المحلّل العادي أول (نفس اللي كان)، وبعده كلود إذا مشغّل. أي مشكلة = بتضل نتيجة المحلّل العادي
+    function sbLongAfterParse() { sbLongAsk("raw", !1) }
     function sbRawParse() {
         var text = i("raw-text").value;
-        if (!sbAiOn() || !text.trim() || !window.SubRaw) return ye(), Promise.resolve();
+        if (!sbAiOn() || !text.trim() || !window.SubRaw) return ye(), sbLongAfterParse(), Promise.resolve();
         if (sbAiRun && sbAiRun.text === text) return sbAiRun.pr;
         ye(!0);
         var clips = ne.clips, was = JSON.stringify(clips), st = i("raw-state"), me = { text: text }, fl = null, end = "", steps = [{ k: "read", n: "قراءة السكربت" }, { k: "ai", n: "كلود يراجع العناوين والروابط والتوقيت" }, { k: "ai2", n: "مراجعة ثانية أدق" }, { k: "cards", n: "تجهيز البطاقات" }];
         // فولدر درايف وأرقام فيديوهات: المحلّل العادي بس بيعرفها
-        if (clips.some(function(c) { return c.pick || /drive\.google\.com\/.*folders\//i.test(c.url || "") })) return sbAutoPrefetchRaw(), Promise.resolve();
+        if (clips.some(function(c) { return c.pick || /drive\.google\.com\/.*folders\//i.test(c.url || "") })) return sbAutoPrefetchRaw(), sbLongAfterParse(), Promise.resolve();
         try { fl = sbFlow("rawai", i("raw-parse"), "أحلّل السكربت", steps, "اكتمل التحليل") } catch (x) {}
         fl && (fl.go("read"), fl.go("ai", clips.length ? "المحلّل العادي لقى " + clips.length + " فيديو" : ""));
         st && (st.textContent = "");
@@ -9728,7 +9733,7 @@
             } catch (x) { end = "استُكمل بالمحلّل العادي", f("تعذّر استخدام كلود — اعتُمدت نتيجة المحلّل العادي.", "w") }
             sbAiRun === me && (sbAiRun = null, fl && fl.end("ok", end));
             st && i("raw-text").value === text && (st.textContent = ne.clips.length ? "وجدت " + ne.clips.length + " فيديو. راجع البطاقات وعدّلها." : "لم أجد فيديو. أضف بطاقة يدوياً.");
-            i("raw-text").value === text && sbAutoPrefetchRaw()
+            i("raw-text").value === text && (sbAutoPrefetchRaw(), sbLongAfterParse())
         })();
         return sbAiRun = me, me.pr
     }
@@ -9848,6 +9853,15 @@
             if (buildBtn) {
                 var row1 = buildBtn.closest(".actions");
                 row1 && row1.classList.add("actions-eq")
+            }
+            // «حدّث النصوص» صار جنب النصوص نفسها (بطاقة الفيديو، و«راجع البيانات» بالاقتباس)
+            i("raw-apply") && (i("raw-apply").hidden = !0);
+            var h3q = i("q-n") && i("q-n").closest("h3");
+            if (h3q && !i("q-apply")) {
+                var qa0 = document.createElement("button");
+                qa0.type = "button", qa0.id = "q-apply", qa0.className = "pill sb-upd", qa0.textContent = "حدّث النصوص", qa0.title = "يكتب النصوص الحالية على السيكونس المفتوح دون إعادة البناء";
+                qa0.onclick = function() { yt(sbQuoteTexts) }, h3q.parentNode.insertBefore(qa0, h3q);
+                ["q-title", "q-gname", "q-gtitle"].forEach(function(id) { i(id) && i(id).addEventListener("input", function() { sbLongHint("quote") }) })
             }
             var nowBtn = i("raw-now");
             if (nowBtn && !nowBtn.classList.contains("danger")) {
@@ -10615,6 +10629,124 @@
             }
         } else f("ضع رابط الفيديو أولاً.", "w")
     }
+    // ===== النص أطول من اللازم =====
+    // الموقرت ما بيصغّر السطر الطويل: بيخفي آخر كلمة منه بلا رسالة. الحدود مقاسة على القالب الفعلي (عرض السطر بخط الموقرت على حجم 60)
+    var SB_FIT = { title: { w: 654, g: 700 }, sub: { w: 711, g: 900 }, name: { w: 760, g: 700 }, gtitle: { w: 1040, g: 400, wrap: 2 } }, sbFitCx = null, sbFitLocal = null;
+    function sbFitW(s, g) {
+        sbFitCx = sbFitCx || document.createElement("canvas").getContext("2d");
+        try { sbFitCx.direction = "rtl" } catch (x) {}
+        var w = function(fam, g1) { sbFitCx.font = g1 + ' 60px ' + fam; return sbFitCx.measureText(s).width };
+        if (null === sbFitLocal) {
+            var s0 = s;
+            s = "انهيارات ثلجية تودي بحياة", sbFitLocal = w('"Al Jazeera New", monospace', 700) !== w("monospace", 700) || w('"Al Jazeera New", serif', 700) !== w("serif", 700), s = s0
+        }
+        // الخط مش مثبّت: خط اللوحة نفسه، وهو أعرض بشوي
+        return sbFitLocal ? w('"Al Jazeera New"', g) : .975 * w('"SB AJ", sans-serif', g > 700 ? 700 : g)
+    }
+    // شو بيظهر من السطر وشو بيختفي: { show, cut }
+    function sbFitLine(s, k) {
+        var F = SB_FIT[k], ws = String(s || "").split(/\s+/).filter(Boolean), n = 0;
+        for (var r0 = 0; r0 < (F.wrap || 1) && n < ws.length; r0++) {
+            var st = n;
+            while (n < ws.length && sbFitW(ws.slice(st, n + 1).join(" "), F.g) <= F.w) n++;
+            if (n === st) break
+        }
+        return { show: ws.slice(0, n).join(" "), cut: ws.slice(n).join(" ") }
+    }
+    function sbFitLines(k, v) {
+        v = String(v || ""), "title" !== k && "sub" !== k && (v = v.replace(/\s*\n\s*/g, " "));
+        var L = !v.trim() ? [] : "title" === k ? me(v, d("raw-mxt", 22)) : "sub" === k ? me(v, d("raw-mxs", 20)) : "qtitle" === k ? sbQTitleLines(v) : [ae(v)];
+        return L.filter(function(s) { return String(s).trim() }).map(function(s) { return sbFitLine(s, "qtitle" === k ? "title" : k) })
+    }
+    function sbFitBad(k, v) { return sbFitLines(k, v).some(function(x) { return x.cut }) }
+    // خانات كل تاب: [النوع، الاسم، عنصر الإدخال]
+    function sbLongFields(tab) {
+        var c0 = document.querySelector("#raw-list .rawcard");
+        return ("raw" === tab ? [["title", "العنوان الرئيسي", c0 && c0.querySelector(".rc-t")], ["sub", "العنوان الفرعي", c0 && c0.querySelector(".rc-s")]] :
+            [["qtitle", "العنوان", i("q-title")], ["name", "اسم الضيف", i("q-gname")], ["gtitle", "تعريف الضيف", i("q-gtitle")]]).filter(function(z) { return z[2] })
+    }
+    function sbLongOf(tab) { return sbLongFields(tab).filter(function(z) { return sbFitBad(z[0], z[2].value) }) }
+    // ملاحظة صغيرة تحت الخانة نفسها، وبتضل لحد ما النص يوسع
+    function sbLongHint(tab) {
+        sbLongFields(tab).forEach(function(z) {
+            var el = z[2], bad = sbFitBad(z[0], el.value), at = "raw" === tab ? el.nextElementSibling : el, h0 = el.__sbLong;
+            if (!bad) return void(h0 && (h0.remove(), el.__sbLong = null));
+            if (h0 && h0.isConnected) return;
+            h0 = el.__sbLong = document.createElement("button"), h0.type = "button", h0.className = "sb-long-h", h0.textContent = "النص أطول من اللازم — عرض وتعديل";
+            h0.onclick = function(ev) { ev.preventDefault(), sbLongPop(tab, !1) };
+            at.parentNode.insertBefore(h0, at.nextSibling)
+        })
+    }
+    // بعد التحليل أو بعد البناء: إذا في نص طويل بتطلع النافذة (بعد ما تنسكّر أي نافذة تانية)
+    var sbLongT = 0, sbLongSeq = {};
+    function sbLongAsk(tab, built) {
+        sbLongHint(tab);
+        clearInterval(sbLongT);
+        if (!sbLongOf(tab).length) return;
+        var t0 = Date.now(), go = function() {
+            if (c.busy || document.querySelector(".sb-dlfail-overlay, #sb-hook-rem")) { Date.now() - t0 > 18e5 && clearInterval(sbLongT); return }
+            clearInterval(sbLongT);
+            var v = i("raw" === tab ? "view-raw" : "view-quote");
+            v && v.offsetParent && sbLongOf(tab).length && sbLongPop(tab, built)
+        };
+        sbLongT = setInterval(go, 400)
+    }
+    async function sbLongBuilt(tab) {
+        try { var s = await m("sb_activeSeq"); sbLongSeq[tab] = s && s.ok ? s.id : "" } catch (x) { sbLongSeq[tab] = "" }
+        sbLongAsk(tab, !0)
+    }
+    function sbLongPop(tab, built) {
+        var F = sbLongOf(tab), old = i("sb-long");
+        old && old.remove();
+        if (!F.length) return void sbLongHint(tab);
+        built = built || !1;
+        var ov = document.createElement("div");
+        ov.id = "sb-long", ov.className = "sb-dlfail-overlay", ov.setAttribute("dir", "rtl");
+        ov.innerHTML = '<div class="sb-dlfail-card" role="dialog" aria-label="النص أطول من اللازم"><p class="sb-dlfail-msg">النص أطول من اللازم</p><p class="sb-note-t">' + (built ? "اكتمل البناء، لكن جزءًا من النص لا يظهر في الفيديو. " : "") + 'تواصل مع المحرر لاختصاره، أو عدّله هنا.</p><div class="sb-long-ls"></div><p class="sb-long-m" role="status" hidden></p><div class="sb-dlfail-actions"><button type="button" class="sb-dlfail-upload"></button><button type="button" class="sb-dlfail-skip"></button></div></div>';
+        var ls = ov.querySelector(".sb-long-ls"), msg = ov.querySelector(".sb-long-m"), ok = ov.querySelector(".sb-dlfail-upload"), no = ov.querySelector(".sb-dlfail-skip");
+        ok.textContent = built ? "حفظ وتحديث التايم لاين" : "حفظ التعديل", no.textContent = "التعديل لاحقًا";
+        var rows = F.map(function(z) {
+            var w = document.createElement("div"), ta = document.createElement("textarea"), pv = document.createElement("div"), lb = document.createElement("label");
+            w.className = "sb-long-r", lb.textContent = z[1], ta.dir = "auto", ta.rows = "raw" === tab ? 3 : 2, ta.value = z[2].value, pv.className = "sb-long-pv", lb.appendChild(ta), w.appendChild(lb), w.appendChild(pv), ls.appendChild(w);
+            var show = function() {
+                var L = sbFitLines(z[0], ta.value), bad = L.some(function(x) { return x.cut });
+                pv.textContent = "", w.classList.toggle("ok", !bad && !!L.length);
+                L.forEach(function(x) {
+                    var ln = document.createElement("div"), c1;
+                    ln.appendChild(document.createTextNode(x.show + (x.cut ? " " : ""))), x.cut && (c1 = document.createElement("s"), c1.textContent = x.cut, ln.appendChild(c1)), pv.appendChild(ln)
+                });
+                var st = document.createElement("small");
+                st.textContent = !L.length ? "الخانة فارغة" : bad ? "المشطوب لا يظهر في الفيديو" : "✓ يتسع", pv.appendChild(st)
+            };
+            "raw" === tab || ta.addEventListener("keydown", function(ev) { "Enter" === ev.key && ev.preventDefault() }), ta.addEventListener("input", show), show();
+            return { z: z, ta: ta }
+        });
+        var close = function() { ov.remove(), sbLongHint(tab) }, say = function(t0) { msg.textContent = t0, msg.hidden = !t0 };
+        no.onclick = close;
+        ov.addEventListener("keydown", function(ev) { "Escape" === ev.key && close() });
+        ok.onclick = async function() {
+            rows.forEach(function(rw) {
+                if (rw.z[2].value === rw.ta.value) return;
+                // البطاقة ممكن انرسمت من جديد والنافذة مفتوحة
+                var el = rw.z[2].isConnected ? rw.z[2] : (sbLongFields(tab).filter(function(y) { return y[0] === rw.z[0] })[0] || [])[2];
+                el && (el.value = "raw" === tab ? rw.ta.value : rw.ta.value.replace(/\s*\n\s*/g, " ").trim(), el.dispatchEvent(new Event("input", { bubbles: !0 })))
+            });
+            if (!built) return close();
+            if (c.busy) return say("الأداة مشغولة الآن. انتظر انتهاء العملية ثم أعد المحاولة.");
+            ok.disabled = !0, say("أحدّث النصوص…");
+            var done = !1, why = "";
+            try {
+                var s = await m("sb_activeSeq");
+                if (sbLongSeq[tab] && s && s.ok && s.id !== sbLongSeq[tab]) why = "السيكونس المفتوح ليس الذي بُني. افتحه ثم أعد المحاولة.";
+                else await yt(async function() { done = await ("raw" === tab ? Ae() : sbQuoteTexts()) })
+            } catch (x) { why = String(x && x.message || x) }
+            ok.disabled = !1;
+            if (!done) return say(why || "حُفظ التعديل، لكن تعذّر تحديث التايم لاين. التفاصيل في السجل أدناه.");
+            close()
+        };
+        document.body.appendChild(ov), built && SBNote.play("review"), sbForceRepaint(), setTimeout(sbForceRepaint, 50);
+        return ov
+    }
     async function Ae() {
         var t = ne.clips[0];
         if (t) {
@@ -10638,7 +10770,8 @@
                 a = await m("sb_fillRaw", r);
             a && a.ok ? a.found ? (a.results || []).forEach(function(t) {
                 f("تحديث · " + t.name + ": " + (t.note || (t.log || []).join(" | ") || "تم"), t.ok ? "ok" : "e")
-            }) : f("لم أجد قوالب الخام على السيكونس الحالي.", "w") : f("تعذّر التحديث: " + (a && a.error || ""), "e")
+            }) : f("لم أجد قوالب الخام على السيكونس الحالي.", "w") : f("تعذّر التحديث: " + (a && a.error || ""), "e");
+            return !!(a && a.ok && a.found)
         } else f("لا توجد بيانات.", "w")
     }
     // لصق من مستند قوقل (حتى لو حساب شركة ما بتفتحه الإضافة): النسخ من المستند بيحمل الجدول والروابط كـ HTML،
@@ -10664,6 +10797,19 @@
         } catch (x) {}
     })) }
     ["raw-text", "q-text", "text", "st-text"].forEach(sbTablePaste);
+    // مربع السكربت (خام واقتباس): صغير، والرول فوقه بيمشّي الصفحة. النقر جوّاته بيفتح الرول على النص، والخروج منه أو اللصق بيرجّعه
+    function sbBoxScroll(el) {
+        if (!el || el.sbBS) return;
+        el.sbBS = 1, el.classList.add("sb-sbox");
+        var set = function(on) { el.classList.toggle("on", on), el.title = on ? "" : "انقر داخل المربع لتمرير السكربت" };
+        el.addEventListener("mousedown", function() { set(!0) });
+        el.addEventListener("mouseleave", function(ev) { ev.buttons || set(!1) });
+        document.addEventListener("mouseup", function(ev) { el.contains(ev.target) || set(!1) });
+        el.addEventListener("keydown", function(ev) { "Escape" === ev.key && set(!1) });
+        el.addEventListener("paste", function() { setTimeout(function() { set(!1), el.scrollTop = 0 }, 0) });
+        set(!1)
+    }
+    sbBoxScroll(i("raw-text")), sbBoxScroll(i("q-text"));
     // نعرض الجدول الملصوق متل ما هو بالمتصفح (نسخة نظيفة: نص وروابط بس، بلا ستايلات أو سكربتات)،
     // والنص اللي بيقرأه المحلل بيضل بالصندوق المخفي — «تعديل كنص» بيرجّعه.
     function sbTviewId(taId) { return "q-text" === taId ? "q-tview" : "text" === taId ? "vg-tview" : "st-text" === taId ? "st-tview" : "raw-tview" }
@@ -10703,6 +10849,7 @@
         ed.type = "button", ed.className = "link", ed.textContent = "✏️ تعديل كنص", ed.onclick = function() { sbRawTableHide(taId) }, bar.appendChild(ed), box.appendChild(bar);
         var body = document.createElement("div");
         clean(doc.body, body), [].forEach.call(body.querySelectorAll("table"), function(tb) { tb.style.cssText = "border-collapse:collapse;width:100%" }), box.appendChild(body);
+        ("raw-text" === taId || "q-text" === taId) && (box.style.maxHeight = "", box.style.overflow = "", box.scrollTop = 0, sbBoxScroll(box));
         ta.style.display = "none"
     }
     function sbRawTableHide(taId) {
@@ -11071,7 +11218,7 @@
     }();
     function sbQuoteRender(q) {
         i("q-title").value = q.title || "", i("q-source").value = q.source || "", i("q-location").value = q.location || "", i("q-gname").value = q.guestName || "", i("q-gtitle").value = q.guestTitle || "";
-        i("q-n").textContent = q.lines.length;
+        i("q-n").textContent = q.lines.length, sbLongHint("quote");
         var fmt = function(s) {
             if (s == null) return "";
             var h = Math.floor(s / 3600), m2 = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60);
@@ -11166,6 +11313,7 @@
                 f("⚠️ لم يُعثر على أي سطر ترجمة بتوقيت، مع أن السكربت يحتوي على أرقام تشبه التوقيت. تأكد من وجود عنوان «السابتيتل» فوق الترجمة.", "w");
                 try { telErr("سكربت اقتباس: صفر أسطر ترجمة", txt.slice(0, 3e3)) } catch (x) {}
             }
+            sbLongAsk("quote", !1);
             // رابط فيديو باللينك ← بلّش ننزّله بالخلفية فوراً (الفيديو كامل، والمقاطع بتنقص بالتايم لاين)
             c.quoteDl = null, c.quoteBuildWaiting = !1, sbQuoteVideoUrl(q) && !(i("q-vfile").value || "").trim() && (c.quoteDl = sbQuoteDownload(sbQuoteVideoUrl(q), !0, void 0, sbQuoteWin(q)), c.quoteDl.catch(function() { c.quoteDl = null }));
             // اقتباس من كذا فيديو: باقي الروابط بتنزل كمان، كل واحد إله مصدره وضيفه
@@ -11486,7 +11634,7 @@
             // صوت النهاية + النافذة إذا في مشكلة أو إشي بدو مراجعة
             try {
                 var nIt = nEnd(), nT = st && st.textContent || "", nOk = !errT && (fl && fl.done ? "ok" === fl.done[0] : /^تم/.test(nT)), nW = "quote" === id ? "الاقتباس" : "الخام";
-                if (nOk) SBNote.done(nW, nIt);
+                if (nOk) SBNote.done(nW, nIt), ("raw" === id || "quote" === id) && sbLongBuilt(id);
                 // ناقص خانة وإنت لسا كابس (أول ثانيتين وبلا خطأ): الرسالة بالكرت بتكفي
                 else if (!/^(وقّفت|أُوقف)/.test(nT) && (nIt.length || errT || Date.now() - nT0 > 2500)) SBNote.fail("بناء " + nW, String(errT || fl && fl.done && fl.done[1] || nT || nIt[nIt.length - 1] || nIt.last || "لم يكتمل البناء").slice(0, 260), nIt, function() { btn && btn.click() })
             } catch (x) { console.log("[note]", x) }
@@ -13009,6 +13157,7 @@
     }
     function sbHookReminder(txt, notes) {
         var ov = document.createElement("div");
+        ov.id = "sb-hook-rem";
         ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99999;display:flex;align-items:center;justify-content:center;direction:rtl";
         var bx = document.createElement("div");
         bx.style.cssText = "background:#1e1f24;color:#eee;border:1px solid #c0392b;border-radius:10px;padding:16px;width:86%;display:flex;flex-direction:column;gap:10px;font-size:13px";
@@ -13021,6 +13170,45 @@
         })();
         ov.appendChild(bx), document.body.appendChild(ov);
         bx.querySelector("button").onclick = function() { ov.remove() }
+    }
+    function cleanPunct(s) {
+        return String(s || "").replace(/(^|[^\d])[.,،؛;]+|[.,،؛;]+(?=[^\d]|$)/g, "$1").replace(/[ \t]{2,}/g, " ").trim()
+    }
+    var SB_Q_RULES = [{
+        key: "title",
+        re: "title\\s*1|raw\\s*title|^عنوان$"
+    }, {
+        key: "src",
+        re: "(^|[\\s-])source(\\s*v[\\s.]*\\d+)?\\s*$|مصدر"
+    }, {
+        key: "loc",
+        re: "location\\s*date|موقع|مكان"
+    }, {
+        key: "name",
+        re: "title\\s*2\\s*raw|\\bname\\b|guest|strap|ضيف|اسم"
+    }, {
+        key: "date",
+        re: "info\\s*date"
+    }];
+    // أسطر عنوان الاقتباس متل ما بتنكتب بالموقرت (الرقم بيضل لازق باللي قبله)
+    function sbQTitleLines(s) {
+        return me(cleanPunct(s).replace(/(\S)\s+(?=["'«»“”(]*[\d٠-٩])/g, "$1\u2060"), d("raw-mxt", 22)).map(function(x) { return x.replace(/\u2060/g, " ") })
+    }
+    // «حدّث النصوص» للاقتباس: خانات «راجع البيانات» على موقرتات السيكونس المفتوح، بلا إعادة بناء. الخانة الفاضية ما بتلمس موقرتها
+    async function sbQuoteTexts() {
+        var g = function(id) { return cleanPunct(String(i(id) && i(id).value || "").trim()) }, q = c.quote, T = {}, L = sbQTitleLines(String(i("q-title") && i("q-title").value || ""));
+        q && [["q-title", "title"], ["q-source", "source"], ["q-location", "location"], ["q-gname", "guestName"], ["q-gtitle", "guestTitle"]].forEach(function(z) { i(z[0]) && (q[z[1]] = String(i(z[0]).value || "").trim()) });
+        L.length && (T.title = 1 === L.length ? L.concat([""]) : L), g("q-source") && (T.src = [sbFixHandleAt(g("q-source"))]), g("q-location") && (T.loc = [g("q-location")]), g("q-gname") && (T.name = [g("q-gname"), g("q-gtitle")]);
+        var RU = SB_Q_RULES.filter(function(z) { return T[z.key] });
+        if (!RU.length) return f("لا توجد نصوص للتحديث. املأ خانات «راجع البيانات» أولًا.", "w"), !1;
+        var fr = await m("sb_fillQuote", { rules: RU, texts: T }), N = { title: "العنوان", src: "المصدر", loc: "المكان", name: "اسم الضيف" }, okN = 0, bad = 0;
+        if (!fr || !fr.ok) return f("تعذّر تحديث النصوص: " + (fr && fr.error || "غير معروف"), "e"), !1;
+        Object.keys(fr.filled || {}).forEach(function(k) {
+            var z = fr.filled[k];
+            z.ok ? okN++ : bad++, f("تحديث · " + (N[k] || k) + ": " + (z.ok ? "تم" : z.error || "فشل"), z.ok ? "ok" : "e")
+        });
+        (fr.missing || []).length && f("لا يوجد على السيكونس المفتوح: " + fr.missing.map(function(k) { return N[k] || k }).join("، ") + ".", "w");
+        return okN > 0 && !bad
     }
     async function sbQuoteBuild1() {
         var q = c.quote, mv = q && q.videos && q.videos.length > 1 && q.lines && q.lines.length;
@@ -13085,9 +13273,6 @@
         // كل مقطع بيعرف فيديوه: الملف والوقت الحقيقي فيه (بدون إزاحة «مساحة الوقت»)
         var qvOf = function(rg) { return rg && rg.vid ? rg.vid : 1 }, qvFile = function(rg) { var k9 = qvOf(rg); return k9 in vFiles ? vFiles[k9] : vfile }, qvOff = function(rg) { return (qvOf(rg) - 1) * QV_OFF },
             qvR = function(x, rg) { return null == x ? x : x - qvOff(rg) };
-        function cleanPunct(s) {
-            return String(s || "").replace(/(^|[^\d])[.,،؛;]+|[.,،؛;]+(?=[^\d]|$)/g, "$1").replace(/[ \t]{2,}/g, " ").trim()
-        }
         // نثبّت معرّف السيكونس المقصود بهذا البناء ونعيد التحقّق منه قبل كل خطوة تلمس التايم لاين (وضع
         // الفيديو، تعديل الموقرتات، بناء تراك الترجمة). البناء بياخد وقت (تفريغ/محاذاة/تحميل)، فإذا المستخدم
         // بدّل السيكونس النشط ببريمير وقت ما الأداة شغالة، ما منكمل على سيكونس غلط — منوقف ونخبره بوضوح.
@@ -13136,7 +13321,10 @@
                 })
             }
             if (!activated) return bst.textContent = "السيكونس الجديد لم يصبح نشطاً.", void f("النسخة الجديدة «" + cl.name + "» لم تصبح السيكونس النشط. افتحها (نقر مزدوج بلوحة المشروع) ثم اضغط ابنِ مرة ثانية.", "e");
-            targetSeqId = cl.id
+            targetSeqId = cl.id;
+            // السبتايتل المؤقت بالقالب بينشال من النسخة الجديدة بس
+            var dts = await m("sb_dropTplSubs", cl.id);
+            dts && dts.ok ? dts.removed && f("أزلت السبتايتل المؤقت الموجود في القالب (" + dts.removed + ").", "ok") : f("تعذّرت إزالة السبتايتل المؤقت من القالب: " + (dts && dts.error || "لم يستجب بريمير"), "w")
         } else {
             var curAct = await m("sb_activeSeq");
             curAct && curAct.ok && curAct.id && (targetSeqId = curAct.id)
@@ -13289,26 +13477,11 @@
         function mapT(t) { var k = segAt(t); return k < 0 ? null : segs[k].at + Math.max(0, Math.min(segs[k].to - segs[k].from, t - segs[k].from)) }
         segs.length && (c.quoteVideo.tFrom = segs[0].from, c.quoteVideo.tTo = segs[segs.length - 1].to);
         MV && (c.quoteVideo.multi = !0);
-        var fillRules = [{
-                key: "title",
-                re: "title\\s*1|raw\\s*title|^عنوان$"
-            }, {
-                key: "src",
-                re: "(^|[\\s-])source(\\s*v[\\s.]*\\d+)?\\s*$|مصدر"
-            }, {
-                key: "loc",
-                re: "location\\s*date|موقع|مكان"
-            }, {
-                key: "name",
-                re: "title\\s*2\\s*raw|\\bname\\b|guest|strap|ضيف|اسم"
-            }, {
-                key: "date",
-                re: "info\\s*date"
-            }],
+        var fillRules = SB_Q_RULES,
             fillTexts = {
                 // نفس تقسيم عنوان الخام (أسطر متوازنة)، والرقم بيضل لازق باللي قبله («فورمولا 1» ما بتنقسم).
                 // سطر واحد ← منضيف سطر فاضي حتى ما يرجع الهوست يقسمه على عدد الكلمات
-                title: q.title ? function(L) { return 1 === L.length ? L.concat([""]) : L }(me(cleanPunct(q.title).replace(/(\S)\s+(?=["'«»“”(]*[\d٠-٩])/g, "$1\u2060"), d("raw-mxt", 22)).map(function(x) { return x.replace(/\u2060/g, " ") })) : [],
+                title: q.title ? function(L) { return 1 === L.length ? L.concat([""]) : L }(sbQTitleLines(q.title)) : [],
                 src: q.source ? [sbFixHandleAt(cleanPunct(q.source))] : [],
                 loc: q.location ? [cleanPunct(q.location)] : [],
                 name: q.guestName ? [cleanPunct(q.guestName), cleanPunct(q.guestTitle || "")] : [],
@@ -15208,6 +15381,7 @@
         "حجم الفيديو % (فارغ = تلقائي ليملأ العرض)": "Video size % (blank = automatic, fills the width)",
         "حجم الهايلايت (Scale)": "Highlight size (Scale)",
         "حدّث النصوص فقط": "Update text only",
+        "حدّث النصوص": "Update text",
         "حروف في السطر": "Characters per line",
         "حلّل السكربت": "Parse the script",
         "داخل مجلد المشروع مباشرة (بدون مجلد فرعي)": "Directly inside the project folder (no subfolder)",
@@ -15437,7 +15611,7 @@
 
 // بصمات الملفات اللي المُحدِّثات القديمة ما بتعرفها (قائمة ملفاتها ثابتة، فكان main.js يتحدّث وتبويب «شبكات» يضل قديم
 // والرقم مكتوب «آخر إصدار»). عند كل فتح: أي ملف بصمته غير هدول بينزل من جديد لحاله. السطر بينكتب تلقائياً وقت النشر (stamp.py).
-var SB_SUMS = {"js/quote.js": "695be39459a37ba3", "js/net.js": "ad168b5c2b3a9148", "jsx/net.jsx": "ff8379d7f6e51fff", "js/sbtrack.py": "d7c9078cc8f523f8", "js/track.js": "e2cbfc4dfb609c61", "jsx/track.jsx": "e3ba55cac505ca61", "js/debate.js": "39c6684496ca6142", "jsx/debate.jsx": "8d9a22cd78b28a71", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "dca4364a90b4f434", "js/xalign.py": "8a16d0b2da69eea4", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
+var SB_SUMS = {"js/quote.js": "695be39459a37ba3", "js/net.js": "ad168b5c2b3a9148", "jsx/net.jsx": "f5e9622138bfa780", "js/sbtrack.py": "d7c9078cc8f523f8", "js/track.js": "e2cbfc4dfb609c61", "jsx/track.jsx": "f649228adab251cb", "js/debate.js": "39c6684496ca6142", "jsx/debate.jsx": "e745937bcaa22c3e", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "dca4364a90b4f434", "js/xalign.py": "8a16d0b2da69eea4", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
 window.SBHeal = async function(files) {
     var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
     "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));

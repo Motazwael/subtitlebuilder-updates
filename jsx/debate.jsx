@@ -110,16 +110,27 @@ function _sdQSize(text, max) {
 function _sdIsFlash(nm, kind, len) { return kind === 'a' ? /camera|shutter/i.test(nm) && len < 6 : (nm === 'Adjustment Layer' || nm === 'Color Matte') && len < 1.2; }
 // كل مجموعة فلاش على حد. احتياط لو move كتب فوق اللي بطريقه: اللي رايح لقدّام من الآخر للأول، واللي راجع لورا من الأول للآخر
 function _sdFlashFit(seq, groups, bounds, tpf, log) {
-  var nb = bounds.length, ng = groups.length, use = groups.slice(Math.max(0, ng - nb)), i, k, moved = 0, made = 0, J = [], miss = nb - use.length;
+  var nb = bounds.length, ng = groups.length, use = groups.slice(Math.max(0, ng - nb)), i, k, moved = 0, made = 0, fixed = 0, J = [], miss = nb - use.length;
   for (i = 0; i < ng - nb; i++) for (k = 0; k < groups[i].clips.length; k++) try { groups[i].clips[k].remove(false, false); } catch (x) {}
   for (i = 0; i < use.length; i++) {
     var off = Number(bounds[i + miss]) - use[i].at;
     for (k = 0; k < use[i].clips.length; k++) J.push({ c: use[i].clips[k], s: use[i].clips[k].start.seconds, off: off });
   }
   J.sort(function (a, b) { return a.off > 0 !== b.off > 0 ? (a.off > 0 ? -1 : 1) : a.off > 0 ? b.s - a.s : a.s - b.s; });
+  for (i = 0; i < J.length; i++) { J[i].nm = String(J[i].c.name); J[i].len = J[i].c.end.seconds - J[i].s; J[i].tr = _sdTrackOf(seq, J[i].c); }
+  // Lens Blur بين القطعتين ممكن يمنع نقلهم على بعض الأجهزة: بينشال قبل النقل، و_sdFlashBlur بيرجّعه
+  _sdBlurOff(seq);
   for (i = 0; i < J.length; i++) {
-    if (Math.abs(J[i].off) < 0.001) { moved++; continue; }
-    try { J[i].c.move(_sdTk(J[i].off, tpf)); moved++; } catch (e) { log.push('flash: ' + e); }
+    if (Math.abs(J[i].off) < 0.001) continue;
+    try { J[i].c.move(_sdTk(J[i].off, tpf)); } catch (e) {}
+  }
+  // move ممكن ما يعمل إشي وبلا خطأ: منتأكد من كل قطعة، واللي ما وصلت بتنعمل نسختها بمكانها وبتنشال القديمة
+  for (i = 0; i < J.length; i++) {
+    var want = J[i].s + J[i].off, there = _sdFlashAt(J[i].tr, J[i].nm, want);
+    if (there) { moved++; continue; }
+    var old = _sdFlashAt(J[i].tr, J[i].nm, J[i].s), put = old && _sdFlashPut(old, J[i].tr, want, J[i].len, tpf);
+    if (put) { moved++; fixed++; if (Math.abs(J[i].off) > 0.03) { old = _sdFlashAt(J[i].tr, J[i].nm, J[i].s, put); try { old && old.remove(false, false); } catch (e3) {} } }
+    else log.push('تعذّر وضع انتقال الهوك عند الثانية ' + want.toFixed(1) + '. أضفه يدويًا.');
   }
   // هوكات أكثر من فلاشات القالب: نسخة من آخر فلاش على كل حد ناقص
   if (miss > 0 && use.length) {
@@ -136,19 +147,43 @@ function _sdFlashFit(seq, groups, bounds, tpf, log) {
       for (var b = 0; b < nb; b++) if (Math.abs(s - Number(bounds[b])) < 0.45) near = true;
       if (!near) { try { c.remove(false, false); extra++; } catch (x2) {} }
     } }
-  return { moved: moved, made: made, extra: extra };
+  return { moved: moved, made: made, extra: extra, fixed: fixed };
+}
+function _sdTrackOf(seq, c) {
+  for (var g = 0; g < 2; g++) { var G = g ? seq.audioTracks : seq.videoTracks;
+    for (var i = 0; i < G.numTracks; i++) for (var k = 0; k < G[i].clips.numItems; k++) { var x = G[i].clips[k]; if (String(x.nodeId) === String(c.nodeId)) return G[i]; } }
+  return null;
+}
+function _sdFlashAt(tr, nm, s, not) {
+  if (!tr) return null;
+  var best = null, bd = 0.045;
+  for (var k = 0; k < tr.clips.numItems; k++) { var c = tr.clips[k], d = Math.abs(c.start.seconds - s); if (String(c.name) === nm && d < bd && !(not && String(c.nodeId) === String(not.nodeId))) { best = c; bd = d; } }
+  return best;
+}
+function _sdBlurOff(seq) {
+  try {
+    app.enableQE();
+    var qs = qe.project.getActiveSequence();
+    for (var v = 0; v < seq.videoTracks.numTracks; v++) { var q = qs.getVideoTrackAt(v); for (var i = q.numTransitions - 1; i >= 0; i--) { var z = q.getTransitionAt(i); if (String(z.name) === 'Lens Blur') try { z.remove(); } catch (e) {} } }
+  } catch (e1) {}
+}
+// نسخة من قطعة فلاش بمكان جديد، بنفس حدودها ومؤثراتها
+function _sdFlashPut(o, tr, s, len, tpf) {
+  var it = o.projectItem, d = null, nm = String(o.name);
+  try {
+    it.setOutPoint(o.outPoint, 4); it.setInPoint(o.inPoint, 4); it.setOutPoint(o.outPoint, 4);
+    tr.overwriteClip(it, _sdTk(s, tpf)); d = _sdAt(tr, s);
+    if (d) { d.end = _sdTk(s + len, tpf); _sdCopyFx(o, d); try { d.name = nm; } catch (e0) {} }
+  } catch (e) {}
+  try { it.clearInPoint(4); it.clearOutPoint(4); } catch (e2) {}
+  return d;
 }
 function _sdFlashCopy(seq, at, off, tpf) {
   var S = [], g, i, k, n = 0;
   for (g = 0; g < 2; g++) { var G = g ? seq.audioTracks : seq.videoTracks; for (i = 0; i < G.numTracks; i++) for (k = 0; k < G[i].clips.numItems; k++) { var c = G[i].clips[k]; if (_sdIsFlash(String(c.name), g ? 'a' : 'v', c.end.seconds - c.start.seconds) && Math.abs(c.start.seconds - at) < 0.45) S.push({ c: c, t: G[i] }); } }
   for (i = 0; i < S.length; i++) {
-    var o = S[i].c, it = o.projectItem, s = o.start.seconds + off, d = null;
-    try {
-      it.setOutPoint(o.outPoint, 4); it.setInPoint(o.inPoint, 4); it.setOutPoint(o.outPoint, 4);
-      S[i].t.overwriteClip(it, _sdTk(s, tpf)); d = _sdAt(S[i].t, s);
-      if (d) { d.end = _sdTk(s + o.end.seconds - o.start.seconds, tpf); _sdCopyFx(o, d); try { d.name = String(o.name); } catch (e0) {} n++; }
-    } catch (e) {}
-    try { it.clearInPoint(4); it.clearOutPoint(4); } catch (e2) {}
+    var o = S[i].c;
+    if (_sdFlashPut(o, S[i].t, o.start.seconds + off, o.end.seconds - o.start.seconds, tpf)) n++;
   }
   return S.length > 0 && n === S.length;
 }
@@ -466,7 +501,7 @@ function sbd_build(specJson) {
       var T = tplItems[name], tr = seq.videoTracks[trackIdx], c = null;
       // الموقرت مش بالقالب أو أوفلاين؟ منحطه من مكتبة الموظف (ملف .mogrt بنفس الاسم)
       if ((!T || T.off) && MGF[name]) {
-        try { c = seq.importMGT(MGF[name], _sdTk(s, seqTpf).ticks, trackIdx, 0); } catch (ei) { log.push('«' + name + '» من المكتبة: ' + ei); }
+        try { c = typeof _sbImportMg === 'function' ? _sbImportMg(seq, MGF[name], _sdTk(s, seqTpf).ticks, trackIdx) : seq.importMGT(MGF[name], _sdTk(s, seqTpf).ticks, trackIdx, 0); } catch (ei) { log.push('«' + name + '» من المكتبة: ' + ei); }
         if (!c) c = _sdAt(tr, s);
         if (c) { mgLib++; if (cut != null) { var ci = c.projectItem; try { c.remove(false, false); } catch (xr) {} c = layCut(ci, tr, s, cut, e - s); } else { try { c.end = _sdTk(e, seqTpf); } catch (x0) {} } if (!T || !c) return c; }
       }

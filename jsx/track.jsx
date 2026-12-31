@@ -109,7 +109,9 @@ function _tkCopyMotion(ti, clip, k, speed, a, b, seq) {
 function _tkLayer(seq, T1, l, ti, done) { // T1: التراك — بيرجّع نص الخطأ أو فاضي
       var tr = seq.videoTracks[T1], clip = null, off = 0, c;
       if (l.kind === 'mogrt') {
-        seq.importMGT(l.path, String(Math.round(l.start * 254016000000)), T1, 0); clip = _tkAt(tr, l.start);
+        var tk1 = String(Math.round(l.start * 254016000000));
+        try { if (typeof _sbImportMg === 'function') _sbImportMg(seq, l.path, tk1, T1); else seq.importMGT(l.path, tk1, T1, 0); } catch (eMg) { return 'تعذّر وضع القالب على التايم لاين: ' + eMg; }
+        clip = _tkAt(tr, l.start);
         if (!clip) return 'تعذّر وضع القالب على التايم لاين.';
         clip.end = _snTime(l.end); off = clip.inPoint.seconds;
       } else {

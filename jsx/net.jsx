@@ -649,7 +649,7 @@ function _snLogoWhite(clip) {
 }
 function _snPlaceFile(seq, t, file, endSec) {
   var c = null;
-  for (var n = 0; n < 3 && !c; n++) { if (n) $.sleep(400); try { c = seq.importMGT(new File(file).fsName, 0, t, 0); } catch (e) {} }
+  for (var n = 0; n < 3 && !c; n++) { if (n) $.sleep(400); try { c = typeof _sbImportMg === 'function' ? _sbImportMg(seq, new File(file).fsName, '0', t) : seq.importMGT(new File(file).fsName, 0, t, 0); } catch (e) {} }
   if (!c) return null;
   var e2 = new Time(); e2.seconds = endSec; c.end = e2;
   return c;

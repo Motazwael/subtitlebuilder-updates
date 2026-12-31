@@ -969,3 +969,26 @@ header .author { display:none !important; }
 .ddbtn:not(.nm):hover { border-color:var(--accent); }
 .vg-how, .vg-how-b { border-radius:999px; }
 .actions-special > .pill[hidden], .q-actions > .pill[hidden], .sbh-acts > .pill[hidden], .actions-eq > .pill[hidden] { display:none !important; }
+/* مربع السكربت بالخام والاقتباس: صغير، وما بيمسك الرول إلا بعد النقر جوّاته */
+#raw-text.sb-sbox, #q-text.sb-sbox { height:104px; min-height:60px; }
+div.sb-sbox { max-height:140px; cursor:pointer; }
+.sb-sbox { overflow:hidden !important; }
+.sb-sbox.on { overflow:auto !important; border-color:var(--accent) !important; cursor:auto; }
+div.sb-sbox:not(.on)::after { content:""; position:sticky; bottom:-8px; display:block; height:30px; margin-top:-30px; background:linear-gradient(rgba(0,0,0,0), var(--card, #171b22)); pointer-events:none; }
+textarea.sb-sbox::-webkit-scrollbar-corner, textarea.sb-sbox::-webkit-resizer { background:transparent; }
+/* النص أطول من اللازم */
+.sb-long-h { display:block; width:100%; margin:0 0 8px; padding:6px 10px; border:1px solid rgba(224,160,48,.55); border-radius:10px; background:rgba(224,160,48,.10); color:#f0c36a; font:inherit; font-size:12px; text-align:right; cursor:pointer; }
+.sb-long-h:hover { border-color:#e0a030; }
+#sb-long .sb-dlfail-card { max-width:420px; }
+#sb-long .sb-dlfail-msg { margin-bottom:6px; font-size:16px; }
+.sb-long-r { margin:0 0 14px; text-align:right; }
+.sb-long-r label { display:block; font-size:12.5px; color:var(--muted); }
+.sb-long-r textarea { width:100%; box-sizing:border-box; margin-top:6px; font-size:14px; line-height:1.6; color:var(--text); }
+.sb-long-pv { margin-top:6px; padding:8px 10px; border-radius:10px; background:rgba(255,255,255,.04); font-size:13px; line-height:1.8; color:var(--text); }
+.sb-long-pv s { color:#ff8a80; }
+.sb-long-pv small { display:block; margin-top:2px; font-size:11.5px; color:#f0c36a; }
+.sb-long-r.ok .sb-long-pv small { color:#3ddc97; }
+.sb-long-m { margin:0 0 10px; font-size:12.5px; line-height:1.7; color:#f0c36a; }
+#sb-long .sb-dlfail-actions button { border-radius:999px; }
+.pill.sb-upd { display:block; width:100%; margin:4px 0 8px; }
+#view-raw .actions-eq > #raw-dltest { grid-column:1 / -1; }

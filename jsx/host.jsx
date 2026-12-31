@@ -533,21 +533,91 @@ function sb_layout(n, s, e) {
 // تنزيل موقرت على التايم لاين. بعض الأجهزة بريمير بيرمي «Unknown error exception» من importMGT:
 // منفتح قفل التراك، وبعدها منجرّب نسخة بمسار إنجليزي (اسم مستخدم عربي)، وبعدها عنصر الموقرت نفسه لو موجود بالمشروع.
 var _sbMgAlt = {}; // المسار البديل اللي زبط، عشان باقي السبتايتلات ما تعيد المحاولات
+var _sbMgItem = {}, _sbMgNo = {}; // عنصر الموقرت اللي انسحب من المشروع الوسيط / موقرتات فشل معها
 var _sbRelockT = [];
+// بريمير بينسخ كل موقرت لمجلد «Motion Graphics Template Media» جنب ملف المشروع. هون منعرف إذا المجلد بيقبل
+function _sbPrjDirWhy() {
+  try {
+    var d = new File(app.project.path).parent, t = new File(d.fsName + '/sb_test.tmp'), ok = t.open('w');
+    if (ok) { t.close(); t.remove(); }
+    return ' | مجلد المشروع ' + (ok ? 'قابل للكتابة' : 'غير قابل للكتابة') + '، طول المسار ' + d.fsName.length;
+  } catch (e) { return ''; }
+}
+// true لما مجلد المشروع (أو مجلد الموقرتات جوّاته) ما بينكتب فيه: importMGT وقتها بيطلّع نافذة خطأ بتوقّف بريمير، فما منناديه
+function _sbPrjLocked() {
+  try {
+    var pp = String(app.project.path || ''); if (!pp) return false;
+    var d = new File(pp).parent, L = [d, new Folder(d.fsName + '/Motion Graphics Template Media')], i, t;
+    for (i = 0; i < 2; i++) if (L[i].exists) { t = new File(L[i].fsName + '/sb_test.tmp'); if (!t.open('w')) return true; t.close(); t.remove(); }
+  } catch (e) {}
+  return false;
+}
+function _sbSharedDir() { return /windows/i.test($.os) ? String($.getenv('PUBLIC') || 'C:\\Users\\Public') + '\\Documents\\SubtitleBuilder' : '/Users/Shared/SubtitleBuilder'; }
+// مشروع القالب (من آخر نسخة قوالب على الجهاز) بينفتح نسخة منه بمجلد مضمون، وبينزل عليه الموقرت لحاله، وبعدها السيكونس بينسحب للمشروع الأصلي
+function _sbMgCarrier(f) {
+  var main = app.project, mid = String(main.documentID), sid = String(main.activeSequence.sequenceID), i, src = null, best = 0, out = { item: null, error: '' }, car = null, cp = null;
+  var home = $.getenv('USERPROFILE') || $.getenv('HOME') || Folder('~').fsName, packs = new Folder(home + '/.subtitlebuilder/templates').getFiles('pack-*');
+  for (i = 0; i < packs.length; i++) {
+    var okf = new File(packs[i].fsName + '/ok.txt'), pj = new Folder(packs[i].fsName + '/RAW/PROJ').getFiles('*.prproj');
+    if (okf.exists && pj.length && okf.modified.getTime() > best) { best = okf.modified.getTime(); src = pj[0]; for (var pq = 1; pq < pj.length; pq++) if (pj[pq].name.length < src.name.length) src = pj[pq]; } // الاسم الأقصر = نسخة بريمير الأقدم، بتفتح على الكل
+  }
+  if (!src) return { item: null, error: 'القوالب غير منزّلة على الجهاز' };
+  var dir = new Folder(_sbSharedDir() + '/mg'); if (!dir.exists) { new Folder(_sbSharedDir()).create(); dir.create(); }
+  cp = new File(dir.fsName + '/sb_mg_' + new Date().getTime() + '.prproj');
+  if (!src.copy(cp.fsName)) return { item: null, error: 'تعذّر النسخ إلى ' + dir.fsName };
+  try {
+    app.openDocument(cp.fsName, true, true, true, true);
+    car = app.project;
+    if (String(car.documentID) === mid || car.name !== decodeURI(cp.name)) { car = null; throw new Error('لم يُفتح المشروع الوسيط'); }
+    // نسخة برقم جديد: رقم سيكونس القالب نفسه موجود غالبًا بمشروع الموظف، وبريمير ما بيستورد رقم مكرر
+    var q = car.activeSequence || car.sequences[0], hq = {}; for (i = 0; i < car.sequences.numSequences; i++) hq[car.sequences[i].sequenceID] = 1;
+    q.clone(); q = null; for (i = 0; i < car.sequences.numSequences; i++) if (!hq[car.sequences[i].sequenceID]) q = car.sequences[i];
+    if (!q) throw new Error('لم تُنسخ السيكونس'); q.name = 'SB_MG_TMP'; car.openSequence(q.sequenceID); q = car.activeSequence;
+    if (q.name !== 'SB_MG_TMP') throw new Error('لم تُفتح السيكونس المؤقتة');
+    var tn, c, T = [q.videoTracks, q.audioTracks];
+    for (i = 0; i < 2; i++) for (tn = 0; tn < T[i].numTracks; tn++) { try { T[i][tn].setLocked(0); } catch (e1) {} for (c = T[i][tn].clips.numItems - 1; c >= 0; c--) try { T[i][tn].clips[c].remove(false, false); } catch (e2) {} }
+    var ti = q.importMGT(f.fsName, '0', 0, 0), good = false; try { good = !!(ti && ti.projectItem); } catch (e3) {}
+    if (!good) throw new Error('رفض الموقرت');
+    var qid = String(q.sequenceID);
+    car.save();
+  } catch (e4) { out.error = String(e4); }
+  if (car) try { car.closeDocument(0, 0); } catch (e5) {}
+  var P = null; for (i = 0; i < app.projects.numProjects; i++) if (String(app.projects[i].documentID) === mid) P = app.projects[i];
+  if (!P) return { item: null, error: 'المشروع الأصلي غير مفتوح' };
+  P.openSequence(sid);
+  if (!out.error) {
+    var hadI = {}, hadS = {}, add = [], walk = function (b, fn) { for (var k = 0; k < b.children.numItems; k++) { var x = b.children[k]; if (x.type === 2) walk(x, fn); else fn(x); } };
+    walk(P.rootItem, function (x) { hadI[x.nodeId] = 1; });
+    for (i = 0; i < P.sequences.numSequences; i++) hadS[P.sequences[i].sequenceID] = 1;
+    P.importSequences(cp.fsName, [qid]);
+    walk(P.rootItem, function (x) { if (!hadI[x.nodeId] && /\.(aegraphic|mogrt)$/i.test(String(x.getMediaPath() || ''))) add.push(x); });
+    out.item = add[0] || null; if (!out.item) out.error = 'لم يُستورد العنصر';
+    // السيكونس المؤقت بس (بالرقم المميّز، والاسم للتأكيد)
+    for (i = P.sequences.numSequences - 1; i >= 0; i--) { var z = P.sequences[i]; if (!hadS[z.sequenceID] && z.name === 'SB_MG_TMP') P.deleteSequence(z); }
+    P.openSequence(sid);
+  }
+  try { cp.remove(); } catch (e6) {}
+  return out;
+}
 function _sbRelock() { while (_sbRelockT.length) try { _sbRelockT.pop().setLocked(1); } catch (e) {} }
 function _sbImportMg(seq, path, ticks, tv) {
   var f = new File(path), err = '', got = null, lk = false, tr = seq.videoTracks[tv], c;
   if (!f.exists) throw new Error('ملف الموقرت غير موجود: ' + f.fsName);
-  var had = {}, sec = Number(ticks) / SB_TICKS;
+  var had = {}, sec = Number(ticks) / SB_TICKS, ik = String(app.project.documentID) + '|' + f.fsName;
   for (c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - sec) < 0.02) had[String(tr.clips[c].nodeId)] = 1;
   var look = function () { for (var q = 0; q < tr.clips.numItems; q++) if (Math.abs(tr.clips[q].start.seconds - sec) < 0.02 && !had[String(tr.clips[q].nodeId)]) return tr.clips[q]; return null; };
-  var go = function (fp) { var r = null; try { r = seq.importMGT(fp, String(ticks), tv, 0); } catch (e) { err = err || String(e); r = look(); } return r; };
+  // مجلد مشروع ما بينكتب فيه: بريمير بيرجّع كليب وهمي (بلا عنصر مشروع) وما بينزّل شي
+  var go = function (fp) { var r = null; try { r = seq.importMGT(fp, String(ticks), tv, 0); } catch (e) { err = err || String(e); } try { if (r && r.projectItem) return r; } catch (e0) {} return look(); };
+  var put = function (item) { var t0 = new Time(); t0.ticks = String(ticks); tr.overwriteClip(item, t0); return look(); };
+  if (_sbMgItem[ik]) try { got = put(_sbMgItem[ik]); if (got) return got; } catch (e9) {}
   // على تراك مقفول بريمير ما بيرمي خطأ: بيفتح تراك جديد وبينزّل الموقرت عليه. فالقفل بينفتح قبل
   try { lk = tr.isLocked(); if (lk) { tr.setLocked(0); _sbRelockT.push(tr); } } catch (e1) {}
-  got = go(_sbMgAlt[f.fsName] || f.fsName);
+  var shut = _sbPrjLocked();
+  if (shut) err = 'مجلد المشروع محمي من الكتابة';
+  else got = go(_sbMgAlt[f.fsName] || f.fsName);
   if (got) return got;
-  try {
-    var win = /windows/i.test($.os), base = win ? String($.getenv('PUBLIC') || 'C:\\Users\\Public') + '\\Documents\\SubtitleBuilder' : '/Users/Shared/SubtitleBuilder', top = new Folder(base), d;
+  if (!shut) try {
+    var win = /windows/i.test($.os), base = _sbSharedDir(), top = new Folder(base), d;
     if (!top.exists) top.create();
     d = new Folder(base + (win ? '\\' : '/') + f.length); // الاسم بيضل نفسه، والحجم بيفرّق بين النسخ
     if (d.exists || d.create()) {
@@ -561,13 +631,35 @@ function _sbImportMg(seq, path, ticks, tv) {
       for (var k = 0; k < bin.children.numItems && !item && dep < 8; k++) {
         var x = bin.children[k];
         if (x.type === 2) walk(x, dep + 1);
-        else if (String(x.name).replace(/^\s+|\s+$/g, '').toLowerCase() === want && /\.(aegraphic|mogrt)$/i.test(String(x.getMediaPath() || ''))) item = x;
+        else if (String(x.name).replace(/^\s+|\s+$/g, '').toLowerCase() === want && /\.(aegraphic|mogrt)$/i.test(String(x.getMediaPath() || '')) && new File(x.getMediaPath()).exists) item = x;
       }
     })(app.project.rootItem, 0);
-    if (item) { var t0 = new Time(); t0.ticks = String(ticks); tr.overwriteClip(item, t0); got = look(); }
+    if (item) got = put(item);
   } catch (e3) {}
-  if (!got) throw new Error('رفض بريمير ' + app.version + ' فتح الموقرت «' + decodeURI(f.name) + '» (' + (err || 'بلا سبب') + ') من ' + f.fsName);
+  if (!got && !_sbMgNo[f.fsName]) try { // آخر حل: مشروع وسيط بمجلد مضمون
+    var cr = _sbMgCarrier(f);
+    if (cr.item) { got = put(cr.item); if (got) _sbMgItem[ik] = cr.item; }
+    if (!got) { _sbMgNo[f.fsName] = 1; err += (err ? ' | ' : '') + 'المشروع الوسيط: ' + (cr.error || 'لم ينزل'); }
+  } catch (e5) { _sbMgNo[f.fsName] = 1; err += ' | المشروع الوسيط: ' + e5; }
+  if (!got) throw new Error('رفض بريمير ' + app.version + ' فتح الموقرت «' + decodeURI(f.name) + '» (' + (err || 'بلا سبب') + _sbPrjDirWhy() + ') من ' + f.fsName);
   return got;
+}
+
+// السبتايتل المؤقت اللي بالقالب (AJ_Subtitle للتوضيح): بينشال من نسخة السيكونس الجديدة قبل ما تنزل الترجمة. عنصره بيضل بالمشروع
+function sb_dropTplSubs(seqId) {
+  try {
+    var seq = app.project.activeSequence, n = 0, t, c;
+    if (!seq || String(seq.sequenceID) !== String(seqId)) return _sbJson({ ok: false, error: 'السيكونس النشط تغيّر' });
+    for (t = 0; t < seq.videoTracks.numTracks; t++) {
+      var tr = seq.videoTracks[t], lk = false;
+      for (c = tr.clips.numItems - 1; c >= 0; c--) if (/^\s*aj[\s_-]*subtitle\s*$/i.test(String(tr.clips[c].name))) {
+        try { if (tr.isLocked()) { tr.setLocked(0); lk = true; } } catch (e1) {}
+        tr.clips[c].remove(false, false); n++;
+      }
+      if (lk) tr.setLocked(1);
+    }
+    return _sbJson({ ok: true, removed: n });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
 function sb_placeAll(items, trackNum, opts) {
@@ -1148,7 +1240,7 @@ function _sbStretchToEnd(seq, ti, t, endAbs) {
   var tr = seq.videoTracks[tgt], findNew = function () { for (c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - st) < 0.02) return tr.clips[c]; return null; };
   try { tr.overwriteClip(ti.projectItem, st); } catch (eO) {}
   nt = findNew();
-  if (!nt && /\.mogrt$/i.test(path)) { try { nt = seq.importMGT(path, String(Math.round(st * SB_TICKS)), tgt, 0); } catch (eI) {} nt = nt || findNew(); }
+  if (!nt && /\.mogrt$/i.test(path) && !_sbPrjLocked()) { try { nt = seq.importMGT(path, String(Math.round(st * SB_TICKS)), tgt, 0); } catch (eI) {} nt = nt || findNew(); }
   if (!nt) return { ti: ti, note: 'src: import failed' };
   var nc = nt.getMGTComponent();
   for (i = 0; i < nc.properties.numItems && i < vals.length; i++) { if (vals[i] === null) continue; try { nc.properties[i].setValue(vals[i], true); } catch (eS) {} }
