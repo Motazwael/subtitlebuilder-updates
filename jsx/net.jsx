@@ -63,7 +63,7 @@ function _snFind(seq, ref) {
   // \u0627\u062d\u062a\u064a\u0627\u0637\u064a: \u0646\u0641\u0633 \u0627\u0644\u062a\u0631\u0627\u0643 \u0648\u0646\u0641\u0633 \u0627\u0644\u0628\u062f\u0627\u064a\u0629
   if (ref.track < seq.videoTracks.numTracks) {
     tr = seq.videoTracks[ref.track];
-    for (c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - ref.startAbs) < 0.01 && tr.clips[c].end.seconds - tr.clips[c].start.seconds > 0.001) return tr.clips[c];
+    for (c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - ref.startAbs) < 0.01 && tr.clips[c].end.seconds - tr.clips[c].start.seconds > 0.001 && (!ref.path || _snPathOf(tr.clips[c]).path === ref.path)) return tr.clips[c]; // نفس المكان بس فيديو تاني = مش هو
   }
   return null;
 }
@@ -286,12 +286,7 @@ function sbn_apply(spec) {
       mp0 = _snPathOf(ti).path || ('#' + String(ti.projectItem && ti.projectItem.nodeId));
       // القطع على تراك المذيع وعلى اللي فوقه (المرفوعة)، بترتيب الوقت
       var onT = [], pc, pt, pickP = function (o) { for (var z = 0, L = seq.videoTracks[o.t].clips; z < L.numItems; z++) if (Math.abs(L[z].start.seconds - o.s) < 0.01) return L[z]; return null; };
-      for (pt = spec.ref.track; pt <= spec.ref.track + 1 && pt < seq.videoTracks.numTracks; pt++) for (pc = 0; pc < seq.videoTracks[pt].clips.numItems; pc++) {
-        var pcl = seq.videoTracks[pt].clips[pc], pmp = '';
-        try { pmp = _snPathOf(pcl).path || ('#' + String(pcl.projectItem && pcl.projectItem.nodeId)); } catch (e01) {}
-        // اللقطة المرفوعة لو المونتير مدّ طرفها شوي برّا حدود الكليب بتضل محسوبة
-        if (pmp === mp0 && pcl.start.seconds >= spec.span[0] - (pt > spec.ref.track ? 1 : 0.02) && pcl.end.seconds <= spec.span[1] + (pt > spec.ref.track ? 1 : 0.02)) onT.push({ s: pcl.start.seconds, t: pt });
-      }
+      onT = _snPieces(seq, mp0, spec);
       onT.sort(function (a, b) { return a.s - b.s; });
       for (pc = 0; pc < onT.length; pc++) pieces.push(onT[pc]);
       if (pieces.length > 1) {
@@ -556,12 +551,33 @@ function sbn_rigid(spec) {
 }
 function _sbComp(ti, re) { for (var i = ti.components.numItems - 1; i >= 0; i--) if (re.test(String(ti.components[i].displayName))) return ti.components[i]; return null; }
 function _sbProp(c, re, nth) { var k = 0; for (var i = 0; i < c.properties.numItems; i++) if (re.test(String(c.properties[i].displayName))) { if (k === (nth || 0)) return c.properties[i]; k++; } return null; }
+// قطع نفس الفيديو جوّا حدود الكليب: على تراكه، والمرفوعة على اللي فوقه.
+// المرفوعة مكانها فاضي تحتها؛ أما نسخة فوق كليب موجود تحتها فهي مش قطعة وما بتنلمس
+function _snPieces(seq, mp0, spec) {
+  var out = [], base = [], t, c, k;
+  for (t = spec.ref.track; t <= spec.ref.track + 1 && t < seq.videoTracks.numTracks; t++) for (c = 0; c < seq.videoTracks[t].clips.numItems; c++) {
+    var x = seq.videoTracks[t].clips[c], up = t > spec.ref.track, m = up ? 1 : 0.02, p = '', a = x.start.seconds, b = x.end.seconds, ov = 0;
+    try { p = _snPathOf(x).path || ('#' + String(x.projectItem && x.projectItem.nodeId)); } catch (e1) {}
+    if (p !== mp0 || a < spec.span[0] - m || b > spec.span[1] + m) continue;
+    if (up) { for (k = 0; k < base.length; k++) ov += Math.max(0, Math.min(b, base[k][1]) - Math.max(a, base[k][0])); if (ov > (b - a) / 2) continue; }
+    else base.push([a, b]);
+    out.push({ s: a, t: t });
+  }
+  return out;
+}
 function sbn_reset(spec) {
   try {
     var seq = app.project.activeSequence;
     if (seq) { if (spec.seqId && String(seq.sequenceID) !== String(spec.seqId)) return _snJson({ ok: false, error: '\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633 \u0627\u0644\u0645\u0641\u062a\u0648\u062d \u0645\u0634 \u0646\u0641\u0633 \u0627\u0644\u0644\u064a \u0627\u0634\u062a\u063a\u0644\u062a \u0639\u0644\u064a\u0647.' }); }
     var ti = seq ? _snFind(seq, spec.ref) : null;
     if (!ti) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a \u0627\u0644\u0643\u0644\u064a\u0628.' });
+    if (spec.span && !spec.piece) {
+      var ps = _snPieces(seq, _snPathOf(ti).path || ('#' + String(ti.projectItem && ti.projectItem.nodeId)), spec), er = '', q;
+      if (ps.length > 1) {
+        for (q = 0; q < ps.length; q++) { var rr = eval('(' + sbn_reset({ ref: { track: ps[q].t, startAbs: ps[q].s }, seqId: spec.seqId, pos: spec.pos, scale: spec.scale, piece: true }) + ')'); if (!rr.ok) er = rr.error; }
+        return _snJson({ ok: !er, error: er, pieces: ps.length });
+      }
+    }
     var mo = _snMotion(ti);
     var pp = _snParam(mo, ['Position', '\u0627\u0644\u0645\u0648\u0636\u0639'], 0), sp = _snParam(mo, ['Scale', '\u0627\u0644\u062d\u062c\u0645'], 1);
     try { pp.setTimeVarying(false); } catch (e1) {}
@@ -693,8 +709,10 @@ function sbn_netBuild(spec) {
     var vid = null;
     (function walk(b) { for (var i = 0; i < b.children.numItems && !vid; i++) { var it = b.children[i]; if (it.type === ProjectItemType.BIN) walk(it); else { try { if (String(it.getMediaPath()) === f.fsName) vid = it; } catch (e) {} } } })(app.project.rootItem);
     if (!vid) {
-      var bin = _snFindItem(app.project.rootItem, '\u0634\u0628\u0643\u0627\u062a');
-      if (!bin || bin.type !== ProjectItemType.BIN) bin = app.project.rootItem.createBin('\u0634\u0628\u0643\u0627\u062a');
+      // _snFindItem بيتخطّى المجلدات، فكان ينعمل مجلد جديد كل مرة
+      var bin = null;
+      for (var ib = 0; ib < app.project.rootItem.children.numItems && !bin; ib++) { var bi = app.project.rootItem.children[ib]; if (bi.type === ProjectItemType.BIN && String(bi.name) === '\u0634\u0628\u0643\u0627\u062a') bin = bi; }
+      if (!bin) bin = app.project.rootItem.createBin('\u0634\u0628\u0643\u0627\u062a');
       app.project.importFiles([f.fsName], true, bin, false);
       for (var i2 = 0; i2 < bin.children.numItems; i2++) { try { if (String(bin.children[i2].getMediaPath()) === f.fsName) vid = bin.children[i2]; } catch (e) {} }
     }
@@ -750,6 +768,7 @@ function sbn_netExport(spec) {
     var sc = _snStrapOf(seq), tl = [];
     if (sc && spec.title && spec.title.length) tl = _snSetTitle(sc, spec.title);
     var ok = seq.exportAsMediaDirect(new File(spec.out).fsName, new File(spec.preset).fsName, 0);
+    if (!/no error/i.test(String(ok)) && /error|fail|invalid|unknown/i.test(String(ok))) /* النجاح بيرجع «No Error» */ return _snJson({ ok: false, error: '\u0628\u0631\u064a\u0645\u064a\u0631: ' + ok });
     return _snJson({ ok: true, res: String(ok), title: tl });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }

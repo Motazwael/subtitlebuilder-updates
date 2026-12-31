@@ -64,8 +64,10 @@
 
     function a(s) {
         var t = String(s).replace(/[\u064B-\u0652\u0640]/g, "").trim(),
-            e = /^(المصدر|مصدر|source)\s*[:：\-–]?\s*/i.test(t);
-        if (!(t = t.replace(/^(المصدر|مصدر|source)\s*[:：\-–]?\s*/i, "").replace(/^[\[\(\s]+|[\]\)\s.،:]+$/g, ""))) return "";
+            e = /^(المصدر|مصدر|source)(?:\s*[:：\-–]\s*|$)/i.test(t),
+            // «المصدر رويترز» بلا نقطتين: مصدر بس إذا اللي بعدها جهة معروفة. «مصدر أمني يؤكد…» و«مصدرو النفط…» تعليق
+            sp = !e && /^(المصدر|مصدر|source)\s+/i.test(t);
+        if (!(t = t.replace(e ? /^(المصدر|مصدر|source)\s*[:：\-–]?\s*/i : /^(المصدر|مصدر|source)\s+/i, "").replace(/^[\[\(\s]+|[\]\)\s.،:]+$/g, ""))) return "";
         if (!e && t.split(/\s+/).length > 4) return "";
         for (var i = 0; i < o.length; i++) {
             var n = o[i][0].exec(t);
@@ -77,6 +79,7 @@
             }
         }
         if (e && t.split(/\s+/).length <= 8) return t;
+        if (sp && t.split(/\s+/).length <= 4 && (ORG.test(t) || /^@?[A-Za-z][\w .@&-]*$/.test(t))) return t;
         return ""
     }
     var f = /^(تر[اأ]?ن[زس]ي?شن|transition|ستينغر|ستنغر|stinger|لوغو|لوجو|logo|فاصل|بامبر|bumper|ميوزك|موسيقى|music|sfx|مؤثر(?:ات)?\s+صوتي(?:ة)?|fade|فيد|سكرول|scroll|ملاحظة|ملاحظات|أرشيف|ارشيف|تصميم|كاميرا|التركيز|استمرار)(?=\s|$|[:：.\-])/i,
@@ -84,8 +87,12 @@
         h = function(s) {
             return s.replace(p, " ").replace(/\s{2,}/g, " ").trim()
         },
+        // «استمرار القصف على غزة» جملة تعليق. تعليمة بس إذا لحالها، أو بعدها نقطتين، أو بتحكي عن الصورة
+        NARR = function(s) {
+            return /^(استمرار|التركيز)\s+[^\s:：.\-]/.test(s) && !/(لقط|فيديو|صور|مشه?د|مشاهد|كادر|خريط|وجه|زوم|نفس|مقطع|خام|كاميرا|موسيق|عنوان|نص|هايلايت|تراك)/.test(s)
+        },
         g = function(s) {
-            return /^[\[\(\{<].*[\]\)\}>]$/.test(s) || f.test(s) && s.split(/\s+/).length <= 4
+            return /^[\[\(\{<].*[\]\)\}>]$/.test(s) || /^(ال)?مصدر\s+(المعلوم(ة|ات)|الخبر|الفيديو|الصور(ة)?|المادة)\s*[:：]?$/.test(s) || f.test(s) && s.split(/\s+/).length <= 4 && !NARR(s)
         },
         m = function(s) {
             return /^https?:\/\//i.test(s)
@@ -116,6 +123,9 @@
             parse: function(s) {
                 var i, o = String(s).replace(/^﻿/, "").split(/\r?\n/).map(function(s) {
                         return s.replace(/[​-‏‪-‮⁦-⁩­﻿]/g, "").replace(/ /g, " ").trim()
+                    }).map(function(s) {
+                        // «٠:١٠ - ٠:٢٠» لحاله = توقيت، متل «0:10 - 0:20»
+                        return /^[\d٠-٩۰-۹.:+\-–—\s٫]+$/.test(s) && /[٠-٩۰-۹]\s*[:.٫]\s*[٠-٩۰-۹]/.test(s) ? s.replace(/[٠-٩۰-۹]/g, function(x) { return String(x.charCodeAt(0) & 15) }).replace(/٫/g, ".") : s
                     }),
                     c = !1;
                 for (i = 0; i < o.length; i++)

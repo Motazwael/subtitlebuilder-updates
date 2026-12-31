@@ -124,6 +124,123 @@ def free_chain(tok, model, src, gaps, parts, pri, head):
     return best[0][b][1], e, best[n - 1][e][2] / n
 
 
+def fit_score(tok, model, src, parts):
+    """قديش كلام الفيديو هو نفسه كلام الترجمة: لكل جملة ← أقرب عبارة بالمعنى بأي مكان بالكلام، ومتوسطهم.
+    فيديو مطابق ~0.82 وفوق، فيديو تاني لنفس الضيف ~0.70، موضوع تاني تحت 0.60"""
+    G = []
+    for p in parts:  # أسطر قصيرة ← جمل من ~5 كلمات فأكتر (الكلمتين لحالهم بيشبهوا أي شي)
+        if G and len(G[-1].split()) < 5: G[-1] += " " + p
+        else: G.append(p)
+    if len(G) > 1 and len(G[-1].split()) < 4: G[-2] += " " + G.pop()
+    G = G[:24]
+    M = len(src)
+    if len(G) < 2 or M < 8: return None
+    step = max(1, M // 400)
+    ln = sorted({max(2, int(round(len(p.split()) * f))) for p in G for f in (0.8, 1.1, 1.45, 1.9)})
+    if len(ln) > 10: ln = ln[::2]
+    sp = [(a, a + n) for a in range(0, M, step) for n in ln if a + n <= M]
+    if not sp: return None
+    C = span_vecs(tok, model, G) @ span_vecs(tok, model, [" ".join(src[a:b]) for a, b in sp]).T
+    m = [float(x) for x in C.max(1).values]
+    return [round(sum(m) / len(m), 3), len(m)]
+
+
+# ===== توزيع كل الترجمات على كلام الضيف سوا =====
+# قبل: كل سطر لحاله، وأول ترجمة فيه مجبورة تبلّش مع أول كلمة بالسطر (حتى لو معناها بعد ثانية ونص).
+# هلق: أحسن توزيع لكل الترجمات مع بعض، والكلام اللي ما إله ترجمة بيضل برّا.
+# كلمات ملزوقة باللي بعدها (the, of, che, را…): البداية قبلها مش بعدها
+FWORDS = set("""the a an of to in on at for with by from and or but as that which who whose where when if because so than then this these those my your his her its our their is are was were be been am will would can could should may might must do does did have has had not don't doesn't didn't won't can't i you he she it we they there i'm you're he's she's it's we're they're i've we've they've you've i'd i'll we'll what how why just no any some very about into
+il lo la i gli le un uno una di a da in con su per tra fra e o ma che del dello della dei degli delle al alla ai alle dal dalla nel nella nei nelle sul sulla è sono ha hanno non d l si come se più
+les des du de au aux et ou mais que qui dans en sur pour par avec ne pas est sont ont ce cette ces ses je tu elle nous vous ils elles
+el los las unos unas del al y pero con por para sin sobre es son han sus como
+der die das ein eine einen dem den und oder aber dass im auf für mit von zu zum zur ist sind hat haben nicht sich als wie wenn
+و که از به در با برای را این آن تا یا هم است هر یک
+של את על עם אל לא זה כי או גם אני הוא היא אנחנו הם
+и в на с по к у о от до за из не что как а но это я мы он она они для
+ve ile bir bu için de da ki""".split())
+SPOT = dict(bs=0.149, bc=0.176, bg=0.029, be=0.66, fw=0.039, len=0.307, skip=0.005, out=0.12)
+# نفس الأوزان لنموذج LaBSE (أرقامه بتتوحّد على نفس المقياس قبل)
+SPOT_LB = dict(bs=0.19, bc=0.17, bg=0.04, be=0.35, fw=0.01, len=0.01, skip=0.03, out=0.12)
+
+
+FA_VERB = re.compile("^(?:ن?م[یي]\u200c?\\w{2,}(?:م|د|ه)|است|هست|هستند|نیست|بود|بودند|شد|شدند|شده|کرد|کردند|کرده|کنند|کند|کنیم|بکنه|دارد|دارند|داریم|داد|دادند|گفت|گفتند|رفت|آمد|باشد|باشند)$")
+
+
+def spot_vecs(tok, model, texts, lb):
+    """معنى كل عبارة. المتشابهة بالطول سوا (أسرع بكتير)، وعلى معالج الرسوميات إذا في"""
+    if not lb: return span_vecs(tok, model, texts)
+    od = sorted(range(len(texts)), key=lambda i: len(texts[i]))
+    out = [None] * len(texts)
+    for a in range(0, len(od), 96):
+        ix = od[a:a + 96]
+        enc = tok([texts[i] for i in ix], return_tensors="pt", padding=True, truncation=True, max_length=96).to(model.device)
+        with torch.no_grad(): v = model(**enc).pooler_output.float().cpu()
+        for i, x in zip(ix, torch.nn.functional.normalize(v, dim=1)): out[i] = x
+    return torch.stack(out)
+
+
+def spot(tok, model, src, T, E, cues, rng, lb=False):
+    """cues = نص كل ترجمة بالترتيب، T/E = بداية/نهاية كل كلمة، rng = [من،لـ] بالثواني لكل ترجمة (أو null).
+    الخرج: رقم أول كلمة لكل ترجمة، أو null"""
+    import numpy as np
+    p, n, M = SPOT_LB if lb else SPOT, len(cues), len(src)
+    MX = 18 if M < 700 else 13
+    if n < 2 or M < n: return None
+    eos = [bool(re.search(r"[.?!؟…][\"'”»)]*$", w)) for w in src]
+    com = [bool(re.search(r"[,;:،؛][\"'”»)]*$", w)) for w in src]
+    fw = [re.sub(r"[^\w']", "", w.lower().replace("’", "'")) in FWORDS for w in src]
+    gap = [0.0] + [max(0.0, T[k] - E[k - 1]) for k in range(1, M)]
+    B = np.zeros(M + 1)
+    for k in range(1, M):
+        v = p["bs"] if eos[k - 1] else p["bc"] if com[k - 1] else 0.0
+        v += p["bg"] * min(1.0, max(0.0, (gap[k] - 0.1) / 0.4))
+        if fw[k - 1] and not eos[k - 1] and not com[k - 1]: v -= p["fw"] * (1 - min(1.0, gap[k] / 0.4))
+        B[k] = v
+    # الفارسي: الفعل آخر الجملة، فالترجمة الجديدة بتبلّش بعده مش عليه. و«ها/های/را» لاحقة ما بتبلّش جملة
+    if sum(1 for w in src if re.search("[یکگپچژ]", w) or w in ("را", "که", "این", "از")) >= max(2, 0.12 * M):
+        vb = [bool(FA_VERB.match(re.sub(r"[^\w\u200c]", "", w))) for w in src]
+        for k in range(1, M):
+            if vb[k] or src[k] in ("ها", "های", "را"): B[k] -= p["bc"]
+            elif vb[k - 1]: B[k] += p["bc"]
+    B[0] = B[M] = p["bs"]
+    sp = [(a, b) for a in range(M) for b in range(a, min(M, a + MX))]
+    C = (spot_vecs(tok, model, cues, lb) @ spot_vecs(tok, model, [" ".join(src[a:b + 1]) for a, b in sp], lb).T).numpy()
+    if not np.isfinite(C).all(): return None
+    if lb: C = C / max(1e-6, float(C.std())) * 0.17
+    sa, sb = np.array([a for a, _ in sp]), np.array([b for _, b in sp])
+    cl = np.concatenate([[0], np.cumsum([len(w) + 1 for w in src])])
+    al = np.array([len(c) for c in cues], float)
+    LL = np.log((cl[sb + 1] - cl[sa])[None, :] / (al[:, None] * (cl[-1] / al.sum())))
+    S = C - p["len"] * np.abs(LL) + B[sa][None, :] + p["be"] * B[sb + 1][None, :]
+    # وقت المحرر بالسكربت: خارج مدى الجملة بغرامة بتزيد مع البُعد (مش منع: المحرر أحيانًا بيكسر الجملة بنصها)
+    TT = np.array(T, float)
+    for i, g in enumerate(rng or []):
+        if g: S[i] -= p["out"] * np.minimum(6.0, np.maximum(0.0, np.maximum(g[0] - TT[sa], TT[sa] - g[1])))
+    sk = [p["skip"] * (0.5 if fw[k] else 1.0) for k in range(M)]
+    INF = -1e9
+    best, bk = np.full((n + 1, M + 1), INF), np.full((n + 1, M + 1), -2, int)
+    best[0, 0] = 0
+    for k in range(1, M + 1): best[0, k] = best[0, k - 1] - sk[k - 1]
+    by = [np.where(sb == j)[0] for j in range(M)]
+    for i in range(1, n + 1):
+        for j in range(1, M + 1):
+            z = by[j - 1]; u = best[i - 1][sa[z]] + S[i - 1][z]; q = int(u.argmax()); v = best[i, j - 1] - sk[j - 1]
+            if u[q] > v: best[i, j], bk[i, j] = u[q], sa[z[q]]
+            else: best[i, j], bk[i, j] = v, -1
+    if best[n, M] <= INF / 2: return None
+    i, j, st, en = n, M, [0] * n, [0] * n
+    while i > 0:
+        w = int(bk[i, j])
+        if w == -1: j -= 1; continue
+        if w < 0: return None
+        st[i - 1], en[i - 1] = w, j - 1
+        i, j = i - 1, w
+    for k in range(n):  # «to elect | a self-described»: الأدوات قبل الترجمة وما إلها صاحب ← معها
+        lo = en[k - 1] + 1 if k else 0
+        while st[k] > lo and fw[st[k] - 1] and not eos[st[k] - 1] and gap[st[k]] < 0.35: st[k] -= 1
+    return st
+
+
 def edges_main(tok, model, D, fout):
     """D: src, gaps, t (بداية كل كلمة), head/tail (أسطر)، from/to (وقت المحرر)"""
     src, T, gaps = [str(w) for w in D["src"]], D["t"], D["gaps"]
@@ -137,6 +254,10 @@ def edges_main(tok, model, D, fout):
         pri = [0.012 * max(0.0, abs(t - D["from" if head else "to"]) - 1.0) for t in T[lo:hi]]
         g = free_chain(tok, model, src[lo:hi], gaps[lo:hi], P, pri, head)
         if g: R[key] = [lo + g[0], lo + g[1], round(g[2], 3)]
+    try:
+        R["fit"] = fit_score(tok, model, src, [str(p) for p in D.get("all") or []])
+    except Exception:
+        R["fit"] = None
     json.dump(R, open(fout, "w"))
 
 
@@ -148,6 +269,17 @@ def main():
     tok = AutoTokenizer.from_pretrained(mdir)
     model = AutoModel.from_pretrained(mdir).eval()
     if D.get("edges"): return edges_main(tok, model, D, fout)
+    if D.get("spot"):
+        Z = D["spot"]
+        A = ([str(w).strip() for w in Z["src"]], Z["s"], Z["e"], Z["cues"], Z.get("rng"), bool(Z.get("lb")))
+        r = None
+        if A[5] and torch.backends.mps.is_available():
+            try: r = spot(tok, model.half().to("mps"), *A)
+            except Exception: pass
+            if r is None: model = model.to("cpu").float()
+        r = r or spot(tok, model, *A)
+        with open(fout, "w") as g: json.dump(r, g)
+        return
     # الكلام كله بمرة (بقطع ~200 كلمة عشان حد الطول)
     S = []
     for a in range(0, len(src), 200):

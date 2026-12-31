@@ -132,9 +132,17 @@ APPLESCRIPT
 fi
 
 # تأكيد إنه كل النسخ انكتبت فعلاً
+# (كل ملف بالنسخة، مش بس ملف واحد: نسخ وقف بالنص أو كلمة سر غلط بيبانوا هون)
+same_copy() {
+  local f
+  while IFS= read -r -d '' f; do
+    cmp -s "$1/$f" "$2/$f" || { echo "different or missing: $2/$f" >> "$LOG"; return 1; }
+  done < <(cd "$1" && find . -type f ! -name .debug ! -name .DS_Store -print0)
+  return 0
+}
 for pair in "${ALL_DESTS[@]}"; do
   S="${pair%%|*}"; D="${pair#*|}"
-  if [ -f "$S/js/license.js" ] && ! cmp -s "$S/js/license.js" "$D/js/license.js"; then
+  if ! same_copy "$S" "$D"; then
     echo "verify failed: $D" >> "$LOG"
     case "$D" in
       "$SYS_ROOT"/*) dialog "في نسخة من الأداة مثبّتة لكل المستخدمين، وما قدرت أحدّثها (بدها كلمة سر مدير الجهاز). جرّب مرة ثانية، أو اطلب من المسؤول.

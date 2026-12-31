@@ -703,16 +703,17 @@ function sbd_tpls() {
 function sbd_projDir() { try { return _sbJson({ ok: true, dir: String(new File(app.project.path).parent.fsName), seqs: (function () { var a = []; for (var i = 0; i < app.project.sequences.numSequences; i++) a.push(String(app.project.sequences[i].name)); return a; })() }); } catch (e) { return _sbJson({ ok: false, error: String(e) }); } }
 // كشف القطعات تبع بريمير (Scene Edit Detection) على سيكونس مؤقتة
 function sbd_sceneStart(fp) {
+  var made = null, orig = '';
   try {
     var f = new File(fp), it = _sdByPath(app.project.rootItem, f.fsName);
     if (!it) { var bin = _sbRootBin('نقاش الساعة', true) || app.project.rootItem; app.project.importFiles([f.fsName], true, bin, false); it = _sdByPath(app.project.rootItem, f.fsName); }
     if (!it) return _sbJson({ ok: false, error: 'تعذّر استيراد الفيديو.' });
     try { it.clearInPoint(); it.clearOutPoint(); } catch (e0) {}
-    var orig = app.project.activeSequence ? String(app.project.activeSequence.sequenceID) : '';
+    orig = app.project.activeSequence ? String(app.project.activeSequence.sequenceID) : '';
     for (var i = app.project.sequences.numSequences - 1; i >= 0; i--) if (String(app.project.sequences[i].name) === 'sb_scene_tmp') app.project.deleteSequence(app.project.sequences[i]);
     var before = {}; for (i = 0; i < app.project.sequences.numSequences; i++) before[String(app.project.sequences[i].sequenceID)] = 1;
     app.project.createNewSequenceFromClips('sb_scene_tmp', [it]);
-    var made = null; for (i = 0; i < app.project.sequences.numSequences; i++) if (!before[String(app.project.sequences[i].sequenceID)]) made = app.project.sequences[i];
+    for (i = 0; i < app.project.sequences.numSequences; i++) if (!before[String(app.project.sequences[i].sequenceID)]) made = app.project.sequences[i];
     if (!made) return _sbJson({ ok: false, error: 'تعذّر إنشاء السيكونس المؤقت.' });
     app.project.openSequence(made.sequenceID);
     var sq = app.project.activeSequence; sq.videoTracks[0].clips[0].setSelected(true, true);
@@ -721,7 +722,11 @@ function sbd_sceneStart(fp) {
     var vfps = 0; try { vfps = Number(it.getFootageInterpretation().frameRate) || 0; } catch (efr) {}
     // r فاضي = انلغى (Cancel) أو فشل: منرجّع ok مع detected:false، والتاب بيكمل بكشف القطعات تبعه
     return _sbJson({ ok: true, detected: !!r, id: String(made.sequenceID), orig: orig, fps: vfps });
-  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+  } catch (e) {
+    // فشل بالنص: المؤقتة بتنحذف وسيكونس الموظف بيرجع مفتوح
+    try { if (made) app.project.deleteSequence(made); } catch (e1) {}
+    try { if (orig) app.project.openSequence(orig); } catch (e2) {}
+    return _sbJson({ ok: false, error: String(e) }); }
 }
 function sbd_sceneRead(id) {
   var s = _sdSeqById(id); if (!s) return _sbJson({ ok: false, error: 'السيكونس المؤقتة راحت' });
@@ -839,8 +844,9 @@ function sbd_toNow(argJson) {
       if (!nc) { log.push('تعذّر إنشاء نسخة من نهاية السؤال'); continue; }
       _sdRedAll(nc, RED, log);
       app.project.openSequence(seqId); seq = app.project.activeSequence;
-      var old = _sdAt(seq.videoTracks[T.t], T.a); try { old && old.remove(false, false); } catch (e2) {}
       try { seq.videoTracks[T.t].overwriteClip(nc.projectItem, _sdTk(T.a, seqTpf)); } catch (e3) { log.push('نهاية السؤال: ' + e3); continue; }
+      // القديم انكتب فوقه. إذا كان أطول من الجديد بيضل منه ذيل، منشيله
+      for (var rz = seq.videoTracks[T.t].clips.numItems - 1; rz >= 0; rz--) { var rc = seq.videoTracks[T.t].clips[rz]; try { if (rc.start.seconds > T.a + 0.03 && rc.start.seconds < T.b - 0.001 && rc.projectItem && String(rc.projectItem.nodeId) === String(T.pi.nodeId)) rc.remove(false, false); } catch (e2) {} }
       var put = _sdAt(seq.videoTracks[T.t], T.a); if (put) { try { put.end = _sdTk(T.b, seqTpf); } catch (e4) {} }
       if (_sdReverseAt(T.t, T.a, log)) nests++; else log.push('تعذّر عكس نهاية السؤال في نسخة «الآن»');
     }

@@ -149,7 +149,7 @@ function tk_place(spec) {
     for (i = 0; i < n; i++) { var g = _tkLayer(seq, trk + 1 + i, L[i], ti, done); if (g) return _snJson({ ok: false, error: g, done: done }); }
     try { seq.setPlayerPosition(ph.ticks); } catch (e6) {}
     return _snJson({ ok: true, done: done, added: !free });
-  } catch (e) { return _snJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : '') }); }
+  } catch (e) { return _snJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : ''), done: done || [] }); }
 }
 // الشخص عليه ماسك بريمير: الكليب نفسه (مع ماسكه) بيطلع فوق، تحته الموقرت، وتحتهم نسخة عادية من نفس الفيديو.
 // إذا في أصلًا نسخة من نفس الفيديو تحته (متل ما منعمل بالإيد) منستعملها وما منضيف وحدة تانية.
@@ -181,7 +181,7 @@ function tk_mask(spec) {
     for (i = 0; i < n; i++) { var g = _tkLayer(seq, need - n + i, L[i], ti, done); if (g) return _snJson({ ok: false, error: g, done: done, moved: mv }); }
     try { seq.setPlayerPosition(ph.ticks); } catch (e6) {}
     return _snJson({ ok: true, done: done, moved: mv });
-  } catch (e) { return _snJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : '') }); }
+  } catch (e) { return _snJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : ''), done: done || [], moved: mv || null }); }
 }
 function _tkTrackOf(seq, ti) { for (var t = 0; t < seq.videoTracks.numTracks; t++) for (var c = 0; c < seq.videoTracks[t].clips.numItems; c++) if (String(seq.videoTracks[t].clips[c].nodeId) === String(ti.nodeId)) return t; return -1; }
 // بيشيل القطع اللي إحنا حطيناها بس (الاسم لازم يكون إلنا)، وبيرجّع الكليب اللي عليه الماسك لتراكه
@@ -199,23 +199,24 @@ function tk_remove(spec) {
 var _tkSnaps = $.global.__sbTkSnaps || ($.global.__sbTkSnaps = {});
 function tk_snap(spec) {
   try {
-    var seq = app.project.activeSequence, ti = _snFind(seq, spec.ref), t, c, x, o = [], own = false, fr = 1 / _snFps(seq); if (!ti) return _snJson({ ok: false, error: 'لم يُعثر على الكليب.' }); var path = _tkVideo(ti), a = ti.start.seconds, b = ti.end.seconds;
+    var seq = app.project.activeSequence, ti = _snFind(seq, spec.ref), t, c, x, o = [], sn = {}, own = false, fr = 1 / _snFps(seq); if (!ti) return _snJson({ ok: false, error: 'لم يُعثر على الكليب.' }); var path = _tkVideo(ti), a = ti.start.seconds, b = ti.end.seconds;
     for (t = 0; t < seq.videoTracks.numTracks; t++) for (c = 0; c < seq.videoTracks[t].clips.numItems; c++) {
       x = seq.videoTracks[t].clips[c]; var me = String(x.nodeId) === String(ti.nodeId); if (x.end.seconds <= a + fr || x.start.seconds >= b - fr) continue;
       if (/SB-TRK/.test(String(x.name)) && !me) { own = true; continue; }
       if (me || (spec.twins && path && _tkVideo(x) === path && x.start.seconds <= a + fr && x.end.seconds >= b - fr && Math.abs((x.inPoint.seconds - x.start.seconds) - (ti.inPoint.seconds - a)) < fr * 1.5)) {
-        var m = _snMotion(x), q, z = []; for (q = 0; q < m.properties.numItems; q++) { var p = m.properties[q], k = null, r = { i: q }; try { if (p.isTimeVarying()) k = p.getKeys(); if (k && k.length) { r.k = []; for (var j = 0; j < k.length; j++) r.k.push([k[j], p.getValueAtKey(k[j])]); } else r.v = p.getValue(); z.push(r); } catch (e1) {} }
-        _tkSnaps[String(x.nodeId)] = z; o.push({ nodeId: String(x.nodeId), track: t, startAbs: spec.ref.startAbs });
+        var m = _snMotion(x), q, z = []; for (q = 0; q < m.properties.numItems; q++) { var p = m.properties[q], k = null, r = { i: q }; try { if (p.isTimeVarying()) k = p.getKeys(); if (k && k.length) { r.k = []; for (var j = 0; j < k.length; j++) r.k.push([String(k[j].ticks), p.getValueAtKey(k[j])]); } else r.v = p.getValue(); z.push(r); } catch (e1) {} }
+        _tkSnaps[String(seq.sequenceID) + '|' + String(x.nodeId)] = z; sn[String(x.nodeId)] = z; o.push({ nodeId: String(x.nodeId), track: t, startAbs: spec.ref.startAbs });
       }
     }
-    return _snJson({ ok: true, refs: o, own: own });
+    return _snJson({ ok: true, refs: o, own: own, snaps: sn });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
 function tk_back(spec) {
   try {
-    var seq = app.project.activeSequence, i, q, j; if (!seq || String(seq.sequenceID) !== String(spec.seqId)) return _snJson({ ok: false, error: 'السيكونس المفتوح تغيّر. ارجع إليه ثم أعد المحاولة.' });
-    for (i = 0; i < spec.refs.length; i++) { var x = _snFind(seq, spec.refs[i]), z = _tkSnaps[String(spec.refs[i].nodeId)]; if (!x || !z) continue; var m = _snMotion(x);
-      for (q = 0; q < z.length; q++) { var p = m.properties[z[q].i]; try { if (p.isTimeVarying()) p.setTimeVarying(false); if (z[q].k) { p.setTimeVarying(true); for (j = 0; j < z[q].k.length; j++) { p.addKey(z[q].k[j][0]); p.setValueAtKey(z[q].k[j][0], z[q].k[j][1], j === z[q].k.length - 1); } } else p.setValue(z[q].v, q === z.length - 1); } catch (e1) {} } }
+    var seq = app.project.activeSequence, i, q, j, miss = 0; if (!seq || String(seq.sequenceID) !== String(spec.seqId)) return _snJson({ ok: false, error: 'السيكونس المفتوح تغيّر. ارجع إليه ثم أعد المحاولة.' });
+    for (i = 0; i < spec.refs.length; i++) { var x = _snFind(seq, spec.refs[i]), nk = String(spec.refs[i].nodeId), z = spec.snaps && spec.snaps[nk] || _tkSnaps[String(seq.sequenceID) + '|' + nk]; if (!x || !z) { miss++; continue; } var m = _snMotion(x);
+      for (q = 0; q < z.length; q++) { var p = m.properties[z[q].i]; try { if (p.isTimeVarying()) p.setTimeVarying(false); if (z[q].k) { p.setTimeVarying(true); for (j = 0; j < z[q].k.length; j++) { var kt = new Time(); kt.ticks = z[q].k[j][0]; p.addKey(kt); p.setValueAtKey(kt, z[q].k[j][1], j === z[q].k.length - 1); } } else p.setValue(z[q].v, q === z.length - 1); } catch (e1) {} } }
+    if (miss) return _snJson({ ok: false, error: 'لم يُعثر على حالة الكليب السابقة، فلم يُسترجع. أعد حركة الكادر يدويًا.' });
     return _snJson({ ok: true });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }

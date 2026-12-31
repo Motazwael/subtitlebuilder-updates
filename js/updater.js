@@ -391,22 +391,52 @@
     }
 
     // كتابة آمنة: منكتب بملف مؤقت جنب الأصلي وبعدين منبدّل الاسم — ما بيضل ملف نصّه مكتوب لو انقطع شي
-    function writeFileAt(rel, data, isBinary) {
+    function stageFile(rel, data, isBinary) {
         var full = extRoot + "/" + rel, dir = full.substring(0, full.lastIndexOf("/")), tmp = full + ".sbupd";
         try { fs.mkdirSync(dir, { recursive: true }); } catch (e2) {}
-        if (isBinary) fs.writeFileSync(tmp, Buffer.from(data));
-        else fs.writeFileSync(tmp, data, "utf8");
-        fs.renameSync(tmp, full);
+        var buf = isBinary ? Buffer.from(data) : Buffer.from(data, "utf8");
+        fs.writeFileSync(tmp, buf);
+        if (fs.statSync(tmp).size !== buf.length) throw new Error("لم يُكتب الملف كاملًا");
+        return { rel: rel, full: full, tmp: tmp, old: full + ".sbold", had: fs.existsSync(full), done: false };
+    }
+    // كل الملفات سوا أو ولا واحد: منكتب الجديد كله جنب القديم، وبعدين منبدّل. أي فشل بالنص = منرجّع كل اللي انبدل
+    function writeAllFiles(list) {
+        var st = [], q, rm = function (f) { try { fs.unlinkSync(f); } catch (e) {} };
+        try {
+            for (q = 0; q < list.length; q++) { try { st.push(stageFile(list[q].rel, list[q].data, list[q].bin)); } catch (e1) { rm(extRoot + "/" + list[q].rel + ".sbupd"); throw new Error(list[q].rel + ": " + (e1.message || e1)); } }
+            for (q = 0; q < st.length; q++) { try { if (st[q].had) fs.copyFileSync(st[q].full, st[q].old); } catch (e2) { throw new Error(st[q].rel + ": " + (e2.message || e2)); } }
+            for (q = 0; q < st.length; q++) { try { fs.renameSync(st[q].tmp, st[q].full); st[q].done = true; } catch (e3) { throw new Error(st[q].rel + ": " + (e3.message || e3)); } }
+        } catch (err) {
+            var stuck = [];
+            st.forEach(function (x) {
+                if (x.done) { try { if (x.had) fs.copyFileSync(x.old, x.full); else fs.unlinkSync(x.full); } catch (e4) { stuck.push(x.rel); return; } }
+                rm(x.tmp); rm(x.old);
+            });
+            if (stuck.length) err = new Error(err.message + " — وتعذّر إرجاع: " + stuck.join("، ") + ". أعد تثبيت الأداة.");
+            throw err;
+        }
+        st.forEach(function (x) { rm(x.old); });
     }
 
-    // بصمة SHA-256 اختيارية بـ version.json ("sha256": { "js/main.js": "…" }) — لو موجودة لملف ولازم تطابق
+    // بصمة SHA-256 إجبارية لكل ملف ("sha256" بـ version.json، بيكتبها stamp.py وقت النشر). ملف بلا بصمة = ما بينزل
     function hashOk(rel, data, sums) {
-        if (!sums || !sums[rel]) return true;
+        if (!sums || !sums[rel]) return false;
         try {
             var h = require("crypto").createHash("sha256").update(typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data)).digest("hex");
             return h === String(sums[rel]).toLowerCase();
         } catch (e) { return false; }
     }
+
+    // توقيع الإصدار: المفتاح الخاص عند صاحب الأداة بس (مش على GitHub)، وهون المفتاح العام. اللي بيسيطر على الحساب ما بيقدر يوقّع.
+    // فاضي = التوقيع لسا مش مفعّل (البصمات بس). النص الموقّع: رقم الإصدار وبعده كل ملف وبصمته، بالترتيب
+    var UPD_KEY = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJer/Feqz3IlQ/POYw/uK1YtW9xok\n0m7WhOy0qyInZ5HpHDUXSpX1ifmv9eCp+x7WfRzj1LUBucBfkGfCIWvKCw==\n-----END PUBLIC KEY-----\n";/*UPD_KEY*/
+    function sigText(v, sums) { return "SB1\n" + v + "\n" + Object.keys(sums).sort().map(function (k) { return k + " " + sums[k]; }).join("\n") + "\n"; }
+    function sigOk(data, key) {
+        if (!key) return true;
+        try { return require("crypto").createVerify("SHA256").update(Buffer.from(sigText(data.version, data.sha256), "utf8")).verify(key, String(data.sig || ""), "base64"); }
+        catch (e) { return false; }
+    }
+    window.__sbUpdSig = { text: sigText, ok: sigOk };
 
     // بننزّل كل الملفات أول (بالذاكرة) وبنتأكد منها، وبعدين بس بنكتبها — لو فشل تنزيل أي ملف أساسي
     // ما بيتغيّر ولا ملف على الجهاز، بدل ما تطلع نسخة نصها جديد ونصها قديم.
@@ -428,7 +458,8 @@
             if (k >= OPTIONAL_FILES.length) return nextAsset();
             var rel = OPTIONAL_FILES[k++];
             fetchText(base + rel + "?t=" + Date.now(), function (err, text) {
-                // اختياري: نتجاهل أي فشل (404 أو غيره) بصمت وما نوقف باقي التحديث.
+                // اختياري: مش موجود بهالإصدار (404 أو بلا بصمة) عادي. بس إذا إله بصمة وما نزل صح منوقف، وإلا بتطلع نسخة ناقصة مسجّلة كأنها كاملة
+                if (sums && sums[rel] && !(err && /HTTP 404/.test(err.message || "")) && (err || !text || !hashOk(rel, text, sums))) return done(new Error(rel + ": " + (err ? err.message || err : "البصمة غير مطابقة")));
                 if (!err && text && hashOk(rel, text, sums)) got.push({ rel: rel, data: text, bin: false });
                 nextOptional();
             });
@@ -438,15 +469,13 @@
             var rel = ASSETS[j++];
             fetchBinary(base + rel + "?t=" + Date.now(), function (err, buf) {
                 // ملف الأصول ممكن ما يكون موجود بكل البناءات (مثلاً الشعار بس بنسخة كيمو)
+                if (sums && sums[rel] && !(err && /HTTP 404/.test(err.message || "")) && (err || !buf || !hashOk(rel, buf, sums))) return done(new Error(rel + ": " + (err ? err.message || err : "البصمة غير مطابقة")));
                 if (!err && buf && hashOk(rel, buf, sums)) got.push({ rel: rel, data: buf, bin: true });
                 nextAsset();
             });
         }
         function writeAll() {
-            for (var w = 0; w < got.length; w++) {
-                try { writeFileAt(got[w].rel, got[w].data, got[w].bin); }
-                catch (e3) { if (got[w].must) return done(new Error(got[w].rel + ": " + (e3.message || e3))); }
-            }
+            try { writeAllFiles(got); } catch (e3) { return done(e3); }
             writeState(remoteVer, (/\/([0-9a-f]{40})\/$/.exec(base) || [])[1] || "");
             done(null);
         }
@@ -516,7 +545,11 @@
                             ws.forEach(function (f) { try { f(null); } catch (e) {} });
                             setTimeout(function () { location.reload(); }, 700);
                         };
-                        try { applyUpdate(data.version, fetchBase, after, data.sha256); } catch (eA) { after(eA); }
+                        try {
+                            if (!data.sha256) return after(new Error("الإصدار بلا بصمات، فلم يُثبَّت"));
+                            if (!sigOk(data, UPD_KEY)) return after(new Error("توقيع الإصدار غير صحيح، فلم يُثبَّت. تواصل مع معتز."));
+                            applyUpdate(data.version, fetchBase, after, data.sha256);
+                        } catch (eA) { after(eA); }
                     };
                     if (goBtn) {
                         goBtn.hidden = false;

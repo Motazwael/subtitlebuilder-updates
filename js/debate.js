@@ -185,17 +185,20 @@
         });
         // ٤) المقاطع: «وقت - وقت» بسطر، أو وقت البداية بسطر (وبعده أول كلمات) ووقت النهاية بسطر (وبعده آخر كلمات)،
         //    مع «الضيف الأول» أو اسم الضيف قبلها. منمرق على كل الأقسام إلا العنوان والهوك والكابشن والضيوف.
+        out.badTimes = [];
+        var ft = function (t) { return Math.floor(t / 60) + ":" + ("0" + Math.floor(t % 60)).slice(-2); };
         secs.forEach(function (s) {
             if (/^(title|hook|caption|guests|id)$/.test(s.k)) return;
             var lines = (s.rest ? [s.rest] : []).concat(s.lines), g = null, p = null, gap = false, n0 = out.ranges.length;
-            var fin = function () { p && p.t1 != null && p.t1 > p.t0 && out.ranges.push({ t0: p.t0, w0: p.w0.join(" "), t1: p.t1, w1: p.w1.join(" "), g: p.g }); p = null; };
+            var fin = function () { p && p.t1 != null && p.t1 <= p.t0 && out.badTimes.push(ft(p.t0) + " - " + ft(p.t1)); p && p.t1 != null && p.t1 > p.t0 && out.ranges.push({ t0: p.t0, w0: p.w0.join(" "), t1: p.t1, w1: p.w1.join(" "), g: p.g }); p = null; };
             for (var i = 0; i < lines.length; i++) {
                 var y = lines[i];
                 if (!y) { gap = true; continue; }
                 if (DASH.test(y) || /^https?:/.test(y)) { gap = true; continue; }
                 var gi = gIdx(y);
                 if (gi != null && !isTime(y)) { fin(); g = gi; gap = false; continue; }
-                var r = rangeOf(y.replace(/^[^\d]*?(?=\d{1,2}:\d{2})/, ""));
+                var ry = y.replace(/^[^\d]*?(?=\d{1,2}:\d{2})/, ""), r = rangeOf(ry), rb = !r && RANGE.exec(ry);
+                if (rb && /^\D{0,15}\d{1,2}:\d{2}/.test(y) && tsec(rb[1]) != null && tsec(rb[3]) != null) { fin(); out.badTimes.push(rb[1] + " - " + rb[3]); gap = false; continue; }
                 if (r && /^\D{0,15}\d{1,2}:\d{2}/.test(y)) { fin(); r.g = g; out.ranges.push(r); gap = false; continue; }
                 var iq = inl(y);
                 if (iq || isTime(y)) {
@@ -217,12 +220,15 @@
         // فيديوهات مرقّمة: مجلد فيه 1.mp4 و2.mp4 (أو رابط لكل رقم). الأرقام من الهوك ومن الأسطر تحت الرابط
         var nums = [];
         out.hooks.concat(out.ranges).forEach(function (h) { h.vn && nums.indexOf(h.vn) < 0 && nums.push(h.vn); });
-        var numbered = out.hooks.some(function (h) { return h.vn; }) && !out.videos.some(function (v) { return v.g != null; });
+        // المقاطع مكتوبة تحت «فيديو 1» و«فيديو 2» والهوك بلا أرقام: كمان مرقّمة (إلا لو الرابط واحد ومش مجلد)
+        var rn = {}; out.ranges.forEach(function (r) { r.vn && (rn[r.vn] = 1); });
+        var many = Object.keys(rn).length > 1 && (out.videos.length !== 1 || /\/folders?\/|\/sh\/|\/scl\/fo\//.test(out.videos[0].url || ""));
+        var numbered = (many || out.hooks.some(function (h) { return h.vn; })) && !out.videos.some(function (v) { return v.g != null; });
         if (numbered) {
             secs.forEach(function (s) { s.k === "link" && s.lines.forEach(function (y) { /^\d{1,2}$/.test(y) && +y > 0 && nums.indexOf(+y) < 0 && nums.push(+y); }); });
             nums.sort(function (a, b) { return a - b; });
             var src = out.videos.slice(), sameG = out.guests.length === nums.length;
-            out.videos = !src.length ? [] : nums.map(function (n, i) { return { url: (src.length > 1 ? src[n - 1] || src[0] : src[0]).url, n: n, g: sameG ? i : null }; });
+            out.videos = !src.length && nums.length < 2 ? [] : nums.map(function (n, i) { return { url: !src.length ? "" : (src.length > 1 ? src[n - 1] || src[0] : src[0]).url, n: n, g: sameG ? i : null }; });
             // بلا تايم كود: الفيديوهات مقصوصة جاهزة، فكل واحد بينحط كامل (نهايته منعرفها من الملف)
             out.ranges.length || out.videos.forEach(function (v) { out.ranges.push({ t0: 0, w0: "", t1: null, w1: "", g: null, vn: v.n, full: true }); });
         }
@@ -847,17 +853,27 @@
         log("تعذّر استخدام كلود (" + why.slice(0, 120) + ")، استُكمل بالقارئ العادي", "e");
     }
     function summary() {
-        var x = AI_MEM[$("sdb-script").value] || D.parse($("sdb-script").value); S.script = x;
+        var tx0 = $("sdb-script").value, sameAn = !!S.L && S.anTxt === tx0;
+        // رجع النص متل ما تحلّل بالظبط: منرجّع نفس القراءة اللي انبنى عليها القص
+        var x = sameAn ? S.anX : AI_MEM[tx0] || D.parse(tx0); S.script = x;
         // سكربت جديد (عنوان أو رابط غير)؟ منبدّل الرابط اللي كنا عبّيناه من السكربت القديم، ومنفضّي الملفات المختارة
         // ونتيجة التحليل، عشان ما نشتغل على فيديو السكربت القديم
         var newUrl = x.videos.length > 1 ? x.videos.map(function (v) { return v.url; }).filter(function (u, i, a) { return a.indexOf(u) === i; }).join("  ") : (x.url || ""), key = (x.title || "") + "|" + newUrl;
         if (S.lastKey !== undefined && key !== S.lastKey) {
             var uv = $("sdb-url").value.trim();
-            if (newUrl || !uv || uv === S.autoUrl || (S.localFiles && S.localFiles.length)) { $("sdb-url").value = ""; S.localFiles = null; }
+            // نفس النص، بس كلود قرأه أحسن: الملفات اللي اختارها بإيده بتضل
+            var sameTx = S.lastTx === tx0, hasLoc = !!(S.localFiles && S.localFiles.length);
+            if (sameTx ? !hasLoc && newUrl && uv === S.autoUrl : newUrl || !uv || uv === S.autoUrl || hasLoc) { $("sdb-url").value = ""; S.localFiles = null; }
             S.L = S.R = null; S.videos = []; S.video = null; S.tpl = null;
             $("sdb-ppl").innerHTML = ""; $("sdb-pplw").hidden = true; $("sdb-build").disabled = true; setStep(3, ""); setStep(4, "");
         }
-        S.lastKey = key;
+        S.lastKey = key; S.lastTx = tx0;
+        // أي تعديل بالسكربت بعد التحليل بيقفل البناء لحد ما ينعاد التحليل (القص القديم ما بيعرف بالتعديل)
+        if (S.L && S.anTxt != null) {
+            $("sdb-build").disabled = !sameAn;
+            if (!sameAn && !S.staleSaid) { S.staleSaid = true; st("عدّلت السكربت بعد التحليل. اضغط «حلّل» مرة ثانية قبل البناء.", "err"); }
+            else if (sameAn && S.staleSaid) { S.staleSaid = false; st("السكربت مطابق للتحليل، ويمكنك البناء.", "ok"); }
+        }
         if (newUrl && !$("sdb-url").value && !(S.localFiles && S.localFiles.length)) { $("sdb-url").value = newUrl; S.autoUrl = newUrl; }
         vidReady();
         var box = $("sdb-sum"), t = $("sdb-script").value.trim();
@@ -865,7 +881,7 @@
         var chip = function (txt, miss, cls) { return '<span class="sdb-chip' + (miss ? " is-miss" : "") + (cls ? " " + cls : "") + '">' + h(txt) + "</span>"; };
         box.innerHTML = '<div class="sdb-sum-t">' + (x.title ? h(x.title) : '<span style="color:var(--warn,#f5c451)">لم أجد العنوان الرئيسي</span>') + "</div>" +
             '<div class="sdb-chips">' + chip("الهوية: " + x.ids.map(function (i) { return IDN[i]; }).join(" + ")) +
-            chip("هوك: " + x.hooks.length, !x.hooks.length) + chip(x.ranges.length && x.ranges[0].full ? "المقاطع: الفيديوهات كاملة" : "مقاطع: " + x.ranges.length, !x.ranges.length) +
+            chip("هوك: " + x.hooks.length, !x.hooks.length) + chip(x.ranges.length && x.ranges[0].full ? "المقاطع: الفيديوهات كاملة" : "مقاطع: " + x.ranges.length, !x.ranges.length) + (x.badTimes || []).map(function (b) { return chip("وقت معكوس لن يُبنى: " + b, true); }).join("") +
             (x.videos.length > 1 ? chip((x.videos[0].n ? "فيديوهات: " : "فيديو لكل ضيف: ") + x.videos.length) : "") +
             (x.guests.length ? x.guests.map(function (g) { return chip(g.name, false, "is-g"); }).join("") : chip("لا ضيوف", true)) + "</div>" +
             // نصوص الهوك جاهزة للنسخ: المونتير بيعبّي موقرت الهوك بإيده
@@ -897,7 +913,7 @@
         }
         var u0 = $("sdb-url").value.trim();
         if (n === 1 && isLocal(u0)) return [{ file: fsPath(u0) }];
-        if (n > 1) return x.videos.map(function (v) { return { url: v.url, g: v.g, n: v.n }; });
+        if (n > 1) return x.videos.map(function (v) { return { url: v.url || u0, g: v.g, n: v.n }; });
         var u = $("sdb-url").value.trim();
         return u ? [{ url: u, n: (x.videos[0] || {}).n || oneVid($("sdb-script").value) }] : [];
     }
@@ -915,12 +931,12 @@
         $("sdb-url").value = S.localFiles.map(nm).join("، "); vidReady(); return true;
     }
     // ملف بلا امتداد: بريمير ما بيستورده، فمنعمل منه نسخة ‎.mp4 بفولدر المشروع (الأصلي ما بينلمس)
-    function withExt(dir, f) {
+    async function withExt(dir, f) {
         if (/\.[a-z0-9]{2,4}$/i.test(f)) return f;
         var o = path.join(dir, path.basename(f) + ".mp4"), z = fs.statSync(f).size;
         if (fs.existsSync(o) && fs.statSync(o).size === z && fs.statSync(o).mtimeMs >= fs.statSync(f).mtimeMs) return o;
         try { fs.unlinkSync(o); } catch (e) {}
-        fs.copyFileSync(f, o); return o;
+        var tp = o + ".part"; await fs.promises.copyFile(f, tp); fs.renameSync(tp, o); return o;
     }
     // الرابط خاص أو ما نزل: زر تحت الخطأ يختار الفيديو من الجهاز ويكمّل لحاله
     function offerLocal() {
@@ -1142,8 +1158,9 @@
             var pr = function (l) { var m = /(\d+)%\|.*frames/.exec(l); if (!m) return; var p = +m[1]; if (p < last && ix < todo.length - 1) { done += todo[ix].b - todo[ix].a; ix++; } last = p; say(Math.min(99, Math.round(100 * (done + (todo[ix].b - todo[ix].a) * p / 100) / tot))); };
             var mlx = !IS_WIN && "arm64" === os.arch(), args = todo.map(function (j) { return j.wav; }).concat(["--language", "ar", "--model", "large-v3"]), outs = ["-o"].concat(todo.map(function (j) { return j.js; }));
             // MLX بس على ماك Apple Silicon؛ إذا فشل (نسخة stable-ts بدون MLX) منعيد بالعادي
-            try { await run(STS, args.concat(mlx ? ["--mlx_whisper"] : [], outs), pr); }
-            catch (e1) { if (!mlx) throw e1; done = last = ix = 0; await run(STS, args.concat(outs), pr); }
+            window.__sbHear = (window.__sbHear || 0) + 1; // «الأدوات والنماذج» ما بتحذف المحرك وهو بيسمع
+            try { try { await run(STS, args.concat(mlx ? ["--mlx_whisper"] : [], outs), pr); }
+            catch (e1) { if (!mlx) throw e1; done = last = ix = 0; await run(STS, args.concat(outs), pr); } } finally { window.__sbHear--; }
             todo.forEach(function (j) { try { fs.unlinkSync(j.wav); } catch (e2) {} });
         }
         var W = [];
@@ -1177,7 +1194,7 @@
     }
     async function analyze() {
         try {
-            S.fl = null; var of = $("sbf-deb"); of && of.remove();
+            S.fl = null; S.anTxt = null; S.staleSaid = false; var of = $("sbf-deb"); of && of.remove();
             summary(); var x = S.script, txt0 = $("sdb-script").value;
             if (txt0.trim()) {
                 $("sdb-go").disabled = true; setStep(1, "run");
@@ -1226,10 +1243,10 @@
             log("مجلد المادة: " + MT.root, "ok");
             $("sdb-go").disabled = true; $("sdb-build").disabled = true; $("sdb-ppl").innerHTML = ""; $("sdb-pplw").hidden = true;
             setStep(3, "run"); setStep(4, "");
-            var VL = videoList(); if (!VL.length) throw new Error("أضف رابط الفيديو أو اختر ملفًا من جهازك.");
+            var VL = videoList(); if (!VL.length || VL.some(function (v) { return !v.file && !v.url; })) throw Object.assign(new Error(VL.length > 1 ? "السكربت فيه " + VL.length + " فيديوهات بلا روابط. اخترها كلها معًا من جهازك." : "أضف رابط الفيديو أو اختر ملفًا من جهازك."), { noVideo: true });
             if ((x.videos.length > 1) && VL.length < x.videos.length) throw Object.assign(new Error("السكربت فيه " + x.videos.length + " فيديوهات، واخترت " + VL.length + ". اخترهم كلهم مع بعض."), { noVideo: true });
             var nv = VL.length, L = { hooks: [], ranges: [], warn: [] }, R = { ranges: [], people: 0 }, people = [];
-            S.videos = [];
+            S.videos = []; var TK = { tpl: S.tpl, id: S.tplId, vids: S.videos };
             var steps = [], go = function (k, t) { S.fl && S.fl.go(k, t); };
             VL.forEach(function (v, i) {
                 var tg = nv > 1 ? " " + (i + 1) : "";
@@ -1242,8 +1259,8 @@
                 go(VL[vi].file ? "hear" + vi : "dl" + vi, VL[vi].file ? "" : "جارٍ التحقّق من الرابط…");
                 var vid = VL[vi].file ? fsPath(VL[vi].file) : await getVideo(dir, VL[vi].url, VL[vi].n, oldDir).catch(function (e) { e = e instanceof Error ? e : new Error(String(e)); e.noVideo = true; throw e; });
                 if (VL[vi].file && !fs.existsSync(vid)) throw Object.assign(new Error("لم يُعثر على ملف الفيديو على الجهاز: " + vid), { noVideo: true });
-                if (VL[vi].file) vid = withExt(dir, vid);
-                S.videos.push(vid);
+                if (VL[vi].file) vid = await withExt(dir, vid);
+                TK.vids.push(vid);
                 log("الفيديو" + S.vtag + ": " + path.basename(vid), "ok");
                 // «الفيديو كامل»: نهايته من الملف نفسه
                 if (x.ranges.some(function (r) { return r.full && (nv > 1 ? r.v : 0) === vi; })) {
@@ -1254,7 +1271,9 @@
                 // الهوكات والمقاطع اللي من هالفيديو بس
                 var sub = { hooks: x.hooks.filter(function (h) { return (nv > 1 ? h.v : 0) === vi; }), ranges: x.ranges.filter(function (r) { return (nv > 1 ? r.v : 0) === vi; }) };
                 if (!sub.hooks.length && !sub.ranges.length) continue;
-                var base = path.join(data, path.basename(vid).replace(/\.[^.]+$/, ""));
+                // الكاش مربوط بالملف نفسه (مكانه وحجمه وتاريخه): فيديو تاني بنفس الاسم ما بياخد صوت القديم
+                var vst = fs.statSync(vid), vkey = require("crypto").createHash("sha1").update([vid, vst.size, Math.round(vst.mtimeMs)].join("|")).digest("hex").slice(0, 8);
+                var base = path.join(data, path.basename(vid).replace(/\.[^.]+$/, "") + "_" + vkey);
                 go("hear" + vi, "");
                 var wavF = base + ".wav", au = await pcm(vid, wavF);
                 // نسخة من الهوكات: وقت الهوك اللي انلقى بمكان تاني ما بيغيّر السكربت نفسه
@@ -1273,7 +1292,7 @@
                 var sc = await jsx("sbd_sceneStart", vid, 600000), cuts = [];
                 if (sc.ok && sc.detected !== false) {
                     var last = -1, same = 0;
-                    for (var k = 0; k < 120 && same < 2; k++) { await new Promise(function (r) { setTimeout(r, 3000); }); var rr = await jsx("sbd_sceneRead", sc.id); if (!rr.ok) break; cuts = rr.cuts; same = cuts.length === last && cuts.length > 2 ? same + 1 : 0; last = cuts.length; }
+                    for (var k = 0; k < 120 && same < (last > 2 ? 2 : 14); k++) { await new Promise(function (r) { setTimeout(r, 3000); }); var rr = await jsx("sbd_sceneRead", sc.id); if (!rr.ok) break; cuts = rr.cuts; same = cuts.length === last ? same + 1 : 0; last = cuts.length; }
                 }
                 sc.id && jsx("sbd_sceneEnd", sc.id + "|" + (sc.orig || ""), 20000);
                 if (cuts.length > 2) log("وجد بريمير " + Math.max(0, cuts.length - 2) + " قطعًا" + S.vtag, "ok");
@@ -1295,10 +1314,12 @@
                 R.fps || (R.fps = Rv.fps, R.w = Rv.w, R.h = Rv.h, R.view = Rv.view);
                 R.engine = R.engine === "classic" ? "classic" : Rv.engine;
             }
-            S.vtag = ""; S.video = S.videos[0]; setStep(2, "done");
+            S.vtag = ""; S.video = TK.vids[0]; setStep(2, "done");
             x.hooks.forEach(function (h, i) { L.hooks[i] || (L.hooks[i] = { a: h.t, b: h.t1 || h.t + 8, scr: D.screens(h.lines).map(function (q) { return { rows: D.rows(q), s: null }; }), guess: true, v: h.v || 0 }); });
             x.ranges.forEach(function (r, i) { L.ranges[i] || (L.ranges[i] = { a: r.t0, b: r.t1, v: r.v || 0 }); });
-            R.people = people.length; S.L = L; S.R = R;
+            R.people = people.length;
+            if ($("sdb-script").value !== txt0) throw new Error("تغيّر السكربت أثناء التحليل، اضغط «حلّل» مرة ثانية.");
+            S.tpl = TK.tpl; S.tplId = TK.id; S.videos = TK.vids; S.video = TK.vids[0]; S.L = L; S.R = R; S.anTxt = txt0; S.anX = x; S.script = x;
             log(S.R.engine === "face" ? "التتبّع بالوجه (مثل شبكات)" : "التتبّع بالمحرك القديم (تعذّر تنزيل نموذج الوجه)", S.R.engine === "face" ? "ok" : "e");
             // مين هالشخص: من السكربت لو المقطع مكتوب لمين (اسم الضيف أو «الضيف الأول»، أو فيديو الضيف)
             var vote = people.map(function () { return {}; });
@@ -1334,7 +1355,7 @@
             people.forEach(function (p, pi) {
                 var d = document.createElement("div"); d.className = "sdb-p";
                 // أزرار بدل القائمة المنسدلة (القائمة كانت تنقص من تحت اللوحة فيختفي «المذيع / تجاهل»)
-                d.innerHTML = '<img alt="" src="file://' + encodeURI(p.img.replace(/\\/g, "/")) + '"><select data-p="' + pi + '" hidden>' + opts + "</select>" +
+                d.innerHTML = '<img alt="" src="' + fu(p.img) + '"><select data-p="' + pi + '" hidden>' + opts + "</select>" +
                     '<div class="sdb-pick">' + x.guests.map(function (g, gi) { return '<button type="button" data-v="' + gi + '">' + h(g.name) + "</button>"; }).join("") + '<button type="button" data-v="-1">المذيع / تجاهل</button></div>';
                 box.appendChild(d);
                 var sel = d.querySelector("select"), mark = function () {
@@ -1377,7 +1398,9 @@
     var nBad = [];
     async function build() {
         try {
-            nBad = []; $("sdb-build").disabled = true; setStep(4, "run");
+            nBad = [];
+            if (!S.L || !S.tpl || !S.tpl.main || S.anTxt !== $("sdb-script").value) throw new Error("السكربت تغيّر بعد التحليل. اضغط «حلّل» مرة ثانية ثم ابنِ.");
+            $("sdb-build").disabled = true; setStep(4, "run");
             var who = {}; Array.prototype.forEach.call(document.querySelectorAll("#sdb-ppl select"), function (s) { who[+s.getAttribute("data-p")] = +s.value; });
             var BIDS = ["main"];
             for (var i = 0; i < BIDS.length; i++) {
@@ -1404,7 +1427,7 @@
             st("اكتمل البناء، راجع السيكونس في بريمير.", "ok"); setStep(4, "done"); window.SBTel && window.SBTel("deb"); window.SBNote && SBNote.done("بناء نقاش الساعة", nBad); $("sdb-now").disabled = false;
             S.script.ids.indexOf("now") >= 0 && log("السكربت لنسخة «الآن»: اضغط «حوّل إلى نسخة الآن» والسيكونس مفتوح.", "ok");
         } catch (e) { setStep(4, ""); st(String(e.message || e), "err"); log(String(e.message || e), "e"); window.SBNote && SBNote.fail("بناء نقاش الساعة", String(e.message || e), nBad, function () { $("sdb-build").click(); }); }
-        $("sdb-build").disabled = false;
+        $("sdb-build").disabled = !(S.L && S.anTxt === $("sdb-script").value);
     }
     // ============================================================ ثمبنيل النقاش
     // صورتين الضيفين مقابل بعض على قالب «ثمبنيل النقاش»: اللقطات من الفيديو، القلب لحاله لو التنين لنفس الجهة،
@@ -1555,7 +1578,9 @@
     async function thPy(cmd, cfg) {
         if (!fs.existsSync(PY)) throw new Error("أدوات التتبّع غير مثبّتة، افتح تبويب «شبكات» وثبّتها من هناك (مرة واحدة).");
         var c = path.join(TH.dir, cmd + "_" + Date.now() + ".json"); fs.writeFileSync(c, JSON.stringify(cfg));
-        var o = await run(PY, [TRK, cmd, c]); return JSON.parse(o.trim().split(/\n/).filter(function (l) { return l[0] === "{"; }).pop());
+        var o = await run(PY, [TRK, cmd, c]), j = o.trim().split(/\r?\n/).filter(function (l) { return l[0] === "{"; }).pop();
+        if (!j) throw new Error("أداة التحليل لم تُرجع نتيجة، جرّب مرة ثانية.");
+        return JSON.parse(j);
     }
     async function thLoad() {
         var me = TH, items = [], map = [];
@@ -1627,7 +1652,7 @@
         try {
             var o = path.join(TH.dir, "img.json"); await thPy("dthumb", { items: [{ image: file, tag: i + "_" + Date.now() }], dir: TH.dir, out: o });
             if (TH !== me) return;
-            var f = JSON.parse(fs.readFileSync(o, "utf8")).items[0].frames[0]; if (t != null) f.t = t; s.frames = [f].concat(s.frames).slice(0, 9); s.f = f; s.userFlip = null; TH.swapped = true; thFace(); thDirty(); thMsg("");
+            var f = JSON.parse(fs.readFileSync(o, "utf8")).items[0].frames[0]; if (!f) throw new Error("تعذّرت قراءة هذه الصورة. اختر صورة أخرى."); if (t != null) f.t = t; s.frames = [f].concat(s.frames).slice(0, 9); s.f = f; s.userFlip = null; TH.swapped = true; thFace(); thDirty(); thMsg("");
         } catch (e) { TH === me && thMsg(String(e.message || e), "err"); }
         TH === me && thBusy(false);
     }
@@ -1703,8 +1728,8 @@
             if (manual) S.thMan = { doc: b.doc, jpg: jpg };
             if (TH !== me) return;
             if (manual) { thDraw(); thMark(true); thManUi(); thMsg("مفتوح في الفوتوشوب. عدّله ثم عد إلى هنا واضغط «احفظ تعديل الفوتوشوب».", "ok"); return thBusy(false); }
-            me.fin = tj; me.out = { tmp: tj, psd: q.outPsd || "", jpg: jpg }; thDraw(); thMark(true);
-            thMsg("هذه هي المعاينة النهائية. اضغط «💾 احفظ الثمبنيل» لحفظها.", "ok"); if (quiet) return thBusy(false), true;
+            me.fin = tj; me.out = { tmp: tj, psd: b.psdError ? "" : q.outPsd || "", jpg: jpg }; thDraw(); thMark(true);
+            thMsg("هذه هي المعاينة النهائية. اضغط «💾 احفظ الثمبنيل» لحفظها." + (b.psdError ? " تنبيه: ملف الفوتوشوب (PSD) لم يُحفظ: " + b.psdError : ""), b.psdError ? "err" : "ok"); if (quiet) return thBusy(false), true;
             window.SBNote && SBNote.play && SBNote.play("ok");
         } catch (e) { if (TH === me) { thMsg(String(e.message || e), "err"); window.SBNote && SBNote.play && SBNote.play("fail"); } }
         TH === me && thBusy(false);
@@ -1753,7 +1778,7 @@
         $("sdt-id0").onclick = function () { if (!TH.busy) { TH.now = false; thDirty(); } }; $("sdt-id1").onclick = function () { if (!TH.busy) { TH.now = true; thDirty(); } };
         $("sdt-go").onclick = function () { thMake(); }; $("sdt-save").onclick = thSave; $("sdt-undo").onclick = thUndo;
         $("sdt-tpl").onclick = thTplPick; $("sdt-ps").onclick = function () { thMake(true); }; $("sdt-mansave").onclick = thManSave; thManUi();
-        $("sdt-open").onclick = function () { if (TH && TH.jpg) IS_WIN ? cp.spawn("explorer", ["/select,", TH.jpg]) : cp.spawn("open", ["-R", TH.jpg]); };
+        $("sdt-open").onclick = function () { if (TH && TH.jpg) (IS_WIN ? cp.spawn("explorer", ["/select,", TH.jpg]) : cp.spawn("open", ["-R", TH.jpg])).on("error", function () { thMsg("تعذّر فتح المجلد. الملف هنا: " + TH.jpg, "err"); }); };
         [0, 1].forEach(function (i) {
             var c = $("sdt-c" + i);
             c.querySelector(".fl").onclick = function () { var s = TH.s[i]; if (!s.f || TH.busy) return; s.l = (SIDE[i].x0 + SIDE[i].x1) - (s.l + s.f.w * s.k); s.flip = !s.flip; s.userFlip = 1; thAuto(i, s); thDirty(); };
@@ -1786,15 +1811,26 @@
             Array.prototype.forEach.call(modes.querySelectorAll("button"), function (b) { b.classList.toggle("on", b === btn); });
         });
         Array.prototype.forEach.call(modes.querySelectorAll("button"), function (b) { b !== btn && b.addEventListener("click", function () { view.hidden = true; btn.classList.remove("on"); }); });
-        $("sdb-script").addEventListener("input", function () { summary(); vidReady(); });
+        $("sdb-script").addEventListener("input", function () { if (S.busy) { S.late = 1; return; } summary(); vidReady(); });
         $("sdb-file").addEventListener("click", function () {
             // فيديو واحد، أو فيديو لكل ضيف بنفس ترتيب السكربت (الضيف الأول أولاً)
             pickLocal();
         });
         $("sdb-url").addEventListener("input", function () { S.localFiles = null; vidReady(); });
-        $("sdb-go").addEventListener("click", analyze);
-        $("sdb-build").addEventListener("click", build);
-        $("sdb-now").addEventListener("click", toNow);
+        // شغل واحد بالمرة: التحليل والبناء و«الآن» بيستعملوا نفس البيانات ونفس السيكونس
+        var one = function (fn) {
+            return async function () {
+                if (S.busy) return;
+                S.busy = 1; var B = ["sdb-go", "sdb-build", "sdb-now"].map($); B.forEach(function (b) { b.disabled = true; });
+                try { await fn(); } finally {
+                    S.busy = 0; $("sdb-go").disabled = $("sdb-now").disabled = false; $("sdb-build").disabled = !(S.L && S.tpl && S.anTxt === $("sdb-script").value);
+                    if (S.late) { S.late = 0; summary(); vidReady(); }
+                }
+            };
+        };
+        $("sdb-go").addEventListener("click", one(analyze));
+        $("sdb-build").addEventListener("click", one(build));
+        $("sdb-now").addEventListener("click", one(toNow));
         $("sdb-thumb").addEventListener("click", thOpen);
         return true;
     }

@@ -13,7 +13,9 @@
   var BOARD = 'Thumbnail story 01'; // اللوحة: الستوري (طولي) أو HD (يوتيوب عرضي) حسب P.board
   var SQ_RESTORE = null, TPL_TMP = null; // TPL_TMP: نسخة مؤقتة من القالب (لما الفتح المباشر فشل) — بتنمسح بالآخر
   var TPL_HIST = '', WORK = null, MARKS = null; // TPL_HIST: بصمة القالب المفتوح (للسرعة) · WORK: ملف الشغل اللي ضل مفتوح · MARKS: مكان المقاييس الفسفورية
+  var PSD_ERR = '';
   function done(o) {
+    if (PSD_ERR) o.psdError = PSD_ERR;
     try { if (SQ_RESTORE) SQ_RESTORE(); } catch (eR) {}
     try { if (TPL_TMP && TPL_TMP.exists) TPL_TMP.remove(); } catch (eT) {}
     o.log = log;
@@ -188,15 +190,21 @@
 
   // تحديد الشخص من ملف اللقطة نفسه (كامل — مش بس الجزء اللي جوّا الكانفس) ← حدود الجسم + حدود الراس (أعلى ١٥٪ من الجسم — بدون كتاف)
   // حجم ملف الصورة الأصلي بالبكسل
+  // الصورة مفتوحة أصلًا عند المستخدم: منشتغل على نسخة، حتى ما نسكّر شغله بلا حفظ
+  function openCopy(path) {
+    var want = String(new File(path).fsName);
+    for (var i = 0; i < app.documents.length; i++) { var d = app.documents[i], fp = ''; try { fp = String(d.fullName.fsName); } catch (e) {} if (fp === want) { app.activeDocument = d; return d.duplicate(); } }
+    return app.open(new File(path));
+  }
   function imgSize(path) {
     var cur = app.activeDocument, fd = null;
-    try { fd = app.open(new File(path)); var o = { W: px(fd.width), H: px(fd.height) }; fd.close(SaveOptions.DONOTSAVECHANGES); app.activeDocument = cur; return o; }
+    try { fd = openCopy(path); var o = { W: px(fd.width), H: px(fd.height) }; fd.close(SaveOptions.DONOTSAVECHANGES); app.activeDocument = cur; return o; }
     catch (e) { try { if (fd) fd.close(SaveOptions.DONOTSAVECHANGES); } catch (e2) {} try { app.activeDocument = cur; } catch (e3) {} return null; }
   }
   function subjectInFile(path) {
     var cur = app.activeDocument, fd = null;
     try {
-      fd = app.open(new File(path));
+      fd = openCopy(path);
       var W = px(fd.width), H = px(fd.height);
       executeAction(sTID('autoCutout'), new ActionDescriptor(), DialogModes.NO);
       var b0 = fd.selection.bounds, S = { l: px(b0[0]), t: px(b0[1]), r: px(b0[2]), b: px(b0[3]) };
@@ -322,7 +330,7 @@
       try { sd.crop([UnitValue(SR.l, 'px'), UnitValue(SR.t, 'px'), UnitValue(SR.r, 'px'), UnitValue(SR.b, 'px')]); } catch (eCr) { log.push('psd crop: ' + eCr); }
       var so = new PhotoshopSaveOptions(); so.layers = true; so.embedColorProfile = true; so.maximizeCompatibility = true;
       sd.saveAs(new File(out), so, true);
-    } catch (eP) { log.push('psd save failed: ' + eP); }
+    } catch (eP) { log.push('psd save failed: ' + eP); PSD_ERR = String(eP && eP.message || eP); }
     try { if (sd) sd.close(SaveOptions.DONOTSAVECHANGES); } catch (eSc) {}
     app.activeDocument = doc;
   }
@@ -519,15 +527,19 @@
   try {
     var pf = new File((typeof SB_THUMB_PARAMS !== 'undefined' && SB_THUMB_PARAMS) || (File($.fileName).path + '/thumb_params.json'));
     pf.encoding = 'UTF-8'; pf.open('r'); var raw = pf.read(); pf.close();
+    // JSON بس: أي كود جوّا الملف بينرفض قبل ما يشتغل
+    raw = String(raw).replace(/[\u2028\u2029]/g, ' ').replace(/^\uFEFF/, '');
+    if (!/^[\],:{}\s]*$/.test(raw.replace(/\\(?:["\\\/bfnrt]|u[0-9a-fA-F]{4})/g, '@').replace(/"[^"\\\n\r]*"|true|false|null|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?/g, ']').replace(/(?:^|:|,)(?:\s*\[)+/g, ''))) throw new Error('ملف إعدادات الثمبنيل غير صالح.');
     P = eval('(' + raw + ')');
     if (P.board === 'hd') BOARD = 'Thumbnail HD 01';
     if (P.board === 'debate') BOARD = 'Thumbnail story';   // ثمبنيل النقاش: مجموعة عادية مش أرتبورد
     resFile = new File(P.result);
-    app.displayDialogs = DialogModes.NO;
+    var prevDlg = app.displayDialogs; app.displayDialogs = DialogModes.NO;
+    SQ_RESTORE = function () { try { app.displayDialogs = prevDlg; } catch (eDg) {} };
     var prevUnits = app.preferences.rulerUnits; app.preferences.rulerUnits = Units.PIXELS;
     // «Smart Quotes» بالفوتوشوب بيقلب " لـ « » مع النص العربي — منطفيها وقت الكتابة ومنرجّعها زي ما كانت بالآخر
     var prevSQ = null; try { prevSQ = app.preferences.smartQuotes; app.preferences.smartQuotes = false; } catch (eSQ) {}
-    SQ_RESTORE = function () { try { if (prevSQ !== null) app.preferences.smartQuotes = prevSQ; } catch (eSQ2) {} };
+    SQ_RESTORE = function () { try { if (prevSQ !== null) app.preferences.smartQuotes = prevSQ; } catch (eSQ2) {} try { app.preferences.rulerUnits = prevUnits; } catch (eRU) {} try { app.displayDialogs = prevDlg; } catch (eDg2) {} };
     // تسكير ملفات الشغل (لما تنسكّر نافذة الثمبنيل) — حتى ما يسأل الفوتوشوب «تحفظ؟» وقت الإغلاق
     if (P.cleanup) {
       closeWorks('');
@@ -554,7 +566,7 @@
       savePsd(pw0, artboardRect(pw0, pab), P.outPsd);
       WORK = { id: P.psdFrom.id, sig: histSig(pw0) };
       app.preferences.rulerUnits = prevUnits;
-      done({ ok: true, psd: P.outPsd });
+      done({ ok: !PSD_ERR, psd: P.outPsd, error: PSD_ERR });
       return;
     }
     // تحريك/تكبير الصورة بس (العنوان واللون والقالب نفسهم): منعدّل طبقة الصورة بملف الشغل المفتوح ومنصدّر — بدون فتح القالب

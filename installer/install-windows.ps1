@@ -56,7 +56,7 @@ try {
   function Copy-To([string]$src, [string]$dest, [bool]$elevated) {
     if ($elevated) {
       # نسخة لكل الجهاز: ويندوز بيطلب موافقة المدير (UAC)
-      $cmd = "/c robocopy `"$src`" `"$dest`" /E /XF .debug /R:2 /W:1 >nul & if exist `"$dest\.debug`" del /f /q `"$dest\.debug`""
+      $cmd = "/c robocopy `"$src`" `"$dest`" /E /XF .debug /R:2 /W:1 >nul & (if errorlevel 8 exit 8) & if exist `"$dest\.debug`" del /f /q `"$dest\.debug`""
       try { Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList $cmd -Verb RunAs -Wait -WindowStyle Hidden | Out-Null } catch { return $false }
     } else {
       New-Item -ItemType Directory -Force -Path $dest | Out-Null
@@ -68,7 +68,12 @@ try {
       Get-ChildItem -LiteralPath $dest -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
     }
     # تأكيد إنه الملفات انكتبت فعلاً
-    return (Same-File (Join-Path $src 'js\license.js') (Join-Path $dest 'js\license.js'))
+    # كل ملف، مش بس ملف واحد: نسخ المدير ما منعرف نتيجته إلا بالمقارنة
+    $base = (Get-Item -LiteralPath $src).FullName.TrimEnd('\')
+    foreach ($sf in (Get-ChildItem -LiteralPath $base -Recurse -File | Where-Object { $_.Name -notin @('.debug', '.DS_Store') })) {
+      if (-not (Same-File $sf.FullName (Join-Path $dest $sf.FullName.Substring($base.Length + 1)))) { return $false }
+    }
+    return $true
   }
 
   $menus = @()

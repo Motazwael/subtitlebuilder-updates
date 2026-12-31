@@ -22,7 +22,58 @@ try:
 except Exception as e:
     out({"ok": False, "error": "OpenCV غير مثبت: %s" % e}); sys.exit(2)
 
+class SteadyCap(object):
+    """فيديو سرعة فريماته مش ثابتة (موبايل، تسجيل شاشة): الفريم رقم i هو اللي بيبيّن بالوقت i/fps، متل ما بيعرضه بريمير"""
+    def __init__(self, cap, fps):
+        self.c, self.fps, self.i, self.cur, self.nx = cap, fps, 0, None, None
+        self.vfr = True
+    def isOpened(self): return self.c.isOpened()
+    def release(self): self.c.release()
+    def get(self, k): return self.i if k == cv2.CAP_PROP_POS_FRAMES else self.c.get(k)
+    def _next(self):
+        ok, fr = self.c.read()
+        return (self.c.get(cv2.CAP_PROP_POS_MSEC) / 1000.0, fr) if ok else None
+    def set(self, k, v):
+        if k != cv2.CAP_PROP_POS_FRAMES: return self.c.set(k, v)
+        self.i = int(v); t = self.i / self.fps; back = 0.0
+        while True:   # منرجع لورا شوي لحد ما نلاقي فريم قبل الوقت المطلوب
+            self.c.set(cv2.CAP_PROP_POS_MSEC, max(0.0, t - back) * 1000.0); self.cur = None; self.nx = self._next()
+            if self.nx is None or self.nx[0] <= t + 0.5 / self.fps or t - back <= 0: break
+            back = back * 2 + 0.5
+        return True
+    def read(self):
+        t = (self.i + 0.5) / self.fps
+        if self.cur is None and self.nx is None and self.i == 0: self.nx = self._next()
+        while self.nx is not None and (self.cur is None or self.nx[0] <= t): self.cur = self.nx; self.nx = self._next()
+        if self.cur is None or (self.nx is None and t > self.cur[0] + 1.5 / self.fps): return False, None
+        self.i += 1
+        return True, self.cur[1].copy()
+    def grab(self): return self.read()[0]
+
+def _uneven(cap, fps):
+    n = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
+    if not fps or fps != fps or fps > 240 or n < 10: return False
+    odd = min(abs(fps - s) / s for s in (12, 15, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 100, 119.88, 120)) > 0.0004
+    bad = False
+    for at in (0, int(n * 0.5)):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, at); T = []
+        for _ in range(24):
+            if not cap.grab(): break
+            T.append(cap.get(cv2.CAP_PROP_POS_MSEC) * fps / 1000.0)
+        d = [b - a for a, b in zip(T, T[1:])]
+        if d and max(abs(x - 1) for x in d) > 0.3: bad = True
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+    return odd or bad
+
 def open_video(path):
+    cap = _open_video(path)
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        if _uneven(cap, fps): return SteadyCap(cap, fps)
+    except Exception as e: sys.stderr.write("vfr %s\n" % e)
+    return cap
+
+def _open_video(path):
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise RuntimeError("تعذّر فتح الفيديو: " + path)
@@ -82,6 +133,13 @@ def _imwrite(path, img, params=None):
     imwrite_safe(path, img, params); return True
 _NOB = np.zeros(0, np.uint8)
 
+def _sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+    return h.digest()
+def _same(a, b):
+    return os.path.isfile(b) and os.path.getsize(a) == os.path.getsize(b) and _sha(a) == _sha(b)
 def _ascii_copy(path):
     """للنسخ القديمة من OpenCV اللي ما بتقرا من الذاكرة: نسخة بمجلد مساره إنجليزي."""
     for base in (os.environ.get("PUBLIC"), os.environ.get("ProgramData"), os.environ.get("SystemDrive", "C:") + "\\"):
@@ -91,7 +149,7 @@ def _ascii_copy(path):
             src = os.path.dirname(path); d = os.path.join(d, hashlib.sha256(src.encode("utf-8")).hexdigest()[:10]); os.makedirs(d, exist_ok=True)
             for f in os.listdir(src):
                 a, q = os.path.join(src, f), os.path.join(d, f)
-                if os.path.isfile(a) and (not os.path.isfile(q) or os.path.getsize(q) != os.path.getsize(a)): shutil.copyfile(a, q)
+                if os.path.isfile(a) and not _same(a, q): shutil.copyfile(a, q)
             q = os.path.join(d, os.path.basename(path))
             return q
         except Exception: continue
@@ -1727,6 +1785,7 @@ def cmd_rigid(cfg_path):
 SAM2_URL = "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt"
 SAM2_CKPT = os.path.join(os.path.expanduser("~"), ".subtitlebuilder", "models", "sam2", "sam2.1_hiera_tiny.pt")
 SAM2_SIZE = 156008466
+SAM2_SHA = "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69"
 
 def sam2_ready():
     try:
@@ -1898,6 +1957,11 @@ SAM_DIR = os.path.join(os.path.expanduser("~"), ".subtitlebuilder", "models", "m
 SAM_FILES = {"encoder_onnx/encoder.onnx": 1157661, "encoder_onnx/encoder.data": 27768304,
              "decoder_onnx/decoder.onnx": 2289752, "decoder_onnx/decoder.data": 24612864}
 
+SAM_SHA = {"encoder_onnx/encoder.onnx": "f2e2fecf4e6fb0895a1d84d975904e13a645d123478ca9b7fcdf4240f3973c79",
+           "encoder_onnx/encoder.data": "57c0f73c068f8c1f6845ab2965e4bdd8458c313b45f85fcca76b29f0e4644c95",
+           "decoder_onnx/decoder.onnx": "0d848c5de55a752dfa1fde3f30d060ad5a55ea720ca3db283ba799f9eb9884ac",
+           "decoder_onnx/decoder.data": "a19306330820b9f05398ecdce0eaddeed4777a12e3c5fde67f8728cb450cdf2c"}
+
 def sam_ready():
     return all(os.path.isfile(os.path.join(SAM_DIR, f)) and os.path.getsize(os.path.join(SAM_DIR, f)) == n for f, n in SAM_FILES.items())
 
@@ -1922,7 +1986,15 @@ def cmd_samget():
             if rel not in SAM_FILES: continue
             dst = os.path.join(SAM_DIR, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            with z.open(name) as a, open(dst + ".part", "wb") as b2: shutil.copyfileobj(a, b2)
+            hs = hashlib.sha256()
+            with z.open(name) as a, open(dst + ".part", "wb") as b2:
+                while True:
+                    ch = a.read(1 << 20)
+                    if not ch: break
+                    hs.update(ch); b2.write(ch)
+            # ما بينحط مكانه إلا إذا طابق النسخة اللي فحصناها
+            if hs.hexdigest() != SAM_SHA[rel]:
+                os.remove(dst + ".part"); raise RuntimeError("ملف نموذج التحديد لا يطابق النسخة المعتمدة، ولم يُثبَّت")
             os.replace(dst + ".part", dst)
         if not sam_ready(): raise RuntimeError("ملفات النموذج ناقصة بعد التنزيل")
         progress(1.0)
@@ -1963,17 +2035,21 @@ def cmd_sam2get():
     except Exception:
         progress(0.02, "PyTorch")
         env = dict(os.environ, SAM2_BUILD_CUDA="0")
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "--upgrade", "torch", "torchvision"], env=env)
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "--upgrade", "torch==2.15.0", "torchvision==0.29.2"], env=env)
         progress(0.5, "SAM 2")
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "git+https://github.com/facebookresearch/sam2.git"], env=env)
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4"], env=env)
     if not (os.path.isfile(SAM2_CKPT) and os.path.getsize(SAM2_CKPT) == SAM2_SIZE):
         os.makedirs(os.path.dirname(SAM2_CKPT), exist_ok=True)
-        r = urllib.request.urlopen(SAM2_URL, timeout=60); got = 0
+        import hashlib
+        r = urllib.request.urlopen(SAM2_URL, timeout=60); got = 0; h = hashlib.sha256()
         with open(SAM2_CKPT + ".part", "wb") as f:
             while True:
                 b = r.read(1 << 20)
                 if not b: break
-                f.write(b); got += len(b); progress(0.7 + 0.29 * got / float(SAM2_SIZE))
+                f.write(b); got += len(b); h.update(b); progress(0.7 + 0.29 * got / float(SAM2_SIZE))
+        if h.hexdigest() != SAM2_SHA:
+            os.remove(SAM2_CKPT + ".part")
+            raise RuntimeError("ملف نموذج SAM 2 لا يطابق البصمة، ولن يُستخدم. أعد المحاولة")
         os.replace(SAM2_CKPT + ".part", SAM2_CKPT)
     if not sam2_ready(): raise RuntimeError("لم يكتمل تثبيت SAM 2")
     progress(1.0); out({"ok": True})
@@ -2664,7 +2740,7 @@ def cmd_cutout(cfg_path):
         except Exception as e: sys.stderr.write("vision %s\n" % e)
     fo = str(cfg.get("field") or ""); il = ["-flags", "+ilme+ildct"] if fo in ("tt", "bb", "tb", "bt") else []
     # الألوان بتيجي من الفيديو الأصلي مباشرة، وإحنا منعطي الشفافية بس
-    fc = "[0:v]setpts=N/FR/TB,%sformat=yuv444p10le[c];[1:v]format=gray[m];[c][m]alphamerge" % ("scale=%d:%d," % (w, h) if k < 1 else "") + ("[o]" if not il else ",setfield=%s[o]" % ("tff" if fo in ("tt", "tb") else "bff"))
+    fc = "[0:v]" + ("fps=%.6f," % fps if getattr(cap, "vfr", False) else "") + "setpts=N/FR/TB,%sformat=yuv444p10le[c];[1:v]format=gray[m];[c][m]alphamerge" % ("scale=%d:%d," % (w, h) if k < 1 else "") + ("[o]" if not il else ",setfield=%s[o]" % ("tff" if fo in ("tt", "tb") else "bff"))
     cmd = [cfg["ffmpeg"], "-v", "error", "-y", "-ss", "%.6f" % max(0.0, (f0 - 0.25) / fps), "-i", cfg["video"], "-f", "rawvideo", "-pix_fmt", "gray", "-s", "%dx%d" % (w, h), "-r", "%.6f" % fps, "-i", "pipe:0",
            "-filter_complex", fc, "-map", "[o]", "-frames:v", str(n), "-r", cfg.get("rate") or "%.6f" % fps, "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16", "-qscale:v", "9", "-vendor", "apl0"] + il + ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", cfg["out"]]
     ff = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE); A = {}; sm = min(1.0, 960.0 / max(w, h)); base = 0.65 if vis else 0.15; ag = []

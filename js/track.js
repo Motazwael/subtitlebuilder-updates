@@ -133,8 +133,11 @@
             var sp = c.speed || 1; S.src = function (T) { return c.inPoint + (T - c.start) * sp; }; S.T = function (t) { return c.start + (t - c.inPoint) / sp; };
             if (old) { // فتح إضافة سابقة للتعديل: نفس التتبّع بدون إعادة
                 fs.rmSync(S.dir, { recursive: true, force: true }); S.back = old.back; S.backE = old.backE; S.mvId = old.mvId; S.pl = old.pl || { look: old.o.look, what: old.o.what }; S.id = c.own; S.dir = path.join(STORE, c.own); S.o = old.o; S.pk = old.pk; S.t = old.t; S.k0 = old.k0; S.x0 = old.x0; S.a0 = old.a; S.b0 = old.b; S.kill = c.ownIds; S.edit = 1; S.last = "place"; S.kind = look().kind; S.pd = "p"; S.prem = old.prem; S.pstill = old.pstill; S.moved = old.moved; if (S.pstill) { S.still = await load(path.join(S.dir, "f.jpg")); S.moved = old.moved; await premReady(); $("tk-undo").hidden = false; return; }
-                await ready(JSON.parse(fs.readFileSync(path.join(S.dir, "track.json"), "utf8"))); $("tk-undo").hidden = false; return;
+                // تموّج على جدار أو تثبيت كادر: تتبّعه بملفه هو، مش بملف الشخص
+                var kf = path.join(S.dir, S.kind + "-t.json"); if (S.kind !== "person" && fs.existsSync(kf)) S.pd = S.kind + "-p"; else kf = path.join(S.dir, "track.json");
+                await ready(JSON.parse(fs.readFileSync(kf, "utf8"))); $("tk-undo").hidden = false; return;
             }
+            var mv = c.keyed && movAll()[movKey(c)]; if (mv && mv.back) { S.back = mv.back; S.back.id = c.nodeId; S.mvId = mv.id; $("tk-undo").hidden = false; }
             S.t = Math.min(S.src(c.end) - 0.05, Math.max(c.inPoint, S.src(c.playhead)));
             var f = path.join(S.dir, "f.jpg"), sb = path.join(S.dir, "seq"); await Promise.all([py(["frame", c.path, String(S.t), f, "1280"]), jsx("sbn_seqFrame", { path: sb })]);
             S.still = await load(f); if (!c.mediaW) { c.mediaW = S.still.naturalWidth; c.mediaH = S.still.naturalHeight; }
@@ -144,14 +147,20 @@
             S.x0 = x.xf[0]; if (me !== S) return;
             try { S.seqI = await load(sb + ".png"); } catch (e) {}
             // ماسك بريمير: منحفظ المشروع (الماسك وحركته بينكتبوا جنب ملف المشروع وقت الحفظ) ومنقرأه
-            if (await hasMasks()) { hint("جارٍ حفظ المشروع وقراءة ماسك بريمير…"); var sv = await jsx("tk_save", null, 180000); if (sv.ok) S.prem = readMask(sv.path, c); }
+            if (await hasMasks()) { hint("جارٍ حفظ المشروع وقراءة ماسك بريمير…"); var sv = await jsx("tk_save", null, 180000); if (sv.ok) { var pm = await readMask(sv.path, c); if (me !== S) return; S.prem = pm; } }
             if (me !== S) return; S.kind = look().kind; if (S.prem && S.kind === "person") await premTrack(); else again();
         } catch (e) { me === S && (hint(e.message, 1), S.st = "err"); }
     }
+    // حالة الكليب قبل «كاميرا تلحقه» أو «تثبيت الكادر»: ما في إضافة فوق الفيديو ندلّ عليها، فمنحفظها بملف
+    // لحتى يضل «تراجع» شغال بعد إغلاق اللوحة أو المشروع
+    var MOVES = path.join(STORE, "moves.json");
+    function movKey(c) { return c.seqId + "|" + c.path + "|" + Math.round(c.startAbs * 100); }
+    function movAll() { try { return JSON.parse(fs.readFileSync(MOVES, "utf8")) || {}; } catch (e) { return {}; } }
+    function movSet(v) { try { var m = movAll(), k = movKey(S.c), ks; delete m[k]; if (v) m[k] = v; ks = Object.keys(m); while (ks.length > 200) delete m[ks.shift()]; fs.writeFileSync(MOVES, JSON.stringify(m)); } catch (e) {} }
     async function hasMasks() { var r = await jsx("sbn_projPath"), p = r && r.path; if (!p) return false; try { return fs.readdirSync(p.replace(/\.prproj$/i, "") + " Masks").some(function (f) { return /\.prmf$/.test(f); }); } catch (e) { return false; } }
-    function readMask(pj, c) {
+    async function readMask(pj, c) {
         try {
-            var best = null; E().findMasks(pj, c).masks.forEach(function (m) { var f = []; try { f = E().readMask(m.file).filter(function (q) { return q.bw > 2 && q.bh > 2; }); } catch (e) {} if (f.length > 3 && (!best || f.length > best.length)) best = f; });
+            var best = null; (await E().findMasks(pj, c)).masks.forEach(function (m) { var f = []; try { f = E().readMask(m.file).filter(function (q) { return q.bw > 2 && q.bh > 2; }); } catch (e) {} if (f.length > 3 && (!best || f.length > best.length)) best = f; });
             if (!best) return null; var kx = c.mediaW / best[0].dim[0], ky = c.mediaH / best[0].dim[1]; return best.map(function (q) { return { t: q.t, x: q.x * kx, y: q.y * ky, w: q.bw * kx, h: q.bh * ky }; });
         } catch (e) { return null; }
     }
@@ -180,10 +189,10 @@
             await py(["scene", cfg], function (v) { me === S && bar(v); }); if (me !== S) return; S.busy = 0; S.pd = pd; S.kind = k; S.im = {}; S.pin0 = p; await ready(JSON.parse(fs.readFileSync(out, "utf8"))); bar(null);
         } catch (e) { if (me === S) { S.busy = 0; S.st = "pick"; S.dot = null; sync(); hint(e.message, 1); bar(null); draw(); } }
     }
-    function ref() { return { nodeId: S.c.nodeId, track: S.c.track, startAbs: S.c.startAbs }; }
+    function ref() { return { nodeId: S.c.nodeId, track: S.c.track, startAbs: S.c.startAbs, path: S.c.path }; }
     function close() { stop(); if (S && (S.busy)) E().kill(); S = null; document.documentElement.style.overflow = ""; var d = $("tk"); d && d.remove(); }
     // نتائج أقدم من ١٤ يوم بتنمسح (صور معاينة بس، الملفات النهائية بمجلد المشروع)
-    function clean() { try { fs.readdirSync(STORE).forEach(function (d) { var p = path.join(STORE, d); if (/^[a-z0-9]{7,10}$/.test(d) && Date.now() - fs.statSync(p).mtimeMs > 12096e5) fs.rmSync(p, { recursive: true, force: true }); }); } catch (e) {} }
+    function clean() { try { fs.readdirSync(STORE).forEach(function (d) { var p = path.join(STORE, d); if (/^[a-z0-9]{7,10}$/.test(d) && Date.now() - (fs.existsSync(path.join(p, "state.json")) ? fs.statSync(path.join(p, "state.json")) : fs.statSync(p)).mtimeMs > 12096e5) fs.rmSync(p, { recursive: true, force: true }); }); } catch (e) {} }
     // إحداثيات الفيديو ← السيكونس
     function map(v, x, y) { var P = v[0], Q = v[1], a = v[4], b = v[5], pix = Math.abs(P) > 8 || Math.abs(Q) > 8, k = v[2] / 100 * S.k0, r = v[3] * Math.PI / 180, dx = (x - a * S.c.mediaW) * k, dy = (y - b * S.c.mediaH) * k; return [(pix ? P : P * S.W) + dx * Math.cos(r) - dy * Math.sin(r), (pix ? Q : Q * S.H) + dx * Math.sin(r) + dy * Math.cos(r)]; }
     function unmap(v, X, Y) { var o = map(v, 0, 0), k = v[2] / 100 * S.k0, r = -v[3] * Math.PI / 180, dx = (X - o[0]) / k, dy = (Y - o[1]) / k; return [dx * Math.cos(r) - dy * Math.sin(r), dx * Math.sin(r) + dy * Math.cos(r)]; }
@@ -225,7 +234,8 @@
         S.P = { tight: sm(1), mid: sm(4), soft: sm(8) }; S.lost = F.map(function (f) { return f.st === "lost" ? 1 : 0; });
         // الشي بيختفي؟ العنصر بيروح ويرجع بنعومة بدل ما يفقع
         S.vis = smooth(S.lost.map(function (v) { return 1 - v; }), 3 * q).map(function (v) { return Math.max(0, Math.min(1, v)); });
-        S.a = S.a0 != null ? S.a0 : 0; S.b = S.b0 != null ? S.b0 : S.n - 1; S.a0 = S.b0 = null; var cam = smooth(R.x, 16 * q), v0; S.cam = cam.map(function (X, i) { v0 = S.V[i]; var L = map(v0, 0, 0)[0], w = c.mediaW * v0[2] / 100 * S.k0; return w <= S.W ? 0 : Math.min(-L, Math.max(S.W - L - w, S.W / 2 - X)); }); S.cam = smooth(S.cam, 10 * q);
+        S.a = S.a0 != null ? S.a0 : 0; S.b = S.b0 != null ? S.b0 : S.n - 1; S.a0 = S.b0 = null; // لقطة قريبة (الجسم أعرض من الشاشة): منمشي عالراس، لأن نص الجسم مع الكتف بيطلّع الوجه برّا الكادر
+            var cam = smooth(R.x.map(function (X, i) { var z = Math.max(0, Math.min(1, (R.w[i] / S.W - .75) / .5)); return X + (R.tx[i] - X) * z; }), 16 * q), v0; S.cam = cam.map(function (X, i) { v0 = S.V[i]; var L = map(v0, 0, 0)[0], w = c.mediaW * v0[2] / 100 * S.k0; return w <= S.W ? 0 : Math.min(-L, Math.max(S.W - L - w, S.W / 2 - X)); }); S.cam = smooth(S.cam, 10 * q);
         S.person = tr.bh / tr.bw > 1.15; S.j0 = 0; F.forEach(function (f, i) { if (Math.abs(f.t - S.t) < Math.abs(F[S.j0].t - S.t)) S.j0 = i; }); S.st = "ready"; if (still) return; sync(); restart();
     }
     function sceneReady(tr, still) {
@@ -271,7 +281,9 @@
     function at2(i) { return at("mid", i); }
     function rip(i) {
         var p = at("soft", i), z = S.o.size / 100; if (S.kind === "pin") return { x: p.x + S.o.dx * p.s, y: p.y + S.o.dy * p.s, r: Math.min(S.W, S.H) * .2 * z * p.s, f: S.o.flat ? .34 : 1 };
-        return { x: (S.person ? p.x * .35 + p.tx * .65 : p.x) + S.o.dx, y: (S.person ? p.ty + Math.min(p.w * .62, p.h * .5) : p.y) + S.o.dy, r: Math.max(p.w * .95, p.h * .3, S.W * .17 * p.s / at("soft", S.j0 || 0).s) * z, f: 1 };
+        // لقطة قريبة: مركزه الرأس، وحلقاته بتضل جوّا الشاشة
+        var c = Math.max(0, Math.min(1, (p.w / S.W - .75) / .5)), x = S.person ? p.x * .35 + p.tx * .65 : p.x, h = p.ty + Math.min(p.w * .62, p.h * .5), y = S.person ? h : p.y, r = Math.max(p.w * .95, p.h * .3, S.W * .17 * p.s / at("soft", S.j0 || 0).s);
+        return { x: x + (p.tx - x) * c + S.o.dx, y: y + (h - y) * c + S.o.dy, r: (r + (Math.min(r, S.W * .8) - r) * c) * z, f: 1 };
     }
     // مكان العنصر: متل ما حطّه بفريم رأس التشغيل، بعدها بيلحق المكان/الشخص. السحب والحجم من الأداة بينضافوا فوقه
     function elem(i) {
@@ -324,9 +336,9 @@
     async function outDir() { var r = await jsx("sbn_projPath"), b = r && r.path ? path.dirname(r.path) : ""; var d = b ? path.join(b, "SB-تتبّع") : path.join(os.homedir(), "Documents", "SB-تتبّع"); try { fs.mkdirSync(d, { recursive: true }); fs.accessSync(d, fs.constants.W_OK); } catch (e) { d = path.join(os.homedir(), "Documents", "SB-تتبّع"); fs.mkdirSync(d, { recursive: true }); } return d; }
     async function unplace() { // بيشيل الإضافة بس، وحركة الكاميرا بتضل
         var r = { ok: true }; if (S.kill && S.kill.length || S.moved) r = await jsx("tk_remove", { seqId: S.c.seqId, ids: S.kill || [], moved: S.moved });
-        if (r.ok && S.backE) r = await jsx("tk_back", { seqId: S.c.seqId, refs: S.backE.refs }); if (!r.ok) throw new Error(r.error); S.kill = S.moved = S.real = S.backE = S.pl = null; S.edit = 0; if (S.last === "own" || S.last === "place") S.last = null;
+        if (r.ok && S.backE) r = await jsx("tk_back", { seqId: S.c.seqId, refs: S.backE.refs, snaps: S.backE.snaps }); if (!r.ok) throw new Error(r.error); S.kill = S.moved = S.real = S.backE = S.pl = null; S.edit = 0; if (S.last === "own" || S.last === "place") S.last = null;
     }
-    async function unmove() { var r = await jsx("tk_back", { seqId: S.c.seqId, refs: S.back.refs }); if (!r.ok) throw new Error(r.error); S.back = S.mvId = S.real = null; }
+    async function unmove() { var r = await jsx("tk_back", { seqId: S.c.seqId, refs: S.back.refs, snaps: S.back.snaps }); if (!r.ok) throw new Error(r.error); S.back = S.mvId = S.real = null; movSet(null); }
     async function apply() {
         if (S.st !== "ready") return; var me = S, id = S.o.look, cam = /camera|lock/.test(id), pl = null; stop(); S.st = "busy"; S.busy = 1; sync(); hint("جارٍ التجهيز…");
         try {
@@ -334,7 +346,7 @@
                 if (S.mvId !== id) { await fresh(); if (id === "camera") room(); }
                 if (S.kill && S.kill.length || S.backE) { pl = S.pl; await unplace(); } if (S.mvId === id) await unmove();
             } else if (S.moved && !S.prem) await unplace(); // صار شخص تاني بدون ماسك بريمير: الكليب بيرجع لتراكه أول
-            await fresh(); if (me !== S) return; S.st = "ready"; S.okd = 0; await place(); if (me !== S || !cam) return; if (S.okd) S.mvId = id;
+            await fresh(); if (me !== S) return; S.st = "ready"; S.okd = 0; await place(); if (me !== S || !cam) return; if (S.okd) { S.mvId = id; movSet({ back: S.back, id: id }); }
             S.seqI = null; await fresh(); if (S.pstill && S.cutP) { var q = await shot(ref()); if (me !== S) return; if (q) S.cutP = q.im; } save(); draw(); if (!pl) return;
             // كان في ريبل أو عنصر: منرجّعه على الحركة الجديدة
             stash(); S.o.look = pl.look; S.o.what = pl.what; keep(); var k = look().kind, c = S.cache[k]; if (S.kind !== k) { if (!c) throw new Error("تحرّك الكادر. أضف الريبل من جديد."); KEEP.forEach(function (x) { S[x] = c[x]; }); S.kind = k; }
@@ -346,7 +358,7 @@
         if (S.st !== "ready") return; var me = S, L = look(), c = S.c, o = S.o;
         stop(); S.st = "busy"; S.busy = 1; sync(); hint("جارٍ التجهيز…"); bar(.02); $("tk-undo").hidden = true;
         try {
-            var fps = c.fps, F = S.tr.frames, T0 = Math.max(c.start, S.T(F[S.a].t)), T1 = Math.min(c.end, S.T(F[S.b].t + 1 / S.fps)); T0 = Math.round(T0 * fps - .01) / fps; T1 = Math.round(T1 * fps - .01) / fps; var n = Math.max(1, Math.round((T1 - T0) * fps)), z0 = c.startAbs - c.start, ix = function (T) { return Math.max(0, Math.min(S.n - 1, (S.src(T) - F[0].t) * S.fps)); }, j, K;
+            var fps = c.fps, F = S.tr.frames, T0 = Math.max(c.start, S.T(F[S.a].t)), T1 = Math.min(c.end, S.T(F[S.b].t + 1 / S.fps)); T0 = Math.round(T0 * fps - .01) / fps; T1 = Math.round(T1 * fps - .01) / fps; var n = Math.max(1, Math.round((T1 - T0) * fps)), z0 = c.startAbs - c.start, ix = function (T) { var q = (S.src(T) - F[0].t) * S.fps; if (S.kind !== "person") q = Math.floor(q + .02); /* بريمير بيكرّر الفريم لما سرعة الفيديو غير سرعة السيكونس: الثابت على المكان بياخد قيمة الفريم المعروض نفسه */ return Math.max(0, Math.min(S.n - 1, q)); }, j, K;
             if (own() && !c.elem) throw new Error("حدّد النص أو العنصر في التايم لاين، ثم اضغط «خذ العنصر المحدّد».");
             if (/camera|lock/.test(L.id)) return await keys(L.id, T0, n, fps, ix); if (own()) await keys("own", T0, n, fps, ix); if (own() && L.id === "pin") S.pl = { look: L.id, what: o.what }; if (own() && L.id === "pin") return done("العنصر ثابت على المكان الآن");
             S.st = "busy"; S.busy = 1; sync(); bar(.05);
@@ -360,8 +372,10 @@
                 fs.writeFileSync(cc, JSON.stringify({ video: c.path, track: path.join(S.dir, "track.json"), masksDir: path.join(S.dir, "m"), out: cf, ffmpeg: ff, tmp: tmp, t0: F[S.a].t, t1: Math.min(F[S.b].t, S.src(T1)), field: /top first|top coded first/.test(inf) ? "tt" : /bottom first|bottom coded first/.test(inf) ? "bb" : "", rate: rate(S.fps) }));
                 var cl = Object.assign({ kind: "file", path: cf, motionOf: true, speed: c.speed || 1, name: nm + "الشخص" }, base); lay.push(cl); jobs.push(py(["cutout", cc], function (v) { me === S && bar(.03 + .92 * v); }).then(function (r) { cl["in"] = Math.max(0, S.src(T0) - r.t0); cl.k = r.k; }));
             }
-            await Promise.all(jobs); if (me !== S) return; hint("جارٍ الإضافة إلى التايم لاين…"); if (S.kill) await jsx("tk_remove", { seqId: c.seqId, ids: S.kill, keepBase: 1 });
-            var r2 = await jsx(L.kind === "person" && S.prem ? "tk_mask" : "tk_place", { seqId: c.seqId, ref: ref(), layers: lay, moved: S.moved, above: own() ? { nodeId: c.elem.nodeId, track: -1, startAbs: c.elem.startAbs } : null, base: nm + "أساس" }, 300000); if (!r2.ok) { r2.done && r2.done.length && await jsx("tk_remove", { seqId: c.seqId, ids: r2.done.map(function (q) { return q.nodeId; }) }); throw new Error(r2.error); }
+            await Promise.all(jobs); if (me !== S) return; hint("جارٍ الإضافة إلى التايم لاين…"); var mk = L.kind === "person" && S.prem, old = S.kill; if (old && mk) await jsx("tk_remove", { seqId: c.seqId, ids: old, keepBase: 1 });
+            // الجديد بينزل أول، والقديم بينشال بس لما ينجح (مع ماسك بريمير الكليب نفسه بيتحرك، فالقديم لازم ينشال قبل)
+            var r2 = await jsx(mk ? "tk_mask" : "tk_place", { seqId: c.seqId, ref: ref(), layers: lay, moved: S.moved, above: own() ? { nodeId: c.elem.nodeId, track: -1, startAbs: c.elem.startAbs } : null, base: nm + "أساس" }, 300000); if (!r2.ok) { r2.done && r2.done.length && await jsx("tk_remove", { seqId: c.seqId, ids: r2.done.map(function (q) { return q.nodeId; }) }); throw new Error(r2.error); }
+            if (old && !mk) await jsx("tk_remove", { seqId: c.seqId, ids: old, keepBase: 1 });
             S.kill = r2.done.map(function (q) { return q.nodeId; }); S.edit = 1; S.last = "place"; S.pl = { look: L.id, what: o.what }; if (S.prem) S.moved = r2.moved; if (S.pstill) { try { var sp = path.join(S.dir, "real" + Date.now()); await jsx("sbn_seqFrame", { path: sp }); for (j = 0; j < 30 && !fs.existsSync(sp + ".png"); j++) await new Promise(function (q) { setTimeout(q, 100); }); await new Promise(function (q) { setTimeout(q, 200); }); S.real = await load(sp + ".png"); } catch (e) {} draw(); } done(L.id === "dim" ? "الخلفية معتّمة والشخص واضح" : L.id === "ripple" ? (own() ? "العنصر خلف الشخص الآن" : "الريبل خلف الشخص الآن") : "الريبل ثابت على المكان الآن");
         } catch (e) { S === me && (E().kill(), S.st = "ready", sync(), hint(e.message || String(e), 1)); }
         finally { if (S === me) { S.busy = 0; bar(null); } }
@@ -384,11 +398,15 @@
         } else {
             var e = c.elem; if (!e) throw new Error("حدّد النص أو العنصر في التايم لاين، ثم اضغط «خذ العنصر المحدّد»."); var A = Math.max(e.start, T0), B = Math.min(e.end, T0 + n / fps); if (B - A < .08) throw new Error("العنصر المحدّد خارج مدة الفيديو.");
             var px2; for (j = 0; j < Math.round((B - A) * fps); j++) { var p = elem(ix(A + j / fps)); px2 = p.px; k.push([e.inPoint + A - e.start + j / fps, p.x / S.W, p.y / S.H, e.scale * p.k, p.r]); }
-            var er = { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }; r = await move(er, k, px2, 0);
+            var er = { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs, path: e.path }; r = await move(er, k, px2, 0);
         }
         if (!r.ok) throw new Error(r.error); if (id === "own") { S.last = "own"; return; } S.last = "keys"; done(id === "camera" ? "الكادر يلحق الشخص الآن" : "الكادر ثابت الآن");
     }
     async function undo() {
+        if (S.st === "pick" && S.back) { // انفتحت من جديد: تراجع بدون ما نعيد التتبّع
+            var m0 = S; $("tk-undo").hidden = true; S.st = "busy"; sync();
+            try { await unmove(); if (m0 !== S) return; close(); await open(); hint("رجع الكادر كما كان"); } catch (e) { if (m0 === S) { S.st = "pick"; sync(); hint(e.message, 1); $("tk-undo").hidden = false; } } return;
+        }
         if (S.st !== "ready") return; var me = S, t = "أُزيلت الإضافة"; $("tk-undo").hidden = true; stop(); S.st = "busy"; sync();
         // خطوة خطوة: الإضافة أول، وبعدها حركة الكادر
         try { if (S.kill && S.kill.length || S.moved || S.backE) await unplace(); else if (S.back) { await unmove(); t = "رجع الكادر كما كان"; } await fresh(); if (me !== S) return; S.st = "ready"; save(); sync(); hint(t); }

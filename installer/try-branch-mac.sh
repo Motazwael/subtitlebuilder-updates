@@ -25,6 +25,9 @@ for f in ${FILES}; do
   mkdir -p "${WORK}/new/$(dirname "${f}")"
   curl -fsSL "${RAW}/${f}" -o "${WORK}/new/${f}" || { echo "❌ ما نزل ${f} — ما غيّرت شي"; exit 1; }
   [ -s "${WORK}/new/${f}" ] || { echo "❌ ${f} فاضي — ما غيّرت شي"; exit 1; }
+  want=$(grep -oE "\"${f}\"[[:space:]]*:[[:space:]]*\"[0-9a-f]{64}\"" "${WORK}/version.json" | grep -oE '[0-9a-f]{64}' | head -1)
+  have=$(shasum -a 256 "${WORK}/new/${f}" | cut -d' ' -f1)
+  [ -n "${want}" ] && [ "${want}" = "${have}" ] || { echo "❌ بصمة ${f} مش مطابقة لـ version.json — ما غيّرت شي (شغّل stamp.py على الفرع أول)"; exit 1; }
 done
 echo "✓ نزلوا $(echo "${FILES}" | wc -w | tr -d ' ') ملف."
 

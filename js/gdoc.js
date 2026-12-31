@@ -1,8 +1,9 @@
 ! function(t) {
     "use strict";
+    var ENT = { laquo: "«", raquo: "»", ndash: "–", mdash: "—", hellip: "…", ldquo: "“", rdquo: "”", lsquo: "‘", rsquo: "’", sbquo: "‚", bdquo: "„", bull: "•", middot: "·", copy: "©", reg: "®", trade: "™", deg: "°", times: "×", divide: "÷", frac12: "½", euro: "€", pound: "£", cent: "¢", sect: "§", para: "¶", shy: "", zwnj: "\u200c", zwj: "\u200d", lrm: "\u200e", rlm: "\u200f", ensp: " ", emsp: " ", thinsp: " ", lsaquo: "‹", rsaquo: "›", larr: "←", rarr: "→", eacute: "é", egrave: "è", agrave: "à", ccedil: "ç", ouml: "ö", uuml: "ü", auml: "ä", szlig: "ß", ntilde: "ñ", oacute: "ó", iacute: "í", aacute: "á" };
 
     function e(t) {
-        return t.replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#(\d+);/g, function(t, e) {
+        return t.replace(/&([a-z]+\d?);/gi, function(a, k) { return Object.prototype.hasOwnProperty.call(ENT, k) ? ENT[k] : a }).replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#(\d+);/g, function(t, e) {
             return String.fromCharCode(+e)
         }).replace(/&#x([0-9a-f]+);/gi, function(t, e) {
             return String.fromCharCode(parseInt(e, 16))

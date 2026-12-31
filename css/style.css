@@ -373,6 +373,7 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 #view-raw .actions-special > .sb-i, #view-raw .actions-special > .muted { order:9; }
 
 /* ===== الاقتباس — «البناء على التايم لاين»: نفس ترتيب الخام ===== */
+#view-quote .q-linkin { display:flex; align-items:center; gap:8px; margin-top:4px; } #view-quote .q-linkin input { flex:1 1 auto; min-width:0; width:auto; } #view-quote .q-linkin .pill { flex:none; padding:5px 14px; font-size:12px; } #q-linkst:empty { display:none; }
 #view-quote .q-tplrow { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 #view-quote .q-tplrow select { flex:1 1 180px; min-width:0; width:auto; }
 #view-quote .q-actions .q-after { grid-column:1 / -1; font-size:12px; color:var(--muted); font-weight:600; padding-top:12px; margin-top:4px; border-top:1px dashed var(--line); }
@@ -596,6 +597,9 @@ select option:disabled { color:#7d8496; }
 .sbe-btn.sbe-line { background:transparent; border-color:var(--line); color:var(--text); }
 .sbe-btn.sbe-line:hover:not(:disabled) { border-color:var(--accent); filter:none; }
 .sbe-btn.sbe-wait { background:transparent; border:1px dashed var(--line); color:var(--muted); font-weight:600; max-width:130px; overflow:hidden; text-overflow:ellipsis; }
+.sbe-act { gap:8px; }
+.sbe-btn.sbe-del:hover:not(:disabled) { border-color:#e5484d; color:#fff; }
+.sbe-btn.sbe-del.is-ask { background:#e5484d; border-color:#e5484d; color:#fff; }
 .sbe-ready { padding:3px 11px; border-radius:999px; font-size:11px; font-weight:700; color:var(--ok); background:rgba(61,214,140,.12); border:1px solid rgba(61,214,140,.3); }
 .sbe-na { font-size:11px; color:var(--muted); }
 .sbe-key { display:flex; gap:6px; align-items:center; }

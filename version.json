@@ -1,5 +1,5 @@
 {
-  "version": "1.8.151",
+  "version": "1.8.152",
   "notes": "تحسينات وإصلاحات عامة على أداء الأداة واستقرارها.",
   "files": [
     "js/cs.js",
@@ -25,6 +25,7 @@
     "css/font.css",
     "js/xalign.py",
     "js/qwen_ear.py",
+    "js/mms_align.py",
     "js/track.js",
     "jsx/track.jsx",
     "js/debate.js",
@@ -36,5 +37,40 @@
   ],
   "assets": [
     "assets/logo.png"
-  ]
+  ],
+  "sha256": {
+    "js/cs.js": "311302efaa1670e9be17931def8de516c5a3a6091c040f6d529f5d8da0a5aa07",
+    "js/split.js": "1eb95cb2d1ba7b92b0df38ba7b723f892a7086c497c46be03e0edbff9a9bc691",
+    "js/script.js": "045ac6a02f75663aa49b2fe2a43b0ad7e7cd2f1c119ba7f067e765de9722c1f4",
+    "js/align.js": "ae26eda35400bd1c346a9ccd45b60f6385162e61abf68c390aa4e985653198ee",
+    "js/gdoc.js": "79406971283918079e43e5a1ddbf25ad1ebd92913c254da37e0606d8a75e5419",
+    "js/numwords.js": "197f621a2ceab4adfec56500dc491cfc202e2848c3ec32aeb8c70f12b1352a3b",
+    "js/onset.js": "2103c4f4624cc77bdca033b09b961b549c2b62b4aad782a3b9145911d3597668",
+    "js/verify.js": "0d0bfffc1f03dff44220c3ad6b433b042bbfff2364a93ea52ca846b29b47bd82",
+    "js/shape.js": "36b854b0e858158603627607a5b2db5cddbd57cecf6245e44f87ebab4c20c13f",
+    "js/raw.js": "b16160a20798168caedc0f452e12e498252a4499770a30a6bd40a23a9ea232b0",
+    "js/quote.js": "84ac5d271b09836e7cbc48e52cb3bc81fe41f5b6f79672567d150d02a7085437",
+    "js/story.js": "4d8003f5b953a5c03eeaf4a6b3a735459d83a1cefc576b3e84dfd0f5522a06de",
+    "js/main.js": "4f1d145811c5109d3d675466ad89300a8f34a2ff4c0b87025b5ee356755a04f6",
+    "js/updater.js": "635596bc8c213f17dc2044f82180f853fbbb8d9724c69edb601a18ca29abcd1a",
+    "jsx/host.jsx": "9f84c3178a4808f3672a43fafb0b12adad32dbdc30a5dc7567fb1fea5dd9d773",
+    "jsx/thumb_ps.jsx": "0597cccc8b6f423c384944a556bd06ff9a98bbcdc4d5d915eda9fc93c1a67a64",
+    "css/style.css": "3955c12c27ba86c63cd88cc13d82543e02c920f35e236a3124e7391190729fcd",
+    "js/net.js": "83640776b2ea48ab335c70b84954497726cfb272892486e9f384e49087406049",
+    "jsx/net.jsx": "16eed57d0d0121838272d3da3b6b1ab63736bf101ba1e528d81965902465dede",
+    "js/sbtrack.py": "7ce1c633b1075a2a566def943cd8c0676d3c5edbe7c538cf541a5509f129aa2e",
+    "css/font.css": "2feac36efb62149c24fc7d62d8500af3c2ed6b5697ee9ef57ea3500ff958ef71",
+    "js/xalign.py": "8891d274eff69460c58546bcaefe275135f1a7df096a73c29a6d75dd58893bab",
+    "js/qwen_ear.py": "2d5d7699f89044837cdf753a3127416d2c354be5df77f9e916664f2dac68bf77",
+    "js/mms_align.py": "c9740d3ec58eb6ded12cb46204e509d0579885063f20b2bac286eb9ef512c47a",
+    "js/track.js": "52087557cb876e820e8d8aaf2eff83e90982a84e3fb62a6685f70329a5f5676d",
+    "jsx/track.jsx": "fea714cb7b535ec1f7033d57a2baaa9bdb7ee63591c532bf1116c7d34d38d9a6",
+    "js/debate.js": "0c3cddbb36e8a4e90bff3b0e5b93a770532481f79f862c0a6eca350d5327725c",
+    "jsx/debate.jsx": "8ba0fa7d0b0235ebf45a0041d092bf24aec8b5b460f8d1b0d8febae933567f14",
+    "css/kimo.css": "3ed4591fa62679022bf1726f541b07d6f61942970c0737d9e1686d984ff2673b",
+    "js/license.js": "35ab0770974405613df310ae2ce81b487f8c295e4fee870863ef0ed2063883b1",
+    "assets/logo.png": "a42cc0153b6d89f937bc67ca95a21e1ce22e345925d8c290917d75d36878d80f"
+  },
+  "sig": "MEYCIQCY1INnmO1YLuBeHShferbyXFsLw0Hom+wL23c3fm4ZGwIhAKofAFjjyJW1e9pRn3S5fPCSVqFmXLCdgmfEgTq2Xsi5",
+  "sigFor": "1.8.152"
 }

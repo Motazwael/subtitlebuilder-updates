@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gotd/td/session"
@@ -61,6 +62,14 @@ func readKV() (*kvData, error) {
 	b, err := os.ReadFile(src)
 	if err != nil {
 		return nil, fmt.Errorf("ما لقيت تسجيل دخول تيليغرام (%s) — سجّل دخول من الإضافة أول", src)
+	}
+	// نسخ قديمة ضلّت من مرة انقطع فيها البرنامج (فيها تسجيل الدخول)
+	if old, _ := filepath.Glob(filepath.Join(os.TempDir(), "sbtg-kv-*")); len(old) > 0 {
+		for _, f := range old {
+			if st, e := os.Stat(f); e == nil && time.Since(st.ModTime()) > 10*time.Minute {
+				os.Remove(f)
+			}
+		}
 	}
 	tmp, err := os.CreateTemp("", "sbtg-kv-*")
 	if err != nil {
@@ -387,7 +396,12 @@ func (w *pctWriter) WriteAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
+var lastBeat atomic.Int64
+
+func beat() { lastBeat.Store(time.Now().UnixNano()) }
+
 func (w *pctWriter) tick(n int) {
+	beat()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.got += int64(n)
@@ -506,8 +520,18 @@ func run(ctx context.Context, args []string) error {
 }
 
 func main() {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	// المهلة على السكوت: 10 دقايق بلا ولا بايت = توقّف. التنزيل الطويل اللي ماشي ما بينقطع
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	beat()
+	go func() {
+		for range time.Tick(5 * time.Second) {
+			if time.Since(time.Unix(0, lastBeat.Load())) > 10*time.Minute {
+				cancel()
+				return
+			}
+		}
+	}()
 	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "ERR "+err.Error())
 		os.Exit(1)

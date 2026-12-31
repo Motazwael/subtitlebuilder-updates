@@ -68,6 +68,8 @@
     var procs = [];
     function killAll() { procs.slice().forEach(function (q) { try { q.kill(); } catch (e) {} }); }
     window.addEventListener("beforeunload", killAll);
+    // إلغاء شغل قسم واحد: "sn" الشبكات، "pt" تتبّع العنصر، "tk" لوحة التتبّع. تثبيت المحرك وباقي الأقسام بيضلّوا شغّالين
+    function killOf(who) { procs.slice().forEach(function (q) { if (q.sbWho === who) try { q.kill(); } catch (e) {} }); }
     // حجم ونسبة تنزيل مكتبات pip (pip ما بيطبع شريط بدون طرفية): حجم الملف من سطر Downloading + كبر مجلد التنزيل المؤقت
     function mb(b) { b = (+b || 0) / 1048576; return b >= 1000 ? (b / 1024).toFixed(1) + " غيغا" : (b >= 10 ? Math.round(b) : b.toFixed(1)) + " ميغا"; }
     function dirSize(d) { var t = 0; try { fs.readdirSync(d, { withFileTypes: true }).forEach(function (x) { var q = path.join(d, x.name); t += x.isDirectory() ? dirSize(q) : x.isFile() ? fs.statSync(q).size : 0; }); } catch (e) {} return t; }
@@ -91,7 +93,7 @@
             stop: function () { clearInterval(tm); try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {} }
         };
     }
-    function run(cmd, args, onLine) {
+    function run(cmd, args, onLine, who) {
         return new Promise(function (resolve, reject) {
             var env = Object.assign({}, process.env, {
                 PATH: (IS_WIN ? "" : "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:") + (process.env.PATH || ""),
@@ -100,7 +102,7 @@
             var pt = pipTrack(args, env, onLine);
             var p;
             try { p = cp.spawn(cmd, args, { env: env, windowsHide: true }); } catch (e) { return reject(e); }
-            running = p; procs.push(p);
+            p.sbWho = who || ""; running = p; procs.push(p);
             var drop = function () { var ix = procs.indexOf(p); ix > -1 && procs.splice(ix, 1); if (running === p) running = null; };
             var out = "", tail = "", part = "";
             function feed(chunk, isOut) {
@@ -127,13 +129,13 @@
         for (var i = lines.length - 1; i >= 0; i--) { try { return JSON.parse(lines[i]); } catch (e) {} }
         return null;
     }
-    async function py(args, onProgress) {
+    async function py(args, onProgress, who) {
         var out;
         try {
             out = await run(VPY, ["-u", PY_SCRIPT].concat(args), function (ln) {
                 var m = /^PROGRESS\s+([\d.]+)/.exec(ln);
                 if (m && onProgress) onProgress(Number(m[1]));
-            });
+            }, who || (/^(check|.*get)$/.test(args[0]) ? "" : "sn"));
         } catch (e) {
             var j0 = lastJson(e.out);
             throw new Error(j0 && j0.error ? j0.error : e.message);
@@ -223,7 +225,7 @@
             step("تحضير pip…");
             await run(VPY, ["-m", "pip", "install", "--upgrade", "pip"]);
             step("تنزيل OpenCV (نحو 50 ميغابايت)…");
-            await run(VPY, ["-m", "pip", "install", "--upgrade", "--prefer-binary", "numpy", "opencv-contrib-python-headless"], function (ln) { step(/^⬇️/.test(ln) ? ln : "OpenCV — " + ln.slice(0, 70)); });
+            await run(VPY, ["-m", "pip", "install", "--upgrade", "--prefer-binary", "numpy==2.5.5; python_version >= '3.12'", "numpy==2.4.6; python_version == '3.11'", "numpy==1.26.4; python_version < '3.11'", "opencv-contrib-python-headless==5.1.0.95"], function (ln) { step(/^⬇️/.test(ln) ? ln : "OpenCV — " + ln.slice(0, 70)); });
             await checkEngine();
             engineOk && log("✓ تم تثبيت أداة التتبع.", "ok");
         } catch (e) {
@@ -523,7 +525,7 @@
             var im = new Image();
             im.onload = function () { res(im); };
             im.onerror = function () { rej(new Error("تعذّر عرض الصورة")); };
-            im.src = "file://" + (IS_WIN ? "/" : "") + file.replace(/\\/g, "/") + "?" + Date.now();
+            im.src = fu(file, Date.now());
         });
     }
     var frameReq = 0;
@@ -618,7 +620,7 @@
         netMsg("جارٍ تصدير «" + path.basename(out) + "» — لن يستجيب بريمير حتى ينتهي…");
         var r = await jsx("sbn_netExport", { seqId: NET.seqId, title: netTitle(), out: out, preset: preset }, 3600000);
         if (!r || !r.ok) return netMsg(r && r.error || "تعذّر الاكسبورت", "e");
-        if (!exists(out)) return netMsg("انتهى بريمير لكن لم يُعثر على الملف: " + out, "e");
+        if (!exists(out) || !fs.statSync(out).size) return netMsg("انتهى بريمير لكن لم يُعثر على الملف: " + out, "e");
         netMsg("✓ أُنشئ: " + out, "ok"); log("⬆️ اكسبورت الشبكات: " + out, "ok");
     }
 
@@ -630,9 +632,9 @@
         if (Math.abs(c.speed - 1) > 0.001 || c.reversed) return clipMsg("الكليب عليه تغيير سرعة (" + Math.round(c.speed * 100) + "%). يعمل التتبع حاليًا على الكليبات بسرعة 100% فقط.", "e");
         S.clip = c; S.track = null; S.calc = null; S.box = null; S.boxT = null; S.thumbImgs = {};
         // الأصل بينحفظ بس إذا الكليب لسا ما عليه تتبع (ما عليه كيفريمات) أو ما في أصل محفوظ — وإلا كنا نكتب قيم التتبع فوق الأصل
-        var oldO = null; try { oldO = JSON.parse(ls("orig." + (c.nodeId || c.path), "null")); } catch (e0) {}
+        var oldO = null; try { oldO = JSON.parse(ls("orig." + (c.seqId || "") + "|" + (c.nodeId || c.path), "null")); } catch (e0) {}
         S.orig = c.keyed && oldO ? oldO : { pos: c.pos, scale: c.scale };
-        (!c.keyed || !oldO) && lsSet("orig." + (c.nodeId || c.path), JSON.stringify(S.orig));
+        (!c.keyed || !oldO) && lsSet("orig." + (c.seqId || "") + "|" + (c.nodeId || c.path), JSON.stringify(S.orig));
         if (!c.mediaW || !c.mediaH) {
             try { var inf = await py(["info", c.path]); c.mediaW = inf.w; c.mediaH = inf.h; } catch (e) {}
         }
@@ -652,6 +654,11 @@
 
     // ---------------------------------------------------------------- التتبع
     async function doTrack(fromHere) {
+        if (S.tracking) return; // كبستين ورا بعض كانوا يشغّلوا تتبّعين على نفس الملف
+        S.tracking = true;
+        try { return await doTrack0(fromHere); } finally { S.tracking = false; }
+    }
+    async function doTrack0(fromHere) {
         if (!S.clip) return log("اقرأ الكليب أولاً.", "w");
         if (!engineOk) return log("ثبّت أداة التتبع أولاً.", "w");
         if (!S.box || S.boxT == null) return log("ارسم مربع حوالين المذيع على الفريم أولاً.", "w");
@@ -678,15 +685,16 @@
             if (S.track.rel) cfg.rel = S.track.rel;
             if (S.track.gal) cfg.gal = S.track.gal;
         }
-        var cfgFile = path.join(tmpDir(), "cfg.json");
+        var cfgFile = path.join(tmpDir(), "cfg_" + Date.now() + ".json");
         fs.writeFileSync(cfgFile, JSON.stringify(cfg), "utf8");
         var bar = $("sn-bar"), fill = $("sn-bar-fill");
         bar.hidden = false; fill.style.width = "0";
-        $("sn-track").disabled = true; $("sn-fix").disabled = true; $("sn-cancel").hidden = false;
+        $("sn-track").disabled = true; $("sn-read").disabled = true; $("sn-fix").disabled = true; $("sn-cancel").hidden = false;
         var t = Date.now();
         try {
             var j = await py(["track", cfgFile], function (p) { fill.style.width = Math.round(p * 100) + "%"; });
             var data = JSON.parse(fs.readFileSync(out, "utf8"));
+            if (S.clip !== c) throw new Error("تغيّر الكليب أثناء التتبّع، فأُهملت النتيجة. أعد التتبّع على الكليب الحالي.");
             if (cfg.only && S.track) {
                 // دمج: منستبدل فريمات هاللقطة بس (المحرك ممكن يقسمها لأكتر من لقطة لو لقى قطع ما كان مكشوف)
                 var ns = data.shots || [], a = ns[0].t0 - 1e-4, b = ns[ns.length - 1].t1 + 1e-4;
@@ -716,7 +724,7 @@
         } catch (e) {
             log("فشل التتبع: " + e.message, "e");
         } finally {
-            bar.hidden = true; $("sn-track").disabled = false; $("sn-cancel").hidden = true;
+            bar.hidden = true; $("sn-track").disabled = false; $("sn-read").disabled = false; $("sn-cancel").hidden = true;
             if (S.track) $("sn-fix").disabled = false;
         }
     }
@@ -999,7 +1007,7 @@
                 keys.push([tt, lerpAt(sts, sx, tv) / W, lerpAt(sts, sy, tv) / H]);
             }
             var lk = keys[keys.length - 1];
-            if (lk[0] < ts[sg.i1] - 1e-6) keys.push([ts[sg.i1], sx[sx.length - 1] / W, sy[sy.length - 1] / H]);
+            if (lk && lk[0] < ts[sg.i1] - 1e-6) keys.push([ts[sg.i1], sx[sx.length - 1] / W, sy[sy.length - 1] / H]);
         });
         // القص بس بين المذيع والفيديو: اللقطات ورا بعض بنفس الوضع (فيديو ← فيديو، مذيع ← مذيع) بتضل قطعة وحدة كاملة،
         // وطول الديزولف = تبع أول لقطة فيها (الديزولف اللي بيدخل منه). القطعة بدون مذيع بتضل بالسنتر بدون كيفريمات.
@@ -1045,7 +1053,7 @@
         if (!im) {
             im = S.thumbImgs[o.file] = new Image();
             im.onload = function () { drawPreview(); };
-            im.src = "file://" + (IS_WIN ? "/" : "") + o.file.replace(/\\/g, "/");
+            im.src = fu(o.file);
         }
         return im.complete && im.naturalWidth ? im : null;
     }
@@ -1109,7 +1117,7 @@
         var posPixels = !!(c.pos && (Math.abs(c.pos[0]) > 2 || Math.abs(c.pos[1]) > 2));
         $("sn-apply").disabled = true;
         log("جارِ وضع " + k.keys.length + " كيفريم…", "muted");
-        var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, span: [c.startAbs, c.startAbs + (c.end - c.start)], seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels, cuts: $("sn-razor").checked ? k.cuts : [], plan: $("sn-razor").checked ? k.plan : null });
+        var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs, path: c.path }, span: [c.startAbs, c.startAbs + (c.end - c.start)], seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels, cuts: $("sn-razor").checked ? k.cuts : [], plan: $("sn-razor").checked ? k.plan : null });
         $("sn-apply").disabled = false;
         if (!r || !r.ok) return log("فشل التطبيق: " + (r && r.error || ""), "e");
         netCount(c.seqId);
@@ -1124,8 +1132,8 @@
     async function reset() {
         var c = S.clip; if (!c) return;
         var o = S.orig;
-        try { o = JSON.parse(ls("orig." + (c.nodeId || c.path), "null")) || o; } catch (e) {}
-        var r = await jsx("sbn_reset", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, seqId: c.seqId, pos: o && o.pos, scale: o && o.scale });
+        try { o = JSON.parse(ls("orig." + (c.seqId || "") + "|" + (c.nodeId || c.path), "null")) || o; } catch (e) {}
+        var r = await jsx("sbn_reset", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs, path: c.path }, span: [c.startAbs, c.startAbs + (c.end - c.start)], seqId: c.seqId, pos: o && o.pos, scale: o && o.scale });
         r && r.ok ? log("✓ عاد الكليب كما كان قبل التتبع.", "ok") : log("تعذّر الإرجاع: " + (r && r.error || ""), "e");
     }
 
@@ -1152,8 +1160,14 @@
         $("sn-dis").checked = true;
         $("sn-dis").onchange = function () { lsSet("dis", this.checked ? "1" : "0"); };
         $("sn-nv").onclick = netPickVideo;
-        $("sn-nbuild").onclick = function () { netBuild().catch(function (e) { netMsg("خطأ: " + (e && e.message || e), "e"); }); };
-        $("sn-nexp").onclick = function () { netExport().catch(function (e) { netMsg("خطأ: " + (e && e.message || e), "e"); }); };
+        // كبسة وحدة بالمرة: كبستين كانوا يبنوا سيكونسين أو يصدّروا على نفس الملف
+        var netOne = function (fn) {
+            if (NET.busy) return;
+            NET.busy = true; $("sn-nbuild").disabled = $("sn-nexp").disabled = true;
+            fn().catch(function (e) { netMsg("خطأ: " + (e && e.message || e), "e"); }).then(function () { NET.busy = false; $("sn-nbuild").disabled = false; $("sn-nexp").disabled = !NET.seqId; });
+        };
+        $("sn-nbuild").onclick = function () { netOne(netBuild); };
+        $("sn-nexp").onclick = function () { netOne(netExport); };
         // العنوان للجلسة بس (ما بيرجع بعد ما تسكّر الإضافة/بريمير)
         try { localStorage.removeItem("sb.net.ntitle"); } catch (x) {}
         try { $("sn-ntitle").value = sessionStorage.getItem("sb.net.ntitle") || ""; } catch (x) {}
@@ -1188,7 +1202,7 @@
         window.addEventListener("resize", function () { drawStrip(); });
         $("sn-track").onclick = function () { doTrack(false); };
         $("sn-fix").onclick = function () { doTrack(true); };
-        $("sn-cancel").onclick = function () { killAll(); };
+        $("sn-cancel").onclick = function () { killOf("sn"); };
         $("sn-scrub").addEventListener("input", drawPreview);
         $("sn-play").onclick = togglePlay;
         $("sn-apply").onclick = apply;
@@ -1327,7 +1341,7 @@
         if (!a || !e || !f) return true;
         var W = e.seqW || f.seqW, H = e.seqH || f.seqH, mw = f.mediaW || (PT.data && PT.data.w), mh = f.mediaH || (PT.data && PT.data.h);
         if (!mw || !mh) return true;
-        var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, times: [PT.t] });
+        var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs, path: f.path }, seqId: f.seqId, times: [PT.t] });
         var P = fp && fp.ok && fp.pos && fp.pos[0] ? fp.pos[0] : f.pos;
         if (!P) return true;
         if (!(Math.abs(P[0]) > 2 || Math.abs(P[1]) > 2)) P = [P[0] * W, P[1] * H];
@@ -1396,13 +1410,13 @@
         if (Math.abs(c.speed - 1) > 0.001 || c.reversed) return ptMsg("كليب الفيديو عليه تغيير سرعة (" + Math.round(c.speed * 100) + "%) — يعمل التتبع على سرعة 100% فقط.", "e");
         if (!engineOk) await checkEngine();
         if (!engineOk) return ptMsg("أداة التتبع (Python + OpenCV) غير مثبّتة — ثبّتها مرة واحدة من تبويب «شبكات» (زر التثبيت) ثم عد.", "e");
-        if (!c.mediaW || !c.mediaH) { try { var inf = await py(["info", c.path]); c.mediaW = inf.w; c.mediaH = inf.h; } catch (e) {} }
+        if (!c.mediaW || !c.mediaH) { try { var inf = await py(["info", c.path], null, "pt"); c.mediaW = inf.w; c.mediaH = inf.h; } catch (e) {} }
         var t = c.inPoint + (c.playhead - c.start);
         if (!(c.playhead >= c.start && c.playhead < c.end)) { t = c.inPoint; ptMsg("رأس التشغيل ليس فوق الكليب — أُخذ أول فريم. ضع رأس التشغيل على الفريم الذي وضعت فيه العنصر وأعد «خذ المحدّد» (١).", "w"); }
         PT.foot = c; PT.t = t; PT.box = null; PT.data = null; PT.mask = null; PT.poly = null; PT.spot = null; PT.pick = false;
         $("pt-footn").textContent = c.name + " — " + (c.mediaW || "?") + "×" + (c.mediaH || "?");
         var f = path.join(tmpDir(), "pt_" + Date.now() + ".jpg");
-        try { await py(["frame", c.path, String(t), f, "960"]); PT.img = await loadImg(f); ptZoomReset(); }
+        try { await py(["frame", c.path, String(t), f, "960"], null, "pt"); PT.img = await loadImg(f); ptZoomReset(); }
         catch (e) { return ptMsg("تعذّر جلب الفريم: " + e.message, "e"); }
         // نعرض الفريم متل ما هو على الشاشة (السيكونس كامل: الكليب بمكانه وحجمه + الكتابة والعناصر فوقه)
         PT.simg = null; PT.sview = null;
@@ -1417,7 +1431,7 @@
                         await new Promise(function (ok) { setTimeout(ok, 200); });
                         PT.simg = await loadImg(sp);
                         // وين الفيديو بالزبط على الشاشة: مطابقة الصورتين (بتمسك أي Scale/Adjustment/Crop)، وإلا من إعدادات الكليب
-                        try { var rg = await py(["register", f, sp]); PT.sview = rg && rg.view; } catch (eR) { PT.sview = null; }
+                        try { var rg = await py(["register", f, sp], null, "pt"); PT.sview = rg && rg.view; } catch (eR) { PT.sview = null; }
                     }
                 }
             } catch (eS) { PT.simg = null; }
@@ -1433,16 +1447,16 @@
         try {
             var out = path.join(tmpDir(), "pt_mask_" + Date.now() + ".png"), r;
             ptMsg("🔍 جارِ تحديد العنصر…");
-            try { r = await py(["segment", PT.foot.path, String(PT.t), String(pt[0]), String(pt[1]), out]); }
+            try { r = await py(["segment", PT.foot.path, String(PT.t), String(pt[0]), String(pt[1]), out], null, "pt"); }
             catch (e) {
                 if (!/مش منزّل|غير منزّل/.test(e.message)) throw e;
                 ptMsg("⬇️ أول مرة: جارٍ تنزيل نموذج تحديد العناصر (نحو 40 ميغابايت، مرة واحدة فقط)…");
                 $("pt-bar").hidden = false; $("pt-fill").style.width = "0";
-                try { await py(["samget"], function (p) { $("pt-fill").style.width = Math.round(p * 100) + "%"; }); }
+                try { await py(["samget"], function (p) { $("pt-fill").style.width = Math.round(p * 100) + "%"; }, "pt"); }
                 catch (e2) { throw new Error("تعذّر تنزيل النموذج: " + e2.message + " — يمكنك رسم مربع يدويًا بالسحب."); }
                 finally { $("pt-bar").hidden = true; }
                 ptMsg("🔍 جارِ تحديد العنصر…");
-                r = await py(["segment", PT.foot.path, String(PT.t), String(pt[0]), String(pt[1]), out]);
+                r = await py(["segment", PT.foot.path, String(PT.t), String(pt[0]), String(pt[1]), out], null, "pt");
             }
             PT.box = r.box; PT.mask = r.mask; PT.poly = r.poly; PT.data = null;
             ptDraw();
@@ -1456,7 +1470,15 @@
         if (PT.foot && (e.nodeId && e.nodeId === PT.foot.nodeId || e.track === PT.foot.track && Math.abs(e.startAbs - PT.foot.startAbs) < 0.001)) return ptMsg("هذا كليب الفيديو نفسه — حدّد العنصر الذي فوقه (الكلمة/الأيقونة) واضغط «خذ المحدّد» (٣).", "e");
         if (!e.hasMotion || !e.pos) return ptMsg("لا يوجد على العنصر Motion (Position)، فلا يمكن تحريكه.", "e");
         PT.elem = e;
-        try { var kO = "sb.pt.orig." + (e.nodeId || e.startAbs); (!e.keyed || !localStorage.getItem(kO)) && localStorage.setItem(kO, JSON.stringify({ pos: e.pos, scale: e.scale, rot: e.rot || 0 })); } catch (x) {}
+        try { var kO = ptKey("orig", e); (!e.keyed || !localStorage.getItem(kO)) && localStorage.setItem(kO, JSON.stringify({ pos: e.pos, scale: e.scale, rot: e.rot || 0 })); } catch (x) {}
+        // صورة كاملة عن حركة العنصر قبل ما نلمسه (مع كيفريماته هو)، و«إرجاع» بيرجّعها متل ما كانت
+        try {
+            var sK = ptKey("snap", e);
+            if (!localStorage.getItem(sK) && !localStorage.getItem(ptKey("applied", e)) || !e.keyed && localStorage.getItem(ptKey("tf", e)) !== "1" && localStorage.getItem(ptKey("cp", e)) !== "1") {
+                var sp0 = await jsx("tk_snap", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs, path: e.path } });
+                sp0 && sp0.ok && localStorage.setItem(sK, JSON.stringify({ refs: sp0.refs, snaps: sp0.snaps }));
+            }
+        } catch (x) {}
         $("pt-elemn").textContent = e.name + (e.keyed ? " (ستُستبدل كيفريمات Position القديمة)" : "");
         $("pt-reset").disabled = false;
         ptMsg("✓ العنصر: " + e.name + " — اضغط «🎯 تتبّع وطبّق».", "ok");
@@ -1484,19 +1506,21 @@
         var tm = Date.now();
         try {
             var prog = function (p) { $("pt-fill") && ($("pt-fill").style.width = Math.round(p * 100) + "%"); }, j;
-            if (plane) j = await py(["plane", cfgF], prog);
+            if (plane) j = await py(["plane", cfgF], prog, "pt");
             else {
                 // المحرك الأساسي: تتبع «جامد» (مكان + حجم + دوران لكل فريم، بدون تنعيم). إذا ما زبط ← SAM 2 ← العادي
-                try { var cr = JSON.parse(fs.readFileSync(cfgF, "utf8")); cr.analysis = 1280; fs.writeFileSync(cfgF, JSON.stringify(cr), "utf8"); j = await py(["rigid", cfgF], prog); }
+                try { var cr = JSON.parse(fs.readFileSync(cfgF, "utf8")); cr.analysis = 1280; fs.writeFileSync(cfgF, JSON.stringify(cr), "utf8"); j = await py(["rigid", cfgF], prog, "pt"); }
                 catch (eR) { if (PT.cancelled) throw eR; j = null; ptMsg("جارٍ التتبع بمحرك آخر…"); }
-                if (!j) try { j = await py(["follow", cfgF], prog); }
+                if (!j) try { j = await py(["follow", cfgF], prog, "pt"); }
                 catch (eF) {
                     if (PT.cancelled) throw eF;
                     var cf = JSON.parse(fs.readFileSync(cfgF, "utf8")); cf.analysis = 1920; fs.writeFileSync(cfgF, JSON.stringify(cf), "utf8");
                     ptMsg("تعذّر استخدام المحرك القوي (" + (eF.message || eF) + ") — جارِ التتبع بالطريقة العادية…");
-                    j = await py(["point", cfgF], prog);
+                    j = await py(["point", cfgF], prog, "pt");
                 }
             }
+            if (PT.cancelled) throw new Error("أُلغي التتبّع");
+            if (PT.foot !== f) throw new Error("تغيّر كليب الفيديو أثناء التتبّع. أعد التتبّع.");
             PT.data = JSON.parse(fs.readFileSync(out, "utf8"));
             ptDraw();
             await ptApply("تتبّعت " + j.count + " فريم بـ " + Math.round((Date.now() - tm) / 1000) + " ث" + (j.lost ? " (" + j.lost + " فريم اختفى فيه الجسم أو تغيّر شكله، وقُدّر موضعه من الفريمات المجاورة)" : ""));
@@ -1531,11 +1555,12 @@
     }
     // الكليب بالمشروع: nodeId تبع ExtendScript (hex) = <Node><ID> (عشري) تبع VideoClipTrackItem بملف المشروع.
     // إذا مش موجود (سيكونس منسوخ أو كليب جديد ما انحفظ): منفتش عن كليب لنفس الملف بنفس نقطة البداية عليه ماسك
-    function pmFindMasks(projPath, foot) {
-        var raw = fs.readFileSync(projPath), x;
-        try { x = require("zlib").gunzipSync(raw).toString("utf8"); } catch (e) { x = raw.toString("utf8"); }
-        var idx = {}, mm, rid = / ObjectID="(\d+)"/g;
-        while ((mm = rid.exec(x))) idx[mm[1]] = mm.index;
+    async function pmFindMasks(projPath, foot) {
+        // مشروع كبير = ملف مئات الميغابايت: القراءة والفك برّا خيط الواجهة، والفهرسة على دفعات
+        var raw = await new Promise(function (ok, no) { fs.readFile(projPath, function (e, b) { e ? no(e) : ok(b); }); }), x;
+        x = await new Promise(function (ok) { require("zlib").gunzip(raw, function (e, b) { ok((e ? raw : b).toString("utf8")); }); }); raw = null;
+        var idx = {}, mm, rid = / ObjectID="(\d+)"/g, cnt = 0;
+        while ((mm = rid.exec(x))) { idx[mm[1]] = mm.index; if (++cnt % 40000 === 0) await new Promise(function (ok) { setTimeout(ok, 0); }); }
         var obj = function (id) {
             var i = idx[id]; if (i == null) return null;
             var s = x.lastIndexOf("<", i), tag = x.slice(s + 1, i), e = x.indexOf("</" + tag + ">", i);
@@ -1582,7 +1607,7 @@
         var pj = await jsx("sbn_projPath");
         if (!pj || !pj.ok || !pj.path) return ptMsg("احفظ المشروع أولًا (Cmd+S) — يُقرأ الماسك من ملف المشروع.", "e");
         ptMsg("جارِ قراءة ماسك بريمير…");
-        var r = pmFindMasks(pj.path, PT.foot), best = null;
+        var r = await pmFindMasks(pj.path, PT.foot), best = null;
         r.masks.forEach(function (m) { try { m.frames = pmReadPrmf(m.file); } catch (e) { m.frames = []; } if (m.frames.length && (!best || m.frames.length > best.frames.length || m.frames.length === best.frames.length && m.mtime > best.mtime)) best = m; });
         if (!best && r.masks.length) return ptMsg("يوجد ماسك بريمير على الكليب لكن تعذّرت قراءة ملفه — أرسل اسم الكليب إلى المطوّر.", "e");
         if (!best) return ptMsg("لا يوجد ماسك متتبَّع على كليب الفيديو. في بريمير: Opacity ← Object Mask ← اضغط على الجسم ← Track (▶)، ثم احفظ المشروع (Cmd+S) واضغط هنا مرة أخرى.", "e");
@@ -1660,7 +1685,7 @@
         if (f.keyed) {
             var tsF = sts.map(function (st) { return f.inPoint + (st - f.start); });
             tsF.push(PT.t);
-            var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, times: tsF });
+            var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs, path: f.path }, seqId: f.seqId, times: tsF });
             if (fp && fp.ok && fp.pos.length === tsF.length) {
                 var fpx = function (v) { return Math.abs(v[0]) > 2 || Math.abs(v[1]) > 2 ? v : [v[0] * W, v[1] * H]; };
                 var ref0 = fpx(fp.pos[fp.pos.length - 1]);
@@ -1673,7 +1698,7 @@
         if (zoom) {
             var Pf = f.pos || [W / 2, H / 2];
             try {
-                var fp0 = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, times: [PT.t] });
+                var fp0 = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs, path: f.path }, seqId: f.seqId, times: [PT.t] });
                 if (fp0 && fp0.ok && fp0.pos && fp0.pos[0]) Pf = fp0.pos[0];
             } catch (eP) {}
             if (!(Math.abs(Pf[0]) > 2 || Math.abs(Pf[1]) > 2)) Pf = [Pf[0] * W, Pf[1] * H];
@@ -1690,7 +1715,7 @@
         });
         if (!keys.length) return ptMsg("لا توجد فريمات مشتركة بين العنصر والفيديو.", "e");
         ptMsg((head ? head + " — " : "") + "جارِ وضع " + keys.length + " كيفريم…");
-        var r = await jsx("sbn_apply", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, keys: keys, posPixels: posPixels, keepScale: true, scaleKeys: zoom }); // نفس وحدة Position اللي على العنصر (نسبة 0-1 بالعادة) — بالبكسل كان العنصر يطير برّا الكادر
+        var r = await jsx("sbn_apply", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs, path: e.path }, seqId: e.seqId, keys: keys, posPixels: posPixels, keepScale: true, scaleKeys: zoom }); // نفس وحدة Position اللي على العنصر (نسبة 0-1 بالعادة) — بالبكسل كان العنصر يطير برّا الكادر
         if (!r || !r.ok) return ptMsg("فشل وضع الكيفريمات: " + (r && r.error || ""), "e");
         $("pt-redo").disabled = false;
         var zs = zoom ? keys.map(function (q) { return q[3] / es0; }) : null;
@@ -1725,7 +1750,7 @@
     function rot2(v, deg) { var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [c * v[0] - s * v[1], s * v[0] + c * v[1]]; }
     async function ptFootPos(times) {
         var f = PT.foot, W = f.seqW, H = f.seqH;
-        var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, times: times });
+        var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs, path: f.path }, seqId: f.seqId, times: times });
         if (!fp || !fp.ok || !fp.pos || fp.pos.length !== times.length) return null;
         return fp.pos.map(function (v) { return Math.abs(v[0]) > 2 || Math.abs(v[1]) > 2 ? v : [v[0] * W, v[1] * H]; });
     }
@@ -1754,9 +1779,10 @@
             keys.push([e.inPoint + (st - e.start), x, y, o.scale ? sr : null, o.rot ? rr : null]);
         });
         if (!keys.length) return ptMsg("لا توجد فريمات مشتركة بين العنصر والفيديو.", "e");
-        var spec = { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, posPixels: posPixels };
-        try { await jsx("sbn_cornerPin", { ref: spec.ref, seqId: e.seqId, reset: true }); } catch (xc) {} // لو كان عليه تثبيت 3D قديم
-        var tfKey = "sb.pt.tf." + (e.nodeId || e.startAbs), hadTf = localStorage.getItem(tfKey) === "1";
+        var spec = { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs, path: e.path }, seqId: e.seqId, posPixels: posPixels };
+        var cpK = ptKey("cp", e); // Corner Pin حطّه المونتير بإيده ما بينلمس
+        if (localStorage.getItem(cpK) === "1") try { await jsx("sbn_cornerPin", { ref: spec.ref, seqId: e.seqId, reset: true }); localStorage.removeItem(cpK); } catch (xc) {} // لو كان عليه تثبيت 3D قديم
+        var tfKey = ptKey("tf", e), hadTf = localStorage.getItem(tfKey) === "1";
         if (o.blur && Math.abs(er0) < 0.01) {
             // الموشن بلور: الحركة على إفكت Transform (فيه Shutter Angle)، وMotion بيضل ثابت على مكان البداية
             var Ls = e.mediaW > 0 && e.mediaH > 0 ? [e.mediaW, e.mediaH] : [W, H], A = e.anchor || [0.5, 0.5];
@@ -1777,7 +1803,7 @@
         if (!r || !r.ok) return ptMsg("فشل وضع الكيفريمات: " + (r && r.error || ""), "e");
         try { spec.target === "transform" ? localStorage.setItem(tfKey, "1") : localStorage.removeItem(tfKey); } catch (x1) {}
         // منتذكّر شو انحطّ عليه فعلاً، حتى «إعادة الضبط» ترجّع بس هدول (مش الدوران أو الحجم اللي ما لمسناهم)
-        try { localStorage.setItem("sb.pt.applied." + (e.nodeId || e.startAbs), JSON.stringify({ scale: !!o.scale, rot: !!o.rot })); } catch (x2) {}
+        try { localStorage.setItem(ptKey("applied", e), JSON.stringify({ scale: !!o.scale, rot: !!o.rot })); } catch (x2) {}
         $("pt-redo").disabled = false;
         var parts = [];
         if (o.scale && sMax - sMin > 0.02) parts.push("الحجم بين " + Math.round(sMin * 100) + "٪ و" + Math.round(sMax * 100) + "٪");
@@ -1795,18 +1821,21 @@
         $("pt-bar").hidden = false; $("pt-fill").style.width = "0"; ptBusyBtns(true); $("pt-cancel").hidden = false;
         ptMsg("🧷 جارِ التتبع للتثبيت (" + fmt(f.outPoint - f.inPoint) + ")…"); PT.cancelled = false;
         try {
-            var j = await py(["rigid", cfgF], function (p) { $("pt-fill") && ($("pt-fill").style.width = Math.round(p * 100) + "%"); });
-            PT.data = JSON.parse(fs.readFileSync(out, "utf8")); PT.stab = true; ptDraw();
+            var j = await py(["rigid", cfgF], function (p) { $("pt-fill") && ($("pt-fill").style.width = Math.round(p * 100) + "%"); }, "pt");
+            if (PT.cancelled) throw new Error("أُلغي التتبّع"); if (PT.foot !== f) throw new Error("تغيّر كليب الفيديو أثناء التتبّع. أعد التثبيت.");
+            PT.data = JSON.parse(fs.readFileSync(out, "utf8")); PT.stab = true; PT.stabF = f; ptDraw();
             await ptApplyStab("تتبّعت " + j.count + " فريم" + (j.lost ? " (" + j.lost + " فريم اختفى فيه العنصر أو تغيّر شكله — ثُبّتت آخر حركة صحيحة)" : ""));
         } catch (e) { ptMsg("فشل التتبع: " + (e.message || e), "e"); }
         finally { $("pt-bar") && ($("pt-bar").hidden = true, ptBusyBtns(false), $("pt-cancel").hidden = true); }
     }
     async function ptApplyStab(head) {
+        if (!PT.data || PT.stabF !== PT.foot) return ptMsg("اخترت كليبًا آخر بعد التثبيت. ارسم مربعًا واضغط «تثبيت» من جديد.", "w");
         var d = PT.data, f = PT.foot, o = ptOpts(), S = ptRigidSeries(d), L = function (arr, t) { return ptLerp(S.ts, arr, t); };
         var W = f.seqW, H = f.seqH, k0 = (Number(f.scale) || 100) / 100, vf = d.fps, sf = f.fps || vf, mw = f.mediaW || d.w, mh = f.mediaH || d.h;
-        var oKey = "sb.pt.stab." + (f.nodeId || f.startAbs), orig = null;
+        var oKey = ptKey("stab", f), orig = null;
         try { orig = JSON.parse(localStorage.getItem(oKey) || "null"); } catch (x) {}
-        if (!orig) { orig = { pos: f.pos, scale: f.scale, rot: f.rot || 0 }; try { localStorage.setItem(oKey, JSON.stringify(orig)); } catch (x2) {} }
+        // ما عليه كيفريمات = مش مثبّت هلقيت، فالمحفوظ (لو في) قديم
+        if (!orig || !f.keyed) { orig = { pos: f.pos, scale: f.scale, rot: f.rot || 0 }; try { localStorage.setItem(oKey, JSON.stringify(orig)); } catch (x2) {} }
         var posPixels = Math.abs(orig.pos[0]) > 2 || Math.abs(orig.pos[1]) > 2, P0 = posPixels ? orig.pos : [orig.pos[0] * W, orig.pos[1] * H];
         k0 = (Number(orig.scale) || 100) / 100;
         var c0 = [L(S.xs, PT.t), L(S.ys, PT.t)], l0 = L(S.ls, PT.t), r0 = L(S.rs, PT.t), fr0 = Number(orig.rot) || 0;
@@ -1818,7 +1847,7 @@
             return [tsrc, (C0[0] - k * w[0]) / W, (C0[1] - k * w[1]) / H, o.scale ? Math.round(k * 10000) / 100 : null, o.rot ? fr0 - rr : null];
         });
         ptMsg((head ? head + " — " : "") + "جارِ تثبيت الفيديو…");
-        var r = await jsx("sbn_rigid", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, posPixels: posPixels, target: "motion", keys: keys });
+        var r = await jsx("sbn_rigid", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs, path: f.path }, seqId: f.seqId, posPixels: posPixels, target: "motion", keys: keys });
         if (!r || !r.ok) return ptMsg("فشل التثبيت: " + (r && r.error || ""), "e");
         $("pt-redo").disabled = false; $("pt-reset").disabled = false;
         ptMsg("✓ " + (head ? head + " — " : "") + "ثبّتت الفيديو (" + r.keys + " كيفريم): يبقى الجسم في مكانه. ستظهر حواف سوداء عند حركة الفيديو — حوّله إلى Nest وكبّر النِست قليلًا لإخفائها.", "ok");
@@ -1839,7 +1868,7 @@
         for (var m = Math.ceil(rg[0] * sf - 1e-6); ; m++) { var st0 = m / sf; if (st0 >= rg[1] - 1e-6) break; sts.push(st0); }
         // مكان كليب الفيديو بكل فريم (لو بيتحرك من تتبع المذيع مثلاً) + بفريم رأس التشغيل
         var tsF = sts.map(function (st) { return f.inPoint + (st - f.start); }); tsF.push(PT.t);
-        var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, times: tsF });
+        var fp = await jsx("sbn_posAt", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs, path: f.path }, seqId: f.seqId, times: tsF });
         if (!fp || !fp.ok) return ptMsg("تعذّر قراءة مكان كليب الفيديو: " + (fp && fp.error || ""), "e");
         var px = function (v) { return Math.abs(v[0]) > 2 || Math.abs(v[1]) > 2 ? v : [v[0] * W, v[1] * H]; };
         var Aof = function (v) { var P = px(v); return [ks, 0, P[0] - ks * mw / 2, 0, ks, P[1] - ks * mh / 2, 0, 0, 1]; };
@@ -1868,35 +1897,42 @@
         });
         if (!keys.length) return ptMsg("لا توجد فريمات مشتركة بين العنصر والفيديو.", "e");
         ptMsg((head ? head + " — " : "") + "جارِ وضع " + keys.length + " كيفريم Corner Pin…");
-        var r = await jsx("sbn_cornerPin", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, keys: keys, pos: e.pos });
+        var r = await jsx("sbn_cornerPin", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs, path: e.path }, seqId: e.seqId, keys: keys, pos: e.pos });
         if (!r || !r.ok) return ptMsg("فشل وضع الـ Corner Pin: " + (r && r.error || ""), "e");
+        try { localStorage.setItem(ptKey("cp", e), "1"); } catch (x9) {}
         $("pt-redo").disabled = false; PT.planeApplied = true;
         ptMsg("✓ " + (head ? head + " — " : "") + (d.persp === false
             ? "لا يوجد في اللقطة ميلان منظور، فالعنصر يتحرك مع الجسم (إزاحة + دوران + تكبير) دون تشويه"
             : "أصبح العنصر ملتصقًا بالسطح ويدور ويميل معه") + " (" + r.keys + " كيفريم). شغّله للمراجعة.", "ok");
     }
     // وقت التتبع أو التثبيت: كل أزرار التشغيل مطفية (ضغطة تانية كانت تشغّل محرك تاني على نفس الملف)
-    function ptBusyBtns(on) { ["pt-go", "pt-stab", "pt-pm"].forEach(function (id) { var b = $(id); b && (b.disabled = !!on); }); }
+    function fu(p, v) { return "file://" + (IS_WIN ? "/" : "") + encodeURI(String(p).replace(/\\/g, "/")).replace(/#/g, "%23").replace(/\?/g, "%3F") + (v ? "?" + v : ""); }
+    // ذاكرة «إرجاع» لكل كليب: بالسيكونس كمان، لأن رقم الكليب لحاله بيتكرر بين المشاريع والنسخ
+    function ptKey(k, x) { return "sb.pt." + k + "." + (x.seqId || "") + "|" + (x.nodeId || x.startAbs); }
+    function ptBusyBtns(on) { ["pt-go", "pt-stab", "pt-pm", "pt-foot", "pt-elem"].forEach(function (id) { var b = $(id); b && (b.disabled = !!on); }); }
     async function ptReset() {
-        var f = PT.foot, wasStab = !1;
+        var f = PT.stab && PT.stabF || PT.foot, wasStab = !1; // الإرجاع للكليب اللي انثبّت، مش للي اختاره بعده
         if (PT.stab && f) {
             wasStab = !0; // رجّع كليب الفيديو متل ما كان قبل التثبيت
-            var oK = "sb.pt.stab." + (f.nodeId || f.startAbs), so = null; try { so = JSON.parse(localStorage.getItem(oK) || "null"); } catch (x0) {}
-            var rs = await jsx("sbn_rigid", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs }, seqId: f.seqId, reset: { pos: so ? so.pos : f.pos, scale: so ? so.scale : f.scale, rot: so ? so.rot : (f.rot || 0) } });
+            var oK = ptKey("stab", f), so = null; try { so = JSON.parse(localStorage.getItem(oK) || "null"); } catch (x0) {}
+            var rs = await jsx("sbn_rigid", { ref: { nodeId: f.nodeId, track: f.track, startAbs: f.startAbs, path: f.path }, seqId: f.seqId, reset: { pos: so ? so.pos : f.pos, scale: so ? so.scale : f.scale, rot: so ? so.rot : (f.rot || 0) } });
             try { localStorage.removeItem(oK); } catch (x1) {}
             PT.stab = false;
             if (!PT.elem) return rs && rs.ok ? ptMsg("✓ عاد الفيديو كما كان (دون تثبيت).", "ok") : ptMsg("تعذّر الإرجاع: " + (rs && rs.error || ""), "e");
         }
         var e = PT.elem; if (!e) return;
-        var apK = "sb.pt.applied." + (e.nodeId || e.startAbs), ap = null; try { ap = JSON.parse(localStorage.getItem(apK) || "null"); } catch (xa) {}
+        var apK = ptKey("applied", e), ap = null; try { ap = JSON.parse(localStorage.getItem(apK) || "null"); } catch (xa) {}
         // بعد تثبيت بس، والعنصر ما انعمله تتبع: ما منلمسه
         if (wasStab && !ap) return ptMsg("✓ عاد الفيديو كما كان (دون تثبيت).", "ok");
         ap = ap || { scale: !0, rot: !0 }; // تتبع من نسخة أقدم (ما منعرف شو انحط): متل قبل
-        var o = null; try { o = JSON.parse(localStorage.getItem("sb.pt.orig." + (e.nodeId || e.startAbs)) || "null"); } catch (x) {}
-        await jsx("sbn_cornerPin", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, reset: true });
-        var tfK = "sb.pt.tf." + (e.nodeId || e.startAbs);
-        var r = await jsx("sbn_rigid", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs }, seqId: e.seqId, reset: { pos: o ? o.pos : e.pos, scale: ap.scale ? (o ? o.scale : e.scale) : null, rot: ap.rot ? (o && o.rot != null ? o.rot : (e.rot || 0)) : null }, clearTf: localStorage.getItem(tfK) === "1" });
-        try { localStorage.removeItem(tfK), localStorage.removeItem(apK); } catch (x2) {}
+        var o = null; try { o = JSON.parse(localStorage.getItem(ptKey("orig", e)) || "null"); } catch (x) {}
+        var cpR = ptKey("cp", e);
+        if (localStorage.getItem(cpR) === "1") { await jsx("sbn_cornerPin", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs, path: e.path }, seqId: e.seqId, reset: true }); localStorage.removeItem(cpR); }
+        var tfK = ptKey("tf", e);
+        var r = await jsx("sbn_rigid", { ref: { nodeId: e.nodeId, track: e.track, startAbs: e.startAbs, path: e.path }, seqId: e.seqId, reset: { pos: o ? o.pos : e.pos, scale: ap.scale ? (o ? o.scale : e.scale) : null, rot: ap.rot ? (o && o.rot != null ? o.rot : (e.rot || 0)) : null }, clearTf: localStorage.getItem(tfK) === "1" });
+        var sKr = ptKey("snap", e), sp1 = null; try { sp1 = JSON.parse(localStorage.getItem(sKr) || "null"); } catch (x3) {}
+        if (r && r.ok && sp1) r = await jsx("tk_back", { seqId: e.seqId, refs: sp1.refs, snaps: sp1.snaps });
+        try { localStorage.removeItem(tfK), localStorage.removeItem(apK), localStorage.removeItem(sKr); } catch (x2) {}
         r && r.ok ? ptMsg("✓ عاد العنصر كما كان (دون تتبع).", "ok") : ptMsg("تعذّر الإرجاع: " + (r && r.error || ""), "e");
     }
     // ===== واجهة الخطوات: صناديق ١ الفيديو ٢ الشي ٣ العنصر — بتتلوّن حسب اللي خلص، والسطر اللي تحتها بيقول شو الخطوة الجاية =====
@@ -2027,8 +2063,8 @@
         $("pt-foot").onclick = wrap(ptFoot); $("pt-elem").onclick = wrap(ptElem); $("pt-go").onclick = wrap(ptTrack);
         $("pt-redo").onclick = wrap(function () { return PT.stab ? ptApplyStab("") : ptApply(""); }); $("pt-reset").onclick = wrap(ptReset);
         $("pt-stab").onclick = wrap(ptStab); $("pt-pm").onclick = wrap(ptPremMask);
-        $("pt-cancel").onclick = function () { PT.cancelled = true; killAll(); };
-        $("pt-close").onclick = function () { ptWatch.iv && (clearInterval(ptWatch.iv), ptWatch.iv = null); window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); PZ.mv && window.removeEventListener("mousemove", PZ.mv); PZ.up && window.removeEventListener("mouseup", PZ.up); box.remove(); };
+        $("pt-cancel").onclick = function () { PT.cancelled = true; killOf("pt"); };
+        $("pt-close").onclick = function () { if (!$("pt-bar").hidden) { PT.cancelled = true; killOf("pt"); } ptWatch.iv && (clearInterval(ptWatch.iv), ptWatch.iv = null); window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); PZ.mv && window.removeEventListener("mousemove", PZ.mv); PZ.up && window.removeEventListener("mouseup", PZ.up); box.remove(); };
         ptDraw();
         ptWatchStart(); ptHow();
         // لو في كليب فيديو محدد أصلاً بالتايم لاين: نأخذه فوراً (بدون كبسة)
@@ -2053,7 +2089,7 @@
     window.__sbNetEng = {
         check: function () { return checkEngine(true); },
         install: async function () { await install(); return engineOk; },
-        py: py, kill: killAll, findMasks: pmFindMasks, readMask: pmReadPrmf, // لـ track.js
+        py: function (a, p) { return py(a, p, "tk"); }, kill: function () { killOf("tk"); }, findMasks: pmFindMasks, readMask: pmReadPrmf, // لـ track.js
     };
     window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame, listLost: listLost, drawStrip: drawStrip, goIssue: goIssue, drawFrame: drawFrame, pt: function () { return { PT: PT, foot: ptFoot, elem: ptElem, track: ptTrack, open: ptOpen }; } };
 

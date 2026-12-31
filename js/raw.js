@@ -60,7 +60,7 @@
             var t = String(v || "").replace(/[(<\[]?\s*(?:https?:\/\/|www\.)(?:\[[^\s\]]*\]|[^\s)>\]])+\s*[)>\]]?/gi, function (u) { urls.push(u.replace(/^[(<\[\s]+|[)>\]\s]+$/g, "")); return " " }).replace(/\s+/g, " ").trim();
             if (t || !urls.length) return t;
             var u = urls[0], m = /^(?:https?:\/\/)?(?:www\.|m\.|mobile\.)?([^\/?#]+)\/@?([^\/?#]+)/i.exec(u);
-            if (m && !/^(status|watch|reel|reels|p|share|video|videos|story|stories|posts|photo|channel|c|user|shorts|i)$/i.test(m[2])) return decodeURIComponent(m[2]);
+            if (m && !/^(status|watch|reel|reels|p|share|video|videos|story|stories|posts|photo|channel|c|user|shorts|i)$/i.test(m[2])) try { return decodeURIComponent(m[2]) } catch (x) { return m[2] }
             var h = /^(?:https?:\/\/)?(?:www\.)?([^\/?#]+)/i.exec(u);
             return h ? h[1] : ""
         },
@@ -247,6 +247,11 @@
         // المحرر مدة القص تحت الرابط مباشرة) وداخل خانة «التوقيت/المدة» و«توقيت البداية/النهاية».
         // وقت مكتوب بس ما انقرى (مثلاً «1:75») بينحفظ بـ badTimes حتى يطلع للمستخدم رسالة بدل
         // ما ينزل الفيديو كامل بصمت.
+        // «10-15 طفلا» «من 5 أيام»: عدد وبعده اسم الشي المعدود، مش توقيت (بلا نقطتين وبلا «ثانية/دقيقة»)
+        function countLn(e) {
+            var s = norm(e).replace(/[()\[\]«»"]/g, " ").trim(), m9 = /\d\s+([\u0621-\u064A]{3,})(?![\s\S]*\d)/.exec(s);
+            return !!m9 && !/\d\s*[:;.,]\s*\d{2}/.test(s) && !timeLikeRe.test(s) && !/^(?:و|ثم|من|إلى|الى|حتى|لحد|للنهاي|لنهاي|لآخر|لاخر|زو|تكبير|كب|قر|فقط|بدون|بلا|مع|هنا|هذا|هذه|هاد|كامل|من|الفيديو|فيديو|المقطع|مقطع|صوت|الصوت|لقطة|اللقطة|ثاني|ثوان|دقي|دقا|ساع)/.test(m9[1])
+        }
         function b(e) {
             var s0 = norm(e), found = 0, mm, rg = new RegExp(RANGE, "gi");
             while ((mm = rg.exec(s0))) {
@@ -268,7 +273,14 @@
             var t3 = nEnd.exec(s0);
             if (t3) { var v2 = a(t3[1]); null != v2 && setTo(v2) || bad(e); return !0 }
             var r2 = new RegExp("^\\s*(" + i + ")\\s*$", "i").exec(s0);
-            if (r2) { var v3 = a(r2[1]); null == v3 ? bad(e) : pushRange(v3, null); return !0 }
+            if (r2) {
+                var v3 = a(r2[1]), lr = cur.ranges[cur.ranges.length - 1], tcx = /\d\s*[:.]\s*\d{2}/.test(r2[1]);
+                if (null == v3) return bad(e), !0;
+                // «00:16» وتحتها «00:26» = بداية ونهاية نفس المقطع
+                if (tcx && !pendPick && lr && lr.bare && lr[4] === linkAt && null == lr[1] && v3 > lr[0]) return setTo(v3), !0;
+                pushRange(v3, null), tcx && (cur.ranges[cur.ranges.length - 1].bare = 1);
+                return !0
+            }
             return !1
         }
 
@@ -338,12 +350,12 @@
             // توقيت بنفس سطر الرابط («https://… 00.00 - 00.16»). رقم لحاله («1») ترقيم مش وقت
             var inlineTime = function (s) {
                 s = norm(s).replace(/[()\[\]<>|]/g, " ").trim();
-                if (!s || dateLikeRe.test(s)) return !1;
+                if (!s || dateLikeRe.test(s) || countLn(s)) return !1;
                 if (l.test(s) || openRe.test(s) || n.test(s) || nStart.test(s) || nEnd.test(s) || /^\d{1,3}[:.]\d{2}(?:[:.]\d{2}){0,2}$/.test(s)) return b(s);
                 return rangeLikeRe.test(s) && timeLikeRe.test(s) ? (bad(s), !0) : !1
             };
             // المحرر كاتب التوقيت فوق كل رابط (توقيت، رابط، توقيت، رابط): وقتها كل توقيت للرابط اللي تحته
-            var seqT = ls.map(function (x) { var u0 = (t.lastIndex = 0, t.test(x)); t.lastIndex = 0; return u0 ? "u" : !dateLikeRe.test(x) && l.test(norm(x)) ? "t" : "" }).join("");
+            var seqT = ls.map(function (x) { var u0 = (t.lastIndex = 0, t.test(x)); t.lastIndex = 0; return u0 ? "u" : !dateLikeRe.test(x) && !countLn(x) && l.test(norm(x)) ? "t" : "" }).join("");
             var above = !folderBlock && /^t+u+t[tu]*u$/.test(seqT);
             // «فيديو 2 (هنا نحذف الصوت)» / «فيديو 2: 0:19 - 0:25»: رقم الفيديو لحاله، وباقي السطر إله
             if (!folderBlock) ls = ls.reduce(function (all, x) {
@@ -417,7 +429,7 @@
                 }
                 // «00:30 - 00:36 (زووم أكثر على المشهد)»: المدى بياخد علامة زووم
                 pendZoom = /زو+م|zoom|تكبير|كبّ?ر|قرّ?ب/i.test(ln);
-                if (!dateLikeRe.test(ln) && b(ln)) return;
+                if (!dateLikeRe.test(ln) && !countLn(ln) && b(ln)) return;
                 pendZoom = !1;
                 // شكله مدى قص بس ما انقرى («1:20 - 1:75») — رسالة للمستخدم بدل ما نعتبره ملاحظة
                 if (!dateLikeRe.test(ln) && rangeLikeRe.test(norm(ln)) && timeLikeRe.test(norm(ln))) { bad(ln); return }
