@@ -238,6 +238,31 @@ function _snTint(seq, trk, ti, box) {
     return c && String(c.name) === SN_NOHOST ? c : null;
   } catch (e9) { box.err = String(e9); return null; }
 }
+// كل قسم على تراك غير اللي قبله: المذيع بيضل مكانه، والمقاطع بلا مذيع بترتفع للتراك اللي فوقه. هيك المونتير بيرجّع السرعة
+// أو بيمدّ الطرف أو بيعمل ديزولف من جديد بلا ما يلمس اللي جنبه. التراك اللي فوق مشغول (العنوان أو الشعار)؟ منزيد تراك جديد تحته
+function _snLift(trk, span, plan, box) {
+  var seq = app.project.activeSequence, tr = seq.videoTracks[trk], P = [], i, k, c, n = 0;
+  for (i = 0; i < tr.clips.numItems; i++) { c = tr.clips[i]; if (c.start.seconds >= span[0] - 0.05 && c.end.seconds <= span[1] + 0.05 && c.end.seconds - c.start.seconds > 0.001) P.push(c.start.seconds); }
+  if (P.length !== plan.length || P.length < 2) return 0;
+  app.enableQE();
+  var up = trk + 1 < seq.videoTracks.numTracks ? seq.videoTracks[trk + 1] : null, busy = !up;
+  if (up) { try { if (up.isLocked()) busy = true; } catch (e0) {} for (i = 0; i < up.clips.numItems; i++) if (up.clips[i].start.seconds < span[1] - 0.001 && up.clips[i].end.seconds > span[0] + 0.001) busy = true; }
+  if (busy) {
+    var n0 = seq.videoTracks.numTracks; qe.project.getActiveSequence().addTracks(1, trk + 1, 0); seq = app.project.activeSequence;
+    if (seq.videoTracks.numTracks !== n0 + 1) { box.liftErr = 'track'; return 0; }
+  }
+  for (i = 0; i < P.length; i++) {
+    if (plan[i].mode !== 'skip') continue;
+    var qt = qe.project.getActiveSequence().getVideoTrackAt(trk), q = null;
+    for (k = 0; k < qt.numItems; k++) { var x = qt.getItemAt(k); if (String(x.type) === 'Clip' && Math.abs(x.start.secs - P[i]) < 0.01) q = x; }
+    if (!q) continue;
+    // ثالث قيمة = إزاحة بالوقت مش مكان: صفر
+    try { q.moveToTrack(1, 0, '00:00:00:00', false); } catch (e1) { box.liftErr = String(e1); }
+    up = app.project.activeSequence.videoTracks[trk + 1];
+    for (k = 0; k < up.clips.numItems; k++) if (Math.abs(up.clips[k].start.seconds - P[i]) < 0.01) { n++; break; }
+  }
+  return n;
+}
 function _snCenter(c, pl, spec, val) {
   var mo = _snMotion(c); if (!mo) return 0;
   var pp = _snParam(mo, ['Position', '\u0627\u0644\u0645\u0648\u0636\u0639'], 0), sp = _snParam(mo, ['Scale', '\u0627\u0644\u062d\u062c\u0645'], 1), cp = pl.pos || [0.5, 0.5], n = 0;
@@ -252,25 +277,32 @@ function sbn_apply(spec) {
     if (!seq) return _snJson({ ok: false, error: '\u0645\u0627 \u0641\u064a \u0633\u064a\u0643\u0648\u0646\u0633 \u0645\u0641\u062a\u0648\u062d.' });
     if (spec.seqId && String(seq.sequenceID) !== spec.seqId) return _snJson({ ok: false, error: '\u0627\u0644\u0633\u064a\u0643\u0648\u0646\u0633 \u0627\u0644\u0645\u0641\u062a\u0648\u062d \u0645\u0634 \u0646\u0641\u0633 \u0627\u0644\u0644\u064a \u062d\u062f\u062f\u062a \u0645\u0646\u0647 \u0627\u0644\u0643\u0644\u064a\u0628. \u0627\u0631\u062c\u0639 \u0639\u0644\u064a\u0647.' });
     var ti = _snFind(seq, spec.ref);
+    // أول قسم بلا مذيع بيكون مرفوع على التراك اللي فوق
+    if (!ti && spec.span && !spec.piece) ti = _snFind(seq, { track: spec.ref.track + 1, startAbs: spec.ref.startAbs });
     if (!ti) return _snJson({ ok: false, error: '\u0645\u0627 \u0644\u0642\u064a\u062a \u0627\u0644\u0643\u0644\u064a\u0628 (\u064a\u0645\u0643\u0646 \u0627\u0646\u062d\u0631\u0643 \u0623\u0648 \u0627\u0646\u062d\u0630\u0641). \u062d\u062f\u062f\u0647 \u0645\u0646 \u062c\u062f\u064a\u062f.' });
     // \u0627\u0646\u0637\u0628\u0651\u0642 \u0642\u0628\u0644 \u0648\u0627\u0646\u0642\u0635\u0651 \u0644\u0642\u0637\u0639\u061f \u0645\u0646\u062d\u062f\u0651\u062b \u0643\u0644 \u0627\u0644\u0642\u0637\u0639 (\u0646\u0641\u0633 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 \u0639\u0644\u0649 \u0646\u0641\u0633 \u0627\u0644\u062a\u0631\u0627\u0643 \u062c\u0648\u0651\u0627 \u0645\u062f\u0629 \u0627\u0644\u0643\u0644\u064a\u0628 \u0627\u0644\u0623\u0635\u0644\u064a) \u2014 \u0645\u0634 \u0628\u0633 \u0627\u0644\u0623\u0648\u0644\u0649
     if (spec.span && !spec.piece) {
-      var tr0 = seq.videoTracks[spec.ref.track], pieces = [], mp0 = '';
+      var pieces = [], mp0 = '';
       mp0 = _snPathOf(ti).path || ('#' + String(ti.projectItem && ti.projectItem.nodeId));
-      for (var pc = 0; pc < tr0.clips.numItems; pc++) {
-        var pcl = tr0.clips[pc], pmp = '';
+      // القطع على تراك المذيع وعلى اللي فوقه (المرفوعة)، بترتيب الوقت
+      var onT = [], pc, pt, pickP = function (o) { for (var z = 0, L = seq.videoTracks[o.t].clips; z < L.numItems; z++) if (Math.abs(L[z].start.seconds - o.s) < 0.01) return L[z]; return null; };
+      for (pt = spec.ref.track; pt <= spec.ref.track + 1 && pt < seq.videoTracks.numTracks; pt++) for (pc = 0; pc < seq.videoTracks[pt].clips.numItems; pc++) {
+        var pcl = seq.videoTracks[pt].clips[pc], pmp = '';
         try { pmp = _snPathOf(pcl).path || ('#' + String(pcl.projectItem && pcl.projectItem.nodeId)); } catch (e01) {}
-        if (pmp === mp0 && pcl.start.seconds >= spec.span[0] - 0.02 && pcl.end.seconds <= spec.span[1] + 0.02) pieces.push(pcl.start.seconds);
+        // اللقطة المرفوعة لو المونتير مدّ طرفها شوي برّا حدود الكليب بتضل محسوبة
+        if (pmp === mp0 && pcl.start.seconds >= spec.span[0] - (pt > spec.ref.track ? 1 : 0.02) && pcl.end.seconds <= spec.span[1] + (pt > spec.ref.track ? 1 : 0.02)) onT.push({ s: pcl.start.seconds, t: pt });
       }
+      onT.sort(function (a, b) { return a.s - b.s; });
+      for (pc = 0; pc < onT.length; pc++) pieces.push(onT[pc]);
       if (pieces.length > 1) {
         var tot = 0, ver = 0, er = [];
         for (var pq = 0; pq < pieces.length; pq++) {
           var pcl2 = null;
-          for (pc = 0; pc < tr0.clips.numItems; pc++) if (Math.abs(tr0.clips[pc].start.seconds - pieces[pq]) < 0.01) pcl2 = tr0.clips[pc];
+          pcl2 = pickP(pieces[pq]);
           if (!pcl2) continue;
           var a0 = pcl2.inPoint.seconds - 1, a1 = pcl2.outPoint.seconds + 1, sub = [];
           for (var kk = 0; kk < (spec.keys || []).length; kk++) if (spec.keys[kk][0] >= a0 && spec.keys[kk][0] <= a1) sub.push(spec.keys[kk]);
-          var rr = eval('(' + sbn_apply({ ref: { track: spec.ref.track, startAbs: pieces[pq] }, seqId: spec.seqId, keys: sub, scale: spec.scale, posPixels: spec.posPixels, keepScale: spec.keepScale, piece: true }) + ')');
+          var rr = eval('(' + sbn_apply({ ref: { track: pieces[pq].t, startAbs: pieces[pq].s }, seqId: spec.seqId, keys: sub, scale: spec.scale, posPixels: spec.posPixels, keepScale: spec.keepScale, piece: true }) + ')');
           tot += rr.keys || 0; ver += rr.verify || 0; if (!rr.ok && rr.error) er.push(rr.error);
         }
         // القطع بلا مذيع: ثابتة بالسنتر وبلون تاني
@@ -279,8 +311,8 @@ function sbn_apply(spec) {
           var W0 = Number(seq.frameSizeHorizontal), H0 = Number(seq.frameSizeVertical), v0 = function (x, y) { return spec.posPixels ? [x * W0, y * H0] : [x, y]; };
           for (pq = 0; pq < pieces.length; pq++) {
             if (spec.plan[pq].mode !== 'skip') continue;
-            for (pc = 0, pcl2 = null; pc < tr0.clips.numItems; pc++) if (Math.abs(tr0.clips[pc].start.seconds - pieces[pq]) < 0.01) pcl2 = tr0.clips[pc];
-            if (pcl2) _snCenter(_snTint(seq, spec.ref.track, pcl2, bx0) || pcl2, spec.plan[pq], spec, v0);
+            pcl2 = pickP(pieces[pq]);
+            if (pcl2) _snCenter(_snTint(seq, pieces[pq].t, pcl2, bx0) || pcl2, spec.plan[pq], spec, v0);
           }
         }
         return _snJson({ ok: tot > 0, tint: bx0.n || 0, tintSkip: bx0.skip || 0, tintErr: bx0.err || '', keys: tot, verify: ver, cuts: 0, pieces: pieces.length, errors: er, error: tot ? '' : er.join(' | ') });
@@ -360,7 +392,9 @@ function sbn_apply(spec) {
         else disNote += (disNote ? ' · ' : '') + 'center: pieces ' + PP.length + '/' + spec.plan.length;
       } catch (eCn) { disNote += ' · center: ' + String(eCn); }
     }
-    return _snJson({ ok: n > 0, keys: n, verify: got, cuts: cutN, dis: disN, cen: cenN, disNote: disNote, razorErr: rErr, tint: bx.n || 0, tintSkip: bx.skip || 0, tintErr: bx.err || '', inPoint: in0, errors: errs, error: n ? '' : ('\u062a\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0627\u0644\u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a: ' + errs.join(' | ')) });
+    var liftN = 0;
+    if (cutN && spec.plan && spec.span) { try { liftN = _snLift(spec.ref.track, spec.span, spec.plan, bx); } catch (eLf) { bx.liftErr = String(eLf); } }
+    return _snJson({ ok: n > 0, lift: liftN, liftErr: bx.liftErr || '', liftTo: spec.ref.track + 2, keys: n, verify: got, cuts: cutN, dis: disN, cen: cenN, disNote: disNote, razorErr: rErr, tint: bx.n || 0, tintSkip: bx.skip || 0, tintErr: bx.err || '', inPoint: in0, errors: errs, error: n ? '' : ('\u062a\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0627\u0644\u0643\u064a\u0641\u0631\u064a\u0645\u0627\u062a: ' + errs.join(' | ')) });
   } catch (e) { return _snJson({ ok: false, error: String(e) }); }
 }
 

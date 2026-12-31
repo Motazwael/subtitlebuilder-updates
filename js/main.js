@@ -314,7 +314,7 @@
     }
     // ترتيب أيقونات موقرت «AJ - Source» كما هو بملفه — احتياط لما الملف مش موجود على الجهاز
     var SB_SRC_ICONS = ["Ai", "Video", "Photo", "FaceBook", "Twitter X", "Instagram", "TikTok", "Youtube", "Telegram", "Truth Social", "Threads"];
-    function sbIsAjSource(nm) { return /^\s*AJ\s*-\s*Source\s*$/i.test(String(nm || "")) }
+    function sbIsAjSource(nm) { return /^\s*AJ\s*-\s*Source(?:\s*v[\s.]*\d+)?\s*$/i.test(String(nm || "")) }
 
     function k(t, e, n) {
         if ("win32" === process.platform) try {
@@ -1449,6 +1449,24 @@
         try { return a.execFileSync(P.py, ["-c", "import qwen_asr"], { stdio: "ignore", timeout: 9e4 }), _qwOk = !0 } catch (x) { return _qwBad = !0, !1 }
     }
     function qwWanted() { return qwReady() && "0" !== p("sb.qwEar", "1") }
+    // تنزيل نماذج من Hugging Face: ٥ محاولات بتكمّل من وين وقفت (التانية وطالع بلا Xet، بعض الشبكات بتسكّره)،
+    // ولو ضل فاشل منقول السبب الحقيقي بدل رسالة المكتبة العامة
+    async function sbHfGet(py, list, msg) {
+        var code = ["import sys, os, json, time", "from huggingface_hub import snapshot_download", "L = json.loads(sys.argv[1])", "for repo, d in L:", "    snapshot_download(repo, local_dir=d, max_workers=int(sys.argv[2]))"].join("\n"), last = "", xet = process.env.HF_HUB_DISABLE_XET;
+        for (var k = 0; k < 5; k++) {
+            try {
+                k && (process.env.HF_HUB_DISABLE_XET = "1");
+                await Z(py, ["-c", code, JSON.stringify(list), k ? "2" : "8"], msg);
+                return
+            } catch (x) {
+                last = String(x && x.message || x);
+                if (k < 4) { msg("انقطع تنزيل النموذج، وستُستأنف المحاولة (" + (k + 2) + " من 5)…"); await new Promise(function(ok) { setTimeout(ok, 4e3 * (k + 1)) }) }
+            } finally { null == xet ? delete process.env.HF_HUB_DISABLE_XET : process.env.HF_HUB_DISABLE_XET = xet }
+        }
+        var why = /CERTIFICATE_VERIFY|SSLError|SSL:/i.test(last) ? "برنامج حماية أو شبكة العمل تعترض الاتصال الآمن" : /No space left|Errno 28|WinError 112/i.test(last) ? "لا توجد مساحة كافية على القرص" : /getaddrinfo|NameResolution|LocalEntryNotFound|ConnectError|ConnectionError|Connection|timed? ?out|ProxyError|\b40[37]\b|cannot find the appropriate snapshot/i.test(last) ? "تعذّر الوصول إلى موقع huggingface.co من هذه الشبكة" : "";
+        if (why && /مساحة/.test(why)) throw new Error("لم يكتمل تنزيل النموذج: " + why + ".");
+        throw new Error("لم يكتمل تنزيل النموذج" + (why ? ": " + why + ". جرّب شبكة أخرى (مثل نقطة اتصال الهاتف) ثم اضغط التثبيت مرة ثانية، وسيُستأنف من حيث توقّف." : ": " + last.slice(-300)))
+    }
     async function qwInstall(msg) {
         var P = qwPaths(), W = "win32" === process.platform;
         // Qwen بيحتاج بايثون 3.11/3.12 (الأحدث ما إله مكتبات جاهزة) — إذا مش موجود منزّله (بلا Homebrew ولا winget)
@@ -1460,7 +1478,7 @@
         await Z(P.py, ["-m", "pip", "install", "-U", "--prefer-binary", "--timeout", "60", "--retries", "8", "qwen-asr", "huggingface_hub"], msg);
         msg(W ? "جارٍ تنزيل نموذج السمع (~1.8 غيغا) ونموذج التوقيت (~1.8 غيغا)…" : "جارٍ تنزيل نموذج السمع (~4.5 غيغا) ونموذج التوقيت (~1.8 غيغا)…");
         var qwW = sbWatch([P.asr, P.al], (W ? 1900 + 1760 : 4490 + 1760) * 1048576, "⬇️ نماذج Qwen (السمع + التوقيت)", msg);
-        try { await Z(P.py, ["-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[3], local_dir=sys.argv[1])\nsnapshot_download('Qwen/Qwen3-ForcedAligner-0.6B', local_dir=sys.argv[2])", P.asr, P.al, W ? "Qwen/Qwen3-ASR-0.6B" : "Qwen/Qwen3-ASR-1.7B"], msg) } finally { qwW() }
+        try { await sbHfGet(P.py, [[W ? "Qwen/Qwen3-ASR-0.6B" : "Qwen/Qwen3-ASR-1.7B", P.asr], ["Qwen/Qwen3-ForcedAligner-0.6B", P.al]], msg) } finally { qwW() }
         _qwOk = null;
         if (_qwBad = !1, !qwReady()) throw new Error("اكتمل التنزيل لكن Qwen غير جاهز")
     }
@@ -2885,7 +2903,7 @@
         b.id = "vg-mode", b.type = "button", b.className = "pill";
         bar.appendChild(b);
         var apply = function(on) {
-            v.classList.toggle("vg-simple", on), b.textContent = on ? "⚙️ الواجهة الكاملة" : "✨ الواجهة المبسّطة", h("sb.vgsimple", on ? "1" : "0");
+            v.classList.toggle("vg-simple", on), b.textContent = on ? "الواجهة الكاملة" : "الواجهة المبسّطة", h("sb.vgsimple", on ? "1" : "0");
             var hd = v.querySelector("#st2 h2");
             hd && (hd.textContent = on ? "السكربت (الصقه كاملًا بروابطه وتوقيتاته)" : "النص");
             mg.textContent = on ? "✨ نفّذ" : "✨ نفّذ كل شيء تلقائياً";
@@ -3122,7 +3140,7 @@
         ["HL2", "AJ_Highlight 02", /^aj[\s_-]*highlight\s*0?2\s*$/i, 1, "الاقتباس: نص الهوك", "54810ffb2dcb33ca"],
         ["NAME", "AJ - Name", /^aj[\s_-]*name\s*$/i, 1, "القصة القصيرة: اسم الضيف", "9b4d8cbdeaa5b488"],
         ["INFO", "AJ - Info Date", /^aj[\s_-]*info[\s_-]*date\s*$/i, 0, "المصدر (احتياط)", "c72f23f356945c2b"],
-        ["SRC", "AJ - Source", /^aj[\s_-]*source\s*$/i, 0, "المصدر (احتياط)", "6a70c5e209013aec"],
+        ["SRC", "AJ - Source", /^aj[\s_-]*source(?:\s*v[\s.]*\d+)?\s*$/i, 0, "المصدر", "1a099522848950aa"],
         ["T2", "AJ - Title 2 RAW", /^aj[\s_-]*title\s*2\s*raw\s*$/i, 0, "الخام (احتياط)", "5520daf2291cfc76"],
         ["LOGO", "Logo AJA", /^logo\s*aja\s*$/i, 0, "الشعار (احتياط)", "73cc7d21af00879a"]
     ];
@@ -3451,7 +3469,7 @@
             var anchor = z[1];
             if (!anchor || document.getElementById(z[0])) return;
             var bt = document.createElement("button");
-            bt.id = z[0], bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#ffb347;color:var(--card2)", bt.textContent = "➕ إضافة الإحالة", bt.onclick = refPopup, anchor.parentNode.insertBefore(bt, anchor.nextSibling)
+            bt.id = z[0], bt.type = "button", bt.className = "pill", bt.style.cssText = "background:#ffb347;color:var(--card2)", bt.textContent = "إضافة الإحالة", bt.onclick = refPopup, anchor.parentNode.insertBefore(bt, anchor.nextSibling)
         })
     }
     setTimeout(refButton, 0);
@@ -3513,6 +3531,7 @@
         })().catch(function(x) { _ffAuto = null; throw x });
         return _ffAuto
     }
+    window.__sbFF = ffAuto;
     async function ffInstall(prog) {
         prog = prog || function() {};
         try { return await ffAuto(prog) } catch (x) { prog("تعذّر التنزيل المباشر (" + (x.message || x) + ")، جارٍ تجربة الطريقة البديلة…") }
@@ -3689,7 +3708,7 @@
     async function thumbEnsure() {
         var fp = r.join(extRoot, "jsx", "thumb_ps.jsx");
         // الإصدار المطلوب من سكربت الفوتوشوب — لو الموجود أقدم (التحديث القديم ما بيحدّثه) بنرجع ننزله
-        if (e.existsSync(fp) && /SB_THUMB_V=33\b/.test(e.readFileSync(fp, "utf8"))) return fp;
+        if (e.existsSync(fp) && /SB_THUMB_V=37\b/.test(e.readFileSync(fp, "utf8"))) return fp;
         var base = String(window.SB_UPDATE_BASE || "https://raw.githubusercontent.com/Motazwael/subtitlebuilder-updates/main/").trim();
         "/" !== base.charAt(base.length - 1) && (base += "/");
         var rs = await fetch(base + "jsx/thumb_ps.jsx?t=" + Date.now(), { cache: "no-store" });
@@ -3898,7 +3917,8 @@
     // يوتيوب إله ذاكرة ولقطة لحاله — ما بيلمس آخر ثمبنيل ستوري (كانوا مشتركين فخرب الطولي)
     function TL() { return THUMB_FREE ? THUMB_HD ? "sb.thumblast.free.hd" : "sb.thumblast.free" : THUMB_HD ? "sb.thumblast.hd" : "sb.thumblast" }
     // مفتاح كل شي بيأثر على الثمبنيل غير مكان الصورة: إذا نفسه، التحريك/التكبير بيمشي على ملف الشغل المفتوح (سريع)
-    function thumbWKey(frame, tpl, lines, colors, now) { return JSON.stringify([String(frame || ""), String(tpl || ""), THUMB_HD ? "hd" : "st", lines || [], colors || null, !!now]) }
+    function thumbWKey(frame, tpl, lines, colors, now, shrink) { return JSON.stringify([String(frame || ""), String(tpl || ""), THUMB_HD ? "hd" : "st", lines || [], colors || null, !!now].concat(shrink ? ["fit" + (!0 === shrink ? "" : shrink)] : [])) }
+    var THUMB_LONG = null; // آخر عنوان ما وسع: {lines, shrink, max}
     async function thumbPS(params, tmp, msg) {
         THUMB_HD && !params.expand && (params.board = "hd");
         // مسودة/معاينة: الـ PSD بيروح للمؤقت جنبها، وبينسخ لمجلد المادة مع «طبّق»
@@ -3907,13 +3927,18 @@
         // ملف الشغل بيضل مفتوح بالفوتوشوب (إلا التعديل اليدوي)
         params.manual || params.exportOpen || (params.keepWork = !0);
         if (params.frame && !(params.frameW > 0)) { var dm = thumbImgDims(params.frame); dm && (params.frameW = dm.W, params.frameH = dm.H) }
+        var cleanP = "";
+        params.circles && params.circles.length ? params.manual || (cleanP = r.join(n.homedir(), ".subtitlebuilder", "thumb", "last_clean" + TT() + ".jpg"), e.mkdirSync(r.dirname(cleanP), { recursive: !0 }), params.cleanJpg = cleanP) : delete params.circles;
         var prevL = {}; try { prevL = JSON.parse(p(TL(), "{}")) || {} } catch (t) {}
         var res = await thumbPSCall(params, tmp, msg);
         // ملف الشغل تغيّر أو انسكّر ← منعيد البناء الكامل مرة وحدة
         if (params.fast && res && !res.ok && res.stale) { console.log("[thumb] fast path stale:", res.error), delete params.fast, res = await thumbPSCall(params, tmp, msg) }
         // خطوط الإرشاد (حدود الأمان) من القالب — منحفظها لترسم فوق المعاينة
         try { res && res.guides && params.template && h("sb.thumbguides", JSON.stringify({ tpl: params.template, g: res.guides })) } catch (t) {}
+        THUMB_LONG = !res.ok && res.tooLong ? { lines: JSON.stringify(params.lines || []), shrink: params.shrink || !1, max: res.max } : null;
         if (!res.ok) throw new Error(res.error || "فشل");
+        // الزر مضغوط بس سكربت الفوتوشوب ما رجّع قياس التصغير (نسخة قديمة منه) ← منوقف بدل ما نبيّن إنه تصغّر
+        if (params.shrink && !res.fast && (!res.fit || !0 !== params.shrink && !res.fit.want)) throw new Error("لم يُطبَّق «تصغير النص»: سكربت الفوتوشوب في هذه النسخة قديم. حدّث الإضافة ثم أعد المحاولة.");
         res.work && (THUMB_WORK_OPEN = !0);
         (res.log || []).forEach(function(x) { console.log("[thumb]", x) });
         // سجل آخر نداءات الفوتوشوب بملف (للتشخيص): ~/.subtitlebuilder/thumb/last-log.txt
@@ -3940,7 +3965,7 @@
         } catch (t) { keepFr = "" }
         var keepOrig = prevL.frameOrig && prevL.frame && params.frame && (r.resolve(prevL.frame) === r.resolve(params.frame) || keepFr && r.resolve(prevL.frame) === r.resolve(keepFr)) && e.existsSync(prevL.frameOrig) ? prevL.frameOrig : "";
         var lines = res.split || params.lines;
-        h(TL(), JSON.stringify({ frameOrig: keepOrig, jpg: params.draft || res.jpg, draft: params.draft ? res.jpg : "", draftPsd: "", draftParams: params.draft ? thumbDraftParams(params, keepFr) : null, template: params.template, lines: lines, colors: params.colors || null, now: params.now, center: params.center, frame: keepFr, place: res.place || null, dims: params.frameW > 0 ? { W: params.frameW, H: params.frameH } : null, work: res.work || null, wkey: res.work ? thumbWKey(keepFr || params.frame, params.template, lines, params.colors, params.now) : "", wkeyNF: res.work ? thumbWKey("", params.template, lines, params.colors, params.now) : "", marks: res.marks || (res.fast ? prevL.marks : null) || null }));
+        h(TL(), JSON.stringify({ frameOrig: keepOrig, jpg: params.draft || res.jpg, draft: params.draft ? res.jpg : "", draftPsd: "", draftParams: params.draft ? thumbDraftParams(params, keepFr) : null, template: params.template, lines: lines, colors: params.colors || null, shrink: params.shrink || !1, fit: (res.fast ? prevL.fit : res.fit) || null, long: (res.fast ? null : res.longT) || null, circles: params.circles || null, clean: cleanP, subject: ("subject" in params ? params.subject : prevL.subject) || null, now: params.now, center: params.center, frame: keepFr, place: res.place || null, dims: params.frameW > 0 ? { W: params.frameW, H: params.frameH } : null, work: res.work || null, wkey: res.work ? thumbWKey(keepFr || params.frame, params.template, lines, params.colors, params.now, params.shrink) : "", wkeyNF: res.work ? thumbWKey("", params.template, lines, params.colors, params.now, params.shrink) : "", marks: res.marks || (res.fast ? prevL.marks : null) || null }));
         if (!params.quiet && !params.draft) try { "win32" === process.platform ? a.execFile("explorer", ["/select," + res.jpg]) : a.execFile("open", ["-R", res.jpg]) } catch (t) {}
         return res
     }
@@ -3958,12 +3983,12 @@
         THUMB_FREE && o.preview || e.mkdirSync(r.dirname(last.jpg), { recursive: !0 });
         var lines = o.lines && o.lines.length ? o.lines : last.lines, same = JSON.stringify(lines) === JSON.stringify(last.lines), first = !e.existsSync(last.jpg);
         var now = null != o.now ? !!o.now : !!last.now, colors = o.colors || null;
-        var P0 = { template: tpl, frame: last.frame, lines: lines, colors: colors, now: now, center: last.center !== !1, rect: rect, keepLines: same };
+        var P0 = { template: tpl, frame: last.frame, lines: lines, colors: colors, now: now, center: last.center !== !1, rect: rect, keepLines: same && !!o.shrink === !!last.shrink, shrink: o.shrink || !1, circles: o.circles || null };
         last.dims && (P0.frameW = last.dims.W, P0.frameH = last.dims.H);
         // بس مكان الصورة تغيّر ← على ملف الشغل المفتوح بالفوتوشوب (ثانية أو ثنتين بدل إعادة البناء)
-        rect && last.work && last.wkey && last.wkey === thumbWKey(last.frame, tpl, lines, colors, now) && (P0.fast = last.work);
+        rect && last.work && last.wkey && last.wkey === thumbWKey(last.frame, tpl, lines, colors, now, o.shrink) && (P0.fast = last.work);
         // الصورة بس تغيّرت (نتيجة توسيع تانية، أو رجوع للأصلية) والعنوان واللون نفسهم: منبدّل محتوى طبقة الصورة بملف الشغل المفتوح
-        rect && !P0.fast && last.work && last.wkeyNF && last.wkeyNF === thumbWKey("", tpl, lines, colors, now) && (P0.fast = last.work, P0.replaceFrame = last.frame);
+        rect && !P0.fast && last.work && last.wkeyNF && last.wkeyNF === thumbWKey("", tpl, lines, colors, now, o.shrink) && (P0.fast = last.work, P0.replaceFrame = last.frame);
         // معاينة: بيطلع الثمبنيل كامل بملف مؤقت (الملف الأصلي ما بينلمس لحد «طبّق»)
         o.preview ? (P0.outJpg = r.join(tmp, "preview.jpg"), P0.draft = last.jpg) : (P0.outJpg = last.jpg, P0.quiet = !first);
         var res = await thumbPS(P0, tmp, msg);
@@ -4199,7 +4224,7 @@
         var subj = null;
         if (opt.center !== !1) { msg("جارٍ تحديد الشخص الأساسي في اللقطة…"); subj = await sbDetectPerson(g.frame, msg) }
         // المعاينة بس: الـ JPG بينكتب بالـ tmp، وبمكانه الحقيقي لما المستخدم يضغط «طبّق واحفظ»
-        return thumbPS({ template: tpl, outJpg: opt.manual ? outJpg : r.join(g.tmp, "draft.jpg"), draft: opt.manual ? "" : outJpg, frame: g.frame, lines: lines, colors: opt.colors || null, now: !!now, manual: !!opt.manual, docName: base, center: opt.center !== !1, subject: subj, frameW: g.dims ? g.dims.W : 0, frameH: g.dims ? g.dims.H : 0 }, g.tmp, msg)
+        return thumbPS({ template: tpl, outJpg: opt.manual ? outJpg : r.join(g.tmp, "draft.jpg"), draft: opt.manual ? "" : outJpg, frame: g.frame, lines: lines, colors: opt.colors || null, shrink: opt.shrink || !1, circles: opt.circles || null, now: !!now, manual: !!opt.manual, docName: base, center: opt.center !== !1, subject: subj, frameW: g.dims ? g.dims.W : 0, frameH: g.dims ? g.dims.H : 0 }, g.tmp, msg)
     }
     // carry: نصوص التاب التاني وألوانها (من طولي لعرضي بتنطبق نفسها)، وkeep: نص الطولي عشان يرجع متل ما كان
     // src = "free": تاب «ثمبنيل» جوّا اللوحة (مش نافذة)، بيبدأ فاضي
@@ -4234,10 +4259,11 @@
             '<div class="sbt-top"><div class="sbt-seg" role="tablist" aria-label="نوع الثمبنيل"><button type="button" id="th-tb-s" role="tab">ستوري (طولي)</button><button type="button" id="th-tb-h" role="tab">يوتيوب (عرضي)</button></div>' + (free ? '<button type="button" class="pill" id="th-new" title="يفرّغ العنوان والصورة لتبدأ ثمبنيلًا آخر. الملفات المحفوظة لا تُمسّ">جديد</button>' : "") + '</div>' +
             '<div class="sbt-sec"><div class="sbt-lbl"><b>العنوان</b><span class="muted">سطر لكل شريط، حتى ثلاثة أسطر. الدائرة تبدّل لون الشريط.</span></div>' +
             '<textarea id="th-lines" hidden></textarea><div id="th-rows" class="sbt-rows"></div>' +
+            '<div class="sbt-fit"><button id="th-fit" class="pill" type="button" aria-pressed="false" title="يصغّر خط العنوان بالقدر اللازم فقط ليدخل أطول سطر في المنطقة الآمنة، ويبقى النص في منتصف الشريط. اضغط مرة أخرى للعودة إلى الحجم الأصلي">تصغير النص</button><span class="sbt-num" role="group" aria-label="حجم النص"><button id="th-fm" type="button" title="تصغير النص 1%" aria-label="تصغير النص 1%"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button><input id="th-fv" type="text" inputmode="numeric" maxlength="5" aria-label="حجم النص بالنسبة المئوية" title="من 60 إلى 100. الرقم 100 هو حجم القالب الأصلي"><i>%</i><button id="th-fp" type="button" title="تكبير النص 1%" aria-label="تكبير النص 1%"><svg viewBox="0 0 12 12"><path d="M2 6h8M6 2v8"/></svg></button></span><span id="th-fitn" class="muted" role="status"></span></div><div id="th-long" class="sbt-long" role="status" hidden></div>' +
             '<div class="th-ver" role="group" aria-label="الهوية"><button id="th-vb" type="button" title="الهوية الرئيسية (أزرق)"><i class="dot"></i>الرئيسية</button><button id="th-vr" type="button" title="هوية «الآن» (أحمر)"><i class="dot"></i>الآن</button><input type="checkbox" id="th-now" hidden></div></div>' +
             '<div id="th-ed" class="sbt-stage">' +
             PICB +
-            '<div id="th-pv" class="sbt-pv" tabindex="0" title="اضغط على الصورة لتحريكها بالسحب وتكبيرها بالعجلة، واضغط مرة ثانية لتثبيتها"><img id="th-res" draggable="false" alt="" style="left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fg" draggable="false" alt="" style="display:none;max-width:none"><img id="th-fr" draggable="false" alt="" style="display:none;max-width:none"><div id="th-mk"></div><div id="th-sl"></div><div id="th-pvn"></div></div>' +
+            '<div id="th-pv" class="sbt-pv" tabindex="0" title="اضغط على الصورة لتحريكها بالسحب وتكبيرها بالعجلة، واضغط مرة ثانية لتثبيتها"><img id="th-res" draggable="false" alt="" style="left:0;top:0;width:100%;height:100%;object-fit:cover"><img id="th-fg" draggable="false" alt="" style="display:none;max-width:none"><img id="th-fr" draggable="false" alt="" style="display:none;max-width:none"><div id="th-mk"></div><div id="th-sl"></div><svg id="th-ci"></svg><div id="th-pvn"></div></div>' +
             '<div class="sbt-tools"><div class="sbt-tool-h"><b>التحريك والتكبير</b><span id="th-edn" class="muted"></span></div>' +
             '<div class="sbt-zoom"><button class="pill sbt-ib" id="th-zm" type="button" title="تصغير" aria-label="تصغير">−</button><input type="range" id="th-z" dir="ltr" min="100" max="300" step="1" value="100" aria-label="التكبير"><button class="pill sbt-ib" id="th-zp" type="button" title="تكبير" aria-label="تكبير">+</button><span id="th-zv">100%</span></div>' +
             '<div class="sbt-pad" dir="ltr"><span></span><button class="pill sbt-ib" id="th-up" type="button" title="إلى الأعلى" aria-label="إلى الأعلى">↑</button><span></span><button class="pill sbt-ib" id="th-lt" type="button" title="إلى اليسار" aria-label="إلى اليسار">←</button><button class="pill sbt-ib" id="th-ctr" type="button" title="إرجاع آخر موضع محفوظ" aria-label="إرجاع">↺</button><button class="pill sbt-ib" id="th-rt" type="button" title="إلى اليمين" aria-label="إلى اليمين">→</button><span></span><button class="pill sbt-ib" id="th-dn" type="button" title="إلى الأسفل" aria-label="إلى الأسفل">↓</button><span></span></div>' +
@@ -4245,6 +4271,8 @@
             '<div class="sbt-gx"><button class="pill" id="th-gx" type="button" disabled title="صغّر الصورة حتى يظهر فراغ ثم اضغط: يملأ الفوتوشوب الفراغ بالذكاء الاصطناعي (Generative Fill، يستهلك رصيدًا من حساب Adobe). إن تعذّر ذلك يملؤه بـ Content-Aware">توسيع الصورة</button><button class="pill sbe-ghost" id="th-gxu" type="button" style="display:none" title="إرجاع الصورة كما كانت قبل التوسيع">الأصلية</button></div>' +
             '<div class="sbt-gx"><button class="pill" id="th-er" type="button" disabled title="حدّد منطقة بالسحب على الصورة: يُحذف ما فيها (عنصر زائد، شعار، شخص) أو يُولَّد مكانها ما تصفه، بالذكاء الاصطناعي في الفوتوشوب">حدّد منطقة (حذف أو توليد)</button></div>' +
             '<div id="th-erbox" class="sbt-er" hidden><span class="muted">اسحب على الصورة لتحديد المنطقة (يمكن رسم أكثر من مربع)</span><input id="th-prm" type="text" dir="rtl" placeholder="اتركه فارغًا للحذف، أو صِف ما تريده مكانها"><div class="sbt-gx"><button class="pill primary" id="th-ergo" type="button">احذف المحدّد</button><button class="pill" id="th-erx" type="button">مسح التحديد</button></div></div>' +
+            '<div class="sbt-ci"><button class="pill" id="th-ca" type="button" disabled title="يضع دائرة على الصورة: اسحبها إلى الشخص، وغيّر حجمها من النقطة على طرفها">إضافة دائرة</button><span class="sbt-sw" role="group" aria-label="لون الدائرة"><button id="th-cw" type="button" disabled aria-label="أبيض" title="أبيض"><i></i></button><button id="th-cr" type="button" disabled aria-label="أحمر" title="أحمر"><i class="r"></i></button></span></div>' +
+            '<div class="sbt-ci" id="th-cbox" hidden><span class="sbt-cn"><span class="muted">الحجم</span><span class="sbt-num" role="group" aria-label="الحجم الدائرة"><button id="th-csm" type="button" aria-label="أصغر" title="أصغر"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button><input id="th-csv" type="text" inputmode="numeric" maxlength="3" aria-label="الحجم الدائرة"><button id="th-csp" type="button" aria-label="أكبر" title="أكبر"><svg viewBox="0 0 12 12"><path d="M2 6h8M6 2v8"/></svg></button></span></span><span class="sbt-cn"><span class="muted">سماكة الخط</span><span class="sbt-num" role="group" aria-label="سماكة الخط الدائرة"><button id="th-ct" type="button" aria-label="أرفع" title="أرفع"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button><input id="th-ctv" type="text" inputmode="numeric" maxlength="3" aria-label="سماكة الخط الدائرة"><button id="th-ck" type="button" aria-label="أعرض" title="أعرض"><svg viewBox="0 0 12 12"><path d="M2 6h8M6 2v8"/></svg></button></span></span><span class="sbt-cn"><button class="pill sbe-ghost" id="th-cd" type="button" title="يحذف الدائرة المحددة">حذف الدائرة</button></span></div>' +
             '<div id="th-vars" class="sbt-vars" hidden><span class="sbt-vars-h">نتائج التوسيع — اختر واحدة:</span><div class="sbt-vars-list"></div></div></div></div>' +
             '<div class="sbt-status"><div id="th-msg" class="sbt-msg" role="status" aria-live="polite"></div><div class="pbar" id="th-bar"><div class="pbar-fill"></div></div></div>' +
             '<div class="sbt-row sbt-dir"><span id="th-dirn" class="sbt-grow"></span><button id="th-dir" class="pill" type="button" title="المجلد الذي تُحفظ فيه الصورة (JPG) وملف الفوتوشوب (PSD)">مكان الحفظ</button></div>' +
@@ -4290,7 +4318,7 @@
                 if (free && (BUSY || ED && ED.busy)) return msg("انتظر حتى ينتهي العمل الجاري.");
                 if (tb[1] && !THUMB_HD_INFO) try { THUMB_HD_INFO = JSON.parse(localStorage.getItem("sb.thumbhdinfo") || "null") } catch (t) {}
                 // العرضي بياخد نفس النصوص والألوان والهوية اللي بالطولي. وبالرجعة، الطولي بيرجع بنصه هو
-                var cur = { lines: getLines(), tc: TC.slice(), now: $("th-now").checked };
+                var cur = { lines: getLines(), tc: TC.slice(), now: $("th-now").checked, fit: fitHold(), cir: cirBase() };
                 thumbPopup(src, tb[1], tb[1] ? { set: cur.lines.length ? cur : null, keep: cur, cx: CX, pic: picOf() } : { set: free ? cur.lines.length ? cur : null : carry && carry.keep && carry.keep.lines.length ? carry.keep : null, cx: CX, pic: picOf() })
             }
         });
@@ -4326,6 +4354,157 @@
             return out
         };
         var BUSY = !1, ED = null;
+        // «تصغير النص»: زر بإيد المستخدم. PRE = الأسطر متل ما كتبها قبل ما الفوتوشوب يعيد تقسيمها، عشان التصغير يمشي عليها هي
+        // FIT: false = حجم القالب، true = الزر (أكبر حجم يتسع)، رقم 60–99 = الحجم الذي اختاره المستخدم
+        var FIT = carry && carry.set && carry.set.fit || !1, PRE = null;
+        var fitNow = function() {
+            var L0 = {}; try { L0 = JSON.parse(p(TL(), "{}")) || {} } catch (t) {}
+            var q = FIT && ED && L0.shrink === FIT && L0.fit || null;
+            return { q: q, v: !FIT ? 100 : q ? Math.round(1e3 * q.scale) / 10 : !0 === FIT ? null : FIT, top: !!(q && q.capped) }
+        };
+        var fitShow = function() {
+            var s0 = fitNow(), q = s0.q, au = !0 === FIT;
+            $("th-fit").classList.toggle("on", au), $("th-fit").setAttribute("aria-pressed", String(au));
+            document.activeElement !== $("th-fv") && ($("th-fv").value = null == s0.v ? "…" : s0.v);
+            $("th-fm").disabled = null == s0.v || s0.v <= 60, $("th-fp").disabled = null == s0.v || s0.v >= 100 || s0.top;
+            $("th-fitn").textContent = !FIT || null == s0.v ? "" : s0.top ? "أكبر حجم يتسع للنص" : au ? "النص يتسع بحجمه الأصلي، ولم يُصغَّر" : s0.v <= 60 ? "أصغر حجم مسموح" : "";
+            // العنوان أطول من المطلوب: رسالة وشرح بس. الحجم ما بيتغيّر إلا بإيد المستخدم
+            var now0 = JSON.stringify(getLines()), E0 = THUMB_LONG && THUMB_LONG.lines === now0 && THUMB_LONG.shrink === FIT ? THUMB_LONG : null, S0 = !E0 && PRE && JSON.stringify(PRE.got) === now0 ? PRE : null, mx = E0 ? E0.max : S0 ? S0.max : null, t0 = "";
+            if (E0 || S0) {
+                t0 = E0 && 0 === mx ? "" : E0 ? FIT && !0 !== FIT ? "لا يتسع بحجم " + FIT + "%. " : FIT ? "" : "لا يتسع بالحجم الأصلي. " : "أُعيد توزيعه على " + (3 === S0.got.length ? "ثلاثة أسطر" : "سطرين") + (FIT ? ". " : " بحجم الخط الأصلي. ");
+                t0 += 0 === mx ? "لا يتسع سطرك حتى بأصغر حجم مسموح (60%)، فاختصره أو انقل كلمة إلى سطر آخر."
+                    : (S0 ? "لإبقاء أسطرك كما كتبتها:" : "اختر أحد الحلول:") + "<ul><li>اضغط − أو اكتب الرقم" + (mx ? " حتى يصبح الحجم " + mx + "% أو أقل" : " لتصغير الخط") + ".</li><li>أو اضغط «تصغير النص» لاختيار أكبر حجم يتسع.</li><li>أو اختصر العنوان.</li></ul>لا يتغيّر حجم الخط من تلقاء نفسه."
+            }
+            $("th-long").hidden = !t0, $("th-long").innerHTML = t0 ? "<b>العنوان أطول من المطلوب</b>" + t0 : ""
+        };
+        // الزر اختار حجم، وبعدها تغيّر النص: الحجم بيضل ثابت على نفس الرقم، ما بيصغر لحاله
+        var fitHold = function() { if (!0 !== FIT) return FIT; var q = fitNow().q; return q ? q.scale < 1 ? Math.max(60, Math.floor(100 * q.scale)) : !1 : FIT };
+        $("th-fit").onclick = function() {
+            if (BUSY || ED && ED.busy) return msg("انتظر حتى ينتهي العمل الجاري.");
+            FIT = !0 !== FIT;
+            if (FIT && PRE && JSON.stringify(getLines()) === JSON.stringify(PRE.got)) TC = PRE.tc, tcIns().forEach(function(x, k) { x.value = PRE.lines[k] || "" }), rowsToTa(), tcPaint();
+            PRE = null, fitShow(), clearTimeout(autoT), autoT = null;
+            getLines().length ? $("th-prev").click() : msg("اكتب العنوان أولًا.")
+        };
+        // − / + والرقم: 1% كل ضغطة، من 60 لحد 100 (حجم القالب). المعاينة بتتحدّث بعد ما يوقف المستخدم
+        var fitSet = function(v) {
+            v = Math.max(60, Math.min(100, Math.round(v)));
+            var nv = v >= 100 ? !1 : v;
+            if (nv === FIT) return fitShow();
+            var lg0 = !$("th-long").hidden;
+            FIT = nv;
+            // نزل للحجم اللي بيوسع فيه عنوانه: منرجّع أسطره متل ما كتبها
+            if (nv && PRE && PRE.max && nv <= PRE.max && JSON.stringify(getLines()) === JSON.stringify(PRE.got)) TC = PRE.tc, tcIns().forEach(function(x, k) { x.value = PRE.lines[k] || "" }), PRE = null, rowsToTa(), tcPaint();
+            fitShow(), (ED || lg0 || BUSY) && getLines().length && autoPrev()
+        };
+        [["th-fm", -1], ["th-fp", 1]].forEach(function(x) {
+            var bt = $(x[0]), tm = null, held = !1;
+            var go = function() { var s0 = fitNow(); if (null == s0.v || bt.disabled) return stop(); fitSet(x[1] < 0 ? Math.ceil(s0.v) - 1 : Math.floor(s0.v) + 1) };
+            var stop = function() { clearTimeout(tm), tm = null };
+            bt.onclick = function() { held || go(), held = !1 };
+            bt.onmousedown = function() { held = !1, stop(), tm = setTimeout(function rep() { held = !0, tm = setTimeout(rep, 90), go() }, 420) };
+            bt.onmouseup = bt.onmouseleave = stop
+        });
+        $("th-fv").onfocus = function() { this.select() };
+        $("th-fv").onkeydown = function(ev) { "Enter" === ev.key && (ev.preventDefault(), this.blur()) };
+        $("th-fv").onblur = function() {
+            var v = parseFloat(String(this.value).replace(/[٠-٩]/g, function(d) { return String(d.charCodeAt(0) - 1632) }).replace(/[٫,]/g, ".")), s0 = fitNow();
+            isFinite(v) && v !== s0.v ? fitSet(v) : fitShow()
+        };
+        // ===== دوائر على الأشخاص =====
+        // كل دائرة محفوظة كنسبة من الصورة نفسها (u,v المركز، s نصف القطر من عرضها)، فبتضل على الشخص لما الصورة تتحرّك أو تتكبّر.
+        // اللوحة بترسمها فوراً فوق المعاينة، والفوتوشوب بيرسمها وقت «حفظ الثمبنيل» كطبقة شكل. CXF = التوسيعات اللي انعملت (عشان «الأصلية»)
+        var CIR = (carry && carry.set && carry.set.cir || []).map(function(q) { return Object.assign({}, q) }), CSEL = -1, CXF = [], cirDrag = null, CCOL = CIR.length ? CIR[CIR.length - 1].c : "w";
+        var cirOut = function() { return CIR.map(function(q) { return Object.assign({}, q) }) };
+        var cirBase = function() { return CIR.map(function(q) { q = Object.assign({}, q); for (var k = CXF.length - 1; k >= 0; k--) { var x = CXF[k]; q.u = (q.u * x.aw - x.l) / x.w, q.v = (q.v * x.ah - x.t) / x.h, q.s = q.s * x.aw / x.w } return q }) };
+        // بعد التوسيع: الصورة الجديدة = الثمبنيل كامل، والدائرة بتضل مكانها على الشخص
+        var cirExp = function(R) { ED && (CXF.push({ l: R.l, t: R.t, w: R.w, h: R.h, aw: ED.aw, ah: ED.ah }), CIR.forEach(function(q) { q.u = (R.l + q.u * R.w) / ED.aw, q.v = (R.t + q.v * R.h) / ED.ah, q.s = q.s * R.w / ED.aw })) };
+        var cirDirty = function() { return !!ED && JSON.stringify(CIR) !== JSON.stringify(edLast().circles || []) };
+        // الحجم كرقم: نصف القطر كنسبة من ضلع الثمبنيل القصير (٣–٧٠)، والسماكة بالبكسل (٢–٤٠)
+        var cirPct = function() { return ED && CIR[CSEL] ? Math.round(CIR[CSEL].s * ED.r.w / Math.min(ED.aw, ED.ah) * 100) : 0 };
+        var cirSize = function(v) { ED && !ED.busy && CIR[CSEL] && v > 0 && (CIR[CSEL].s = Math.max(3, Math.min(70, v)) / 100 * Math.min(ED.aw, ED.ah) / ED.r.w, cirFix(CIR[CSEL]), edDraw()) };
+        var cirThick = function(v) { ED && !ED.busy && CIR[CSEL] && v > 0 && (CIR[CSEL].w = Math.max(2, Math.min(40, Math.round(v))), edDraw()) };
+        var cirDraw = function() {
+            var sv = $("th-ci"), on = !!ED && !ED.busy && !BUSY;
+            CSEL >= CIR.length && (CSEL = -1), CSEL >= 0 && (CCOL = CIR[CSEL].c);
+            $("th-ca").disabled = !on || CIR.length >= 6;
+            [["th-cw", "w"], ["th-cr", "r"]].forEach(function(x) { var b = $(x[0]); b.disabled = !on, b.className = x[1] === CCOL ? "on" : "", b.setAttribute("aria-pressed", x[1] === CCOL ? "true" : "false") });
+            $("th-cbox").hidden = !on || CSEL < 0, CSEL >= 0 && ($("th-ct").disabled = CIR[CSEL].w <= 2, $("th-ck").disabled = CIR[CSEL].w >= 40, $("th-csm").disabled = cirPct() <= 3, $("th-csp").disabled = cirPct() >= 70, document.activeElement !== $("th-ctv") && ($("th-ctv").value = CIR[CSEL].w), document.activeElement !== $("th-csv") && ($("th-csv").value = cirPct()));
+            sv.innerHTML = "";
+            if (!ED) return;
+            // محفوظ وما تغيّر شي ← منعرض الملف المحفوظ نفسه. غير هيك: النسخة بلا دوائر، والدوائر مرسومة فوقها
+            var L0 = edLast(), R = ED.r, real = !ED.draft && CSEL < 0 && !edMoved() && !cirDirty(), im = $("th-res");
+            if (!ED.draft && L0.clean && L0.circles) { var want = real ? L0.jpg : L0.clean; im.__cf !== want && e.existsSync(want) && (im.__cf = want, im.src = fileUrl(want) + "?t=" + Date.now()) } else im.__cf = "";
+            sv.setAttribute("viewBox", "0 0 " + ED.aw + " " + ED.ah);
+            var one = ED.aw / ED.bw, h0 = "";
+            CIR.forEach(function(q, k) {
+                var a0 = 'cx="' + (R.l + q.u * R.w) + '" cy="' + (R.t + q.v * R.h) + '" ', rr = q.s * R.w, g0 = rr * Math.SQRT1_2;
+                h0 += real ? "" : '<circle class="ring" ' + a0 + 'r="' + rr + '" stroke="' + ("r" === q.c ? "#d91615" : "#fff") + '" stroke-width="' + q.w + '"/>';
+                h0 += '<circle class="hit" data-k="' + k + '" ' + a0 + 'r="' + (rr + q.w / 2 + 3 * one) + '"/>';
+                k === CSEL && (h0 += '<circle class="sel" ' + a0 + 'r="' + (rr + q.w / 2 + 3 * one) + '"/><circle class="grip" data-k="' + k + '" data-g="1" cx="' + (R.l + q.u * R.w + g0) + '" cy="' + (R.t + q.v * R.h + g0) + '" r="' + 6 * one + '"/>')
+            });
+            sv.innerHTML = h0
+        };
+        var cirFix = function(q) {
+            // المركز بيضل جوّا الثمبنيل، والحجم بين ٣٪ و٧٠٪ من ضلعه القصير
+            var R = ED.r, m0 = Math.min(ED.aw, ED.ah);
+            q.s = Math.max(.03 * m0, Math.min(.7 * m0, q.s * R.w)) / R.w;
+            q.u = (Math.max(0, Math.min(ED.aw, R.l + q.u * R.w)) - R.l) / R.w, q.v = (Math.max(0, Math.min(ED.ah, R.t + q.v * R.h)) - R.t) / R.h
+        };
+        var cirAdd = function(c0) {
+            if (!ED || ED.busy || BUSY || CIR.length >= 6) return;
+            var R = ED.r, x = ED.aw / 2, y = .35 * ED.ah, rr = .17 * Math.min(ED.aw, ED.ah), S = edLast().subject, H0 = S && S.W > 0 && S.Hd;
+            // بعد التوسيع: مكان الراس (محسوب على الصورة الأصلية) بينتقل لمكانه بالصورة الموسّعة
+            if (H0 && CXF.length) { H0 = { l: H0.l / S.W, r: H0.r / S.W, t: H0.t / S.H, b: H0.b / S.H }, CXF.forEach(function(q) { H0 = { l: (q.l + H0.l * q.w) / q.aw, r: (q.l + H0.r * q.w) / q.aw, t: (q.t + H0.t * q.h) / q.ah, b: (q.t + H0.b * q.h) / q.ah } }), S = { W: 1, H: 1 } }
+            else if (H0 && edLast().frameOrig) H0 = null;
+            // أول دائرة: على راس الشخص الأساسي إذا انعرف مكانه، وبعدها المستخدم بيسحبها وين ما بدو
+            if (!CIR.length && H0) { var hx = R.l + (H0.l + H0.r) / 2 / S.W * R.w, hy = R.t + (.62 * H0.t + .38 * H0.b) / S.H * R.h; hx > 0 && hx < ED.aw && hy > 0 && hy < ED.ah && (x = hx, y = hy, rr = 1.1 * Math.max((H0.r - H0.l) / S.W * R.w, (H0.b - H0.t) / S.H * R.h)) }
+            else x += 40 * CIR.length, y += 40 * CIR.length;
+            var q = { u: (x - R.l) / R.w, v: (y - R.t) / R.h, s: rr / R.w, c: c0, w: 10 };
+            SELM && $("th-er").click(), cirFix(q), CIR.push(q), CSEL = CIR.length - 1, edDraw(), msg("اسحب الدائرة إلى الشخص، وغيّر حجمها من النقطة على طرفها، ثم اضغط «حفظ الثمبنيل».")
+        };
+        var cirDel = function() { CSEL >= 0 && (CIR.splice(CSEL, 1), CSEL = -1, edDraw()) };
+        // اللون بيتغيّر فوراً على الدائرة المحددة، ولو ما في محددة: على آخر دائرة. بلا دوائر: لون الدائرة الجاية
+        var cirCol = function(c0) { if (!ED || ED.busy || BUSY) return; CCOL = c0, CSEL < 0 && CIR.length && (CSEL = CIR.length - 1), CSEL >= 0 && (CIR[CSEL].c = c0), edDraw() };
+        $("th-ca").onclick = function() { cirAdd(CCOL) }, $("th-cw").onclick = function() { cirCol("w") }, $("th-cr").onclick = function() { cirCol("r") }, $("th-cd").onclick = cirDel;
+        // ضغطة = خطوة، والضغط المطوّل بيكمّل
+        [["th-ct", -1, cirThick, function() { return CIR[CSEL].w }], ["th-ck", 1, cirThick, function() { return CIR[CSEL].w }], ["th-csm", -1, cirSize, cirPct], ["th-csp", 1, cirSize, cirPct]].forEach(function(x) {
+            var b = $(x[0]), tm = null, held = !1, stop = function() { clearTimeout(tm), tm = null }, step = function() { CSEL >= 0 && x[2](x[3]() + x[1]) };
+            b.onclick = function() { held ? held = !1 : step() };
+            b.onmousedown = function() { held = !1, stop(), tm = setTimeout(function rep() { if (b.disabled || !b.isConnected) return stop(); held = !0, step(), tm = setTimeout(rep, 60) }, 400) };
+            b.onmouseup = stop, b.onmouseleave = function() { stop(), held = !1 }
+        });
+        [["th-ctv", cirThick], ["th-csv", cirSize]].forEach(function(x) {
+            var t0 = $(x[0]), go = function() { var v = parseInt(t0.value.replace(/[٠-٩]/g, function(c) { return "٠١٢٣٤٥٦٧٨٩".indexOf(c) }), 10); x[1](v), setTimeout(cirDraw, 0) };
+            t0.onfocus = function() { t0.select() }, t0.onblur = go, t0.onkeydown = function(ev) { ev.stopPropagation(), "Enter" === ev.key && (ev.preventDefault(), t0.blur()) }
+        });
+        $("th-pv").addEventListener("mousedown", function(ev) {
+            if (!ED || ED.busy || BUSY || SELM || ev.button) return;
+            var k = ev.target && ev.target.getAttribute && ev.target.getAttribute("data-k");
+            if (null == k || "" === k) { CSEL >= 0 && (CSEL = -1, cirDraw()); return }
+            ev.preventDefault(), ev.stopImmediatePropagation(), CSEL = +k, $("th-pv").focus();
+            var pt = selPt0(ev), q = CIR[CSEL], R = ED.r;
+            cirDrag = { g: !!ev.target.getAttribute("data-g"), dx: R.l + q.u * R.w - pt[0], dy: R.t + q.v * R.h - pt[1] }, edDraw()
+        }, !0);
+        var selPt0 = function(ev) { var bb = $("th-pv").getBoundingClientRect(), k = ED.aw / bb.width; return [(ev.clientX - bb.left) * k, (ev.clientY - bb.top) * k] };
+        box.addEventListener("mousemove", function(ev) {
+            if (!cirDrag) return;
+            if (!ED || !CIR[CSEL] || !ev.buttons) { cirDrag = null; return }
+            var pt = selPt0(ev), q = CIR[CSEL], R = ED.r;
+            cirDrag.g ? q.s = Math.hypot(pt[0] - R.l - q.u * R.w, pt[1] - R.t - q.v * R.h) / R.w : (q.u = (pt[0] + cirDrag.dx - R.l) / R.w, q.v = (pt[1] + cirDrag.dy - R.t) / R.h);
+            cirFix(q), cirDraw()
+        });
+        box.addEventListener("mouseup", function() { cirDrag && (cirDrag = null, ED && edDraw()) });
+        // الكيبورد والدائرة محددة: الأسهم بتحرّكها، و Delete بيحذفها
+        $("th-pv").addEventListener("keydown", function(ev) {
+            if (!ED || ED.busy || CSEL < 0) return;
+            var a0 = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key], s0 = ev.shiftKey ? 20 : 4;
+            if (a0) CIR[CSEL].u += a0[0] * s0 / ED.r.w, CIR[CSEL].v += a0[1] * s0 / ED.r.h, cirFix(CIR[CSEL]), edDraw();
+            else if ("Delete" === ev.key || "Backspace" === ev.key) cirDel();
+            else if ("Escape" === ev.key) CSEL = -1, edDraw();
+            else return;
+            ev.preventDefault(), ev.stopImmediatePropagation()
+        }, !0);
         // ===== تحديد منطقة (حذف أو توليد): مربعات بإحداثيات الثمبنيل =====
         var SELM = !1, SELR = [], selDrag = null;
         var selPt = function(ev) { var bb = $("th-pv").getBoundingClientRect(), k = ED.aw / bb.width; return [Math.max(0, Math.min(ED.aw, (ev.clientX - bb.left) * k)), Math.max(0, Math.min(ED.ah, (ev.clientY - bb.top) * k))] };
@@ -4361,7 +4540,7 @@
                 edMoved() && !edGap() && getLines().length && $("th-prev").click()
             }, 900)
         };
-        tcIns().forEach(function(x) { x.addEventListener("input", function() { rowsToTa(), autoPrev() }) });
+        tcIns().forEach(function(x) { x.addEventListener("input", function() { FIT = fitHold(), PRE = null, rowsToTa(), fitShow(), autoPrev() }) });
         // الفوتوشوب بيقيس كل سطر على عرض البوكس الحقيقي، وإذا سطر ما وسع بيعيد التقسيم (مثلاً سطرين ← ٣).
         // بعد كل معاينة/حفظ منرجّع تقسيمه للخانات، عشان اللي مكتوب فوق يكون نفس اللي بالثمبنيل بالزبط.
         var syncSplit = function() {
@@ -4370,6 +4549,7 @@
             var got = (L0.lines || []).map(function(x) { return String(x).replace(/\s+/g, " ").trim() }).filter(Boolean), cur = getLines();
             // كتبت شي جديد وإنت بتستنى المعاينة ← ما منكتب فوق كلامك (المعاينة الجاية بتتعمل عليه)
             if (autoT || !got.length || got.length > 3 || JSON.stringify(got) === JSON.stringify(cur)) return;
+            FIT || (PRE = { lines: cur, tc: TC.slice(), got: got, max: L0.long ? L0.long.max : null });
             if (got.length !== cur.length && TC.some(Boolean)) { var lastC = TC[Math.max(0, cur.length - 1)]; TC = [TC[0], got.length > 1 ? TC[1] || lastC : null, got.length > 2 ? lastC : null] }
             tcIns().forEach(function(x, k) { x.value = got[k] || "" }), rowsToTa(), tcPaint();
             msg("لم يتسع العنوان كما هو، فقسّمه الفوتوشوب على " + got.length + " أسطر — حدّثت الخانات لتطابق الثمبنيل")
@@ -4388,7 +4568,7 @@
             $("th-picn").textContent = "pic" === cur && photo ? r.basename(photo) : "shot" === cur ? "من موضع رأس التشغيل" : "لم تُختر بعد"
         };
         // استبدال الصورة: بتنعمل معاينة جديدة فوراً
-        $("th-pic").onclick = function() { var pk = b(!1, "اختر صورة للثمبنيل", ["jpg", "jpeg", "png", "tif", "tiff", "webp", "heic", "psd"]); pk && pk[0] && (photo = pk[0], FS = "pic", picShow(), makeDraft()) }, picShow();
+        $("th-pic").onclick = function() { var pk = b(!1, "اختر صورة للثمبنيل", ["jpg", "jpeg", "png", "tif", "tiff", "webp", "heic", "psd"]); pk && pk[0] && (photo = pk[0], FS = "pic", CIR = [], CSEL = -1, CXF = [], picShow(), makeDraft()) }, picShow();
         var manShow = function() { var M = {}; try { M = JSON.parse(p("sb.thumbman", "{}")) || {} } catch (t) {} $("th-mansave").style.display = M.doc ? "" : "none", M.doc && ($("th-mansave").title = "يصدّر JPG من «" + M.doc + "» المفتوح في الفوتوشوب ← " + r.basename(M.jpg)) };
         manShow();
         $("th-center").onchange = function() { h("sb.thumbcenter", this.checked ? "1" : "0") };
@@ -4433,7 +4613,7 @@
             var pv = $("th-pv"), z0 = hd ? pvSize(1920, 1080) : pvSize(1080, 1920);
             pv.style.width = z0.bw + "px", pv.style.height = z0.bh + "px", $("th-res").removeAttribute("src"), $("th-fr").style.display = "none", $("th-res").style.display = "none", $("th-mk").innerHTML = "";
             $("th-pvn").textContent = t || (BUSY ? "جارٍ تجهيز الثمبنيل…" : "لا توجد معاينة بعد"), $("th-pvn").className = "is-warn", $("th-edn").textContent = "", $("th-apply").disabled = $("th-prev").disabled = BUSY;
-            $("th-gx").disabled = !0, $("th-er").disabled = !0, SELM = !1, SELR = [], busyUI();
+            $("th-gx").disabled = !0, $("th-er").disabled = !0, SELM = !1, SELR = [], busyUI(), fitShow(), cirDraw();
             try { edGuides() } catch (t) {}
         };
         var edLast = function() { var L = {}; try { L = JSON.parse(p(TL(), "{}")) || {} } catch (t) {} return L };
@@ -4466,15 +4646,15 @@
             var dirty0 = JSON.stringify(R) !== JSON.stringify(ED.saved);
             fg.style.display = dirty0 ? "block" : "none", $("th-pv").classList.toggle("is-out", dirty0);
             $("th-er").disabled = !!ED.busy || BUSY;
-            var dirty = JSON.stringify(R) !== JSON.stringify(ED.saved), unsaved = dirty || ED.draft, gap = edGap();
+            var dirty = JSON.stringify(R) !== JSON.stringify(ED.saved), unsaved = dirty || ED.draft || cirDirty(), gap = edGap();
             fr.style.display = dirty ? "block" : "none", $("th-res").style.display = dirty ? "none" : "block", $("th-mk").style.display = dirty ? "none" : "";
-            $("th-pvn").textContent = ED.busy ? ("prev" === ED.busy ? "جارٍ تحديث المعاينة…" : "جارٍ الحفظ…") : gap ? "يوجد فراغ — اضغط «توسيع الصورة» أو كبّر الصورة" : dirty ? "ستتحدّث المعاينة بعد لحظة…" : ED.draft ? "معاينة — لم تُحفظ بعد" : "✔ محفوظ";
+            $("th-pvn").textContent = ED.busy ? ("prev" === ED.busy ? "جارٍ تحديث المعاينة…" : "جارٍ الحفظ…") : gap ? "يوجد فراغ — اضغط «توسيع الصورة» أو كبّر الصورة" : dirty ? "ستتحدّث المعاينة بعد لحظة…" : ED.draft || cirDirty() ? "معاينة — لم تُحفظ بعد" : "✔ محفوظ";
             $("th-pvn").className = ED.busy ? "" : unsaved || gap ? "is-warn" : "is-ok";
             $("th-apply").disabled = $("th-prev").disabled = !!ED.busy || BUSY;
             var z = Math.round(R.w / ED.wcov * 100);
             $("th-gx").disabled = !!ED.busy || BUSY || !gap, $("th-gx").classList.toggle("is-hot", gap && !ED.busy);
             $("th-z").value = z, $("th-zv").textContent = z + "%";
-            edGuides()
+            edGuides(), fitShow(), cirDraw()
         };
         var edClamp = function() {
             var R = ED.r;
@@ -4527,7 +4707,7 @@
             pv.style.width = z0.bw + "px", pv.style.height = z0.bh + "px";
             // المعاينة بتبيّن المقاييس الفسفورية فوقها (أو نسخة _marks القديمة لو موجودة) — المحفوظ بيضل بدونها
             var pvJ = ED.draft ? L.draft : L.jpg, pvM = ED.draft && !L.marks ? String(L.draft).replace(/\.jpe?g$/i, "") + "_marks.jpg" : "";
-            $("th-res").src = fileUrl(pvM && e.existsSync(pvM) ? pvM : pvJ) + "?t=" + Date.now(), $("th-fr").src = fileUrl(src0) + "?t=" + Date.now();
+            $("th-res").__cf = "", $("th-res").src = fileUrl(pvM && e.existsSync(pvM) ? pvM : pvJ) + "?t=" + Date.now(), $("th-fr").src = fileUrl(src0) + "?t=" + Date.now();
             $("th-edn").textContent = "\u2068" + r.basename(L.jpg) + "\u2069", $("th-edn").title = L.jpg;
             edMarks(L), edDraw()
         };
@@ -4584,9 +4764,9 @@
                 clearTimeout(autoRT), clearTimeout(autoT), autoT = null, ED.busy = !0, edDraw();
                 var R = edCmp(ED.r), L = edLast();
                 // المعاينة المعروضة هي نفسها اللي بدك تحفظها (ما غيّرت لا الصورة ولا العنوان ولا اللون) ← بتنحفظ فوراً
-                var asPrev = ED.draft && JSON.stringify(R) === JSON.stringify(ED.saved) && JSON.stringify(lines) === JSON.stringify(L.lines) && JSON.stringify(getColors()) === JSON.stringify(L.colors || null) && !!L.now === $("th-now").checked && L.draft && e.existsSync(L.draft);
+                var asPrev = ED.draft && !CIR.length && JSON.stringify(R) === JSON.stringify(ED.saved) && JSON.stringify(lines) === JSON.stringify(L.lines) && JSON.stringify(getColors()) === JSON.stringify(L.colors || null) && (L.shrink || !1) === FIT && !!L.now === $("th-now").checked && L.draft && e.existsSync(L.draft);
                 try {
-                    var res = asPrev ? await thumbCommitDraft(msg) : await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked });
+                    var res = asPrev ? await thumbCommitDraft(msg) : await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, colors: getColors(), circles: cirOut(), shrink: FIT, now: $("th-now").checked });
                     CX.mine[res.jpg] = 1, res.firstSave ? (msg("✔ حُفظ الثمبنيل: " + r.basename(res.jpg) + " (فُتح المجلد)"), f("حُفظ الثمبنيل: " + res.jpg, "ok"), telCount("thumb")) : (msg("✔ حُدّث الثمبنيل: " + r.basename(res.jpg)), f("حُدّث الثمبنيل: " + res.jpg, "ok"));
                     syncSplit(), ED.busy = !1, await edReopen(R)
                 } catch (err) {
@@ -4612,7 +4792,7 @@
                         var fr0 = $("th-fr");
                         fr0.src = fileUrl(fp) + "?t=" + Date.now(), fr0.style.left = fr0.style.top = "0px", fr0.style.width = fr0.style.height = "100%", fr0.style.display = "block", $("th-res").style.display = "none", $("th-mk").style.display = "none";
                         try {
-                            await thumbApplyRect({ l: 0, t: 0, w: Math.round(ED ? ED.aw : 1080), h: Math.round(ED ? ED.ah : 1920) }, msg, { lines: getLines(), colors: getColors(), now: $("th-now").checked, preview: !0 });
+                            await thumbApplyRect({ l: 0, t: 0, w: Math.round(ED ? ED.aw : 1080), h: Math.round(ED ? ED.ah : 1920) }, msg, { lines: getLines(), colors: getColors(), shrink: FIT, now: $("th-now").checked, preview: !0 });
                             msg("النتيجة " + (k + 1) + " — إن أعجبتك اضغط «حفظ الثمبنيل»"), syncSplit(), ED && (ED.busy = !1), await edOpen()
                         } catch (err) {
                             msg(String(err.message || err), !0), ED && (ED.busy = !1, edDraw())
@@ -4632,9 +4812,9 @@
                     var xr = await thumbExpand({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, Math.round(ED.aw), Math.round(ED.ah), msg, { prompt: String($("th-prm") && $("th-prm").value || "").trim() });
                     showVars(xr.variants, xr.variants && xr.variants[0]);
                     msg("تم التوسيع — جارٍ تجهيز المعاينة…");
-                    await thumbApplyRect({ l: 0, t: 0, w: Math.round(ED.aw), h: Math.round(ED.ah) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked, preview: !0 });
+                    await thumbApplyRect({ l: 0, t: 0, w: Math.round(ED.aw), h: Math.round(ED.ah) }, msg, { lines: lines, colors: getColors(), shrink: FIT, now: $("th-now").checked, preview: !0 });
                     "caf" === xr.how ? (msg("⚠️ " + (xr.gfError || "لم ينجح Generative Fill") + " — فملأت الفراغ بـ Content-Aware (بلا ذكاء اصطناعي). إن لم تعجبك النتيجة اضغط «الأصلية» وجرّب مرة أخرى.", !0), f("التوسيع: Content-Aware بدل Generative Fill — " + xr.gfError, "w")) : (msg(xr.variants && xr.variants.length > 1 ? "وُسّعت الصورة — اختر إحدى النتائج تحت المعاينة، ثم اضغط «حفظ الثمبنيل»" : "هذه الصورة موسّعة — إن أعجبتك اضغط «حفظ الثمبنيل»، أو «الأصلية» للرجوع"), f("الثمبنيل: وُسّعت الصورة بـ Generative Fill (" + (xr.variants || []).length + " نتائج)", "ok"));
-                    syncSplit(), ED.busy = !1, await edOpen()
+                    syncSplit(), cirExp(R), ED.busy = !1, await edOpen()
                 } catch (err) {
                     msg(String(err.message || err), !0), f("توسيع الصورة: " + (err.message || err), "e"), ED && (ED.busy = !1, edDraw())
                 }
@@ -4660,9 +4840,9 @@
                     var xr = await thumbExpand({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, Math.round(ED.aw), Math.round(ED.ah), msg, { sel: sel, prompt: pr, grow: pr ? 8 : 12, noFallback: !1 });
                     showVars(xr.variants, xr.variants && xr.variants[0]);
                     msg("تمّ — جارٍ تجهيز المعاينة…");
-                    await thumbApplyRect({ l: 0, t: 0, w: Math.round(ED.aw), h: Math.round(ED.ah) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked, preview: !0 });
+                    await thumbApplyRect({ l: 0, t: 0, w: Math.round(ED.aw), h: Math.round(ED.ah) }, msg, { lines: lines, colors: getColors(), shrink: FIT, now: $("th-now").checked, preview: !0 });
                     "caf" === xr.how ? (msg("⚠️ " + (xr.gfError || "لم ينجح Generative Fill") + " — استعملت Content-Aware (بدون ذكاء اصطناعي). إن لم تعجبك النتيجة اضغط «الأصلية».", !0)) : msg("جاهز — اختر من النتائج إن أردت، ثم «حفظ الثمبنيل»");
-                    SELR = [], SELM = !1, syncSplit(), ED.busy = !1, await edOpen(), selShow()
+                    SELR = [], SELM = !1, syncSplit(), cirExp(R), ED.busy = !1, await edOpen(), selShow()
                 } catch (err) {
                     msg(String(err.message || err), !0), f("منطقة الثمبنيل: " + (err.message || err), "e"), ED && (ED.busy = !1, edDraw())
                 }
@@ -4675,8 +4855,8 @@
                 var lines = getLines();
                 ED && (ED.busy = "prev", edDraw());
                 try {
-                    await thumbApplyRect(null, msg, { lines: lines, colors: getColors(), now: $("th-now").checked, preview: !0 });
-                    msg("أُعيدت الصورة الأصلية (معاينة) — اضغط «حفظ الثمبنيل» لتحفظها"), syncSplit(), ED && (ED.busy = !1), await edOpen()
+                    await thumbApplyRect(null, msg, { lines: lines, colors: getColors(), shrink: FIT, now: $("th-now").checked, preview: !0 });
+                    msg("أُعيدت الصورة الأصلية (معاينة) — اضغط «حفظ الثمبنيل» لتحفظها"), syncSplit(), CIR = cirBase(), CXF = [], ED && (ED.busy = !1), await edOpen()
                 } catch (err) {
                     msg(String(err.message || err), !0), ED && (ED.busy = !1, edDraw())
                 }
@@ -4690,14 +4870,14 @@
                 clearTimeout(autoRT), ED.busy = "prev", edDraw();
                 var R = edCmp(ED.r), t0 = Date.now();
                 try {
-                    var pr = await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, colors: getColors(), now: $("th-now").checked, preview: !0 });
+                    var pr = await thumbApplyRect({ l: Math.round(R.l), t: Math.round(R.t), w: Math.round(R.w), h: Math.round(R.h) }, msg, { lines: lines, colors: getColors(), shrink: FIT, now: $("th-now").checked, preview: !0 });
                     msg("المعاينة جاهزة (" + Math.max(1, Math.round((Date.now() - t0) / 1e3)) + " ث) — إن أعجبتك اضغط «حفظ الثمبنيل»" + (pr && pr.note ? " · " + pr.note : "")), syncSplit(), ED.busy = !1, await edReopen(R)
                 } catch (err) {
                     msg(String(err.message || err), !0), f("معاينة: " + (err.message || err), "e"), ED && (ED.busy = !1, edDraw())
                 }
             }
         })();
-        $("th-swap").onclick = function() { photo = "", FS = "shot", picShow(), makeDraft() };
+        $("th-swap").onclick = function() { photo = "", FS = "shot", CIR = [], CSEL = -1, CXF = [], picShow(), makeDraft() };
         $("th-man").onclick = async function() {
             var lines = getLines();
             if (!lines.length) return msg("اكتب العنوان أولًا", !0);
@@ -4707,7 +4887,7 @@
             var bt = $("th-man");
             bt.disabled = !0;
             try {
-                var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, manual: !0, kind: src, title: guessT, colors: getColors() });
+                var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, manual: !0, kind: src, title: guessT, colors: getColors(), circles: cirBase(), shrink: FIT });
                 msg("✔ فُتح «" + res.doc + "» في الفوتوشوب (" + ($("th-now").checked ? "الأحمر «الآن»" : "الأزرق") + ") — عدّله بيدك، وعند الانتهاء اضغط «حفظ JPG من التعديل»"), manShow()
             } catch (err) {
                 msg(String(err.message || err), !0), f("تعديل يدوي: " + (err.message || err), "e")
@@ -4730,18 +4910,18 @@
             var lines = getLines();
             if (!lines.length) return msg("اكتب العنوان في الخانات أعلاه، وستظهر المعاينة.", !0);
             if (lines.length > 3) return msg("القالب يتسع لثلاثة أسطر فقط", !0);
-            BUSY = !0, ED = null, edEmpty(), $("th-swap").disabled = !0, $("th-pic").disabled = !0;
+            CIR = cirBase(), CXF = [], BUSY = !0, ED = null, edEmpty(), $("th-swap").disabled = !0, $("th-pic").disabled = !0;
             try { $("th-vars").hidden = !0 } catch (x) {}
             var failed = !1, t0 = Date.now();
             try {
-                var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, kind: src, title: guessT, colors: getColors() });
+                var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, kind: src, title: guessT, colors: getColors(), shrink: FIT });
                 msg("✔ المعاينة جاهزة (" + Math.max(1, Math.round((Date.now() - t0) / 1e3)) + " ث) — حرّك الصورة أو كبّرها أو عدّل العنوان، ثم اضغط «حفظ الثمبنيل»" + (res && res.note ? " · " + res.note : "")), syncSplit()
             } catch (err) {
                 failed = !0, msg(String(err.message || err), !0), f("الثمبنيل: " + (err.message || err), "e")
             } finally {
                 BUSY = !1, $("th-swap").disabled = !1, $("th-pic").disabled = !1;
                 // فشلت المعاينة ← ما منرجّع نعرض آخر ثمبنيل محفوظ (ممكن يكون لمادة تانية وبيبيّن كأنه الثمبنيل خرب)
-                failed ? edEmpty("⚠️ لم تُنشأ المعاينة — صحّح المشكلة أعلاه ثم اضغط «معاينة»") : (await edOpen(), ED || edEmpty())
+                failed ? edEmpty("⚠️ لم تُنشأ المعاينة — صحّح المشكلة أعلاه ثم اضغط «معاينة»") : (syncSplit(), await edOpen(), ED || edEmpty())
             }
         }
         edEmpty(), guessP.then(function() { free && !(FS && getLines().length) || makeDraft() })
@@ -4879,12 +5059,12 @@
         var anchor = i("ref-open") || i("raw-now") || i("raw-build");
         if (!anchor) return;
         var bt = document.createElement("button");
-        bt.id = "thumb-open", bt.type = "button", bt.className = "pill", bt.style.cssText = "background:var(--accent-t);color:#111", bt.textContent = "📸 الثمبنيل", bt.onclick = function() { thumbPopup("raw") }, anchor.parentNode.insertBefore(bt, anchor.nextSibling);
+        bt.id = "thumb-open", bt.type = "button", bt.className = "pill", bt.style.cssText = "background:var(--accent-t);color:#111", bt.textContent = "الثمبنيل", bt.onclick = function() { thumbPopup("raw") }, anchor.parentNode.insertBefore(bt, anchor.nextSibling);
         // نفس الثمبنيل بالاقتباس، جنب «ابنِ»
         var qa = i("q-build");
         if (qa && !document.getElementById("thumb-open-q")) {
             var bq = document.createElement("button");
-            bq.id = "thumb-open-q", bq.type = "button", bq.className = "pill", bq.style.cssText = "background:var(--accent-t);color:#111", bq.textContent = "📸 الثمبنيل", bq.onclick = function() { thumbPopup("quote") }, qa.parentNode.insertBefore(bq, qa.nextSibling)
+            bq.id = "thumb-open-q", bq.type = "button", bq.className = "pill", bq.style.cssText = "background:var(--accent-t);color:#111", bq.textContent = "الثمبنيل", bq.onclick = function() { thumbPopup("quote") }, qa.parentNode.insertBefore(bq, qa.nextSibling)
         }
     }
     // الفيديوغراف والقصة القصيرة كمان
@@ -4893,7 +5073,7 @@
             var an = i(x[1]);
             if (!an || i(x[0])) return;
             var bt = document.createElement("button");
-            bt.id = x[0], bt.type = "button", bt.className = "pill", bt.style.cssText = "background:var(--accent-t);color:#111", bt.textContent = "📸 الثمبنيل", bt.onclick = function() { thumbPopup(x[2]) };
+            bt.id = x[0], bt.type = "button", bt.className = "pill", bt.style.cssText = "background:var(--accent-t);color:#111", bt.textContent = "الثمبنيل", bt.onclick = function() { thumbPopup(x[2]) };
             var after = i(x[3]) || an;
             after.parentNode.insertBefore(bt, after.nextSibling)
         })
@@ -8715,7 +8895,7 @@
         var v = i("view-reel"), btn = document.querySelector('#modes button[data-mode="reel"]');
         btn && !btn.__sbLbl && (btn.__sbLbl = 1, (btn.querySelector("span") || btn).textContent = "قصة قصيرة");
         if (!v || i("st-text")) return;
-        v.classList.remove("soon"), v.innerHTML = '<section class="step" id="st-s1"><div class="num">١</div><div class="body"><h2>السكربت</h2><p class="sbh-hint muted">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" placeholder="الصق سكربت القصة القصيرة هنا (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea></div></section><section class="step" id="st-s2"><div class="num">٢</div><div class="body"><h2>القالب والفيديوهات</h2><div class="sbh-field"><label class="sbh-lbl" for="st-tpl">القالب</label><div class="sbh-line"><select id="st-tpl"></select><button type="button" id="st-tpl-r" class="sbe-btn sbe-line sbh-ib" title="تحديث">⟳</button></div></div><div class="sbh-field"><label class="sbh-lbl" for="st-dir">مجلد فيديوهات الوكالات</label><div class="sbh-line"><input id="st-dir" dir="ltr" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b" class="sbe-btn sbe-line">📁 اختر</button><button type="button" id="st-dir-r" class="sbe-btn sbe-line sbh-ib" title="إعادة فحص المجلد">⟳</button></div></div><div class="sbh-line sbh-dlrow"><button type="button" id="st-dlgo" class="sbe-btn">⬇️ نزّل الناقص من الوكالات</button><span class="muted">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" class="sbh-dlbox" style="display:none"><span class="t"></span><button type="button" id="st-dlpick" class="sbe-btn">📂 اختر الملف</button><button type="button" id="st-dlskip" class="sbe-btn sbe-line">⏭️ تخطّي</button><button type="button" id="st-dlstop" class="sbe-btn sbe-line">⏹️ إيقاف</button></div></div></section><section class="step" id="st-s3"><div class="num">٣</div><div class="body"><h2>المراجعة</h2><div id="st-sum" class="muted"></div><div id="st-table"></div></div></section><section class="step" id="st-s4"><div class="num">٤</div><div class="body"><h2>البناء</h2><div class="sbh-acts"><button type="button" id="st-build" class="pill primary">🎬 ابنِ القصة</button><button type="button" id="st-clear" class="pill">🗑️ حذف النصوص</button></div></div></section>';
+        v.classList.remove("soon"), v.innerHTML = '<section class="step" id="st-s1"><div class="num">١</div><div class="body"><h2>السكربت</h2><p class="sbh-hint muted">سكربت بدون تعليق صوتي: النصوص بالستراب والتكست لاين بالتناوب، والمقاطع الفرعية بالهايلايت. «فاصل» ما بينكتب.</p><textarea id="st-text" dir="rtl" rows="7" placeholder="الصق سكربت القصة القصيرة هنا (الجدول كامل: النص، الخامة البصرية، التايم كود)"></textarea></div></section><section class="step" id="st-s2"><div class="num">٢</div><div class="body"><h2>القالب والفيديوهات</h2><div class="sbh-field"><label class="sbh-lbl" for="st-tpl">القالب</label><div class="sbh-line"><select id="st-tpl"></select><button type="button" id="st-tpl-r" class="sbe-btn sbe-line sbh-ib" title="تحديث">⟳</button></div></div><div class="sbh-field"><label class="sbh-lbl" for="st-dir">مجلد فيديوهات الوكالات</label><div class="sbh-line"><input id="st-dir" dir="ltr" placeholder="/Users/…/Downloads/القصة"><button type="button" id="st-dir-b" class="sbe-btn sbe-line">اختر</button><button type="button" id="st-dir-r" class="sbe-btn sbe-line sbh-ib" title="إعادة فحص المجلد">⟳</button></div></div><div class="sbh-line sbh-dlrow"><button type="button" id="st-dlgo" class="sbe-btn">نزّل الناقص من الوكالات</button><span class="muted">بيفتح كل رابط ما إله ملف بكروم، إنت بتكبس Download وهو بيربط الملف بالرابط لحاله</span></div><div id="st-dl" class="sbh-dlbox" style="display:none"><span class="t"></span><button type="button" id="st-dlpick" class="sbe-btn">📂 اختر الملف</button><button type="button" id="st-dlskip" class="sbe-btn sbe-line">⏭️ تخطّي</button><button type="button" id="st-dlstop" class="sbe-btn sbe-line">⏹️ إيقاف</button></div></div></section><section class="step" id="st-s3"><div class="num">٣</div><div class="body"><h2>المراجعة</h2><div id="st-sum" class="muted"></div><div id="st-table"></div></div></section><section class="step" id="st-s4"><div class="num">٤</div><div class="body"><h2>البناء</h2><div class="sbh-acts"><button type="button" id="st-build" class="pill primary">ابنِ القصة</button><button type="button" id="st-clear" class="pill">حذف النصوص</button></div></div></section>';
         i("st-text").value = p("sb.story.text", ""), i("st-dir").value = p("sb.story.dir", "");
         var tmr = null;
         sbTablePaste("st-text");
@@ -8804,14 +8984,45 @@
     function ae(t) {
         return String(t || "").replace(/[.,،؛;:]/g, "").replace(/\s+/g, " ").trim()
     }
-    // اسم المصدر (حساب/قناة) أحياناً بيتكتب بعلامة "@" — القالب يلي بيعرضه عمودي (مدوّر)
-    // بيعكس ترتيب الحروف بصرياً بسبب الدوران، فالحرف الأخير بالنص (مش الأول) هو يلي
-    // بيطلع فوق/قبل الاسم بصرياً. جرّبنا نحطها بالأول وطلعت لسا غلط بنفس الشكل (تجربة
-    // فعلية على آخر تحديث)، يعني الصح العكس تماماً: نحطها بآخر النص دايماً (مش الأول)
-    // حتى الدوران يرجّعها تطلع صح. منشيلها من أي مكان بالنص ومنحطها بالآخر دايماً.
+    // «@» دايماً بأول الحساب. موقرت المصدر المعتمد (SB_SRC_OK) بيعرضها صح، فما في قلب
     function sbFixHandleAt(s) {
-        return (s = String(s || "")), /@/.test(s) ? s.replace(/@/g, "").trim() + "@" : s
+        s = String(s || "").trim();
+        return s.replace(/(^|\s)@\s+(?=[A-Za-z0-9_])/g, "$1@").replace(/(^|\s)([^\s@]+)\s*@(?=\s|$)/g, "$1@$2")
     }
+    // ===== موقرت المصدر المعتمد لكل التابات =====
+    // أي بناء فيه مصدر: await sbSrcReady() قبل تعبئة النصوص. لو على السيكونس نسخة أقدم بتتبدّل بالمعتمدة
+    // (بهالسيكونس بس، الشغل الجاهز ما بينلمس). لتحديث الموقرت: غيّر البصمتين هون وبـ SB_HEALTH_MG، وملف القوالب.
+    var SB_SRC_OK = { ae: "dbbd77563f61eeff", mg: "1a099522848950aa" };
+    function sbSha16(fp) { try { return require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex").slice(0, 16) } catch (x) { return "" } }
+    // ملف موقرت من حزمة القوالب حسب بصمته (الموجودة عالجهاز، وإلا بتنزل)
+    async function sbPackMg(hash) {
+        var inPack = function(d) { try { return e.readdirSync(r.join(d, "MOGRT")).filter(function(x) { return "." !== x[0] && /\.mogrt$/i.test(x) }).map(function(x) { return r.join(d, "MOGRT", x) }).filter(function(x) { return sbSha16(x) === hash })[0] || "" } catch (x) { return "" } };
+        return inPack(sbTplLast()) || inPack(await sbTplPack(function(s) { f(s) }))
+    }
+    // الشعار المعتمد = موقرت «Logo AJA» (العادي و«الآن») بمكانه الأصلي. قالب شعاره صورة (AJA.png) بيتبدّل وقت البناء
+    async function sbLogoReady(seqId) {
+        try {
+            var L = await m("sb_logoPngCount", { seqId: seqId || "" });
+            if (!L || !L.ok || !L.n) return;
+            var fp = await sbPackMg(SB_HEALTH_MG.filter(function(x) { return "LOGO" === x[0] })[0][5]);
+            if (!fp) return void f("موقرت «Logo AJA» غير موجود في ملف القوالب، فبقي الشعار صورة.", "w");
+            var R = await m("sb_logoPngToMogrt", fp, 0, !0);
+            R && R.ok ? f("وُضع موقرت «Logo AJA» بدل صورة الشعار.", "ok") : f("تعذّر وضع موقرت الشعار، فبقيت الصورة: " + (R && R.error || "لم يستجب بريمير"), "w")
+        } catch (x) { f("تعذّر تجهيز الشعار: " + (x && x.message || x), "w") }
+    }
+    async function sbSrcReady(seqId) {
+        try {
+            var L = await m("sb_srcList", { seqId: seqId || "" });
+            if (!L || !L.ok) return;
+            var old = (L.paths || []).filter(function(q) { var h0 = sbSha16(q); return h0 !== SB_SRC_OK.ae && h0 !== SB_SRC_OK.mg });
+            if (!old.length) return;
+            var good = await sbPackMg(SB_SRC_OK.mg);
+            if (!good) return void f("موقرت المصدر على هذا السيكونس نسخة قديمة، ولم تُعثر النسخة المعتمدة في ملف القوالب. قد تظهر علامة @ معكوسة.", "w");
+            var R = await m("sb_srcUpgrade", { seqId: seqId || "", old: old, file: good });
+            R && R.ok ? f("موقرت المصدر على هذا السيكونس نسخة قديمة، فاستُبدل بالنسخة المعتمدة.", "ok") : f("تعذّر استبدال موقرت المصدر القديم: " + (R && R.error || "لم يستجب بريمير"), "w")
+        } catch (x) { f("تعذّر تجهيز موقرت المصدر: " + (x && x.message || x), "w") }
+    }
+    window.SBSrc = { ready: sbSrcReady, text: sbFixHandleAt };
     // for title/subtitle text only: collapse whitespace and trim stray punctuation from the EDGES only —
     // unlike ae(), this keeps punctuation written on purpose inside the sentence (e.g. "لم تنفجر.. مسيرة")
     // instead of stripping every "." "," "،" "؛" ";" wherever it appears.
@@ -9268,6 +9479,8 @@
                     idx.forEach(function(n) { ne.clips[n] && (ne.clips[n].mute = v) }), re()
                 }
             }
+            var slRow = function(fp) { timesEl && sbSlateRow(timesEl.parentNode, timesEl, fp) };
+            idx.forEach(function(n) { ne.clips[n] && Object.defineProperty(ne.clips[n], "_slate", { value: slRow, enumerable: !1, configurable: !0, writable: !0 }) }), e.file && setTimeout(slRow, 0, e.file);
             idx.forEach(function(n, ri) {
                 var c = ne.clips[n],
                     row = document.createElement("div");
@@ -9369,7 +9582,7 @@
             var g = {};
             F.forEach(function(k) { g[k] = val(data[k]) });
             data.clips.forEach(function(c) {
-                var url = val(c.url, "url"), fr = val(c.from, "t"), to = val(c.to, "t");
+                var url = val(c.url, "url"), endW = /^[\s\-–—]*(?:(?:لل|لـ?|ال|إلى|الى|حتى)?\s*(?:ال)?نهاي[ةه]|(?:لل|لـ?|ال)?\s*[آا]خر|end)(?:\s*(?:ال)?(?:فيديو|مقطع))?\s*$/i.test(sbAi.norm(c.to)), fr = val(c.from, "t"), to = endW ? "" : val(c.to, "t");
                 if (!/^https?:\/\//i.test(url)) return void bad.push("رابط ناقص");
                 var a = fr ? toSec(fr) : null, b = to ? toSec(to) : null;
                 if (fr && null == a || to && null == b || null != a && null != b && b <= a) return void bad.push("توقيت " + fr + " - " + to);
@@ -9524,7 +9737,7 @@
         var actionsDiv = document.querySelector("#raw-st1 .actions");
         if (!actionsDiv || document.getElementById("raw-clear")) return;
         var btn = document.createElement("button");
-        btn.type = "button", btn.id = "raw-clear", btn.className = "link", btn.textContent = "🗑️ حذف النصوص";
+        btn.type = "button", btn.id = "raw-clear", btn.className = "link", btn.textContent = "حذف النصوص";
         actionsDiv.appendChild(btn);
         btn.onclick = function() {
             var ta = i("raw-text");
@@ -9549,7 +9762,7 @@
             actionsDiv = nowBtn && nowBtn.closest(".actions");
         if (!actionsDiv || document.getElementById("raw-rep-now")) return;
         var btn = document.createElement("button");
-        btn.type = "button", btn.id = "raw-rep-now", btn.className = "pill", btn.textContent = "📻 صوت المصدر الأصلي", btn.title = "أضف الصوت من المصدر الأصلي";
+        btn.type = "button", btn.id = "raw-rep-now", btn.className = "pill", btn.textContent = "صوت المصدر الأصلي", btn.title = "أضف الصوت من المصدر الأصلي";
         nowBtn.insertAdjacentElement("afterend", btn);
         btn.onclick = async function() {
             btn.disabled = !0;
@@ -10150,6 +10363,13 @@
                     /login required|rate-limit|cookies/i.test(j) && (j = "الموقع يطلب تسجيل دخول: اختر ملف كوكيز (cookies.txt) في الإعدادات أو سجّل الدخول في كروم. — " + j.slice(0, 200)), y._st && (y._st.textContent = j, y._st.className = "rc-st e"), f("تعذّر تنزيل الفيديو " + (k + 1) + ": " + j, "e")
                 }
             }
+            for (var sl = 0; sl < w.length; sl++) {
+                var s8 = await sbSlateUse(w[sl].path);
+                if (!s8) continue;
+                w[sl].inSec = Math.round(((w[sl].inSec || 0) + s8) * 1e3) / 1e3, null != w[sl].outSec && (w[sl].outSec = Math.round((w[sl].outSec + s8) * 1e3) / 1e3);
+                f("الفيديو " + (sl + 1) + ": تخطّيت إنترو AP (8 ثوانٍ)، فأُخذ من الملف " + ie(w[sl].inSec) + " إلى " + (null == w[sl].outSec ? "النهاية" : ie(w[sl].outSec)) + ".", "ok");
+                w[sl].c._slate && w[sl].c._slate(w[sl].path)
+            }
             var T = !w.length;
             T && f("تعذّر تنزيل كل الفيديوهات، سأكمل النصوص والموقع والمصدر على القالب بدون فيديو.", "w"), i("raw-bstate") && (i("raw-bstate").textContent = "أضع الفيديوهات…");
             var I = T ? {
@@ -10172,6 +10392,8 @@
                 clear: n
             });
             if (I && I.ok) {
+                await sbSrcReady(e);
+                await sbLogoReady(e);
                 var O = I.results.filter(function(t) {
                     return t.ok
                 });
@@ -10236,7 +10458,7 @@
                     },
                     U = z("raw-mg"),
                     J = z("raw-mg2"),
-                    V = z("raw-msrc"),
+                    V = z("raw-msrc") ? await sbMgGood("SRC", z("raw-msrc")) : void 0,
                     W = z("raw-mloc"),
                     X = z("raw-mdate"),
                     Y = Math.max(1, d("raw-sw", 5)),
@@ -10359,6 +10581,7 @@
     async function Ae() {
         var t = ne.clips[0];
         if (t) {
+            await sbSrcReady();
             var e = await xe(t.url),
                 n = d("raw-blue", NaN),
                 r = {
@@ -11067,13 +11290,16 @@
         return from > 5 && to - from <= 1800 ? { from: from, to: to } : null
     }
     // الفيديو نزل مقصوص: منشيل بداية القص من كل أوقات السكربت وقت البناء بس (ورجّعها بعد)
-    function sbQuoteShift(q, B) {
+    function sbQuoteShift(q, B, byVid) {
         if (!q || q._sb) return;
-        q._sb = { tr: q.timeRange ? { from: q.timeRange.from, to: q.timeRange.to } : null, rg: (q.ranges || []).map(function(r) { return { from: r.from, to: r.to } }), ln: q.lines.map(function(l) { return [l.start, l.end] }) };
+        q._sb = { tr: q.timeRange ? { from: q.timeRange.from, to: q.timeRange.to } : null, rg: (q.ranges || []).map(function(r) { return { from: r.from, to: r.to } }), ln: q.lines.map(function(l) { return [l.start, l.end] }), hk: q.hook ? [q.hook.start, q.hook.end] : null };
         var d = function(v) { return null == v ? v : v - B };
         q.timeRange && (q.timeRange.from = d(q.timeRange.from), q.timeRange.to = d(q.timeRange.to));
         (q.ranges || []).forEach(function(r) { r.from = d(r.from), r.to = d(r.to) });
-        q.lines.forEach(function(l) { l.start = d(l.start), l.end = d(l.end) })
+        // كذا فيديو: أوقات الأسطر بيرجّعها sbQuoteBuild1 لحاله، فما منحفظها هون
+        byVid && (q._sb.tr = null, q._sb.rg = [], q._sb.ln = [], B = byVid[1] || 0);
+        q.hook && (q.hook.start = d(q.hook.start), q.hook.end = d(q.hook.end));
+        q.lines.forEach(function(l) { var b = byVid ? byVid[l.vid || 1] || 0 : B; null != l.start && (l.start -= b), null != l.end && (l.end -= b) })
     }
     function sbQuoteUnshift(q) {
         var s = q && q._sb;
@@ -11081,6 +11307,7 @@
         q.timeRange && s.tr && (q.timeRange.from = s.tr.from, q.timeRange.to = s.tr.to);
         (q.ranges || []).forEach(function(r, k) { s.rg[k] && (r.from = s.rg[k].from, r.to = s.rg[k].to) });
         q.lines.forEach(function(l, k) { s.ln[k] && (l.start = s.ln[k][0], l.end = s.ln[k][1]) });
+        q.hook && s.hk && (q.hook.start = s.hk[0], q.hook.end = s.hk[1]);
         delete q._sb
     }
     // ===== تنبيهات: صوت لما يخلص الشغل أو يتعطّل + نافذة بتحكي شو المشكلة =====
@@ -11276,6 +11503,10 @@
         { k: "place", n: "وضع الفيديوهات على التايم لاين", re: /^أضع / },
         { k: "ttl", n: "تعبئة العناوين والمكان والمصدر" }
     ];
+    function sbQuoteSlateRow(fp) {
+        var el = i("q-dlst"), box = el && el.parentNode, vf = i("q-vfile"), vl = vf && vf.closest("label");
+        box ? sbSlateRow(box, null, fp) : vl && vl.parentNode && sbSlateRow(vl.parentNode, vl.nextSibling, fp)
+    }
     function sbQuoteDownload(url, silent, extra, win) {
         var st = sbQuoteDlEl(url), plat = sbPlatformName(url), trimBase = 0;
         st.textContent = "🎬 عُثر على فيديو " + ("الفيديو" === plat ? "" : plat + " ") + "في الرابط — جارٍ تنزيله…";
@@ -11284,6 +11515,7 @@
             if (imp && imp.ok === !1) throw new Error("تعذّر استيراد الملف إلى المشروع: " + (imp.error || ""));
             var nm = r.basename(fp);
             extra || (i("q-vfile").value = nm, c.quoteBase = { file: nm, b: trimBase }), st.textContent = "✓ الفيديو جاهز بالمشروع: " + nm, st.className = "rc-st ok";
+            extra || sbQuoteSlateRow(fp);
             return nm
         };
         return new Promise(function(res, rej) {
@@ -11606,7 +11838,7 @@
         if (!qb || i("q-learn")) return;
         var bt = document.createElement("button");
         bt.id = "q-learn", bt.type = "button", bt.className = "pill";
-        bt.textContent = "🧠 تعلّم من تعديلي";
+        bt.textContent = "تعلّم من تعديلي";
         bt.title = "عدّل الكابشنات في بريمير كما تريد (دمج، قص، تقديم)، ثم اضغط هنا والسيكونس مفتوح: تقارن الإضافة النتيجة بما أنشأته وتحفظ أسلوبك للمرات القادمة";
         bt.onclick = sbLearnFromEdits;
         var st = document.createElement("span");
@@ -11781,7 +12013,7 @@
         if (!pb || i("mg-learn")) return;
         var bt = document.createElement("button");
         bt.id = "mg-learn", bt.type = "button", bt.className = "pill";
-        bt.textContent = "🧠 تعلّم من تعديلي على الموقرتات";
+        bt.textContent = "تعلّم من تعديلي على الموقرتات";
         bt.title = "بعد تنزيل الموقرتات وتعديلها في بريمير (التوقيت، النوع، المكان والحجم، كسر الأسطر) اضغط هنا والسيكونس مفتوح: تقارن الإضافة النتيجة بما نزّلته وتطبّق أسلوبك في البناء التالي";
         bt.onclick = sbMgLearnFromEdits;
         var st = document.createElement("span");
@@ -12556,6 +12788,54 @@
     // بياخد ضعفها، فالفيديو بينقص والترجمة بتنحشر. هون منسمع الصوت من البداية لقدّام، ومنلاقي وين بيقول آخر كلام السكربت.
     function sbArNorm(w) { return String(w || "").toLowerCase().replace(/[\u064B-\u0652\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[^\p{L}\p{N}]/gu, "").replace(/^(وال|بال|فال|كال|لل|ال)(?=..)/, "") }
     // مربع الفيديو ممكن يكون فيه اسم الملف بس (متل ما بيبيّن ببريمير): منلاقي المسار الكامل — مجلد اليوم أول، بعدين من بريمير
+    // ===== إنترو AP: الملف المنزّل بيبدأ بلوحة معلومات 7 ث + ثانية سودا، ومشغّل الموقع بيبدأ من المادة نفسها =====
+    // فتوقيت السكربت (من المتصفح) أبكر من الملف بـ8 ث. منتعرّف عاللوحة من الصورة نفسها، لأن في ملفات AP بلا إنترو (رياضة، CCTV)
+    function sbApSlate(file) {
+        var st0; try { st0 = e.statSync(file) } catch (x) { return Promise.resolve(0) }
+        var SB_SLATE = sbApSlate.c = sbApSlate.c || {}, key = file + "|" + st0.size + "|" + st0.mtimeMs, ff = ffFind();
+        if (!ff) return Promise.resolve(0);
+        return SB_SLATE[key] || (SB_SLATE[key] = new Promise(function(res) {
+            a.execFile(ff, ["-nostdin", "-hide_banner", "-t", "8.4", "-i", file, "-an", "-sn", "-vf", "scale=64:36,format=gray", "-f", "rawvideo", "-"], { encoding: "buffer", timeout: 3e4, maxBuffer: 16 * 1024 * 1024 }, function(err, so, se) {
+                try {
+                    if (err) return delete SB_SLATE[key], res(0);
+                    var fr = /Video:[^\n]*?([\d.]+) fps/.exec(String(se)), fps = fr ? parseFloat(fr[1]) : 0, N = 64 * 36, n0 = Math.floor(so.length / N);
+                    if (!(fps > 10) || n0 < 8.1 * fps) return res(0);
+                    var at = function(s) { var k = Math.round(s * fps) * N; return so.slice(k, k + N) },
+                        mean = function(b) { var z = 0; for (var k = 0; k < N; k++) z += b[k]; return z / N },
+                        diff = function(b, d0) { var z = 0; for (var k = 0; k < N; k++) z += Math.abs(b[k] - d0[k]); return z / N },
+                        max = function(b) { var z = 0; for (var k = 0; k < N; k++) b[k] > z && (z = b[k]); return z },
+                        ref = at(3), logo = 0, x, y;
+                    // شعار AP: مربع أبيض فوق عاليسار، وباقي اللوحة أسود
+                    for (y = 0; y < 8; y++) for (x = 0; x < 16; x++) ref[y * 64 + x] > 150 && logo++;
+                    var ok = logo >= 3 && mean(ref) < 60 && [1, 2, 4, 5, 6, 6.6].every(function(s) { return diff(at(s), ref) < 2 }) && [7.2, 7.5, 7.8].every(function(s) { return max(at(s)) < 40 });
+                    // 25 فريم = 8.000، و29.97 = 8.008
+                    res(ok ? Math.round(8 * Math.round(fps) / fps * 1e3) / 1e3 : 0)
+                } catch (x) { res(0) }
+            })
+        }))
+    }
+    // المستخدم بيقدر يوقفها لملف معيّن (لو كاتب التوقيت من الملف المنزّل نفسه)
+    function sbSlateOff(file, v) {
+        var o = {}, k = r.basename(String(file || "")); try { o = JSON.parse(p("sb.slateoff", "{}")) || {} } catch (x) {}
+        if (void 0 === v) return !!o[k];
+        v ? o[k] = 1 : delete o[k];
+        var ks = Object.keys(o); ks.length > 60 && delete o[ks[0]];
+        h("sb.slateoff", JSON.stringify(o))
+    }
+    async function sbSlateUse(file) { return !file || sbSlateOff(file) ? 0 : await sbApSlate(file) }
+    async function sbSlateRow(box, before, file) {
+        if (!box) return;
+        var old = box.querySelector(".sb-slate");
+        var s = file ? await sbApSlate(file) : 0;
+        old = box.querySelector(".sb-slate") || old, old && old.remove();
+        if (!s) return;
+        var l = document.createElement("label");
+        l.className = "chk sb-slate", l.style.cssText = "display:block;margin:4px 0", l.innerHTML = '<input type="checkbox"> تخطّي إنترو AP (8 ثوانٍ)';
+        l.title = "التوقيت المكتوب مأخوذ من موقع AP حيث لا يظهر الإنترو. ألغِ التحديد إذا أخذت التوقيت من الملف المنزّل.";
+        var ck = l.querySelector("input");
+        ck.checked = !sbSlateOff(file), ck.onchange = function() { sbSlateOff(file, !this.checked) };
+        before && before.parentNode === box ? box.insertBefore(l, before) : box.appendChild(l)
+    }
     async function sbQuoteSrc(nm) {
         nm = String(nm || "").trim();
         if (!nm) return "";
@@ -12788,6 +13068,16 @@
         // الفيديو نزل مقصوص (بس المقطع المطلوب): أوقات السكربت بتنزاح لتطابق الملف
         var qB = !MV && c.quoteBase && c.quoteBase.b > 0 && c.quoteBase.file === vfile ? c.quoteBase.b : 0;
         qB && (sbQuoteShift(q, qB), f("✂ نُزّل المقطع المطلوب فقط من الفيديو (من " + sbQuoteMmss(qB) + ") بدل الفيديو كاملًا", "ok"));
+        // إنترو AP: توقيت الموقع أبكر من الملف بـ8 ث (الملف المقصوص ما فيه إنترو)
+        if (!qB && !noVid) {
+            var slV = {}, slN = 0;
+            for (var slk in vFiles) if (vFiles[slk]) {
+                var slP = await sbQuoteSrc(vFiles[slk]), slS = await sbSlateUse(slP);
+                "1" === slk && sbQuoteSlateRow(slP);
+                slS && (slV[slk] = -slS, slN++)
+            }
+            slN && (MV ? sbQuoteShift(q, 0, slV) : (qB = slV[1] || 0, qB && sbQuoteShift(q, qB)), f("تخطّيت إنترو AP (8 ثوانٍ) في فيديو الاقتباس، فالتوقيت المكتوب يطابق المادة كما تظهر على الموقع.", "ok"))
+        }
         // كل مقطع بيعرف فيديوه: الملف والوقت الحقيقي فيه (بدون إزاحة «مساحة الوقت»)
         var qvOf = function(rg) { return rg && rg.vid ? rg.vid : 1 }, qvFile = function(rg) { var k9 = qvOf(rg); return k9 in vFiles ? vFiles[k9] : vfile }, qvOff = function(rg) { return (qvOf(rg) - 1) * QV_OFF },
             qvR = function(x, rg) { return null == x ? x : x - qvOff(rg) };
@@ -13015,13 +13305,15 @@
                 // نفس تقسيم عنوان الخام (أسطر متوازنة)، والرقم بيضل لازق باللي قبله («فورمولا 1» ما بتنقسم).
                 // سطر واحد ← منضيف سطر فاضي حتى ما يرجع الهوست يقسمه على عدد الكلمات
                 title: q.title ? function(L) { return 1 === L.length ? L.concat([""]) : L }(me(cleanPunct(q.title).replace(/(\S)\s+(?=["'«»“”(]*[\d٠-٩])/g, "$1\u2060"), d("raw-mxt", 22)).map(function(x) { return x.replace(/\u2060/g, " ") })) : [],
-                src: q.source ? [cleanPunct(q.source)] : [],
+                src: q.source ? [sbFixHandleAt(cleanPunct(q.source))] : [],
                 loc: q.location ? [cleanPunct(q.location)] : [],
                 name: q.guestName ? [cleanPunct(q.guestName), cleanPunct(q.guestTitle || "")] : [],
                 date: []
             };
         if (!await ensureSeq("تعديل الموقرتات")) return;
         bst.textContent = "أعدّل الموقرتات الموجودة على السيكونس…";
+        await sbSrcReady();
+        await sbLogoReady();
         var fr = await m("sb_fillQuote", {
             rules: fillRules,
             texts: fillTexts
@@ -13076,7 +13368,7 @@
                 var mvV = MV[mvk], mvSeg = segs.filter(function(sg) { return sg.vid === mvV.vid })[0];
                 if (!mvSeg) continue;
                 var mvJobs = [];
-                fr.filled.src && fr.filled.src.ok && mvV.source && mvJobs.push(["المصدر", fr.filled.src, [cleanPunct(mvV.source)], (function() {
+                fr.filled.src && fr.filled.src.ok && mvV.source && mvJobs.push(["المصدر", fr.filled.src, [sbFixHandleAt(cleanPunct(mvV.source))], (function() {
                     var pl = pe(mvV.url), ix = -1;
                     if (qIconMenu && pl) for (var oi = 0; oi < qIconMenu.options.length; oi++) if (pl[2].test(String(qIconMenu.options[oi]))) { ix = oi; break }
                     return ix
@@ -13863,7 +14155,7 @@
         var al = i("align"), row = al && al.closest(".actions");
         if (!row || document.getElementById("vg-clear")) return;
         var btn = document.createElement("button");
-        btn.type = "button", btn.id = "vg-clear", btn.className = "link", btn.textContent = "🗑️ حذف النصوص", row.appendChild(btn);
+        btn.type = "button", btn.id = "vg-clear", btn.className = "link", btn.textContent = "حذف النصوص", row.appendChild(btn);
         btn.onclick = function() {
             try { VG.on && vgChromeStop() } catch (x) {}
             sbRawTableHide("text"), i("text") && (i("text").value = ""), i("gdoc-url") && (i("gdoc-url").value = ""), i("gdoc-state") && (i("gdoc-state").textContent = "");
@@ -13878,7 +14170,7 @@
         var pb = i("q-parse"), row = pb && pb.closest(".actions");
         if (!row || document.getElementById("q-clear")) return;
         var btn = document.createElement("button");
-        btn.type = "button", btn.id = "q-clear", btn.className = "link", btn.textContent = "🗑️ حذف النصوص", row.appendChild(btn);
+        btn.type = "button", btn.id = "q-clear", btn.className = "link", btn.textContent = "حذف النصوص", row.appendChild(btn);
         btn.onclick = function() {
             ["q-text", "q-url", "q-title", "q-source", "q-location", "q-gname", "q-gtitle", "q-vfile"].forEach(function(id) { i(id) && (i(id).value = "") }); sbRawTableHide("q-text");
             i("q-lines") && (i("q-lines").innerHTML = ""), i("q-n") && (i("q-n").textContent = "0");
@@ -14438,7 +14730,7 @@
             }
             if (!document.getElementById("q-now") && document.getElementById("raw-now")) {
                 var qn = document.createElement("button");
-                qn.type = "button", qn.id = "q-now", qn.className = "pill danger", qn.textContent = "🔴 نسخة أحمر «الآن»";
+                qn.type = "button", qn.id = "q-now", qn.className = "pill danger", qn.textContent = "نسخة أحمر «الآن»";
                 qn.title = "ينسخ السيكونس المفتوح باسمه + «الآن»، ويلوّن العنوان بالأحمر ويبدّل اللوقو إلى AJA Now";
                 qn.onclick = function() { window.__sbNowExtra = ["AJ - Name"], document.getElementById("raw-now").click(), window.__sbNowExtra = null };
                 act.appendChild(qn);
@@ -14471,6 +14763,7 @@
             var tag = box.querySelector(".tag");
             tag && /إجراء خاص/.test(tag.textContent) && (tag.textContent = "بعد البناء");
             var ic = box.querySelector(":scope > .sb-i"), now = document.getElementById("raw-now");
+            now && now.firstChild && 3 === now.firstChild.nodeType && (now.firstChild.nodeValue = now.firstChild.nodeValue.replace(/^🔴\s*/, ""));
             if (ic && now) { now.appendChild(ic); return }
         }
         ++tries < 40 && setTimeout(fix, 300)
@@ -15002,7 +15295,7 @@
         "⬇ ثبّت القوالب المرفقة": "⬇ Install bundled templates",
         "⬇ ثبّت نموذج المحاذاة": "⬇ Install the alignment model",
         "🔄 تحقق من تحديث": "🔄 Check for update",
-        "🔴 نسخة أحمر «الآن»": "🔴 Red \"Now\" version",
+        "نسخة أحمر «الآن»": "Red \"Now\" version",
         "الإعدادات": "Settings",
         "لغة الواجهة": "Interface language",
         "العربية": "Arabic",
@@ -15137,7 +15430,7 @@
 
 // بصمات الملفات اللي المُحدِّثات القديمة ما بتعرفها (قائمة ملفاتها ثابتة، فكان main.js يتحدّث وتبويب «شبكات» يضل قديم
 // والرقم مكتوب «آخر إصدار»). عند كل فتح: أي ملف بصمته غير هدول بينزل من جديد لحاله. السطر بينكتب تلقائياً وقت النشر (stamp.py).
-var SB_SUMS = {"js/quote.js": "695be39459a37ba3", "js/net.js": "883e917af1266d96", "jsx/net.jsx": "b1724749cccc1089", "js/sbtrack.py": "8227dbab9c88a2d4", "js/debate.js": "16a7488679ba3a3b", "jsx/debate.jsx": "7b85aa963f8beffb", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "3f6e5aa13652216e", "js/xalign.py": "8a16d0b2da69eea4", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
+var SB_SUMS = {"js/quote.js": "695be39459a37ba3", "js/net.js": "ad168b5c2b3a9148", "jsx/net.jsx": "ff8379d7f6e51fff", "js/sbtrack.py": "d7c9078cc8f523f8", "js/track.js": "e2cbfc4dfb609c61", "jsx/track.jsx": "e3ba55cac505ca61", "js/debate.js": "0df099764336de70", "jsx/debate.jsx": "38352764c5a73965", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "dca4364a90b4f434", "js/xalign.py": "8a16d0b2da69eea4", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
 window.SBHeal = async function(files) {
     var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
     "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
@@ -15163,7 +15456,7 @@ window.SBHeal = async function(files) {
     return done.every(Boolean)
 };
 // تبويبات «شبكات» و«نقاش الساعة»: منتأكد من ملفاتها أول وبعدين منشغّلها (لو ما في نت بيشتغل الموجود)
-[["js/net.js", "jsx/net.jsx", "js/sbtrack.py"], ["js/debate.js", "jsx/debate.jsx"]].reduce(function(prev, files) {
+[["js/net.js", "jsx/net.jsx", "js/sbtrack.py"], ["js/track.js", "jsx/track.jsx"], ["js/debate.js", "jsx/debate.jsx"]].reduce(function(prev, files) {
     var ready = window.SBHeal(files).catch(function() {});
     return prev.then(function() { return ready }).then(function() {
         return new Promise(function(ok) {

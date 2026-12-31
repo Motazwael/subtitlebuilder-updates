@@ -87,17 +87,30 @@ function _sdNestAt(seq, trackIdx, a, b, tpf, log) {
   if (c) { try { c.end = _sdTk(b, tpf); } catch (e7) {} }
   return c;
 }
-function _sdTemplateSeq(name) {
+function _sdTemplateSeq(name, id) {
+  if (id) for (var j = 0; j < app.project.sequences.numSequences; j++) if (String(app.project.sequences[j].sequenceID) === String(id)) return app.project.sequences[j];
   for (var i = 0; i < app.project.sequences.numSequences; i++) if (String(app.project.sequences[i].name) === name) return app.project.sequences[i];
   return null;
 }
 // spec: { tpl: اسم سيكونس القالب, name, video, scale, pieces:[{at, a, b, keys:[[srcSec,posX]], pos}], hookEnd, bounds:[ث], end,
 //         hl:[{text, at, end, row:1|2}], q:{text, at, end}, names:[{name, title, at, end}] }
+// حجم خط السؤال: مربع الموقرت بيسع ٣ أسطر، والسطر الرابع بيختفي. منلفّ الكلمات متل الموقرت وبنختار أكبر حجم بيوسع ٣
+function _sdQSize(text, max) {
+  var w = String(text).replace(/^\s+|\s+$/g, '').split(/\s+/), S = [72, 70, 68, 66, 64, 62, 60];   // ٦٠ = أصغر حجم بيقبله الموقرت
+  function fits(s) {
+    var n = 1, cur = 0, room = 1180 / s;
+    for (var i = 0; i < w.length; i++) { var l = w[i].length; if (l > room) return false; if (cur && cur + 1 + l > room) { n++; cur = l; } else cur += (cur ? 1 : 0) + l; }
+    return n <= 3;
+  }
+  if (max > 0 && fits(max)) return max;
+  for (var k = 0; k < S.length; k++) if ((!(max > 0) || S[k] <= max) && fits(S[k])) return S[k];
+  return -60;   // ما بيوسع حتى بأصغر حجم
+}
 function sbd_build(specJson) {
   var log = [];
   try {
     var spec = typeof specJson === 'string' ? eval('(' + specJson + ')') : specJson;
-    var tpl = _sdTemplateSeq(spec.tpl);
+    var tpl = _sdTemplateSeq(spec.tpl, spec.tplId);
     if (!tpl) return _sbJson({ ok: false, error: 'لم يُعثر على سيكونس «' + spec.tpl + '» في المشروع المفتوح. افتح مشروع قالب نقاش الساعة.' });
     // مواد القالب (القيم والخطوط بتنسخ من استعمالها بسيكونس القالب)
     var tplItems = {}, MG = ['AJ _Highlight 05', 'AJ - Question', 'AJ - Name', 'AJ - Split Screen'];
@@ -188,12 +201,22 @@ function sbd_build(specJson) {
     var V1 = seq.videoTracks[0], placed = 0, keyN = 0;
     var srcTpf = spec.fps > 0 ? Math.round(254016000000 / Number(spec.fps)) : 0, seqTpf = 0;
     try { seqTpf = Number(seq.timebase) || 0; } catch (etb) {}
+    // لون الكليب على التايم لاين بينورث من لون الملف لحظة ما ينزل: أزرق = متتبَّع، وردي = بلا تتبّع. وبالآخر منرجّع لون الملف
+    var LBL = [], labN = 0;
+    for (var lb0 = 0; lb0 < vids.length; lb0++) { try { LBL[lb0] = vids[lb0].getColorLabel(); } catch (el0) { LBL[lb0] = null; } }
+    function tint(it, on) { try { it.setColorLabel(on ? 9 : 6); labN++; } catch (el1) {} }
+    // كل هوك إله لون لحاله (الفيديو والموقرتات سوا)، والأزرق والوردي بيضلوا لباقي الحلقة
+    var HKC = [15, 13, 7, 10, 8, 2], hkN = 0;
+    function hookOf(at) { var B = spec.bounds || []; for (var h = 0; h < B.length; h++) if (Number(at) < Number(B[h]) - 0.02) return h; return -1; }
+    function hookTint(it, at) { var h = hookOf(at), o = null; if (h < 0 || !it) return null; try { o = it.getColorLabel(); it.setColorLabel(HKC[h % HKC.length]); hkN++; } catch (e) { return null; } return o; }
+    function untint() { for (var u = 0; u < vids.length; u++) if (LBL[u] != null) { try { vids[u].setColorLabel(LBL[u]); } catch (el2) {} } }
     for (var pi = 0; pi < spec.pieces.length; pi++) {
       var P = spec.pieces[pi];
       vid = vids[P.v && P.v < vids.length ? P.v : 0];
       try {
         try { vid.clearInPoint(4); vid.clearOutPoint(4); } catch (e4) {}
         vid.setOutPoint(_sdTk(P.b, srcTpf), 4); vid.setInPoint(_sdTk(P.a, srcTpf), 4); vid.setOutPoint(_sdTk(P.b, srcTpf), 4);
+        hookTint(vid, P.at) == null && tint(vid, P.trk);
         V1.overwriteClip(vid, _sdTk(P.at, seqTpf));
         var got = _sdAt(V1, P.at);
         if (!got) { log.push('قطعة ' + pi + ' لم تُنزَّل'); continue; }
@@ -246,6 +269,35 @@ function sbd_build(specJson) {
         try { a0.end = endT; audN++; } catch (eend) { log.push('مد الصوت: ' + eend); }
       }
     }
+    // 4ج) نهايات الصوت: ترانزيشن Constant Power (بينحط بآخر البناء)، مش كيفريمات، عشان المونتير يعدّله بسحبة.
+    // من طرف واحد (single sided): ما بيمزج مع المقطع اللي جنبه، فما بيتسرّب صوت من برّا القص
+    var fadeN = 0;
+    function audLevel(c) { for (var i = 0; i < c.components.numItems; i++) for (var j = 0; j < c.components[i].properties.numItems; j++) if (/^(Level|مستوى|المستوى)$/i.test(String(c.components[i].properties[j].displayName))) return c.components[i].properties[j]; return null; }
+    function audFade(tk, at, i, o) {
+      var sq = app.project.activeSequence, TR = sq.audioTracks[tk], c = _sdAt(TR, at), n = 0, k, ok = [0, 0];
+      if (!c) return 0;
+      var fps0 = 254016000000 / seqTpf, tc = function (s) { var f = Math.max(1, Math.round(s * fps0)), r = Math.round(fps0), ss = Math.floor(f / r), ff = f % r; return '00:00:' + (ss < 10 ? '0' : '') + ss + ':' + (ff < 10 ? '0' : '') + ff; };
+      try {
+        app.enableQE();
+        var CP = qe.project.getAudioTransitionByName('Constant Power'), QT = qe.project.getActiveSequence().getAudioTrackAt(tk), Q = null;
+        for (k = 0; k < QT.numItems; k++) { var q = QT.getItemAt(k); if (String(q.type) === 'Clip' && Math.abs(q.start.secs - c.start.seconds) < 0.03) { Q = q; break; } }
+        if (CP && Q) for (k = 0; k < 2; k++) {
+          var len = k ? o : i; if (!(len > 0)) { ok[k] = 1; continue; }
+          var n0 = TR.transitions.numItems; Q.addTransition(CP, !k, tc(len), '00:00:00:00', k ? 1 : 0, true, false);
+          ok[k] = TR.transitions.numItems > n0 ? 1 : 0; n += ok[k];
+        }
+      } catch (e) { log.push('Constant Power: ' + e); }
+      if (ok[0] && ok[1]) return n;
+      // بريمير ما قبل الترانزيشن: كيفريمات أحسن من قطع بيطقّ
+      try {
+        var lv = audLevel(c), full = Number(lv.getValue()), a = c.inPoint.seconds, b = a + c.end.seconds - c.start.seconds, K = [];
+        ok[0] || K.push([a, 0], [a + i, full]); ok[1] || K.push([b - o, full], [b, 0]);
+        lv.setTimeVarying(true);
+        for (k = 0; k < K.length; k++) { var t0 = _sdT(K[k][0]); lv.addKey(t0); lv.setValueAtKey(t0, K[k][1], k === K.length - 1); }
+        log.push('تعذّر وضع Constant Power على مقطع صوت، فوُضع التدرّج بالكيفريمات');
+      } catch (e2) { log.push('فيد الصوت: ' + e2); }
+      return n;
+    }
     // 5) زينة الهوك: التدرّج (gr.png) لآخر الهوك، الموسيقى لآخر الهوك + شوي، الفلاش وصوت الكاميرا على حدود الهوكات
     seq = app.project.activeSequence;
     var end = Number(spec.end), hookEnd = Number(spec.hookEnd);
@@ -253,13 +305,32 @@ function sbd_build(specJson) {
       for (var a = 0; a < seq.videoTracks.numTracks; a++) for (var b = seq.videoTracks[a].clips.numItems - 1; b >= 0; b--) fn(seq.videoTracks[a].clips[b], 'v', a);
       for (var c = 0; c < seq.audioTracks.numTracks; c++) for (var d = seq.audioTracks[c].clips.numItems - 1; d >= 0; d--) fn(seq.audioTracks[c].clips[d], 'a', c);
     }
+    // الموسيقى: قفلة المعزوفة نفسها على آخر الهوك (spec.music.a = من وين نبلّش)، ومستوى حسب صوت الضيوف، ودخول وخروج ناعم
+    function musicFit(cl, tk) {
+      var U = spec.music || { a: null, fin: 0.3, hold: hookEnd - 0.9, end: hookEnd + 0.1 }, it = cl.projectItem, lv = null, lv0 = null, i, j;
+      function level(c) { for (i = 0; i < c.components.numItems; i++) for (j = 0; j < c.components[i].properties.numItems; j++) if (/^(Level|مستوى|المستوى)$/i.test(String(c.components[i].properties[j].displayName))) return c.components[i].properties[j]; return null; }
+      try { lv0 = Number(level(cl).getValue()); } catch (m0) {}
+      try {
+        if (U.a != null) {
+          it.setOutPoint(_sdT(U.a + U.end), 4); it.setInPoint(_sdT(U.a), 4); it.setOutPoint(_sdT(U.a + U.end), 4);
+          cl.remove(false, false); seq.audioTracks[tk].overwriteClip(it, _sdT(0)); cl = _sdAt(seq.audioTracks[tk], 0);
+          try { it.clearInPoint(4); it.clearOutPoint(4); } catch (m1) {}
+        }
+        cl.end = _sdT(U.end);
+        lv = level(cl);
+        if (lv) lv.setValue(U.db != null ? Math.pow(10, (Number(U.db) - 15) / 20) : (lv0 || 0.0224), true);
+        musTk = tk; musU = U;
+        musOk = 1;
+      } catch (m2) { log.push('الموسيقى: ' + m2); }
+    }
+    var musOk = 0, musTk = -1, musU = null;
     // الفلاش: مجموعات (Adjustment Layer + Color Matte + صوت الكاميرا) حوالين كل حد بالقالب، مرتبة بالوقت
     var groups = [];
-    eachClip(function (cl, kind) {
+    eachClip(function (cl, kind, idx) {
       var nm = String(cl.name), s = cl.start.seconds, e = cl.end.seconds;
       if (nm === 'GRADING *LOCKED*' || nm === 'Logo AJA') { try { cl.end = _sdT(end); } catch (x) {} return; }
       if (/^gr\.png$/i.test(nm)) { try { cl.end = _sdT(hookEnd); } catch (x) {} return; }
-      if (kind === 'a' && !vidName[nm] && /\.(mp4|wav|mp3|aif+)$/i.test(nm) && !/camera|shutter/i.test(nm) && s < 0.05 && e > 5) { try { cl.end = _sdT(hookEnd + 1.0); } catch (x) {} return; }
+      if (kind === 'a' && !vidName[nm] && /\.(mp4|wav|mp3|aif+)$/i.test(nm) && !/camera|shutter/i.test(nm) && s < 0.05 && e > 5) { musicFit(cl, idx); return; }
       if (e - s < 1.2 && (nm === 'Adjustment Layer' || nm === 'Color Matte' || /camera|shutter/i.test(nm))) {
         var mid = (s + e) / 2, g = null;
         for (var gi = 0; gi < groups.length; gi++) if (Math.abs(groups[gi].mid - mid) < 0.6) g = groups[gi];
@@ -278,6 +349,9 @@ function sbd_build(specJson) {
       }
       groups[ga].at = als.length === 2 ? Math.max(als[0], als[1]) : hi > 0 ? (lo + hi) / 2 : groups[ga].mid;
     }
+    var musN = 0;
+    eachClip(function (cl, kind) { var nm = String(cl.name); if (kind === 'a' && !vidName[nm] && /\.(mp4|wav|mp3|aif+)$/i.test(nm) && !/camera|shutter/i.test(nm) && cl.start.seconds < 0.05) musN++; });
+    if (!musN) log.push('لا توجد موسيقى في سيكونس القالب «' + spec.tpl + '»، فلم تُضَف موسيقى للهوك');
     var bounds = spec.bounds || [], fl = 0;
     // الحدود الجديدة: آخر حد بالقالب (قبل المحتوى) = آخر حد جديد، واللي قبله بالترتيب. الزايد بيتشال
     var gUse = groups.slice(Math.max(0, groups.length - bounds.length)), gDrop = groups.slice(0, Math.max(0, groups.length - bounds.length));
@@ -302,18 +376,40 @@ function sbd_build(specJson) {
       }
     } catch (eq) { log.push('QE: ' + eq); }
     // 6) الموقرتات: نص الهوك (سطرين)، السؤال، أسماء الضيوف
-    function place(name, trackIdx, s, e) {
+    // قطعة من نص الموقرت (من ثانية a ولطول len) بحدود حقيقية: لو قصّرناها بـ clip.end بتضل نهايتها الداخلية على آخر الموقرت،
+    // فبريمير ما بيخلي المونتير يسحبها لبرّا
+    function layCut(it, tr, s, a, len) {
+      var z = 0, c = null;
+      try { it.clearInPoint(4); it.clearOutPoint(4); z = it.getInPoint(4).seconds; } catch (x0) {}
+      try { it.setOutPoint(_sdTk(z + a + len, seqTpf), 4); it.setInPoint(_sdTk(z + a, seqTpf), 4); it.setOutPoint(_sdTk(z + a + len, seqTpf), 4); } catch (x1) {}
+      var lb = hookTint(it, s);
+      try { tr.overwriteClip(it, _sdTk(s, seqTpf)); c = _sdAt(tr, s); } catch (x2) { log.push('موقرت: ' + x2); }
+      if (lb != null) { try { it.setColorLabel(lb); } catch (x4) {} }
+      // موقرتات بريمير نفسها (الهايلايت) ما بتلتزم بحدود العنصر: منثبّت آخرها، وهي أصلًا بتنسحب بلا حد
+      try { if (c && Math.abs(c.end.seconds - s - len) > 0.03) c.end = _sdTk(s + len, seqTpf); } catch (x5) {}
+      try { it.clearInPoint(4); it.clearOutPoint(4); } catch (x3) {}
+      return c;
+    }
+    function copyVals(c0, c1) {
+      var g0 = c0.getMGTComponent(), g1 = c1.getMGTComponent(), k;
+      for (k = 0; k < g0.properties.numItems; k++) { try { g1.properties[k].setValue(g0.properties[k].getValue(), true); } catch (x) {} }
+      var h0 = _sdMotion(c0), h1 = _sdMotion(c1);
+      for (k = 0; k < h0.properties.numItems && k < h1.properties.numItems; k++) { try { h1.properties[k].setValue(h0.properties[k].getValue(), true); } catch (y) {} }
+    }
+    // cut = من أي ثانية بالموقرت نبلّش (للموقرتات اللي منقصّرها وبدنا المونتير يقدر يمدّها)
+    function place(name, trackIdx, s, e, cut) {
       var T = tplItems[name], tr = seq.videoTracks[trackIdx], c = null;
       // الموقرت مش بالقالب أو أوفلاين؟ منحطه من مكتبة الموظف (ملف .mogrt بنفس الاسم)
       if ((!T || T.off) && MGF[name]) {
         try { c = seq.importMGT(MGF[name], _sdTk(s, seqTpf).ticks, trackIdx, 0); } catch (ei) { log.push('«' + name + '» من المكتبة: ' + ei); }
         if (!c) c = _sdAt(tr, s);
-        if (c) { mgLib++; try { c.end = _sdTk(e, seqTpf); } catch (x0) {} if (!T) return c; }
+        if (c) { mgLib++; if (cut != null) { var ci = c.projectItem; try { c.remove(false, false); } catch (xr) {} c = layCut(ci, tr, s, cut, e - s); } else { try { c.end = _sdTk(e, seqTpf); } catch (x0) {} } if (!T || !c) return c; }
       }
       if (!c) {
         if (!T) { log.push('لم أجد «' + name + '» في القالب ولا في مكتبة الموقرتات'); return null; }
-        tr.overwriteClip(T.item, _sdTk(s, seqTpf));
-        c = _sdAt(tr, s); if (!c) return null;
+        if (cut != null) c = layCut(T.item, tr, s, cut, e - s);
+        else { tr.overwriteClip(T.item, _sdTk(s, seqTpf)); c = _sdAt(tr, s); }
+        if (!c) return null;
         T.off && log.push('«' + name + '» في القالب غير مربوط بملفه، ولم أجده في مكتبة الموقرتات');
       }
       // القيم (اللون والحجم والموضع) من نفس الموقرت بالقالب
@@ -323,8 +419,26 @@ function sbd_build(specJson) {
         var mo0 = _sdMotion(T.clip), mo1 = _sdMotion(c);
         if (mo0 && mo1) for (var k2 = 0; k2 < mo0.properties.numItems && k2 < mo1.properties.numItems; k2++) { try { mo1.properties[k2].setValue(mo0.properties[k2].getValue(), true); } catch (x) {} }
       } catch (ex) {}
-      try { c.end = _sdTk(e, seqTpf); } catch (x) {}
+      if (cut == null || c.end.seconds < e - 0.03) { try { c.end = _sdTk(e, seqTpf); } catch (x) {} }
       return c;
+    }
+    var nameN = 0;
+    function nameHold(nc, tk, s, e, a) {
+      var TR = seq.videoTracks[tk], c = null, q = null, i, T, fin = nc;
+      try {
+        app.enableQE();
+        if (e - s > 0.2) {
+          c = layCut(nc.projectItem, TR, s, a, e - s); copyVals(nc, c); fin = c;
+          T = qe.project.getActiveSequence().getVideoTrackAt(tk);
+          for (i = 0; i < T.numItems; i++) { q = T.getItemAt(i); if (String(q.type) === 'Clip' && Math.abs(q.start.secs - s) < 0.03) break; q = null; }
+          try { q.setSpeed(0.1, '', false, false, false); } catch (es) {}
+          fin = _sdAt(TR, s);
+          if (Math.abs(Number(fin.getSpeed()) - 0.1) > 0.02) log.push('تعذّر إبطاء ثبات الاسم، فطوله محدود بطول الموقرت');
+        }
+        var XD = qe.project.getVideoTransitionByName('Cross Dissolve'); T = qe.project.getActiveSequence().getVideoTrackAt(tk);
+        for (i = 0; i < T.numItems; i++) { q = T.getItemAt(i); if (String(q.type) === 'Clip' && Math.abs(q.start.secs - fin.start.seconds) < 0.03) { q.addTransition(XD, false, '00:00:00:07', '00:00:00:00', 1, true, false); break; } }
+        nameN++;
+      } catch (x) { log.push('ثبات الاسم: ' + x); }
     }
     var hlTrackA = tplItems['AJ _Highlight 05'] ? tplItems['AJ _Highlight 05'].track : 4, mgN = 0;
     // موضع الصف الأول من الهايلايت بالقالب
@@ -335,7 +449,7 @@ function sbd_build(specJson) {
     if (!hlTpl) { hlX = 0.5; hlY = 0.42135; }
     // الصف التاني بتراك فوق الأول (نفس القالب)
     for (var h = 0; h < (spec.hl || []).length; h++) {
-      var H = spec.hl[h], trk = H.row === 2 ? hlTrackA + 1 : hlTrackA, c1 = place('AJ _Highlight 05', trk, H.at, H.end);
+      var H = spec.hl[h], trk = H.row === 2 ? hlTrackA + 1 : hlTrackA, c1 = place('AJ _Highlight 05', trk, H.at, H.end, 0);
       if (!c1) continue;
       var mo2 = _sdMotion(c1), p2 = mo2 && _sdParam(mo2, ['Position', 'الموضع'], 0); try { p2.setValue([hlX, H.row === 2 ? hlY + HGAP : hlY], true); } catch (x) {}
       if (!hlTpl) _sdMgColor(c1, 9);
@@ -347,22 +461,23 @@ function sbd_build(specJson) {
       for (var ht = 0; ht < seq.videoTracks.numTracks && !hasHl; ht++) for (var hc = 0; hc < seq.videoTracks[ht].clips.numItems; hc++) if (String(seq.videoTracks[ht].clips[hc].name) === 'AJ _Highlight 05') { hasHl = true; break; }
       if (!hasHl) {
         var hE = Number((spec.bounds || [])[0]) || hookEnd || 5;
-        var r1 = place('AJ _Highlight 05', hlTrackA, 0, hE), r2 = place('AJ _Highlight 05', hlTrackA + 1, 0, hE);
+        var r1 = place('AJ _Highlight 05', hlTrackA, 0, hE, 0), r2 = place('AJ _Highlight 05', hlTrackA + 1, 0, hE, 0);
         if (r2) { var mo3 = _sdMotion(r2), p3 = mo3 && _sdParam(mo3, ['Position', 'الموضع'], 0); try { p3.setValue([hlX, hlY + 0.072], true); } catch (x3) {} }
         (r1 || r2) && log.push('وُضع موقرت الهوك فارغًا في أول السيكونس، املأه من نصوص الهوك في الخطوة ١');
       }
     }
     // السؤال: حركة الدخول بأوله، وبآخره نفس الحركة بالعكس (نسخة تانية من الموقرت = أول qIntro ثانية منه، معكوسة)
+    var qLong = 0;
     function qFill(c) {
       if (!c) return;
       _sdMgSet(c, { 'السؤال': spec.q.text }) && mgN++;
-      if (spec.q.text.length > 40) { try { c.getMGTComponent().properties[2].setValue(spec.q.text.length > 55 ? 58 : 72, true); } catch (eqs) {} }
+      try { var qsz = c.getMGTComponent().properties[2], q0 = Number(qsz.getValue()), q1 = _sdQSize(spec.q.text, q0); if (q1 < 0) { q1 = -q1; qLong || log.push('السؤال أطول من مربع القالب (3 أسطر)، فلن تظهر كلماته الأخيرة. اختصره.'); qLong = 1; } if (q1 < q0) qsz.setValue(q1, true); } catch (eqs) {}
     }
     if (spec.q && spec.q.text) {
       // متل ترتيب معتز: الموقرت بحركة دخوله، وآخره نفس حركة الدخول معكوسة. أول ٠.٣٦ث من الموقرت فاضية، فمنقصها من
       // القطعة المعكوسة عشان ما يضل فراغ بالآخر (الموقرت نفسه ما إله حركة خروج)
       var tailL = Number(spec.q.tail) || 0, qEnd = Number(spec.q.end), qCut = qEnd - tailL;
-      var qc = place('AJ - Question', hlTrackA, spec.q.at, qCut); qFill(qc); toBlue(qc, 'AJ - Question');
+      var qc = place('AJ - Question', hlTrackA, spec.q.at, qCut, 0); qFill(qc); toBlue(qc, 'AJ - Question');
       if (qc && tailL > 0) {
         var qIt = qc.projectItem, qr = null, okR = false;
         try { qIt.setOutPoint(_sdTk(0.36 + tailL, seqTpf), 4); qIt.setInPoint(_sdTk(0.36, seqTpf), 4); qIt.setOutPoint(_sdTk(0.36 + tailL, seqTpf), 4); } catch (eq1) {}
@@ -379,9 +494,14 @@ function sbd_build(specJson) {
       }
     }
     for (var nn = 0; nn < (spec.names || []).length; nn++) {
-      var N = spec.names[nn], nc = place('AJ - Name', hlTrackA, N.at, N.end);
+      // الاسم بينزل قطعة وحدة بطوله الكامل (دخوله وخروجه من الموقرت نفسه). بس لو لقطة الضيف أقصر منه بينقسم قطعتين:
+      // الدخول، وبعده الثبات مبطّأ (١٠٪) بينسحب قد ما بدو المونتير.
+      // الخروج تلاشي Cross Dissolve على آخر القطعة: بيضل معها وين ما وقفت (تلاشي الموقرت نفسه بيروح لما ينقص)
+      var N = spec.names[nn], nIn = 1.8, nL = Number(N.end) - Number(N.at), nAll = nL > 4.95, nc = place('AJ - Name', hlTrackA, N.at, nAll ? N.end : Number(N.at) + Math.min(nIn, nL), 0);
       nc && _sdMgSet(nc, { 'الإسم': N.name, 'الاسم': N.name, 'الصفة': N.title || '' }) && mgN++;
       toBlue(nc, 'AJ - Name');
+      if (nc && nAll) nameN++;
+      else if (nc) nameHold(nc, hlTrackA, Number(N.at) + nIn, Number(N.end), nIn);
     }
     // الشعار: لازم يكون على السيكونس كلها. إذا القالب ما فيه (أو كان أوفلاين وانشال) منحطه من المكتبة
     var logoN = 0;
@@ -407,6 +527,7 @@ function sbd_build(specJson) {
         try { it.clearInPoint(4); it.clearOutPoint(4); } catch (e0) {}
         it.setOutPoint(_sdTk(Number(o.a) + len, srcTpf), 4); it.setInPoint(_sdTk(o.a, srcTpf), 4); it.setOutPoint(_sdTk(Number(o.a) + len, srcTpf), 4);
         var pt = _sdTk(parkT, seqTpf); parkT += len + 20;
+        tint(it, 0);
         sq.videoTracks[1].overwriteClip(it, pt); got = _sdAt(sq.videoTracks[1], pt.seconds);
         for (var ta = 0; ta < sq.audioTracks.numTracks; ta++) for (var ca = sq.audioTracks[ta].clips.numItems - 1; ca >= 0; ca--) { var ac = sq.audioTracks[ta].clips[ca]; if (ac.start.seconds > end + 100) ac.remove(false, false); }
         if (got) {
@@ -423,11 +544,9 @@ function sbd_build(specJson) {
     // تقسيم الشاشة: على لقطة للضيف (فوق المتحدّث مصغّر، وتحت الاستوديو). ما في لقطة واسعة = الموقرت آخر السيكونس
     var spl = 0, hasSp = !!(tplItems['AJ - Split Screen'] || MGF['AJ - Split Screen']);
     if (hasSp && spec.split) {
-      var SP = spec.split, spE = Number(SP.at) + Number(SP.len), spIt = tplItems['AJ - Split Screen'] && !tplItems['AJ - Split Screen'].off ? tplItems['AJ - Split Screen'].item : null;
+      var SP = spec.split, spE = Number(SP.at) + Number(SP.len);
       // أول ٠.٦ث من الموقرت (دخول الكروت) بتبيّن سواد حوالين الفيديو المصغّر: منبلّش بعدها
-      try { spIt && spIt.setInPoint(_sdTk(0.6, seqTpf), 4); } catch (es1) {}
-      var sc0 = place('AJ - Split Screen', hlTrackA, SP.at, spE);
-      try { spIt && spIt.clearInPoint(4); } catch (es2) {}
+      var sc0 = place('AJ - Split Screen', hlTrackA, SP.at, spE, 0.6);
       if (sc0) {
         spl = 'in';
         // لقطة الاستوديو أعلى من كرتها: منقص من فوقها عشان ما تغطي على المتحدّث
@@ -447,12 +566,40 @@ function sbd_build(specJson) {
         } catch (esp) { log.push('تقسيم الشاشة: ' + esp); }
       }
     } else if (hasSp) place('AJ - Split Screen', hlTrackA, end, end + 10) && (spl = 'end');
+    untint();
     try { seq.setInPoint(0); seq.setOutPoint(end); } catch (eio) {}
-    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, cover: cov, mg: mgN, mgLib: mgLib, blue: blueN, split: spl, fpsFix: fpsFix, log: log });
+    for (var fd = 0; fd < (spec.fades || []).length; fd++) audFade(0, Number(spec.fades[fd].at), spec.fades[fd].i, spec.fades[fd].o) && fadeN++;
+    if (musTk >= 0) musOk = audFade(musTk, 0, musU.fin, musU.end - musU.hold);
+    return _sbJson({ ok: true, seqId: seqId, name: String(seq.name), removed: removed, placed: placed, keys: keyN, audio: audN, flash: fl, groups: groups.length, gaps: gapN, lb: trN, cover: cov, mg: mgN, mgLib: mgLib, blue: blueN, split: spl, fades: fadeN, music: musOk, names: nameN, lab: labN, hooks: hkN, fpsFix: fpsFix, log: log });
   } catch (e) { return _sbJson({ ok: false, error: String(e) + ' @' + (e.line || ''), log: log }); }
 }
 
 // ---- مساعدات التاب
+// سيكونس اسمها «نقاش الساعة» مش دايمًا القالب: ممكن شغل قديم أو سيكونس فاضية بنفس الاسم. السؤال وتقسيم الشاشة
+// والموسيقى موجودين بس جوّا سيكونس القالب، فمنتأكد إنهم فيها ومربوطين بملفاتهم
+function sbd_tpls() {
+  var out = [];
+  try {
+    for (var i = 0; i < app.project.sequences.numSequences; i++) {
+      var s = app.project.sequences[i], nm = String(s.name);
+      if (!/نقاش/.test(nm) || nm.length > 40) continue;
+      var r = { id: String(s.sequenceID), name: nm, q: false, split: false, music: false, media: 0 }, seen = {}, a, b, c, n, off, mp;
+      for (a = 0; a < s.videoTracks.numTracks; a++) for (b = 0; b < s.videoTracks[a].clips.numItems; b++) {
+        c = s.videoTracks[a].clips[b]; n = String(c.name); off = false; try { off = !!c.projectItem.isOffline(); } catch (e0) {}
+        if (n === 'AJ - Question' && !off) r.q = true;
+        if (/split\s*screen|تقسيم\s*الشاشة/i.test(n) && !off) r.split = true;
+        if (a === 0) { mp = n; try { mp = String(c.projectItem.getMediaPath()); } catch (e1) {} if (!seen['_' + mp]) { seen['_' + mp] = 1; r.media++; } }
+      }
+      for (a = 0; a < s.audioTracks.numTracks; a++) for (b = 0; b < s.audioTracks[a].clips.numItems; b++) {
+        c = s.audioTracks[a].clips[b]; n = String(c.name); off = false; try { off = !!c.projectItem.isOffline(); } catch (e2) {}
+        if (!off && /\.(mp4|wav|mp3|aif+)$/i.test(n) && !/camera|shutter/i.test(n) && c.start.seconds < 0.05 && c.end.seconds > 5) { r.music = true; try { r.mus = String(c.projectItem.getMediaPath()); } catch (e3) {} }
+      }
+      r.ok = r.q && r.split && r.music && r.media < 2;
+      out.push(r);
+    }
+  } catch (e) { return _sbJson({ ok: false, error: String(e), list: out }); }
+  return _sbJson({ ok: true, list: out });
+}
 function sbd_projDir() { try { return _sbJson({ ok: true, dir: String(new File(app.project.path).parent.fsName), seqs: (function () { var a = []; for (var i = 0; i < app.project.sequences.numSequences; i++) a.push(String(app.project.sequences[i].name)); return a; })() }); } catch (e) { return _sbJson({ ok: false, error: String(e) }); } }
 // كشف القطعات تبع بريمير (Scene Edit Detection) على سيكونس مؤقتة
 function sbd_sceneStart(fp) {

@@ -16,6 +16,8 @@
         MID = "(?:(?:عند|at)\\s+)?(?:(?:ال)?(?:ثاني[ةه]|دقيق[ةه]|ساع[ةه])\\s*)?",
         RANGE = PRE + "(" + i + ")" + SEP + MID + "(" + i + ")",
         l = new RegExp(RANGE, "i"),
+        // «00:35 - للنهاية» «0:35 لآخر الفيديو» «0:35 - end»: من هالوقت لنهاية الفيديو (مدى مقصود، مش بداية ناقصة)
+        openRe = new RegExp("^[\\s(\\[]*" + PRE + "(" + i + ")\\s*(?:-+>?|[–—~→])?\\s*(?:إلى|الى|حتى|لغاي[ةه]|لحد|to|till|until)?\\s*(?:(?:لل|لـ?|ال)?\\s*نهاي[ةه]|(?:لل|لـ?|ال)?\\s*[آا]خر|(?:the\\s+)?end)(?:\\s*(?:ال)?(?:فيديو|مقطع|of\\s+(?:the\\s+)?video))?[\\s)\\].،]*$", "i"),
         n = new RegExp("(?:^|\\s)من\\s*(?:(?:ال)?(?:ثاني[ةه]|دقيق[ةه]))?\\s*(" + i + ")(?=\\s|$|[.,،)\\]])", "i"),
         // بداية لحالها بكلمة تانية («In: 1:20» «البداية 1:20» «Start 1:20») — بس بسطر قصير، مش بنص عادي
         nStart = new RegExp("^\\s*(?:from|start(?:ing)?|in|(?:ال)?بداي[ةه]|(?:توقيت|وقت)\\s*(?:ال)?بداي[ةه])\\s*[:：]?\\s*(?:(?:ال)?(?:ثاني[ةه]|دقيق[ةه])\\s*)?(" + i + ")\\s*$", "i"),
@@ -55,7 +57,7 @@
         // إذا ما في غير الرابط، منطلع اسم الحساب منه (x.com/فلان ← فلان).
         srcClean = function (v) {
             var urls = [];
-            var t = String(v || "").replace(/[(<\[]?\s*(?:https?:\/\/|www\.)[^\s)>\]]+\s*[)>\]]?/gi, function (u) { urls.push(u.replace(/^[(<\[\s]+|[)>\]\s]+$/g, "")); return " " }).replace(/\s+/g, " ").trim();
+            var t = String(v || "").replace(/[(<\[]?\s*(?:https?:\/\/|www\.)(?:\[[^\s\]]*\]|[^\s)>\]])+\s*[)>\]]?/gi, function (u) { urls.push(u.replace(/^[(<\[\s]+|[)>\]\s]+$/g, "")); return " " }).replace(/\s+/g, " ").trim();
             if (t || !urls.length) return t;
             var u = urls[0], m = /^(?:https?:\/\/)?(?:www\.|m\.|mobile\.)?([^\/?#]+)\/@?([^\/?#]+)/i.exec(u);
             if (m && !/^(status|watch|reel|reels|p|share|video|videos|story|stories|posts|photo|channel|c|user|shorts|i)$/i.test(m[2])) return decodeURIComponent(m[2]);
@@ -203,7 +205,7 @@
     }
 
     function blank() {
-        return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [], urlIdx: [], srcBy: null, urlSrc: [], badTimes: [] }
+        return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [], urlIdx: [], srcBy: null, urlSrc: [], urlNotes: [], badTimes: [] }
     }
 
     function p(e) {
@@ -215,8 +217,8 @@
             pendPick = null, pendZoom = !1,
             linkAt = null; // رقم الرابط اللي التوقيت مكتوب جنبه أو تحته (بخانة اللينك) — null = توقيت عام
 
-        function pushRange(fr, to) {
-            cur.ranges.push([fr, to, pendPick, pendZoom, linkAt]), pendPick = null, pendZoom = !1;
+        function pushRange(fr, to, open) {
+            cur.ranges.push([fr, to, pendPick, pendZoom, linkAt, !!open]), pendPick = null, pendZoom = !1;
             if (null == cur.from) cur.from = fr, cur.to = to
         }
 
@@ -226,7 +228,7 @@
         function setTo(to) {
             for (var k = cur.ranges.length - 1; k >= 0; k--) {
                 var rr = cur.ranges[k];
-                if (null != rr[0] && null == rr[1] && rr[4] === linkAt) {
+                if (null != rr[0] && null == rr[1] && !rr[5] && rr[4] === linkAt) {
                     if (to <= rr[0]) return !1;
                     rr[1] = to, 0 === k && cur.from === rr[0] && (cur.to = to);
                     return !0
@@ -254,7 +256,13 @@
                 if (null == fr || null == to || fr === to) { bad(e); continue }
                 to < fr ? pushRange(to, fr) : pushRange(fr, to)
             }
-            if (found) return !0;
+            // «00:35 - للنهاية» لحاله، أو بعد مدى تاني بنفس السطر («0:19 - 0:25 / 0:35 - للنهاية»)
+            var op = null;
+            (found ? s0.replace(new RegExp(RANGE, "gi"), "/") : s0).split(/[\/|،+&]|\sو\s?(?=\d)|\sثم\s/).forEach(function (x) {
+                var o1 = openRe.exec(x), v1 = o1 ? a(o1[1]) : null;
+                o1 && (op = 1, null == v1 ? bad(e) : pushRange(v1, null, !0))
+            });
+            if (found || op) return !0;
             var t2 = n.exec(s0) || nStart.exec(s0);
             if (t2) { var v = a(t2[1]); null == v ? bad(e) : pushRange(v, null); return !0 }
             var t3 = nEnd.exec(s0);
@@ -274,12 +282,12 @@
                     cur.ranges.forEach(function (rr) {
                         if (rr[2]) { last = rr[2]; out.push(rr); return }
                         var pk = null != rr[0] ? last || (1 === uniq.length ? uniq[0] : null) : null;
-                        pk ? (used[pk] = 1, out.push([rr[0], rr[1], pk, rr[3], rr[4]])) : out.push(rr)
+                        pk ? (used[pk] = 1, out.push([rr[0], rr[1], pk, rr[3], rr[4], rr[5]])) : out.push(rr)
                     });
                     cur.ranges = out.filter(function (rr) { return !(rr[2] && null == rr[0] && used[rr[2]]) });
                     cur.ranges.length && (cur.from = cur.ranges[0][0], cur.to = cur.ranges[0][1])
                 }
-                var full = cur.ranges.filter(function (rr) { return null != rr[0] && null != rr[1] || rr[2] });
+                var full = cur.ranges.filter(function (rr) { return null != rr[0] && null != rr[1] || rr[2] || rr[5] });
                 var rangeList = full.length ? full : [[cur.from, cur.to]];
                 // أكتر من رابط فيديو حقيقي (مش ثامبنيل) تحت نفس السجل (نفس العنوان/المصدر/المكان):
                 // كل رابط بياخد كليب لحاله بنفس بقية الحقول، بدون أي فلسفة — تماماً متل ما لو
@@ -298,7 +306,7 @@
                 var rangesFor = function (ui) {
                     if (urlList.length < 2) return rangeList;
                     var pickR = function (tag) {
-                        var all = cur.ranges.filter(function (rr) { return rr[4] === tag }), fl = all.filter(function (rr) { return null != rr[0] && null != rr[1] || rr[2] });
+                        var all = cur.ranges.filter(function (rr) { return rr[4] === tag }), fl = all.filter(function (rr) { return null != rr[0] && null != rr[1] || rr[2] || rr[5] });
                         return fl.length ? fl : all.slice(0, 1)
                     }, own = pickR(ui), gen = own.length ? own : pickR(null);
                     return gen.length ? gen : [[null, null]]
@@ -306,7 +314,9 @@
                 urlList.forEach(function (u, ui) {
                     rangesFor(ui).forEach(function (rr) {
                         var clone = {};
-                        for (var k in cur) if ("ranges" !== k && "urls" !== k && "urlIdx" !== k && "srcBy" !== k && "urlSrc" !== k) clone[k] = cur[k];
+                        for (var k in cur) if ("ranges" !== k && "urls" !== k && "urlIdx" !== k && "srcBy" !== k && "urlSrc" !== k && "urlNotes" !== k) clone[k] = cur[k];
+                        // ملاحظة مكتوبة لفيديو معيّن («فيديو 2 (هنا نحذف الصوت)») بتروح إله هو بس
+                        cur.urlNotes[ui] && (clone.notes = (clone.notes ? clone.notes + "\n" : "") + cur.urlNotes[ui]);
                         clone.source = srcFor(ui);
                         clone.url = u, clone.from = rr[0], clone.to = rr[1], clone.pick = rr[2] || "", clone.zoom = !!rr[3], records.push(clone)
                     })
@@ -329,17 +339,35 @@
             var inlineTime = function (s) {
                 s = norm(s).replace(/[()\[\]<>|]/g, " ").trim();
                 if (!s || dateLikeRe.test(s)) return !1;
-                if (l.test(s) || n.test(s) || nStart.test(s) || nEnd.test(s) || /^\d{1,3}[:.]\d{2}(?:[:.]\d{2}){0,2}$/.test(s)) return b(s);
+                if (l.test(s) || openRe.test(s) || n.test(s) || nStart.test(s) || nEnd.test(s) || /^\d{1,3}[:.]\d{2}(?:[:.]\d{2}){0,2}$/.test(s)) return b(s);
                 return rangeLikeRe.test(s) && timeLikeRe.test(s) ? (bad(s), !0) : !1
             };
             // المحرر كاتب التوقيت فوق كل رابط (توقيت، رابط، توقيت، رابط): وقتها كل توقيت للرابط اللي تحته
             var seqT = ls.map(function (x) { var u0 = (t.lastIndex = 0, t.test(x)); t.lastIndex = 0; return u0 ? "u" : !dateLikeRe.test(x) && l.test(norm(x)) ? "t" : "" }).join("");
             var above = !folderBlock && /^t+u+t[tu]*u$/.test(seqT);
+            // «فيديو 2 (هنا نحذف الصوت)» / «فيديو 2: 0:19 - 0:25»: رقم الفيديو لحاله، وباقي السطر إله
+            if (!folderBlock) ls = ls.reduce(function (all, x) {
+                var m2 = /^(?:فيديو|مقطع|video|clip)\s*(\d{1,2})(?!\d|[:.]\d)\s*[:：\-–—]?\s*(\S.*)$/i.exec(x);
+                return all.concat(m2 ? ["\u0001" + m2[1], m2[2]] : [x])
+            }, []);
+            var hasUrl = function (x) { t.lastIndex = 0; var h0 = t.test(x); t.lastIndex = 0; return h0 }, isLab = function (x) { return /^\u0001\d+$/.test(x) };
+            // جوّا قسم «فيديو N»: اللي مكتوب قبل رابطه إله هو، مش للرابط اللي فوق. before = لسا ما وصلنا رابط القسم
+            var before = !1, inLab = !1;
+            var noteFor = function (s, lx) {
+                var own = inLab && (before || ls.slice(lx + 1).some(isLab) || /(?:^|[\s(])(?:هنا|هون|(?:ل?هذا|بهذا|لهاد|هاد)\s*(?:ال)?(?:فيديو|مقطع))/.test(s)), at0 = before ? cur.urls.length : cur.urls.length - 1;
+                if (own && at0 >= 0) cur.urlNotes[at0] = (cur.urlNotes[at0] ? cur.urlNotes[at0] + "\n" : "") + s;
+                else cur.notes = (cur.notes ? cur.notes + "\n" : "") + s
+            };
             ls.forEach(function (ln, lx) {
                 if (!ln) return;
                 above && (linkAt = cur.urls.length);
                 var lab = /^\u0001(\d+)$/.exec(ln);
-                if (lab) { pendIdx = +lab[1]; return }
+                if (lab) {
+                    pendIdx = +lab[1], inLab = !0, before = !1;
+                    for (var lz = lx + 1; lz < ls.length && !isLab(ls[lz]); lz++) if (hasUrl(ls[lz])) { before = !0; break }
+                    before && (linkAt = cur.urls.length);
+                    return
+                }
                 // «المصدر: X» جوّا خانة اللينك: مصدر آخر رابط انكتب فوقه
                 if ("\u0002" === ln.charAt(0)) {
                     var sv = srcClean(ln.slice(1).replace(mdLinkRe, "$1")).replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
@@ -383,7 +411,7 @@
                         for (var sg = 1; sg < segs.length; sg++) linkAt = base + sg - 1, inlineTime(segs[sg]) && (hit = !0);
                         // مكتوب قبل الرابط بنفس السطر
                         hit || (linkAt = base, inlineTime(segs[0]));
-                        linkAt = cur.urls.length - 1
+                        linkAt = cur.urls.length - 1, before = !1
                     }
                     return
                 }
@@ -396,7 +424,7 @@
                 // تعليمات مكتوبة تحت اللينك («موسيقى - احذف صوت الفيديو الأصلي») = ملاحظات، مش ضايعة.
                 // الفواصل («……»، «هـــوك»، «وبعدها ..») ما إلها معنى
                 var plainLn = ln.replace(/ـ/g, "").replace(/[.…\s:：\-–—_*•]+/g, " ").trim();
-                if (plainLn.length >= 4 && /[\u0600-\u06FF]/.test(plainLn) && !/^(هوك|hook|وبعدها|بعدها|ثم|بعدين|بعد ذلك|الفيديو|فيديو)$/i.test(plainLn)) cur.notes = (cur.notes ? cur.notes + "\n" : "") + ln.trim()
+                if (plainLn.length >= 4 && /[\u0600-\u06FF]/.test(plainLn) && !/^(هوك|hook|وبعدها|بعدها|ثم|بعدين|بعد ذلك|الفيديو|فيديو)$/i.test(plainLn)) noteFor(ln.trim(), lx)
                 false && b(ln) // سطر وقت صريح (مدى قص) تحت خانة اللينك — أي شي تاني مش رابط ولا وقت ولا تاريخ، نتجاهله
             });
             pendPick && pushRange(null, null); // اسم فيديو بدون مدى = الفيديو كامل
@@ -436,6 +464,9 @@
                     srcFullRe.test(ln) && (cur.srcFull = !0);
                     return !1
                 });
+                // «فيديو 1   اسم الحساب» بنفس السطر (سطرين مرقّمين أو أكتر) = مصدر كل فيديو لحاله
+                var sLab = /^(?:فيديو|مقطع|video|clip)\s*(\d{1,2})(?!\d)\s*[:：\-–—]?\s*(\S.*)$/i, sNum = buf.map(function (ln) { var q = sLab.exec(latinDigits(ln)) || /^\u0001(\d+)$/.exec(ln); return q ? q[1] : "" }).filter(Boolean);
+                if (sNum.length > 1 && sNum.some(function (q) { return q !== sNum[0] })) buf = buf.reduce(function (all, ln) { var q = sLab.exec(latinDigits(ln)); return all.concat(q ? ["\u0001" + q[1], ln.slice(ln.length - q[2].length)] : [ln]) }, []);
                 // مصادر مرقّمة: سطر «\u0001N» (من «فيديو N») أو رقم لحاله = بداية مصدر الفيديو N
                 if (buf.some(function (ln) { return /^\u0001\d+$/.test(ln) })) {
                     var by = {}, curN = 0;

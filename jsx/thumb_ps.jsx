@@ -5,7 +5,7 @@
 // الخطوات: يفتح نسخة القالب، يحط اللقطة مكان الصورة، يختار الأزرق/الأحمر و٢/٣ أسطر، يكتب العنوان،
 // يقيس كل سطر (من أول حرف لآخر حرف) ويطوّل/يقصّر شريطه بمقدار القطعة الخضرا يمين وشمال،
 // يخفي القطع الخضرا ويصدّر JPG للستوري بس. القالب نفسه ما بينحفظ أبداً (ولا في PSD لكل ثمبنيل).
-// SB_THUMB_V=33
+// SB_THUMB_V=37
 #target photoshop
 (function () {
   var cTID = function (s) { return charIDToTypeID(s); }, sTID = function (s) { return stringIDToTypeID(s); };
@@ -369,6 +369,72 @@
     for (var i = 0; i < ab.layers.length; i++) { var L = ab.layers[i]; if (L.name === 'photo' && L.visible) return L; }
     return null;
   }
+  // دوائر التحديد على الأشخاص: P.circles = [{u,v,s,c,w}] — المركز ونصف القطر نسبة من طبقة الصورة، c: 'w' أبيض / 'r' أحمر، w سماكة بالبكسل.
+  // كل دائرة طبقة شكل حيّة (Ellipse بلا تعبئة) اسمها «دائرة N»: فوق الصورة والتدرّج، وتحت الشرائط والنص والشعار
+  function circOff(p) {
+    for (var i = p.layers.length - 1; i >= 0; i--) {
+      var L = p.layers[i];
+      if (L.typename === 'LayerSet') { if (L.visible) circOff(L); }
+      else if (/^دائرة \d+$/.test(L.name)) L.remove();
+    }
+  }
+  function circAnchor(ab) {
+    var hit = null;
+    (function w(p) {
+      for (var i = 0; i < p.layers.length && !hit; i++) {
+        var L = p.layers[i];
+        if (!L.visible) continue;
+        if (/ripple|^Details/i.test(L.name)) hit = L; else if (L.typename === 'LayerSet') w(L);
+      }
+    })(ab);
+    return hit || photoOf(ab);
+  }
+  function putCircles(doc, ab, PB, list) {
+    var pxv = function (d0, k, v) { d0.putUnitDouble(k, cTID('#Pxl'), v); };
+    var rgb = function (c) { var o = new ActionDescriptor(); o.putDouble(cTID('Rd  '), c === 'r' ? 217 : 255); o.putDouble(cTID('Grn '), c === 'r' ? 22 : 255); o.putDouble(cTID('Bl  '), c === 'r' ? 21 : 255); var s = new ActionDescriptor(); s.putObject(cTID('Clr '), cTID('RGBC'), o); return s; };
+    for (var i = 0; i < list.length; i++) {
+      var q = list[i], pw = PB.r - PB.l, cx = PB.l + q.u * pw, cy = PB.t + q.v * (PB.b - PB.t), rr = q.s * pw;
+      // دائرة كلها برّا اللوحة (مثلاً الشخص طالع برّا القصّة بالعرضي): ما في شي ينرسم
+      var AR = artboardRect(doc, ab), m0 = rr + q.w / 2;
+      if (cx + m0 <= AR.l || cx - m0 >= AR.r || cy + m0 <= AR.t || cy - m0 >= AR.b) { log.push('circle ' + (i + 1) + ' outside'); continue; }
+      var an = circAnchor(ab), nm = 'دائرة ' + (i + 1);
+      if (!an) throw new Error('لم أجد مكان الدائرة في القالب.');
+      select(doc, photoOf(ab) || an);
+      var mk = new ActionDescriptor(), mr = new ActionReference(), us = new ActionDescriptor(), el = new ActionDescriptor(), st = new ActionDescriptor();
+      mr.putClass(sTID('contentLayer')); mk.putReference(cTID('null'), mr);
+      us.putObject(cTID('Type'), sTID('solidColorLayer'), rgb(q.c));
+      el.putInteger(sTID('unitValueQuadVersion'), 1);
+      pxv(el, cTID('Top '), cy - rr); pxv(el, cTID('Left'), cx - rr); pxv(el, cTID('Btom'), cy + rr); pxv(el, cTID('Rght'), cx + rr);
+      us.putObject(cTID('Shp '), cTID('Elps'), el);
+      st.putInteger(sTID('strokeStyleVersion'), 2); st.putBoolean(sTID('strokeEnabled'), true); st.putBoolean(sTID('fillEnabled'), false);
+      pxv(st, sTID('strokeStyleLineWidth'), q.w); pxv(st, sTID('strokeStyleLineDashOffset'), 0); st.putDouble(sTID('strokeStyleMiterLimit'), 100);
+      st.putEnumerated(sTID('strokeStyleLineCapType'), sTID('strokeStyleLineCapType'), sTID('strokeStyleButtCap'));
+      st.putEnumerated(sTID('strokeStyleLineJoinType'), sTID('strokeStyleLineJoinType'), sTID('strokeStyleMiterJoin'));
+      st.putEnumerated(sTID('strokeStyleLineAlignment'), sTID('strokeStyleLineAlignment'), sTID('strokeStyleAlignCenter'));
+      st.putBoolean(sTID('strokeStyleScaleLock'), false); st.putBoolean(sTID('strokeStyleStrokeAdjust'), false);
+      st.putList(sTID('strokeStyleLineDashSet'), new ActionList());
+      st.putEnumerated(sTID('strokeStyleBlendMode'), cTID('BlnM'), cTID('Nrml')); st.putUnitDouble(sTID('strokeStyleOpacity'), cTID('#Prc'), 100);
+      st.putObject(sTID('strokeStyleContent'), sTID('solidColorLayer'), rgb(q.c)); st.putDouble(sTID('strokeStyleResolution'), 72);
+      us.putObject(sTID('strokeStyle'), sTID('strokeStyle'), st);
+      mk.putObject(cTID('Usng'), sTID('contentLayer'), us);
+      executeAction(cTID('Mk  '), mk, DialogModes.NO);
+      var id = curLayerId(), L = doc.activeLayer; L.name = nm; L.opacity = 100;
+      // الفوتوشوب بيطلّع الطبقة لحاله من الأرتبورد إذا مركزها برّا حدوده: منرجّعها لحد ما تثبت بمكانها
+      var inB = false, b = null;
+      for (var t = 0; t < 5; t++) {
+        L = layerById(doc, id);
+        var top = L.parent; while (top && top.typename === 'LayerSet' && top.name !== BOARD) top = top.parent;
+        inB = !!top && top.typename === 'LayerSet' && top.name === BOARD;
+        if (!inB || !t) { ab = find(doc, BOARD) || ab; L.move(circAnchor(ab), ElementPlacement.PLACEBEFORE); refreshDoc(doc); L = layerById(doc, id); }
+        b = bnd(L);
+        var dx = Math.round(cx - (b.l + b.r) / 2), dy = Math.round(cy - (b.t + b.b) / 2);
+        if (inB && t && !dx && !dy) break;
+        if (dx || dy) { L.translate(dx, dy); refreshDoc(doc); b = bnd(layerById(doc, id)); }
+      }
+      if (!inB) throw new Error('لم تُوضع الدائرة في لوحة الثمبنيل.');
+      log.push('circle ' + (i + 1) + ' ' + q.c + ' want ' + [cx - rr, cy - rr, cx + rr, cy + rr].join(',') + ' got ' + [b.l, b.t, b.r, b.b].join(','));
+    }
+  }
   // معاينة النقاش باللوحة: القالب نفسه (ستراب، نص، لوغو، تدرّج، خط الفصل) شفاف بلا صور الضيفين، واللوحة بتحط الصور تحته
   function hideGuests(ab) {
     var mi = -1, i;
@@ -511,6 +577,8 @@
       fitRect(fph, FAB, P.rect);
       try { keepPhoto(fw, FID, { l: FAB.l + P.rect.l, t: FAB.t + P.rect.t }); fph = layerById(fw, FID) || fph; } catch (eKp) { log.push('keep err ' + eKp); }
       var ffb = bnd(fph);
+      circOff(fab);
+      if (P.circles && P.circles.length) { if (P.cleanJpg) exportJpg(fw, FAB, P.cleanJpg); app.activeDocument = fw; putCircles(fw, fab, ffb, P.circles); }
       if (P.outJpg) exportJpg(fw, FAB, P.outJpg);
       if (P.outPsd) savePsd(fw, FAB, P.outPsd);
       WORK = { id: P.fast.id, sig: histSig(fw) };
@@ -790,13 +858,27 @@
       }
       return bad;
     };
+    // أكبر نسبة صحيحة (60–99) بتوسع فيها هالأسطر، أو 0 إذا ولا حتى 60 — بس قياس على نسخة، ما بيغيّر شي
+    var maxPct = function (tl0, arr) {
+      var s0 = Number(tl0.textItem.size.as('pt')), fits = function (v) {
+        var pr = tl0.duplicate(doc, ElementPlacement.PLACEATBEGINNING), b0;
+        try { pr.textItem.size = new UnitValue(Math.round(s0 * v) / 100, 'pt'); b0 = tooLongIn(pr, arr); } finally { pr.remove(); }
+        return !b0.length;
+      };
+      if (!fits(60)) return 0;
+      var lo = 60, hi = 99;
+      while (lo < hi) { var m0 = Math.ceil((lo + hi) / 2); if (fits(m0)) lo = m0; else hi = m0 - 1; }
+      return lo;
+    };
+    var pickBad = function (arr, bad) { var o0 = []; for (var q = 0; q < bad.length; q++) o0.push(arr[bad[q] - 1]); return o0; };
     // لو التقسيم اللي إجا من اللوحة فيه سطر أطول من البوكس: منعيد التقسيم هون على قياس الخط الحقيقي (٢ أو ٣ أسطر)
     // بدل ما نوقف — حجم البوكس والخط ما بيتغيّروا أبداً.
     var SB_STICKY = {}; (function (L) { for (var i = 0; i < L.length; i++) SB_STICKY[L[i]] = 1; })(['في','من','إلى','الى','على','عن','مع','ب','ل','و','أو','او','ثم','حتى','منذ','مذ','بعد','قبل','بين','عند','لدى','نحو','ضد','عبر','خلال','حول','دون','تحت','فوق','أمام','وراء','خلف','لأن','لان','أن','ان','إن','كي','لكي','لكن','بل','لا','لم','لن','قد','ما','هل','التي','الذي','الذين','اللتين','اللذين','اللواتي','وفي','ومن','وإلى','وعلى','وعن','ومع','وبعد','وقبل','وبين','فيما','بما','كما','مثل','سوى','غير','يا','تل','عبد','أبو','ابو','بن','ابن','بنت','آل','أم','ام','دار','رأس','راس','بيت','بني','بئر','عين','كفر','جبل','وادي','سيدي','شرم','الشيخ']);
-    var tlFirst = textOf(n >= 3 ? g3 : g2), firstBad = tlFirst ? tooLongIn(tlFirst, lines) : [];
+    var tlFirst = textOf(n >= 3 ? g3 : g2), firstBad = tlFirst ? tooLongIn(tlFirst, lines) : [], LONG = null;
+    if (firstBad.length && !P.shrink) LONG = { lines: n, max: maxPct(tlFirst, pickBad(lines, firstBad)) };
     // زي الكتابة العادية: كل سطر بيتعبّى لآخره، والكلمة اللي ما بتوسع بتنزل لأول السطر اللي بعده
     // (تقسيم المحرر بيضل زي ما هو، بس الزايد بينزل). لو ما زبط بـ ٣ أسطر منرجع للتقسيم المتوازن تحت.
-    if (tlFirst && firstBad.length && !P.keepLines) {
+    if (tlFirst && firstBad.length && !P.keepLines && !P.shrink) {
       var flow = function (tl0, src) {
         var A = [], q0;
         for (q0 = 0; q0 < src.length; q0++) A.push(String(src[q0]).replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, ''));
@@ -815,7 +897,7 @@
       if (fl && fl.length >= 3 && g3 && textOf(g3)) fl = flow(textOf(g3), lines);
       if (fl && fl.length >= 2 && (fl.length < 3 || g3)) { log.push('flow ' + n + '->' + fl.length + ': ' + fl.join(' / ')); lines = fl; n = lines.length; firstBad = []; }
     }
-    if (tlFirst && firstBad.length && !P.keepLines) {
+    if (tlFirst && firstBad.length && !P.keepLines && !P.shrink) {
       var wds = lines.join(' ').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '').split(' '), got = null;
       for (var kk = Math.max(2, n); kk <= 3 && !got; kk++) {
         var gK = kk >= 3 ? g3 : g2, tK = textOf(gK);
@@ -857,13 +939,62 @@
       if (!isG && !isS) VL2.visible = true;
     }
     strips.sort(function (a, b) { return bnd(a).t - bnd(b).t; });
+    // «تصغير النص» (زر، مش تلقائي): أكبر حجم خط بيوسع فيه أطول سطر جوّا بوكس القالب، نفس الحجم لكل الأسطر.
+    // التصغير حوالين منتصف الشريط بالزبط، والشرائط والمقياس الفسفوري والمسافة بين الأسطر ما بتتغيّر.
+    var FIT = null;
+    if (P.shrink) {
+      var FMIN = 0.6, ptOf = function (l) { return Number(l.textItem.size.as('pt')); };
+      var midOf = function (l) { var rd = l.duplicate(doc, ElementPlacement.PLACEATBEGINNING); rd.textItem.contents = '\u0622\u0644\u0625\u062C\u064A\u0640\u0642\u064D'; var q = bnd(rd); rd.remove(); return (q.t + q.b) / 2; };
+      var badAt = function (v) { var pr = tl.duplicate(doc, ElementPlacement.PLACEATBEGINNING), bd; try { if (v) pr.textItem.size = new UnitValue(v, 'pt'); bd = tooLongIn(pr, chk); } finally { pr.remove(); } return bd; };
+      var size0 = ptOf(tl), step = 0.5, chk = lines, bad0 = [];
+      // رقم من اللوحة (60–100) = حجم مكتوب بإيد المحرر بالنسبة لحجم القالب؛ true = أكبر حجم بيوسع. ولا مرة أكبر من القالب.
+      var wantP = typeof P.shrink === 'number' ? Math.max(FMIN, Math.min(1, P.shrink / 100)) : 0;
+      var target = wantP && wantP < 1 ? Math.round(size0 * wantP * 100) / 100 : 0, newPt = target;
+      FIT = { scale: 1, size: size0, base: size0, want: wantP ? Math.round(wantP * 100) : 0, capped: false };
+      bad0 = badAt(target);
+      // رقم اختاره المستخدم وما بيوسع: ما منصغّر من عنا — منوقف ومنقله أكبر حجم بيوسع
+      if (bad0.length && wantP) {
+        var mx = maxPct(tl, pickBad(lines, bad0));
+        doc.close(SaveOptions.DONOTSAVECHANGES); doc = null; WORK = null;
+        app.preferences.rulerUnits = prevUnits;
+        done({ ok: false, tooLong: bad0, max: mx, error: 'العنوان أطول من المطلوب، ولا يتسع بحجم ' + FIT.want + '%.' });
+        return;
+      }
+      if (bad0.length) {
+        FIT.capped = true;
+        // السطر اللي وسع بالحجم الأصلي أكيد بيوسع بالأصغر: منقيس بس الأسطر الطويلة (أسرع). والفحص النهائي تحت بيعيد كل الأسطر
+        chk = []; for (var c0 = 0; c0 < bad0.length; c0++) chk.push(lines[bad0[c0] - 1]);
+        var loK = Math.ceil(size0 * FMIN / step), hiK = Math.ceil((target || size0) / step) - 1, bestK = 0, minBad = badAt(loK * step);
+        for (var c1 = 0; c1 < minBad.length; c1++) minBad[c1] = bad0[minBad[c1] - 1];
+        if (minBad.length) {
+          doc.close(SaveOptions.DONOTSAVECHANGES); doc = null; WORK = null;
+          app.preferences.rulerUnits = prevUnits;
+          done({ ok: false, tooLong: minBad, max: 0, error: 'السطر ' + minBad.join(' و ') + ' أطول من المنطقة الآمنة حتى بأصغر حجم مسموح (' + Math.round(FMIN * 100) + '%). اختصره أو انقل كلمة إلى سطر آخر. (لم يتغير شيء)' });
+          return;
+        }
+        for (bestK = loK; loK <= hiK;) { var mK = Math.floor((loK + hiK) / 2); if (badAt(mK * step).length) hiK = mK - 1; else { bestK = mK; loK = mK + 1; } }
+        newPt = bestK * step;
+      }
+      if (newPt) {
+        var sb1 = bnd(strips[0]), cY = (sb1.t + sb1.b) / 2, mid0 = midOf(tl), lead0 = Number(tl.textItem.leading.as('pt'));
+        tl.textItem.size = new UnitValue(newPt, 'pt');
+        FIT.size = ptOf(tl); FIT.scale = FIT.size / size0;
+        if (Math.abs(FIT.size - newPt) > 0.05) throw new Error('لم يُطبَّق حجم الخط المحسوب (' + FIT.size + ' بدل ' + newPt + ').');
+        if (Math.abs(Number(tl.textItem.leading.as('pt')) - lead0) > 0.05) tl.textItem.leading = new UnitValue(lead0, 'pt');
+        var want = cY + (mid0 - cY) * FIT.scale;
+        for (var fy = 0; fy < 3; fy++) { var off = want - midOf(tl); if (Math.abs(off) <= 0.5) break; tl.translate(0, off); }
+        FIT.dy = Math.round((midOf(tl) - want) * 100) / 100;
+        if (Math.abs(FIT.dy) > 1) throw new Error('لم يتوسّط النص داخل الشريط بعد التصغير (الفرق ' + FIT.dy + ' بكسل).');
+      }
+      log.push('shrink ' + FIT.base + '->' + FIT.size + ' (' + Math.round(FIT.scale * 1000) / 10 + '%) dy ' + (FIT.dy || 0));
+    }
     // ممنوع نغيّر أي شي بالهوية: لا حجم بوكس النص ولا حجم الخط ولا مكانه.
     // لو سطر أطول من البوكس (فوتوشوب بيكسره لسطرين) منوقف وما منحفظ شي — المستخدم بيقصّره.
     var tooLong = tooLongIn(tl, lines);
     if (tooLong.length) {
       doc.close(SaveOptions.DONOTSAVECHANGES); doc = null; WORK = null;
       app.preferences.rulerUnits = prevUnits;
-      done({ ok: false, tooLong: tooLong, error: P.keepLines ? 'السطر ' + tooLong.join(' و ') + ' أطول من مربع النص في القالب — اختصره أو انقل كلمة إلى السطر التالي. (لم يتغير شيء في القالب)'
+      done({ ok: false, tooLong: tooLong, max: LONG ? LONG.max : null, error: P.keepLines ? 'السطر ' + tooLong.join(' و ') + ' أطول من مربع النص في القالب — اختصره أو انقل كلمة إلى السطر التالي. (لم يتغير شيء في القالب)'
         : 'العنوان أطول مما يتسع له مربع النص حتى على ثلاثة أسطر (جرّبت كل التقسيمات) — اختصره كلمة أو كلمتين (مثلًا احذف علامات التنصيص أو النقاط). لم يتغير شيء في القالب.' });
       return;
     }
@@ -891,6 +1022,17 @@
       }
       st.visible = true; used++;
       log.push('line ' + (i + 1) + ': text ' + Math.round(tb.l) + '-' + Math.round(tb.r) + ' strip ' + L2 + '-' + R2 + ' ' + how);
+    }
+    // مع «تصغير النص»: كل شريط لازم يكون جوّا حدود الأمان العمودية تبع القالب — غير هيك منوقف وما منطلّع صورة غلط
+    if (FIT) {
+      var gx = []; for (i = 0; GUIDES && i < GUIDES.length; i++) if (GUIDES[i].d === 'v') gx.push(AB.l + GUIDES[i].f * (AB.r - AB.l));
+      gx.sort(function (a, b) { return a - b; });
+      if (gx.length < 2) gx = [AB.l, AB.r];
+      for (i = 0; i < n && i < strips.length; i++) {
+        var sq = bnd(strips[i]);
+        log.push('safe ' + (i + 1) + ': left ' + Math.round(sq.l - gx[0]) + ' right ' + Math.round(gx[gx.length - 1] - sq.r));
+        if (sq.l < gx[0] - 1 || sq.r > gx[gx.length - 1] + 1) throw new Error('السطر ' + (i + 1) + ' خارج حدود الأمان بعد التصغير.');
+      }
     }
     for (i = 0; i < clipState.length; i++) { try { if (clipState[i][0].grouped !== clipState[i][1]) clipState[i][0].grouped = clipState[i][1]; } catch (eR) {} }
     // ===== \u0644\u0648\u0646 \u0643\u0644 \u0634\u0631\u064A\u0637 (\u0623\u0628\u064A\u0636 / \u0644\u0648\u0646 \u0627\u0644\u0645\u0646\u0635\u0629) \u2014 \u0628\u062F\u0648\u0646 \u0645\u0627 \u0646\u0644\u0645\u0633 \u0634\u0643\u0644 \u0627\u0644\u0634\u0631\u064A\u0637 \u0648\u0644\u0627 \u0628\u0648\u0643\u0633 \u0627\u0644\u0646\u0635 =====
@@ -1006,6 +1148,12 @@
     for (i = 0; i < greens.length; i++) greens[i].visible = false;
     // ===== تصدير JPG للستوري بس (بدون PSD) =====
     // تعديل يدوي: منسيب الشغل مفتوح بالفوتوشوب كملف جديد باسم الثمبنيل (مش القالب — حتى Cmd+S ما يكتب فوق القالب)
+    // الدوائر آخر شي (ونسخة بلا دوائر لشاشة المعاينة، عشان تحريكها باللوحة يضل فوري)
+    if (P.circles && P.circles.length && place) {
+      if (P.cleanJpg) exportJpg(doc, AB, P.cleanJpg);
+      app.activeDocument = doc;
+      putCircles(doc, ab, { l: AB.l + place.l, t: AB.t + place.t, r: AB.l + place.l + place.w, b: AB.t + place.t + place.h }, P.circles);
+    }
     if (P.manual) {
       var wd = doc.duplicate(P.docName || 'Thumbnail', false);
       doc.close(SaveOptions.DONOTSAVECHANGES);
@@ -1052,7 +1200,7 @@
     if (P.keepWork && WORK) WORK.sig = histSig(doc);
     else if (!P.keepOpen) doc.close(SaveOptions.DONOTSAVECHANGES);
     app.preferences.rulerUnits = prevUnits;
-    done({ ok: true, lines: n, strips: used, jpg: P.outJpg, split: lines, place: place });
+    done({ ok: true, lines: n, strips: used, jpg: P.outJpg, split: lines, place: place, fit: FIT, longT: LONG });
   } catch (e) {
     // الشغل اللي ما خلص بيتسكّر بدون حفظ (ما بيضل شي معدّل مفتوح بالفوتوشوب)
     try { if (doc) doc.close(SaveOptions.DONOTSAVECHANGES); } catch (eX) {}

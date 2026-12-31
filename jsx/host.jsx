@@ -1065,7 +1065,7 @@ function _sbSetIcon(ti, idx) {
 function sb_rawTemplatePaths() {
   try {
     var seq = app.project.activeSequence; if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
-    var rules = [{ re: /title\s*2\s*raw/i, key: 'title2' }, { re: /raw\s*title\s*1/i, key: 'title1' }, { re: /(^|[\s-])source$/i, key: 'src' }, { re: /location\s*date/i, key: 'loc' }, { re: /info\s*date/i, key: 'date' }];
+    var rules = [{ re: /title\s*2\s*raw/i, key: 'title2' }, { re: /raw\s*title\s*1/i, key: 'title1' }, { re: /(^|[\s-])source(\s*v[\s.]*\d+)?$/i, key: 'src' }, { re: /location\s*date/i, key: 'loc' }, { re: /info\s*date/i, key: 'date' }];
     var out = [], seen = {}, t, c, k, ti, nm, p;
     for (t = 0; t < seq.videoTracks.numTracks; t++) for (c = 0; c < seq.videoTracks[t].clips.numItems; c++) {
       ti = seq.videoTracks[t].clips[c]; nm = String(ti.name);
@@ -1150,7 +1150,7 @@ function sb_fillRaw(spec) {
     }
     var rules = [
       { re: /raw\s*title\s*1/i, key: 'title1' }, { re: /title\s*2\s*raw/i, key: 'title2' },
-      { re: /(^|[\s-])source$/i, key: 'src' }, { re: /location\s*date/i, key: 'loc' }, { re: /info\s*date/i, key: 'date' }
+      { re: /(^|[\s-])source(\s*v[\s.]*\d+)?$/i, key: 'src' }, { re: /location\s*date/i, key: 'loc' }, { re: /info\s*date/i, key: 'date' }
     ];
     var lineNo = function (dn) { var m = /(\d)\s*$/.exec(dn); return /سطر|line/i.test(dn) && m ? parseInt(m[1], 10) : 0; };
     var seen = [], overlays = [], noVideo = !(spec.end > 0);
@@ -1539,7 +1539,16 @@ function sb_setMogrtMenu(track, clipName, labelRe, value) {
 }
 
 // قالب الخام اللي شعاره صورة (AJA.png): منحط مكانها موقرت «Logo AJA» بنفس التراك والتوقيت، ومنختار خياره («الآن»)
-function sb_logoPngToMogrt(file, menuIdx) {
+function sb_logoPngCount(spec) {
+  try {
+    var seq = app.project.activeSequence, n = 0, t, c; if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    var wrong = _sbWrongSeq(spec && spec.seqId ? { seqId: spec.seqId } : null); if (wrong) return _sbJson({ ok: false, error: wrong });
+    for (t = 0; t < seq.videoTracks.numTracks; t++) for (c = 0; c < seq.videoTracks[t].clips.numItems; c++) if (/^AJA\.png$/i.test(String(seq.videoTracks[t].clips[c].name))) n++;
+    return _sbJson({ ok: true, n: n });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+// own = true: الموقرت بمكانه الأصلي (وقت البناء). بدونها بينزل لمكان الصورة (نسخة «الآن» من مادة جاهزة)
+function sb_logoPngToMogrt(file, menuIdx, own) {
   try {
     var seq = app.project.activeSequence, n = 0, png = 0, err = '';
     if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
@@ -1557,7 +1566,7 @@ function sb_logoPngToMogrt(file, menuIdx) {
         if (k) {
           try { k.end = L[i].e; } catch (e2) {}
           // اللوجو جوّا الموقرت أعلى من الصورة بـ81 بكسل: منزّله عشان يضل بمكانه لما يتحول
-          try { var o0 = L[i].m, x0 = mc(k); if (o0 && o0.p.length > 1 && o0.s > 0) { x0.properties[0].setValue([o0.p[0], o0.p[1] + 81 * o0.s / 100 / seq.frameSizeVertical], true); x0.properties[1].setValue(o0.s, true); } } catch (e8) { err = String(e8); }
+          try { var o0 = L[i].m, x0 = mc(k); if (o0 && o0.p.length > 1 && o0.s > 0 && !(own && seq.frameSizeVertical === 1920 && Math.abs(o0.p[0] - 0.5) < 0.002 && Math.abs(o0.p[1] - 0.5) < 0.002 && Math.abs(o0.s - 100) < 0.1)) { x0.properties[0].setValue([o0.p[0], o0.p[1] + 81 * o0.s / 100 / seq.frameSizeVertical], true); x0.properties[1].setValue(o0.s, true); } } catch (e8) { err = String(e8); }
           try { m = k.getMGTComponent(); } catch (e3) {}
           for (var j = 0; m && j < m.properties.numItems && !set; j++) {
             var p = m.properties[j], dn = '', raw = '';
@@ -2005,6 +2014,77 @@ function sb_thumbFrame(fallbackPng, forceSeq) {
   } catch (e) { return _sbJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : '') }); }
 }
 
+// ===== موقرت المصدر المعتمد: مسارات نسخ المصدر على السيكونس، واستبدال القديم منها =====
+function _sbSrcClips(seq) {
+  var out = [], t, c, k;
+  for (t = 0; t < seq.videoTracks.numTracks; t++) for (c = 0; c < seq.videoTracks[t].clips.numItems; c++) {
+    k = seq.videoTracks[t].clips[c];
+    if (!/(^|[\s-])source(\s*v[\s.]*\d+)?(\s*#\d+)?$/i.test(String(k.name))) continue;
+    var p = ''; try { p = String(k.projectItem.getMediaPath() || ''); } catch (e) {}
+    if (p) out.push({ ti: k, t: t, path: p });
+  }
+  return out;
+}
+function sb_srcList(spec) {
+  try {
+    var seq = app.project.activeSequence; if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    var wrong = _sbWrongSeq(spec && spec.seqId ? { seqId: spec.seqId } : null); if (wrong) return _sbJson({ ok: false, error: wrong });
+    var L = _sbSrcClips(seq), seen = {}, out = [], i;
+    for (i = 0; i < L.length; i++) if (!seen[L[i].path]) { seen[L[i].path] = 1; out.push(L[i].path); }
+    return _sbJson({ ok: true, paths: out });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+// spec: { seqId, old:[مسارات النسخ القديمة], file: الموقرت المعتمد } — نفس المكان والمدة والنص والأيقونة والحركة
+function sb_srcUpgrade(spec) {
+  try {
+    var seq = app.project.activeSequence; if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    var wrong = _sbWrongSeq(spec.seqId ? { seqId: spec.seqId } : null); if (wrong) return _sbJson({ ok: false, error: wrong });
+    if (!new File(spec.file).exists) return _sbJson({ ok: false, error: 'ملف الموقرت غير موجود' });
+    var L = _sbSrcClips(seq), old = {}, i, k, j, n = 0;
+    for (i = 0; i < spec.old.length; i++) old[spec.old[i]] = 1;
+    for (i = 0; i < L.length; i++) {
+      if (!old[L[i].path]) continue;
+      var ti = L[i].ti, tr = seq.videoTracks[L[i].t], nm = String(ti.name), st = ti.start.ticks, sec = ti.start.seconds, en = new Time(), dis = false, vals = {}, mot = {}, comp = ti.getMGTComponent();
+      en.seconds = ti.end.seconds;
+      var oldItem = ti.projectItem, ti0 = new Time(); ti0.seconds = sec;
+      try { dis = ti.disabled; } catch (e0) {}
+      for (k = 0; k < comp.properties.numItems; k++) { try { vals[String(comp.properties[k].displayName)] = comp.properties[k].getValue(); } catch (e1) {} }
+      var m0 = _sbYtMotion(ti);
+      if (m0) for (k = 0; k < m0.properties.numItems; k++) { try { if (!m0.properties[k].isTimeVarying()) mot[k] = m0.properties[k].getValue(); } catch (e2) {} }
+      var lk = false; try { lk = tr.isLocked(); if (lk) tr.setLocked(0); } catch (e3) {}
+      // منحط الجديد فوق القديم بنفس البداية، ومنتأكد إنه نزل قبل ما نكمل
+      ti.remove(false, false);
+      var nw = null; try { nw = seq.importMGT(new File(spec.file).fsName, String(st), L[i].t, 0); } catch (e4) {}
+      for (j = 0; j < tr.clips.numItems; j++) if (Math.abs(tr.clips[j].start.seconds - sec) < 0.03) { nw = tr.clips[j]; break; }
+      var back = !nw;
+      if (back) { // فشل الجديد: منرجّع القديم مكانه بنفس قيمه
+        try { tr.overwriteClip(oldItem, ti0); } catch (e5) {}
+        for (j = 0; j < tr.clips.numItems; j++) if (Math.abs(tr.clips[j].start.seconds - sec) < 0.03) { nw = tr.clips[j]; break; }
+        if (!nw) { if (lk) try { tr.setLocked(1); } catch (e13) {} return _sbJson({ ok: false, error: 'لم يوضع الموقرت الجديد على V' + (L[i].t + 1) + '، وحُذف القديم. تراجع بـ Undo.' }); }
+      }
+      try { _sbSetEnd(nw, en); } catch (e6) {}
+      try { nw.name = nm; } catch (e7) {}
+      var c2 = nw.getMGTComponent();
+      for (k = 0; c2 && k < c2.properties.numItems; k++) {
+        var p = c2.properties[k], v = vals[String(p.displayName)], raw = '';
+        if (v == null) continue;
+        try { raw = String(p.getValue()); } catch (e8) { continue; }
+        try {
+          if (_sbIsText(raw)) { var tx = String(eval('(' + String(v) + ')').textEditValue), hm = /^([^\s@]+)@$/.exec(tx); _sbSetAny(p, hm ? '@' + hm[1] : tx); }
+          else p.setValue(v, true);
+        } catch (e9) {}
+      }
+      var m1 = _sbYtMotion(nw);
+      if (m1) for (k in mot) if (mot.hasOwnProperty(k)) { try { m1.properties[k].setValue(mot[k], true); } catch (e10) {} }
+      try { nw.disabled = dis; } catch (e11) {}
+      if (lk) try { tr.setLocked(1); } catch (e12) {}
+      if (back) return _sbJson({ ok: false, error: 'لم يوضع الموقرت الجديد على V' + (L[i].t + 1) + '، فبقي القديم' });
+      n++;
+    }
+    return _sbJson({ ok: n > 0, n: n, error: n ? '' : 'لا يوجد موقرت قديم' });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : '') }); }
+}
+
 // ===== مصدر لكل فيديو: نسخة من موقرت المصدر بعد بداية كل فيديو مصدره مختلف =====
 // spec: { seqId, end, items:[{ at, src, icon }] } — at = بداية الفيديو بالثواني (من صفر السيكونس)
 // النسخة بتاخد نفس مدة موقرت المصدر الأصلي ونفس بعده عن بداية الفيديو (وإذا كان ملزوق بالبداية: ثانية وحدة).
@@ -2013,7 +2093,7 @@ function sb_rawSourceCopies(spec) {
     var seq = app.project.activeSequence;
     if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
     var wrong = _sbWrongSeq(spec.seqId ? { seqId: spec.seqId } : null); if (wrong) return _sbJson({ ok: false, error: wrong });
-    var zero = _sbZero(seq), SRC = /(^|[\s-])source$/i, COPY = /source\s*#\d+$/i, base = null, bt = -1, t, c, k;
+    var zero = _sbZero(seq), SRC = /(^|[\s-])source(\s*v[\s.]*\d+)?$/i, COPY = /source\s*#\d+$/i, base = null, bt = -1, t, c, k;
     function T(sec) { var x = new Time(); x.seconds = zero + sec; return x; }
     // نشيل نسخ قديمة من بناء سابق، ونلاقي موقرت المصدر الأصلي (الأبكر)
     for (t = 0; t < seq.videoTracks.numTracks; t++) {

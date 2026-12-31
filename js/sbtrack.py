@@ -7,7 +7,7 @@
 #   python sbtrack.py track <config.json>
 #   python sbtrack.py point <config.json>   (تراك عنصر بالفيديوغراف)
 # كل الإحداثيات بالمخرجات نسبية (0..1) من عرض/ارتفاع الفيديو كما يظهر (بعد التدوير).
-import sys, os, json, math, collections, queue
+import sys, os, json, math, collections, queue, shutil, hashlib
 from concurrent.futures import ThreadPoolExecutor
 
 def out(o):
@@ -62,6 +62,65 @@ def imwrite_safe(path, img, params=None):
     ok, buf = cv2.imencode(ext, img, params or [])
     if not ok: raise RuntimeError("تعذّر حفظ الصورة: " + os.path.basename(path))
     buf.tofile(path)
+
+def _plain(path):
+    """OpenCV على ويندوز بيفتح ملفاته بالـ ANSI، فمسار فيه عربي (اسم المستخدم «C:\\Users\\عالم…») ما بينفتح.
+    True = المسار عادي ومنفتحه متل ما هو، وإلا منقرا الملف ببايثون ومنعطي OpenCV المحتوى."""
+    if os.environ.get("SB_CV_MEM"): return False
+    if os.name != "nt": return True
+    try: path.encode("ascii"); return True
+    except UnicodeError: return False
+
+def _bytes(path): return np.fromfile(path, np.uint8)
+def _imread(path, flags=cv2.IMREAD_COLOR):
+    """cv2.imread بيرجّع None بمسار عربي على ويندوز."""
+    if _plain(path): return cv2.imread(path, flags)
+    try: return cv2.imdecode(_bytes(path), flags)
+    except Exception: return None
+def _imwrite(path, img, params=None):
+    if _plain(path): return cv2.imwrite(path, img, params or [])
+    imwrite_safe(path, img, params); return True
+_NOB = np.zeros(0, np.uint8)
+
+def _ascii_copy(path):
+    """للنسخ القديمة من OpenCV اللي ما بتقرا من الذاكرة: نسخة بمجلد مساره إنجليزي."""
+    for base in (os.environ.get("PUBLIC"), os.environ.get("ProgramData"), os.environ.get("SystemDrive", "C:") + "\\"):
+        try:
+            d = os.path.join(base, "DNRCreative"); d.encode("ascii"); os.makedirs(d, exist_ok=True)
+            # مع كل الملفات اللي جنبه: في نماذج أوزانها بملف تاني (‎.onnx + ‎.data)
+            src = os.path.dirname(path); d = os.path.join(d, hashlib.sha256(src.encode("utf-8")).hexdigest()[:10]); os.makedirs(d, exist_ok=True)
+            for f in os.listdir(src):
+                a, q = os.path.join(src, f), os.path.join(d, f)
+                if os.path.isfile(a) and (not os.path.isfile(q) or os.path.getsize(q) != os.path.getsize(a)): shutil.copyfile(a, q)
+            q = os.path.join(d, os.path.basename(path))
+            return q
+        except Exception: continue
+    raise RuntimeError("تعذّر فتح ملف في مسار فيه أحرف عربية: " + path)
+
+def yn_create(path, size, *a):
+    if _plain(path): return cv2.FaceDetectorYN.create(path, "", size, *a)
+    try: return cv2.FaceDetectorYN.create("onnx", _bytes(path), _NOB, size, *a)
+    except Exception: return cv2.FaceDetectorYN.create(_ascii_copy(path), "", size, *a)
+
+def sf_create(path):
+    if _plain(path): return cv2.FaceRecognizerSF.create(path, "")
+    try: return cv2.FaceRecognizerSF.create("onnx", _bytes(path), _NOB)
+    except Exception: return cv2.FaceRecognizerSF.create(_ascii_copy(path), "")
+
+def onnx_net(path):
+    return cv2.dnn.readNetFromONNX(path if _plain(path) else _ascii_copy(path))
+
+def cascade(path):
+    if _plain(path): c = cv2.CascadeClassifier(path)
+    else:
+        c = cv2.CascadeClassifier()
+        try:
+            fs = cv2.FileStorage(open(path, encoding="utf-8").read(), cv2.FILE_STORAGE_READ | cv2.FILE_STORAGE_MEMORY)
+            c.read(fs.getFirstTopLevelNode()); fs.release()
+        except Exception: pass
+        if c.empty(): c = cv2.CascadeClassifier(_ascii_copy(path))
+    if c.empty(): raise RuntimeError("ملفات كشف الوجه في OpenCV ناقصة")
+    return c
 
 def clamp_box(b, W, H):
     x, y, w, h = b
@@ -166,10 +225,10 @@ class FaceID(object):
         self.cur = None; self.near = None
         self.clones = queue.Queue(); self.pool = None
         # عتبة منخفضة (٠.٤٥) عشان الوجه المايل/الجانبي قريب من مكان المذيع ينلقط؛ الوجوه البعيدة لازم ≥ ٠.٦
-        self.det = cv2.FaceDetectorYN.create(det_path, "", (320, 320), 0.45, 0.3, 50)
+        self.det = yn_create(det_path, (320, 320), 0.45, 0.3, 50)
         self.rec = None
         if rec_path and os.path.isfile(rec_path):
-            try: self.rec = cv2.FaceRecognizerSF.create(rec_path, "")
+            try: self.rec = sf_create(rec_path)
             except Exception: self.rec = None
         self.up = 1.0          # تكبير قبل الكشف لما الوجه صغير بالكادر
         self._cache = None     # (id الصورة، الصورة المكبّرة، صفوف الكشف بإحداثياتها)
@@ -189,7 +248,7 @@ class FaceID(object):
         x0 = int(min(max(0, px - side / 2.0), W - side)); y0 = int(min(max(0, py - side / 2.0), H - side))
         im = cv2.resize(img[y0:y0 + side, x0:x0 + side], (n, n), interpolation=cv2.INTER_LINEAR)
         k = n / float(side)
-        if self.near is None: self.near = cv2.FaceDetectorYN.create(self.paths[0], "", (n, n), 0.45, 0.3, 50)
+        if self.near is None: self.near = yn_create(self.paths[0], (n, n), 0.45, 0.3, 50)
         self.near.setInputSize((n, n))
         try: _, f = self.near.detect(im)
         except Exception: return None
@@ -709,6 +768,19 @@ def find_dissolves(cap, cuts, f1):
         else: out.append(c)
         mv[c] = out[-1]
     return mv, dis
+
+def join_same_shot(cap, shots, dis=None):
+    """شاشة الاستوديو ورا الضيف بتغيّر لونها فجأة وبتنحسب قطع، والضيف والكاميرا زي ما هم: الكليب بينقص والكادر بينط.
+    منقارن قبل القطع وبعده: بالقطع الحقيقي ما بيضل إشي مكانه (≤ ١٪ من الكادر)، وبتغيّر الشاشة أكتر من النص بيضل ثابت."""
+    def tiny(f):
+        seek(cap, f); ok, fr = cap.read()
+        return cv2.cvtColor(cv2.resize(fr, (192, 108), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32) if ok else None
+    res = shots[:1]
+    for a, b in shots[1:]:
+        A, B = tiny(max(res[-1][0], a - 2)), tiny(min(b, a + max(12, (dis or {}).get(a, 0) + 3)))
+        if A is not None and B is not None and float((cv2.resize(np.abs(A - B), (12, 7), interpolation=cv2.INTER_AREA) < 8).mean()) >= 0.25: res[-1] = (res[-1][0], b)
+        else: res.append((a, b))
+    return res
 
 def scan_shots(cap, f0, f1, fps, thumb_cb, prog):
     """تمريرة سريعة على الكليب كله: بتلاقي أماكن تغيّر اللقطة (قطع المونتاج) وبتحفظ صور المعاينة."""
@@ -1674,7 +1746,7 @@ def sam2_masks(frames, init_j, px, py, prog):
     td = tempfile.mkdtemp(prefix="sbsam2_")
     try:
         for j, fr in enumerate(frames):
-            cv2.imwrite(os.path.join(td, "%05d.jpg" % j), fr, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            _imwrite(os.path.join(td, "%05d.jpg" % j), fr, [cv2.IMWRITE_JPEG_QUALITY, 92])
         h, w = frames[0].shape[:2]; out_m = [None] * len(frames); done = [0]
         with torch.inference_mode():
             st = pred.init_state(video_path=td, offload_video_to_cpu=True)
@@ -1860,8 +1932,8 @@ def cmd_samget():
 
 def sam_mask(img, px, py):
     """قناع الشي اللي تحت النقطة (px,py بكسلات الصورة)"""
-    enc = cv2.dnn.readNetFromONNX(os.path.join(SAM_DIR, "encoder_onnx", "encoder.onnx"))
-    dec = cv2.dnn.readNetFromONNX(os.path.join(SAM_DIR, "decoder_onnx", "decoder.onnx"))
+    enc = onnx_net(os.path.join(SAM_DIR, "encoder_onnx", "encoder.onnx"))
+    dec = onnx_net(os.path.join(SAM_DIR, "decoder_onnx", "decoder.onnx"))
     H, W = img.shape[:2]; s = 1024.0 / max(W, H); nw, nh = int(round(W * s)), int(round(H * s))
     pad = np.zeros((1024, 1024, 3), np.float32)
     pad[:nh, :nw] = cv2.cvtColor(cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB) / 255.0
@@ -1930,7 +2002,7 @@ def load_mask(cfg, W, H, k):
     """قناع الشي (لو المستخدم حدده بكبسة) بحجم التحليل"""
     p = cfg.get("mask")
     if not p or not os.path.isfile(p): return None
-    m = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+    m = _imread(p, cv2.IMREAD_GRAYSCALE)
     if m is None: return None
     m = cv2.resize(m, (int(round(W * k)), int(round(H * k))), interpolation=cv2.INTER_NEAREST)
     return (m > 127).astype(np.uint8) * 255
@@ -1965,11 +2037,11 @@ def cmd_follow(cfg_path):
             ok, fr = cap.read()
             if not ok: break
             if k < 1: fr = cv2.resize(fr, (sw, sh), interpolation=cv2.INTER_AREA)
-            cv2.imwrite(os.path.join(td, "%05d.jpg" % n), fr, [cv2.IMWRITE_JPEG_QUALITY, 92]); n += 1
+            _imwrite(os.path.join(td, "%05d.jpg" % n), fr, [cv2.IMWRITE_JPEG_QUALITY, 92]); n += 1
             if n % 10 == 0: progress(0.15 * n / float(max(1, f1 - f0 + 1)), "decode")
         if not n: raise RuntimeError("تعذّر قراءة الفيديو")
         j0 = min(fi - f0, n - 1)
-        def g(j): return cv2.imread(os.path.join(td, "%05d.jpg" % j), cv2.IMREAD_GRAYSCALE)
+        def g(j): return _imread(os.path.join(td, "%05d.jpg" % j), cv2.IMREAD_GRAYSCALE)
         res = {}
         Ki = np.diag([1.0 / k, 1.0 / k, 1.0]); K = np.diag([k, k, 1.0])
         def full(Hm):
@@ -2067,10 +2139,661 @@ def cmd_follow(cfg_path):
     finally:
         shutil.rmtree(td, ignore_errors=True)
 
+# ================================================================ «تتبّع» الذكي: كبسة وحدة على الشي، والباقي لحاله
+# ١) حركة الكاميرا (من الخلفية) لحال، وحركة الشي لحال — التنعيم بينعمل على حركة الشي بس، فالعنصر بيضل ملزوق مع اهتزاز الكاميرا بدون رجفة.
+# ٢) كل كم فريم MobileSAM بيرجع يحدد شكل الشي (تصحيح الانجراف)، وبين التحديدين النقاط اللي جوّاه.
+# ٣) بيوقف لحاله عند قطع اللقطة، وبيعرف متى الشي مخفي ووين رجع.
+class Sam(object):
+    """MobileSAM محمّل مرة وحدة لكل الفريمات"""
+    def __init__(self):
+        self.enc = onnx_net(os.path.join(SAM_DIR, "encoder_onnx", "encoder.onnx"))
+        self.dec = onnx_net(os.path.join(SAM_DIR, "decoder_onnx", "decoder.onnx"))
+    def embed(self, img):
+        self.H, self.W = img.shape[:2]; self.s = s = 1024.0 / max(self.W, self.H)
+        self.nw, self.nh = int(round(self.W * s)), int(round(self.H * s))
+        pad = np.zeros((1024, 1024, 3), np.float32)
+        pad[:self.nh, :self.nw] = cv2.cvtColor(cv2.resize(img, (self.nw, self.nh), interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB) / 255.0
+        self.enc.setInput(pad.transpose(2, 0, 1)[None].copy()); self.emb = self.enc.forward().copy()
+    def logits(self, px, py):
+        self.dec.setInput(self.emb, "image_embeddings")
+        self.dec.setInput(np.float32([[[px * self.s, py * self.s]]]), "point_coords")
+        self.dec.setInput(np.float32([[1]]), "point_labels")
+        m, sc = self.dec.forward(["masks", "scores"])
+        m = cv2.resize(m[0, 0], (1024, 1024), interpolation=cv2.INTER_LINEAR)[:self.nh, :self.nw]
+        return cv2.resize(m, (self.W, self.H), interpolation=cv2.INTER_LINEAR), float(np.array(sc).reshape(-1)[0])
+
+def _iou_m(a, b):
+    i = np.count_nonzero(a & b); u = np.count_nonzero(a | b)
+    return i / float(u) if u else 0.0
+
+def _inner(m):
+    """أعمق نقطة جوّا القناع"""
+    d = cv2.distanceTransform(np.pad((m > 0).astype(np.uint8), 1), cv2.DIST_L2, 3)[1:-1, 1:-1]
+    y, x = np.unravel_index(int(np.argmax(d)), d.shape)
+    return float(x), float(y), float(d[y, x])
+
+def _keep(m, ref):
+    """قطع القناع اللي بتلمس المكان المتوقّع بس"""
+    n, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    if n <= 2: return m
+    big = 1 + int(np.argmax(st[1:, 4])); o = np.zeros_like(m)
+    for i in range(1, n):
+        c = lab == i
+        if i == big or (st[i][4] > 0.04 * st[big][4] and np.count_nonzero(c & (ref > 0)) > 0.3 * st[i][4]): o[c] = 1
+    return o
+
+def _hist(img, m):
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    h = cv2.calcHist([hsv], [0, 1, 2], m, [12, 6, 6], [0, 180, 0, 256, 0, 256])
+    return cv2.normalize(h, None, 1.0, 0, cv2.NORM_L1)
+
+def _warp_m(m, T):
+    return cv2.warpAffine(m, T[:2], (m.shape[1], m.shape[0]), flags=cv2.INTER_NEAREST)
+
+def _sim_fit(A, B, thr, rot=False):
+    M, inl = cv2.estimateAffinePartial2D(A, B, method=cv2.RANSAC, ransacReprojThreshold=thr, maxIters=1500, confidence=0.995)
+    if M is None or inl is None: return None, 0.0
+    k = inl.reshape(-1) == 1; n = int(k.sum())
+    if n < 5: return None, 0.0
+    P, Q = A[k].astype(np.float64), B[k].astype(np.float64); mp, mq = P.mean(0), Q.mean(0); Pc, Qc = P - mp, Q - mq
+    nn = float((Pc ** 2).sum())
+    if nn < 1e-9: return None, 0.0
+    a = float((Pc * Qc).sum()) / nn; b = float((Pc[:, 0] * Qc[:, 1] - Pc[:, 1] * Qc[:, 0]).sum()) / nn
+    if not rot: a, b = math.hypot(a, b), 0.0
+    T = np.eye(3); T[0, 0] = T[1, 1] = a; T[0, 1] = -b; T[1, 0] = b; T[:2, 2] = mq - T[:2, :2] @ mp
+    return T, n / float(len(A))
+
+_LKP = dict(winSize=(21, 21), maxLevel=4, criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 25, 0.01))
+def _flow(g0, g1, p, thr=0.8, guess=None):
+    q = None if guess is None else cv2.perspectiveTransform(p, guess).astype(np.float32)
+    kw = dict(_LKP)
+    if q is not None: kw["flags"] = cv2.OPTFLOW_USE_INITIAL_FLOW
+    b, s1, _ = cv2.calcOpticalFlowPyrLK(g0, g1, p, q, **kw)
+    c, s2, _ = cv2.calcOpticalFlowPyrLK(g1, g0, b, None, **_LKP)
+    ok = (s1.reshape(-1) == 1) & (s2.reshape(-1) == 1) & (np.linalg.norm((c - p).reshape(-1, 2), axis=1) < thr)
+    return p.reshape(-1, 2)[ok], b.reshape(-1, 2)[ok]
+
+def _cut(a, b):
+    """قطع بين فريمين متتاليين (رماديين بعرض ~320)؟ بالقطع النقاط ما بتلاقي حالها بالفريم التاني، وبالحركة السريعة أو الفلاش جزء منها بيضل"""
+    d = float(np.abs(a.astype(np.int16) - b).mean())
+    if d < 5: return False
+    ga, gb = cv2.resize(a, (32, 18), interpolation=cv2.INTER_AREA).astype(np.float32), cv2.resize(b, (32, 18), interpolation=cv2.INTER_AREA).astype(np.float32)
+    ga -= ga.mean(); gb -= gb.mean(); nc = float((ga * gb).sum()) / max(1e-6, math.sqrt(float((ga * ga).sum()) * float((gb * gb).sum())))
+    if nc > 0.965: return False
+    p = cv2.goodFeaturesToTrack(a, 160, 0.01, 8)
+    if p is None or len(p) < 12: return nc < 0.5
+    # حركة الكاميرا الكبيرة: منبلّش من إزاحة تقريبية
+    (dx, dy), _r = cv2.phaseCorrelate(a.astype(np.float32), b.astype(np.float32), cv2.createHanningWindow((a.shape[1], a.shape[0]), cv2.CV_32F)); G0 = np.eye(3); G0[0, 2], G0[1, 2] = dx, dy
+    sv = 0.0
+    for g in (None, G0):
+        A, B = _flow(a, b, p.astype(np.float32), 0.7, g)
+        if len(A) < 6: continue
+        # النقاط الصحيحة لازم شكلها حواليها يكون نفسه (المطابقة بالصدفة بتطلع مختلفة)
+        k = 0
+        for (x, y), (u, v) in zip(A, B):
+            q, w = cv2.getRectSubPix(a, (9, 9), (float(x), float(y))).astype(np.float32), cv2.getRectSubPix(b, (9, 9), (float(u), float(v))).astype(np.float32)
+            q -= q.mean(); w -= w.mean(); k += float((q * w).sum()) > 0.75 * math.sqrt(float((q * q).sum()) * float((w * w).sum()) + 1e-6)
+        sv = max(sv, k / float(len(p)))
+    return sv < 0.2 and (nc < 0.93 or sv < 0.08)
+
+def _cut2(T, a, b, c):
+    """قطع عادي، أو قطع فيه فريم ممزوج (نص من هون ونص من هون): منقارن مع الفريم اللي بعده"""
+    if _cut(T[a], T[b]): return True
+    m = a if c < a else b; o = b if c < a else a
+    return 0 <= c < len(T) and float(np.abs(T[a].astype(np.int16) - T[b]).mean()) > 14 and _cut(T[o], T[c]) 
+
+def _loess(v, sig, w=None):
+    """تنعيم بدون تأخير: منحنى تربيعي محلي (بيحافظ على البداية والوقفة، متل كيفريمات Ease)"""
+    v = np.asarray(v, np.float64); n = len(v)
+    if sig <= 0 or n < 4: return v.copy()
+    r = int(math.ceil(3 * sig)); o = np.empty(n); w = np.ones(n) if w is None else np.asarray(w, np.float64)
+    for i in range(n):
+        lo, hi = max(0, i - r), min(n, i + r + 1); x = np.arange(lo, hi) - i
+        ww = np.exp(-x * x / (2.0 * sig * sig)) * np.maximum(w[lo:hi], 1e-4); A = np.stack([np.ones(len(x)), x, x * x], 1); AW = A * ww[:, None]
+        try: o[i] = np.linalg.solve(AW.T @ A + np.eye(3) * 1e-9, AW.T @ v[lo:hi])[0]
+        except Exception: o[i] = (v[lo:hi] * ww).sum() / ww.sum()
+    return o
+
+def _mstat(m):
+    """مركز القناع، حجمه، أعلى نقطة (الراس)، المربع، وهل ملزوق بحافة الصورة"""
+    ys, xs = np.nonzero(m)
+    if len(xs) < 20: return None
+    h, w = m.shape; y0, y1 = np.percentile(ys, 0.5), np.percentile(ys, 99.5); x0, x1 = np.percentile(xs, 0.5), np.percentile(xs, 99.5)
+    band = ys <= y0 + 0.14 * max(8.0, y1 - y0)
+    return {"c": (float(xs.mean()), float(ys.mean())), "a": float(len(xs)), "top": (float(np.median(xs[band])), float(y0)),
+            "b": (float(x0), float(y0), float(x1), float(y1)), "edge": bool(x0 <= 2 or y0 <= 2 or x1 >= w - 3 or y1 >= h - 3),
+            "eT": bool(y0 <= 2)}
+
+def pick_levels(img, px, py, sam=None):
+    """كل الأحجام المعقولة للي تحت الكبسة، من الصغير للكبير (كرافة ← بدلة ← الشخص كله)، والأنسب منهم"""
+    sam = sam or Sam(); sam.embed(img); H, W = img.shape[:2]; tot = float(H * W)
+    lg, sc = sam.logits(px, py); z = np.zeros((H, W), np.uint8); cv2.circle(z, (int(px), int(py)), 5, 1, -1)
+    m0 = _keep((lg > 0).astype(np.uint8), z)
+    a0 = np.count_nonzero(m0)
+    if a0 < 30: raise RuntimeError("تعذّر تحديد جسم هنا. انقر في وسط الجسم.")
+    C = [[m0, a0, 1.0, sc]]; st = _mstat(m0); bw, bh = (st["b"][2] - st["b"][0], st["b"][3] - st["b"][1]) if st else (20, 20); R = max(bw, bh, 0.05 * max(W, H))
+    # نقاط حواليها: أي قناع بيطلع منها وبيحتوي اللي تحت الكبسة فهو «الشي الأكبر»
+    P = []
+    for rr in (0.35, 0.7, 1.15, 1.8, 2.8):
+        for a in range(8):
+            an = a * math.pi / 4 + rr; x, y = px + rr * R * 0.7 * math.cos(an), py + rr * R * math.sin(an)
+            if 0 <= x < W and 0 <= y < H: P.append((x, y))
+    # وجوه: الكبسة على شخص → صدره وراسه
+    fb = None
+    try:
+        for f in _pick_faces(img):
+            x, y, w, h = f
+            if abs(px - (x + w / 2)) < 1.9 * w and y - 0.6 * h < py < y + 8.5 * h:
+                d = abs(px - (x + w / 2)) + 0.25 * abs(py - y - h / 2)
+                if fb is None or d < fb[0]: fb = (d, f)
+    except Exception: pass
+    if fb:
+        x, y, w, h = fb[1]; P = [(x + w / 2, y + h / 2), (x + w * 0.1, y + 2.0 * h), (x + w * 0.9, y + 2.0 * h), (x + w / 2, y + 2.6 * h), (x + w * 0.2, y + 3.2 * h), (x + w / 2, y - 0.1 * h)] + P
+    for x, y in P:
+        if not (0 <= x < W and 0 <= y < H): continue
+        lg, sc = sam.logits(x, y); m = (lg > 0).astype(np.uint8); a = np.count_nonzero(m)
+        if a < 30 or a > 0.62 * tot: continue
+        inn = np.count_nonzero(m & m0) / float(a0)
+        if inn < 0.8: continue
+        for c in C:
+            if _iou_m(c[0] > 0, m > 0) > 0.8: c[2] += 1; c[3] = max(c[3], sc); break
+        else: C.append([m, a, 1.0, sc])
+    C = [c for i, c in enumerate(C) if i == 0 or (c[2] >= 2 or (fb and c[1] > 1.5 * a0)) and c[3] > 0.8]; C.sort(key=lambda c: c[1])
+    # الأنسب: شخص عنده وجه ← أكبر قناع بيحتوي الوجه وعرضه معقول؛ غير هيك الأكثر أصوات من اللي أكبر
+    best = [i for i, c in enumerate(C) if c[0] is m0][0]
+    if fb:
+        x, y, w, h = [int(v) for v in fb[1]]; ok = []
+        for i, c in enumerate(C):
+            fc = c[0][max(0, y):y + h, max(0, x):x + w]; b = _mstat(c[0])["b"]
+            if fc.size and np.count_nonzero(fc) > 0.6 * fc.size and b[2] - b[0] < 6.5 * w and c[1] > 1.5 * w * h: ok.append(i)
+        if ok: best = max(ok, key=lambda i: (C[i][2] >= 2, C[i][1]))
+    else:
+        for i, c in enumerate(C):
+            if i > best and c[2] >= 4 and c[1] < 0.35 * tot and c[2] > 1.5 * C[best][2]: best = i
+    # جاكيت بدون راس؟ (شخص من ضهره أو جنبه، الوجه مش مبيّن) ← الشخص كله إذا موجود، أو منضيف الراس اللي فوقه
+    b = [int(v) for v in _mstat(C[best][0])["b"]]; bw, bh = max(1, b[2] - b[0]), max(1, b[3] - b[1])
+    def face_in():
+        try: F = _pick_faces(img)
+        except Exception: F = []
+        for f in F:
+            x, y, w, h = [int(v) for v in f]; q = C[best][0][max(0, y):y + h, max(0, x):x + w]
+            if q.size and w > 0.12 * bw and np.count_nonzero(q) > 0.55 * q.size: return True
+        return False
+    if bh > 0.8 * bw and b[1] > 4 and not face_in():
+        for i, c in enumerate(C):
+            q = _mstat(c[0])["b"]
+            if i > best and b[1] - q[1] > 0.08 * bh and q[2] - q[0] < 1.4 * bw and q[3] - q[1] < 3.2 * bh: best = i; return C, best, (fb[1] if fb else None)
+        M = C[best][0]; ys, xs = np.nonzero(M[b[1]:b[1] + max(3, int(0.12 * bh))]); tx = float(np.median(xs)); near = cv2.dilate(M, np.ones((3, 3), np.uint8), iterations=max(2, int(0.05 * bw))); top = (0, None)
+        for dy in (0.1, 0.2, 0.32):
+            for dx in (0, -0.18, 0.18, 0.34, -0.34):
+                x, y = tx + dx * bw, b[1] - dy * bw
+                if not (0 <= x < W and 0 <= y < H): continue
+                lg, sc = sam.logits(x, y); z = np.zeros((H, W), np.uint8); cv2.circle(z, (int(x), int(y)), 3, 1, -1); m = _keep((lg > 0).astype(np.uint8), z); ms = _mstat(m)
+                if not ms or ms["a"] < 20: continue
+                q = ms["b"]; w, h = q[2] - q[0], q[3] - q[1]; r = ms["a"] / float(C[best][1])
+                if 1.03 < r < 2.2 and np.count_nonzero(m & C[best][0]) > 0.85 * C[best][1] and w < 1.35 * bw and b[1] - q[1] > 0.06 * bh:
+                    C.insert(best + 1, [m, ms["a"], C[best][2], sc]); return C, best + 1, (fb[1] if fb else None)
+                if 0.015 < r < 0.45 and 0.16 * bw < w < 0.85 * bw and 0.6 < h / float(max(1, w)) < 2.4 and (q[1] + q[3]) / 2.0 < b[1] + 0.12 * bh and np.count_nonzero(m & near) > 0.02 * ms["a"] and sc * math.sqrt(ms["a"]) > top[0] and sc > 0.75: top = (sc * math.sqrt(ms["a"]), m)
+        if top[1] is not None:
+            u = cv2.morphologyEx(M | top[1], cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)); C.insert(best + 1, [u, np.count_nonzero(u), C[best][2], C[best][3]]); best += 1
+    return C, best, (fb[1] if fb else None)
+
+def _pick_faces(img):
+    p = os.path.join(os.path.expanduser("~"), ".subtitlebuilder", "models", "face", "face_detection_yunet_2023mar.onnx")
+    if not os.path.isfile(p): return []
+    H, W = img.shape[:2]; d = yn_create(p, (W, H), 0.6, 0.3, 50); r = d.detect(img)[1]
+    return [] if r is None else [tuple(float(v) for v in q[:4]) for q in r]
+
+def cmd_pick(path, sec, nx, ny, dst):
+    if not sam_ready(): out({"ok": False, "need": "model", "error": "نموذج تحديد العناصر غير منزّل"}); return
+    cap = open_video(path); info = video_info(cap); seek(cap, int(math.floor(float(sec) * info["fps"] + 1e-3))); ok, fr = cap.read()
+    if not ok: raise RuntimeError("تعذّر قراءة الفريم")
+    s, k = resize_max(fr, 1280); H, W = s.shape[:2]; C, best, face = pick_levels(s, float(nx) * W, float(ny) * H); L = []
+    for i, c in enumerate(C):
+        m = c[0]; f = "%s_%d.png" % (dst, i); imwrite_safe(f, m * 255); cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE); ar = max(cv2.contourArea(q) for q in cs); b = _mstat(m)["b"]
+        poly = [[[round(float(p[0]) / W, 4), round(float(p[1]) / H, 4)] for p in cv2.approxPolyDP(q, 0.8, True).reshape(-1, 2)] for q in cs if cv2.contourArea(q) > 0.02 * ar]
+        L.append({"mask": f, "poly": poly, "votes": c[2], "area": round(c[1] / float(W * H), 5), "box": [round(b[0] / W, 5), round(b[1] / H, 5), round((b[2] - b[0]) / W, 5), round((b[3] - b[1]) / H, 5)]})
+    out({"ok": True, "levels": L, "best": best, "face": face is not None})
+
+def _head(m, bw):
+    """الراس والكتاف: مكانهم وشكلهم (الجزء الفوقاني من القناع بارتفاع عرض الشخص تقريباً)"""
+    z = _mstat(m)
+    if not z: return None
+    y = int(z["b"][1]); q = m[y:y + max(6, int(bw))]; ys, xs = np.nonzero(q)
+    if len(xs) < 20: return None
+    x = float(xs.mean()); R = max(8, int(bw)); p = np.zeros((q.shape[0], 2 * R + 1), np.uint8); xi = np.round(xs - x).astype(int) + R; ok = (xi >= 0) & (xi <= 2 * R); p[ys[ok], xi[ok]] = 1
+    return x, float(y), p
+
+def _head_iou(a, b):
+    h = min(a[2].shape[0], b[2].shape[0]); w = min(a[2].shape[1], b[2].shape[1]) // 2
+    if h < 6: return 0.0
+    q = [z[2][:h, z[2].shape[1] // 2 - w:z[2].shape[1] // 2 + w + 1] > 0 for z in (a, b)]; return _iou_m(q[0], q[1])
+
+def cmd_smart(cfg_path):
+    import tempfile
+    cfg = json.load(open(cfg_path, "r", encoding="utf-8")); cap = open_video(cfg["video"]); info = video_info(cap); fps = info["fps"]
+    last = info["frames"] - 1 if info["frames"] else 10 ** 9; W, H = info["w"], info["h"]
+    f0 = max(0, int(math.floor(float(cfg["t0"]) * fps + 1e-3))); f1 = min(last, int(math.ceil(float(cfg["t1"]) * fps - 1e-3)))
+    fi = min(max(int(math.floor(float(cfg["tInit"]) * fps + 1e-3)), f0), f1)
+    mx = int(float(cfg.get("maxSec", 40)) * fps); clipped = False
+    if f1 - f0 > mx:
+        a = max(f0, fi - mx // 3); f0, f1, clipped = a, min(f1, a + mx), True
+    k = min(1.0, float(cfg.get("analysis", 960)) / max(W, H)); sw, sh = int(round(W * k)), int(round(H * k))
+    # ---- القراءة: صور مضغوطة بالذاكرة (٤٠ ثانية ≈ ١٠٠ ميغا)
+    seek(cap, f0); J, G, T = [], [], []
+    for i in range(f0, f1 + 1):
+        ok, fr = cap.read()
+        if not ok: break
+        s = cv2.resize(fr, (sw, sh), interpolation=cv2.INTER_AREA) if k < 1 else fr
+        J.append(cv2.imencode(".jpg", s, [cv2.IMWRITE_JPEG_QUALITY, 93])[1]); G.append(cv2.cvtColor(s, cv2.COLOR_BGR2GRAY)); T.append(cv2.resize(G[-1], (320, int(round(320.0 * sh / sw))), interpolation=cv2.INTER_AREA))
+        if i % 10 == 0: progress(0.12 * (i - f0) / float(max(1, f1 - f0)))
+    n = len(J)
+    if not n: raise RuntimeError("تعذّر قراءة الفيديو")
+    j0 = min(fi - f0, n - 1)
+    def img(j): return cv2.imdecode(J[j], cv2.IMREAD_COLOR)
+    lo = j0
+    while lo > 0 and not _cut2(T, lo - 1, lo, lo - 2): lo -= 1
+    hi = j0
+    while hi < n - 1 and not _cut2(T, hi, hi + 1, hi + 2): hi += 1
+    # ---- شكل الشي بفريم البداية
+    I0 = img(j0); sam = Sam() if sam_ready() else None; m0 = None; score = 0
+    if cfg.get("mask"):
+        m0 = load_mask(cfg, W, H, k)
+        if m0 is not None: m0 = (m0 > 0).astype(np.uint8)
+    if m0 is None and sam is not None and cfg.get("click"):
+        px, py = cfg["click"][0] * sw, cfg["click"][1] * sh; sam.embed(I0); lg, score = sam.logits(px, py); m0 = (lg > 0).astype(np.uint8)
+        z = np.zeros_like(m0); cv2.circle(z, (int(px), int(py)), 6, 1, -1); m0 = _keep(m0, z)
+    if m0 is None and cfg.get("box"):
+        bx = cfg["box"]; m0 = np.zeros((sh, sw), np.uint8)
+        cv2.ellipse(m0, (int((bx[0] + bx[2] / 2) * sw), int((bx[1] + bx[3] / 2) * sh)), (max(3, int(bx[2] * sw / 2)), max(3, int(bx[3] * sh / 2))), 0, 0, 360, 1, -1)
+        if cfg.get("onlyBox"): sam = None
+    if m0 is None or np.count_nonzero(m0) < 40: raise RuntimeError("تعذّر تحديد جسم هنا. انقر في وسط الجسم.")
+    st0 = _mstat(m0); h0 = _hist(I0, m0); size0 = math.sqrt(st0["a"])
+    every = int(cfg.get("every", 7)); want = bool(cfg.get("masks")); s2 = None
+    if want and cfg.get("sam2", True) and sam2_ready():
+        try: s2 = _smart_sam2(J, lo, hi, j0, m0, progress)
+        except Exception as e: sys.stderr.write("sam2: %s\n" % e); s2 = None
+    bwi = st0["b"][2] - st0["b"][0]; tall = sam is not None and s2 is None and st0["b"][3] - st0["b"][1] > 1.5 * bwi and st0["b"][1] > 2; hd0 = _head(m0, bwi) if tall else None; tall = hd0 is not None
+    N = hi - lo + 1; done = [0]
+    base = 0.6 if s2 else 0.12
+    def tick():
+        done[0] += 1
+        if done[0] % 4 == 0: progress(min(0.98, base + (0.98 - base) * done[0] / float(max(1, N))))
+    # res[j] = (التحويل من فريم البداية، الحالة، الثقة)؛ cam[j] = حركة الكاميرا من فريم البداية؛ ms[j] = قياس القناع
+    res = {j0: (np.eye(3), "ok", 1.0)}; cam = {j0: np.eye(3)}; ms = {j0: st0}; masks = {j0: m0}; rigid = []
+    for d in (1, -1):
+        j = j0; m = m0.copy(); v = m; vc = None; part = 0; OV = []; X = np.eye(3); C = np.eye(3); V = np.eye(3); hid = 0; since = 0; gap = every; hR = h0.copy(); good = (j0, m0.copy())
+        while lo <= j + d <= hi:
+            a, b = j, j + d; g0, g1 = G[a], G[b]
+            # الكاميرا
+            bgm = cv2.dilate(m, np.ones((15, 15), np.uint8)); bgm = np.where(bgm > 0, 0, 255).astype(np.uint8); Cs = None
+            if np.count_nonzero(bgm) > 0.12 * bgm.size:
+                p = cv2.goodFeaturesToTrack(g0, 260, 0.004, 14, mask=bgm)
+                if p is not None and len(p) >= 12:
+                    A, B = _flow(g0, g1, p.astype(np.float32))
+                    if len(A) >= 10:
+                        Cs, q = _sim_fit(A, B, 1.5, True)
+                        if q < 0.3: Cs = None
+            if Cs is None: Cs = np.eye(3)
+            C = Cs @ C; cam[b] = C.copy()
+            # الشي نفسه
+            Tm, q, stt = None, 0.0, "ok"
+            if not hid:
+                er = cv2.erode(v, np.ones((3, 3), np.uint8)); er = er if np.count_nonzero(er) > 60 else v
+                p = cv2.goodFeaturesToTrack(g0, 320, 0.002, 4 if size0 < 90 else 6, mask=er * 255, blockSize=5)
+                if p is not None and len(p) >= 6:
+                    A, B = _flow(g0, g1, p.astype(np.float32), 0.8, V)
+                    if len(A) >= 6:
+                        Tm, q = _sim_fit(A, B, 1.6 if size0 < 200 else 2.4); q *= min(1.0, 2.0 * len(A) / float(len(p)))
+                if Tm is not None:
+                    s = Tm[0, 0]; cxy = np.float64(_mstat(m)["c"]) if _mstat(m) else np.float64(st0["c"])
+                    if abs(s - 1) > 0.05:
+                        s1 = min(1.05, max(0.95, s)); to = s * cxy + Tm[:2, 2]; Tm[0, 0] = Tm[1, 1] = s1; Tm[:2, 2] = to - s1 * cxy
+                    rigid.append(q); V = Tm.copy()
+                    mc = _mstat(m)
+                    if mc and not part and vc is None:
+                        z = np.array([mc["c"][0], mc["c"][1], 1.0]); OV.append((np.linalg.inv(Cs) @ Tm @ z - z)[:2])
+                else: Tm, stt = V.copy() if q else Cs.copy(), "weak"
+            else:
+                # مخفي: منكمّل بسرعته الأخيرة بالنسبة للكاميرا (بتخف شوي شوي)
+                D = np.eye(3); mc = _mstat(m)
+                if len(OV) > 4: D[:2, 2] = np.median(OV[-22:-3] if len(OV) > 12 else OV, 0) * 0.99 ** hid
+                Tm = Cs @ D; stt = "lost"
+            m1 = _warp_m(m, Tm); v1 = _warp_m(v, Tm); since += 1; nm = None; full = True
+            if s2 is not None:
+                c = s2.get(b); ca = np.count_nonzero(c) if c is not None else 0
+                if ca > 0.12 * max(40, np.count_nonzero(m1)): nm = c
+                elif not hid: hid = 1; stt = "lost"
+                if nm is not None and hid: hid = 0; stt = "back"
+            elif sam is not None and (since >= (min(gap, 2) if want else gap) or b in (lo, hi) or (q < 0.35 and since >= 2) or (hid and since >= 6)):
+                since = 0; src = m1 if np.count_nonzero(m1) > 40 else None
+                if src is not None:
+                    I = img(b); sam.embed(I); src = v1 if np.count_nonzero(v1) > 40 else m1; mc = _mstat(src); pts = [_inner(src)[:2]]
+                    if mc: # أعمق نقطة أحياناً بتقع على كرافة أو شنطة: منجرّب كمان النص الفوقاني والتحتاني
+                        hf = int((mc["b"][1] + mc["b"][3]) / 2)
+                        for up in (True, False):
+                            z = src.copy(); z[(slice(hf, None) if up else slice(0, hf))] = 0
+                            if np.count_nonzero(z) > 30: pts.append(_inner(z)[:2])
+                    best = (0, None); un = None
+                    for pt in pts:
+                        if best[0] > 0.8: break
+                        lg, sc = sam.logits(*pt); c = _keep((lg > 0).astype(np.uint8), src); ca = np.count_nonzero(c)
+                        if ca < 30: continue
+                        u = _iou_m(c > 0, src > 0)
+                        if u > best[0]: best = (u, c)
+                        if np.count_nonzero(c & src) > 0.75 * ca:
+                            un = c if un is None else (un | c); u = _iou_m(un > 0, src > 0)
+                            if u > best[0]: best = (u, un.copy())
+                    u, c = best; bwx = (st0["b"][2] - st0["b"][0]) * min(1.35, max(0.7, abs((Tm @ X)[0, 0])))
+                    if tall and (hid or u < 0.62 or (u < 0.9 and q < 0.8)):
+                        # الراس والكتاف بيقولوا وين الشخص حتى لو باقيه مغطّى أو لونه مثل اللي وراه
+                        h1 = _head(m1, bwx); ca2 = [(u, c)] if c is not None else []; ex2 = np.count_nonzero(m1)
+                        if h1 is not None:
+                            if u < 0.6:
+                                for dy in (0.6,):
+                                    for dx in (0, -0.45, 0.45, -0.9, 0.9, 1.3, -1.3):
+                                        qx, qy = h1[0] + dx * bwx, h1[1] + dy * bwx
+                                        if not (0 <= qx < sw and 0 <= qy < sh): continue
+                                        lg, sc = sam.logits(qx, qy); z = np.zeros((sh, sw), np.uint8); cv2.circle(z, (int(qx), int(qy)), 3, 1, -1); ca2.append((0, _keep((lg > 0).astype(np.uint8), z)))
+                            top = (0, None, None)
+                            for _, z in ca2:
+                                a2 = np.count_nonzero(z)
+                                if not 0.18 * ex2 < a2 < 1.7 * ex2: continue
+                                h2 = _head(z, bwx)
+                                if h2 is None: continue
+                                far = math.hypot(h2[0] - h1[0], h2[1] - h1[1]) / max(1.0, bwx); hs = min(_head_iou(h2, hd0), 1.0); hs = max(hs, _head_iou(h2, h1)); sv = hs - 0.08 * far - 0.5 * max(0.0, cv2.compareHist(hR, _hist(I, z), cv2.HISTCMP_BHATTACHARYYA) - 0.35)
+                                if hs > 0.62 and far < 1.8 + 0.05 * hid and sv > top[0]: top = (sv, z, h2)
+                            if top[1] is not None and top[0] > 0.5:
+                                dx, dy = top[2][0] - h1[0], top[2][1] - h1[1]
+                                # شكل الراس لازم يطابق بوضوح، ويطابق أحسن بعد النقل منه قبله (وإلا هاد جاكيت بدون راس أو إيد تحركت)
+                                sh1 = _head_iou(top[2], hd0); Dm = np.eye(3); Dm[0, 2], Dm[1, 2] = dx, dy; hb = m1.copy(); hb[int(h1[1] + 1.1 * bwx):] = 0; zb = top[1].copy(); zb[int(top[2][1] + 1.1 * bwx):] = 0
+                                go = max(sh1, _head_iou(top[2], h1)) > 0.7 and _iou_m(_warp_m(hb, Dm) > 0, zb > 0) > _iou_m(hb > 0, zb > 0) + 0.12
+                                if os.environ.get("SBDBG"): sys.stderr.write("HD %d u%.2f q%.2f hs%.2f d%.1f,%.1f %s\n" % (b, u, q, sh1, dx, dy, go))
+                                if go: c = top[1]
+                                if go and math.hypot(dx, dy) > 1.2:
+                                    Tm = Dm @ Tm; m1 = _warp_m(m1, Dm); v1 = _warp_m(v1, Dm); src = m1; V = Dm @ V if hid else V
+                                if go: u = max(_iou_m(c > 0, m1 > 0), 0.56 if np.count_nonzero(c & m1) > 0.8 * np.count_nonzero(c) else 0)
+                    hp = cv2.compareHist(hR, _hist(I, src), cv2.HISTCMP_BHATTACHARYYA)
+                    if c is not None:
+                        ca = np.count_nonzero(c); fa = float(max(1, np.count_nonzero(m1))); ar = ca / fa; hd = cv2.compareHist(hR, _hist(I, c), cv2.HISTCMP_BHATTACHARYYA)
+                        # المساحة المتوقعة من تغيّر الحجم (النقاط)، حتى لو الشي عم يتغطّى شوي شوي
+                        ex = st0["a"] * max(1e-4, abs((Tm @ X)[0, 0])) ** 2; ez = _mstat(c); edge = bool(ez and ez["edge"]) or st0["edge"]
+                        if not hid:
+                            if u > 0.55 and hd < 0.62 and ar < 1.75:
+                                cov = min(ar, 1.0 if edge else ca / ex)
+                                if cov < 0.78:
+                                    # جزء منه مغطّى: منحافظ على شكله الكامل، والنقاط من الجزء الباين بس
+                                    same = vc is not None and abs(ca / float(vc) - 1) < 0.08; part = part + 1 if same else 1; vc = ca; v1 = c; full = False
+                                    if part >= 6 and cov > 0.45: full = True; part = 0; st0 = st0
+                                    if cov < 0.22 or (cov < 0.45 and q < 0.4): hid = 1; stt = "lost"
+                                    else: gap = 3; stt = "occl"
+                                    if full: nm = c
+                                else: nm = c; part = 0; vc = None; gap = min(14, max(gap, every) + 3) if u > 0.84 and q > 0.6 else every; hR = 0.85 * hR + 0.15 * _hist(I, c)
+                            elif u < 0.35 and (hp > 0.6 or q < 0.25): hid = 1; stt = "lost"
+                            else: gap = 3
+                        elif u > 0.5 and hd < 0.5 and 0.6 < ar < 1.6: nm = c; hid = 0; part = 0; vc = None; stt = "back"; gap = every
+            if hid:
+                stt = "lost"
+                # وين رجع؟ منقارن آخر شكل واضح منه بالمنطقة اللي حواليه
+                gj, gm = good; gs = _mstat(gm)
+                if hid % 3 == 0 and gs and sam is not None and s2 is None:
+                    x0, y0, x1, y1 = [int(v) for v in gs["b"]]; tp = G[gj][y0:y1 + 1, x0:x1 + 1]; cc = _mstat(m1)
+                    if tp.shape[0] > 12 and tp.shape[1] > 8 and cc:
+                        rx, ry = (x1 - x0) * 0.7 + 3 * hid, (y1 - y0) * 0.3 + 1.5 * hid; sx0, sy0 = int(max(0, cc["c"][0] - (x1 - x0) / 2 - rx)), int(max(0, cc["c"][1] - (y1 - y0) / 2 - ry))
+                        rg = g1[sy0:int(min(sh, cc["c"][1] + (y1 - y0) / 2 + ry)), sx0:int(min(sw, cc["c"][0] + (x1 - x0) / 2 + rx))]
+                        if rg.shape[0] > tp.shape[0] and rg.shape[1] > tp.shape[1]:
+                            r = cv2.matchTemplate(rg, tp, cv2.TM_CCOEFF_NORMED); _, vv, _, l = cv2.minMaxLoc(r)
+                            if vv > 0.6:
+                                D = np.eye(3); D[0, 2] = sx0 + l[0] - x0; D[1, 2] = sy0 + l[1] - y0; g2 = _warp_m(gm, D); now = _mstat(g2)
+                                if now and cv2.compareHist(hR, _hist(img(b), g2), cv2.HISTCMP_BHATTACHARYYA) < 0.42: Dm = np.eye(3); Dm[:2, 2] = np.float64(now["c"]) - np.float64(cc["c"]); Tm = Dm @ Tm; m1 = v1 = g2; hid = 0; stt = "back"; since = gap = 3
+                if hid: hid += 1
+            X = Tm @ X; m = nm if nm is not None else m1; v = m if (nm is not None or hid) else v1
+            if nm is not None or (sam is None and s2 is None and stt == "ok"):
+                z = _mstat(m)
+                if z: ms[b] = z; good = (b, m.copy())
+            if np.count_nonzero(m) < 40 and not hid: hid = 1; stt = "lost"
+            res[b] = (X.copy(), stt, q); masks[b] = m; j = b; tick()
+    J2 = list(range(lo, hi + 1)); c0 = np.float64(st0["c"])
+    # ---- الدمج: السرعة من النقاط، والمكان البعيد من القناع
+    P = np.array([(res[j][0] @ [c0[0], c0[1], 1.0])[:2] for j in J2]); L = np.array([math.log(max(1e-3, res[j][0][0, 0])) for j in J2])
+    lost = np.array([res[j][1] == "lost" for j in J2]); w = np.where(lost, 0.0, 1.0)
+    kj = [i for i, j in enumerate(J2) if j in ms and not lost[i]]
+    if len(kj) > 1 and (sam is not None or s2 is not None):
+        kk = np.array(kj); dense = s2 is not None; sg = (7.0 if dense else 2.0)
+        noe = np.array([not ms[J2[i]]["edge"] for i in kj])
+        def corr(meas, cur, valid, dz, sg):
+            # النقاط أدق من مركز القناع (إيد بتتحرك بتزيح المركز)، فالفرق الصغير منتجاهله ومنصلّح بس الانجراف الحقيقي
+            q = kk[valid]
+            if len(q) < 2: return np.zeros(len(J2))
+            e = np.array(meas)[valid] - cur[q]; e = e - np.interp(zi, q, e)
+            if len(e) > 4: e = np.array([np.median(e[max(0, i - 2):i + 3]) for i in range(len(e))])
+            e = _loess(e, sg) if len(e) > 5 else e; e = np.sign(e) * np.maximum(0, np.abs(e) - dz)
+            return np.interp(np.arange(len(J2)), q, e)
+        zi = J2.index(j0); rq0 = float(np.median(rigid)) if rigid else 0.0; dz = size0 * (0.07 if rq0 > 0.8 else 0.045)
+        # الحجم: من مساحة القناع، بس لما الشي كله جوّا الصورة
+        # لما حدا يغطي الرجلين الطول بيتغيّر والعرض لأ (وبالعكس مع حركة الإيدين): منصدّق بس التغيّر اللي بيتفقوا عليه الاثنين
+        # وللشخص الواقف كمان: عرض الراس والكتاف (الجزء الفوقاني) لأنه نادر يتغطى
+        bw0, bh0 = st0["b"][2] - st0["b"][0], st0["b"][3] - st0["b"][1]; up = bh0 > 1.15 * bw0
+        def topw(j):
+            m = masks[j]; y = int(ms[j]["b"][1]); z = m[y:y + max(6, int(0.75 * bw0))]; return max(1.0, np.count_nonzero(z) / float(max(1, z.shape[0])))
+        w0 = topw(j0) if up else 1.0
+        def szr(m, j):
+            q = [0.5 * math.log(m["a"] / st0["a"])] + [math.log(max(1.0, m["b"][d + 2] - m["b"][d]) / max(1.0, st0["b"][d + 2] - st0["b"][d])) for d in (0, 1)] + ([math.log(topw(j) / w0)] if up else [])
+            return min(q, key=abs) if min(q) * max(q) > 0 else 0.0
+        size = [szr(ms[J2[i]], J2[i]) for i in kj]
+        if noe.sum() >= 2 and not st0["edge"]:
+            if up and dense and noe.sum() > 5:
+                # شخص واقف وقناعه معروف بكل فريم: الحجم من القناع مباشرة، وسيط ثانية كاملة وبعدها تنعيم بدون ما يفلت على الأطراف
+                q = kk[noe]; z = np.interp(np.arange(len(J2)), q, np.array(size)[noe]); g = max(3, int(fps)); z = np.array([np.median(z[max(0, i - g):i + g + 1]) for i in range(len(z))]); h = g // 2
+                e = np.exp(-0.5 * (np.arange(-h, h + 1) / (h / 2.0)) ** 2); L = np.convolve(np.pad(z, h, mode="edge"), e / e.sum(), "valid")
+            else: L = L + corr(size, L, noe, 0.07, 2 * sg)
+        al = np.ones(len(kj), bool); al = noe if noe.sum() >= max(3, 0.5 * len(kj)) else al
+        P[:, 0] += corr([ms[J2[i]]["c"][0] for i in kj], P[:, 0], al, dz, sg); P[:, 1] += corr([ms[J2[i]]["c"][1] for i in kj], P[:, 1], al, dz, sg)
+        L -= L[zi]
+    # الراس (أعلى الشي) بالنسبة للمركز، بوحدة الحجم
+    tk = [i for i in kj if not ms[J2[i]]["eT"]] or kj or [J2.index(j0)]
+    tx = [(ms[J2[i]]["top"][0] - P[i, 0]) / math.exp(L[i]) for i in tk]; ty = [(ms[J2[i]]["top"][1] - P[i, 1]) / math.exp(L[i]) for i in tk]
+    if len(tk) > 5: tx, ty = _loess(tx, 2.5 if s2 is None else 8), _loess(ty, 2.5 if s2 is None else 8)
+    ix = np.arange(len(J2)); TX, TY = np.interp(ix, tk, tx), np.interp(ix, tk, ty)
+    # المخفي: خط ناعم بين آخر مكان وأول مكان — بإحداثيات الكاميرا الثابتة
+    Ci = [np.linalg.inv(cam[j]) for j in J2]; S = np.array([(c @ [p[0], p[1], 1.0])[:2] for c, p in zip(Ci, P)])
+    gd = ix[~lost]
+    if len(gd) and lost.any():
+        for a in (0, 1): S[:, a] = np.interp(ix, gd, S[gd, a])
+        L = np.interp(ix, gd, L[gd])
+    rq = float(np.median(rigid)) if rigid else 0.0; sig = float(cfg.get("smooth", -1))
+    if sig < 0: sig = 1.2 if rq > 0.85 else 2.2 if rq > 0.65 else 3.2
+    sig *= fps / 25.0
+    S = np.stack([_loess(S[:, 0], sig, w), _loess(S[:, 1], sig, w)], 1); L = _loess(L, max(4.0 * fps / 25, 1.6 * sig), w); TX, TY = _loess(TX, 5), _loess(TY, 5)
+    b0 = st0["b"]; fr = []
+    md = cfg.get("masksDir") if want else None
+    for i, j in enumerate(J2):
+        p = (cam[j] @ [S[i, 0], S[i, 1], 1.0])[:2]; s = math.exp(L[i]); mst = ms.get(j)
+        fr.append({"t": (f0 + j) / fps, "x": round(float(p[0]) / k, 3), "y": round(float(p[1]) / k, 3), "s": round(float(s), 5), "tx": round(float(p[0] + s * TX[i]) / k, 3), "ty": round(float(p[1] + s * TY[i]) / k, 3),
+                   "st": res[j][1], "q": round(float(res[j][2]), 2)})
+        if md: _save_mask(os.path.join(md, "%05d.png" % (j - lo)), masks[j], img(j) if s2 is None else None, None, res[j][1] == "lost")
+    px = cfg.get("proxyDir")
+    if px:
+        # للمعاينة بالنافذة: نفس الصور اللي قريناها + الشخص مقصوص (شفاف)
+        def pw(i):
+            j = J2[i]; J[j].tofile(os.path.join(px, "f%05d.jpg" % i))
+            if want:
+                m = masks[j]; im = img(j); a = np.zeros((sh, sw), np.uint8)
+                if res[j][1] != "lost" and np.count_nonzero(m) > 40:
+                    g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255; a = (np.clip((_guided(g, (m > 0).astype(np.float32), 9, 1e-4) - 0.12) / 0.76, 0, 1) * 255).astype(np.uint8)
+                imwrite_safe(os.path.join(px, "c%05d.webp" % i), np.dstack([im, a]), [cv2.IMWRITE_WEBP_QUALITY, 82])
+        with ThreadPoolExecutor(4) as ex: list(ex.map(pw, range(len(J2))))
+    r = {"ok": True, "smart": True, "fps": fps, "w": W, "h": H, "t0": (f0 + lo) / fps, "t1": (f0 + hi) / fps, "cutA": lo > 0 or (clipped and f0 > 0), "cutB": hi < n - 1 or clipped, "rigid": round(rq, 3), "sam2": s2 is not None,
+         "bw": round((b0[2] - b0[0]) / k, 1), "bh": round((b0[3] - b0[1]) / k, 1), "bx": round(((b0[0] + b0[2]) / 2 - c0[0]) / k, 1), "by": round(((b0[1] + b0[3]) / 2 - c0[1]) / k, 1), "mw": sw, "mh": sh, "frames": fr}
+    json.dump(r, open(cfg["out"], "w", encoding="utf-8")); progress(1.0)
+    r = dict(r); r.pop("frames"); r.update(out=cfg["out"], count=len(fr), lost=int(lost.sum())); out(r)
+
+# ---------------------------------------------------------------- قصّ الشخص: ملف شفاف (ProRes 4444) بنفس لون الفيديو الأصلي تماماً
+_JXA = """ObjC.import('Foundation');ObjC.import('Vision');ObjC.import('CoreImage');ObjC.import('CoreGraphics');ObjC.import('AppKit');
+function run(a){var h=$.VNSequenceRequestHandler.alloc.init,rq=$.VNGeneratePersonSegmentationRequest.alloc.init;rq.qualityLevel=0;rq.outputPixelFormat=0x4C303038;
+var ctx=$.CIContext.context,cs=$.NSColorSpace.deviceGrayColorSpace.CGColorSpace,e=Ref();
+for(var i=0;i<+a[2];i++){var f=('00000'+i).slice(-5);if(!h.performRequestsOnImageURLError($.NSArray.arrayWithObject(rq),$.NSURL.fileURLWithPath(a[0]+'/'+f+'.jpg'),e))return 'err '+i;
+var ci=$.CIImage.imageWithCVPixelBuffer(rq.results.objectAtIndex(0).pixelBuffer);
+ctx.writePNGRepresentationOfImageToURLFormatColorSpaceOptionsError(ci,$.NSURL.fileURLWithPath(a[1]+'/'+f+'.png'),$.kCIFormatL8,cs,$.NSDictionary.dictionary,e)}return 'ok'}"""
+
+def _guided(I, p, rad, eps):
+    """قناع خشن ← حواف بتتبع الصورة (شعر، كتف)"""
+    b = lambda x: cv2.boxFilter(x, -1, (rad, rad), borderType=cv2.BORDER_REFLECT)
+    mI, mp = b(I), b(p); a = (b(I * p) - mI * mp) / (b(I * I) - mI * mI + eps); return b(a) * I + b(mp - a * mI)
+
+def cmd_cutout(cfg_path):
+    """cfg: video, track (ملف smart), masksDir, out, ffmpeg, tmp — بيطلع ملف بيبلّش من أول فريم باللقطة"""
+    import subprocess, time
+    cfg = json.load(open(cfg_path, "r", encoding="utf-8")); tr = json.load(open(cfg["track"], "r", encoding="utf-8")); fps, W, H = tr["fps"], tr["w"], tr["h"]; F = tr["frames"]
+    a = int(round((float(cfg.get("t0", F[0]["t"])) - F[0]["t"]) * fps)); z = int(round((float(cfg.get("t1", F[-1]["t"])) - F[0]["t"]) * fps)); a = max(0, a); z = min(len(F) - 1, z); n = z - a + 1
+    f0 = int(round(F[a]["t"] * fps)); k = min(1.0, 1920.0 / max(W, H)); w, h = int(round(W * k / 2) * 2), int(round(H * k / 2) * 2); td = cfg["tmp"]; jd, vd = os.path.join(td, "j"), os.path.join(td, "v")
+    for d in (jd, vd): os.makedirs(d, exist_ok=True)
+    cap = open_video(cfg["video"]); seek(cap, f0); got = 0
+    for i in range(n):
+        ok, fr = cap.read()
+        if not ok: break
+        imwrite_safe(os.path.join(jd, "%05d.jpg" % i), cv2.resize(fr, (w, h), interpolation=cv2.INTER_AREA) if k < 1 else fr, [cv2.IMWRITE_JPEG_QUALITY, 92]); got += 1
+        if i % 6 == 0: progress(0.15 * i / n)
+    n = got; vis = False
+    if sys.platform == "darwin" and cfg.get("vision", True):
+        # محرّك أبل للأشخاص: حواف شعر ناعمة. قناعنا بيختار أي شخص منهم
+        try:
+            js = os.path.join(td, "seg.js"); open(js, "w", encoding="utf-8").write(_JXA); p = subprocess.Popen(["/usr/bin/osascript", "-l", "JavaScript", js, jd, vd, str(n)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            while p.poll() is None: time.sleep(0.4); progress(0.15 + 0.5 * len(os.listdir(vd)) / float(n))
+            vis = os.path.isfile(os.path.join(vd, "%05d.png" % (n - 1)))
+        except Exception as e: sys.stderr.write("vision %s\n" % e)
+    fo = str(cfg.get("field") or ""); il = ["-flags", "+ilme+ildct"] if fo in ("tt", "bb", "tb", "bt") else []
+    # الألوان بتيجي من الفيديو الأصلي مباشرة، وإحنا منعطي الشفافية بس
+    fc = "[0:v]setpts=N/FR/TB,%sformat=yuv444p10le[c];[1:v]format=gray[m];[c][m]alphamerge" % ("scale=%d:%d," % (w, h) if k < 1 else "") + ("[o]" if not il else ",setfield=%s[o]" % ("tff" if fo in ("tt", "tb") else "bff"))
+    cmd = [cfg["ffmpeg"], "-v", "error", "-y", "-ss", "%.6f" % max(0.0, (f0 - 0.25) / fps), "-i", cfg["video"], "-f", "rawvideo", "-pix_fmt", "gray", "-s", "%dx%d" % (w, h), "-r", "%.6f" % fps, "-i", "pipe:0",
+           "-filter_complex", fc, "-map", "[o]", "-frames:v", str(n), "-r", cfg.get("rate") or "%.6f" % fps, "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16", "-qscale:v", "9", "-vendor", "apl0"] + il + ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", cfg["out"]]
+    ff = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE); A = {}; sm = min(1.0, 960.0 / max(w, h)); base = 0.65 if vis else 0.15; ag = []
+    def rd(p, fl): return cv2.imdecode(np.fromfile(p, np.uint8), fl) if os.path.isfile(p) else None
+    def alpha(i):
+        fr = rd(os.path.join(jd, "%05d.jpg" % i), cv2.IMREAD_COLOR); m = rd(os.path.join(cfg["masksDir"], "%05d.png" % (a + i)), 0)
+        if m is None or m.max() < 128: return np.zeros((h, w), np.float32)
+        I = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255; M = cv2.resize(m, (w, h), interpolation=cv2.INTER_CUBIC).astype(np.float32) / 255; hd = (M > 0.5).astype(np.uint8); sz = math.sqrt(max(1, np.count_nonzero(hd)))
+        r = max(4, int(sz * 0.02)); el = lambda q: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * q + 1, 2 * q + 1))
+        g = np.clip((_guided(I, hd.astype(np.float32), 2 * r + 1, 1e-4) - 0.12) / 0.76, 0, 1); v = rd(os.path.join(vd, "%05d.png" % i), 0) if vis else None
+        if v is not None:
+            v = cv2.resize(v, (w, h), interpolation=cv2.INTER_CUBIC).astype(np.float32) / 255; core = cv2.erode(hd, el(r)); near = cv2.GaussianBlur(cv2.dilate(hd, el(r)).astype(np.float32), (0, 0), r * 0.35)
+            # وين الاتنين متفقين منمشي مع أبل، ووين أبل ضايع (جسم أسود، شنطة) منمشي مع قناعنا
+            dis = (((v > 0.5) != (hd > 0)) & (cv2.dilate(hd, el(r)) > 0)).astype(np.uint8); dis = cv2.morphologyEx(dis, cv2.MORPH_OPEN, el(max(2, r // 2))); t = np.clip(cv2.GaussianBlur(cv2.dilate(dis, el(r)).astype(np.float32), (0, 0), r * 0.6), 0, 1)
+            g = (v * near) * (1 - t) + g * t; g = np.maximum(g, cv2.GaussianBlur(core.astype(np.float32), (0, 0), 1.0)); ag.append(np.count_nonzero(dis) / float(max(1, np.count_nonzero(hd))))
+        return g
+    try:
+        for i in range(n):
+            for j in (i - 1, i, i + 1):
+                if 0 <= j < n and j not in A: A[j] = alpha(j)
+            o = A[i] * 2.0; wt = 2.0; p = F[a + i]
+            for j in (i - 1, i + 1): # تنعيم على ٣ فريمات بعد ما نلحق حركة الشخص: الحواف ما بترجف
+                if 0 <= j < n:
+                    q = F[a + j]; s = p["s"] / q["s"]; X = np.float32([[s, 0, (p["x"] - s * q["x"]) * k], [0, s, (p["y"] - s * q["y"]) * k]]); o += 0.6 * cv2.warpAffine(A[j], X, (w, h)); wt += 0.6
+            A.pop(i - 1, None); o /= wt; o = np.where(A[i] > 0.98, 1.0, o); ff.stdin.write((np.clip(o, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes())
+            if i % 4 == 0: progress(base + (0.98 - base) * i / n)
+        ff.stdin.close()
+    except (BrokenPipeError, OSError): pass
+    er = ff.stderr.read().decode("utf-8", "replace"); ff.wait()
+    if ff.returncode != 0: raise RuntimeError("تعذّر حفظ ملف القصّ: " + er.strip()[-200:])
+    progress(1.0); out({"ok": True, "out": cfg["out"], "t0": f0 / fps, "count": n, "w": w, "h": h, "k": k, "vision": vis, "disagree": round(float(np.mean(ag)), 3) if ag else None})
+
+def _save_mask(path, m, im, _x, lost):
+    a = np.zeros_like(m) if lost else m * 255
+    imwrite_safe(path, cv2.GaussianBlur(a, (5, 5), 0))
+
+def _smart_sam2(J, lo, hi, j0, m0, prog):
+    import torch, tempfile
+    from sam2.build_sam import build_sam2_video_predictor
+    os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    dev = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
+    pred = build_sam2_video_predictor("configs/sam2.1/sam2.1_hiera_t.yaml", SAM2_CKPT, device=torch.device(dev), hydra_overrides_extra=["++model.image_size=512"])
+    td = tempfile.mkdtemp(prefix="sbsmart_"); o = {}; n = hi - lo + 1; c = [0]
+    try:
+        for i in range(n): J[lo + i].tofile(os.path.join(td, "%05d.jpg" % i))
+        with torch.inference_mode():
+            st = pred.init_state(video_path=td, offload_video_to_cpu=True)
+            pred.add_new_mask(st, frame_idx=j0 - lo, obj_id=1, mask=torch.from_numpy(m0 > 0))
+            for rev in (False, True):
+                if rev and j0 == lo: break
+                for idx, ids, lg in pred.propagate_in_video(st, start_frame_idx=j0 - lo, reverse=rev):
+                    o[lo + idx] = (lg[0, 0] > 0).cpu().numpy().astype(np.uint8); c[0] += 1
+                    if c[0] % 4 == 0: prog(0.12 + 0.48 * c[0] / float(n))
+        return o
+    finally: shutil.rmtree(td, ignore_errors=True)
+
+# «تثبيت»: حركة المشهد (الكاميرا) عند نقطة معيّنة على جدار/أرض، أو للكادر كله. تشابه (إزاحة+دوران+تكبير) من فريم البداية لكل فريم.
+def cmd_scene(cfg_path):
+    cfg = json.load(open(cfg_path, "r", encoding="utf-8")); cap = open_video(cfg["video"]); info = video_info(cap); fps = info["fps"]; W, H = info["w"], info["h"]
+    last = info["frames"] - 1 if info["frames"] else 10 ** 9
+    f0 = max(0, int(math.floor(float(cfg["t0"]) * fps + 1e-3))); f1 = min(last, int(math.ceil(float(cfg["t1"]) * fps - 1e-3))); fi = min(max(int(math.floor(float(cfg["tInit"]) * fps + 1e-3)), f0), f1)
+    mx = int(float(cfg.get("maxSec", 60)) * fps)
+    if f1 - f0 > mx: a = max(f0, fi - mx // 3); f0, f1 = a, min(f1, a + mx)
+    k = min(1.0, 960.0 / max(W, H)); sw, sh = int(round(W * k)), int(round(H * k)); seek(cap, f0); G, T = [], []; px = cfg.get("proxyDir")
+    for i in range(f0, f1 + 1):
+        ok, fr = cap.read()
+        if not ok: break
+        s = cv2.resize(fr, (sw, sh), interpolation=cv2.INTER_AREA) if k < 1 else fr
+        G.append(cv2.cvtColor(s, cv2.COLOR_BGR2GRAY)); T.append(cv2.resize(G[-1], (320, int(round(320.0 * sh / sw))), interpolation=cv2.INTER_AREA))
+        if px: _imwrite(os.path.join(px, "t%05d.jpg" % (i - f0)), s, [cv2.IMWRITE_JPEG_QUALITY, 82])
+        if i % 10 == 0: progress(0.35 * (i - f0) / float(max(1, f1 - f0)))
+    n = len(G)
+    if not n: raise RuntimeError("تعذّر قراءة الفيديو")
+    j0 = min(fi - f0, n - 1); lo = hi = j0
+    while lo > 0 and not _cut2(T, lo - 1, lo, lo - 2): lo -= 1
+    while hi < n - 1 and not _cut2(T, hi, hi + 1, hi + 2): hi += 1
+    c = cfg.get("click"); p0 = np.float64([c[0] * sw, c[1] * sh] if c else [sw / 2.0, sh / 2.0]); rad = 0.24 * max(sw, sh)
+    lk = dict(winSize=(21, 21), maxLevel=4, criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01)); ft = PlaneTracker.fit
+    class _S: sim = True
+    def flow(a, b, P, thr):
+        q, s1, _ = cv2.calcOpticalFlowPyrLK(a, b, P, None, **lk); r, s2, _ = cv2.calcOpticalFlowPyrLK(b, a, q, None, **lk)
+        ok = (s1.reshape(-1) == 1) & (s2.reshape(-1) == 1) & (np.linalg.norm((r - P).reshape(-1, 2), axis=1) < thr); return P.reshape(-1, 2)[ok], q.reshape(-1, 2)[ok]
+    def feats(g):  # موزّعة على كل الفريم (شبكة) حتى ما يسيطر شي واحد
+        o = []; gy, gx = 4, 6
+        for y in range(gy):
+            for x in range(gx):
+                X, Y = x * sw // gx, y * sh // gy; p = cv2.goodFeaturesToTrack(g[Y:(y + 1) * sh // gy, X:(x + 1) * sw // gx], 36, 0.01, 6, blockSize=7)
+                if p is not None: o.append(p.reshape(-1, 2) + [X, Y])
+        return np.concatenate(o).astype(np.float32).reshape(-1, 1, 2) if o else None
+    def solve(A, B, at, thr):
+        """محلي حوالين النقطة إذا متماسك، وإلا المشهد كله"""
+        if c:
+            d = np.hypot(A[:, 0] - at[0], A[:, 1] - at[1]) < rad
+            if d.sum() >= 14:
+                M, inl = ft(_S, A[d], B[d], thr)
+                if M is not None and inl.sum() >= 12 and inl.mean() > 0.55: return M, float(inl.mean())
+        if len(A) < 10: return None, 0
+        M, inl = ft(_S, A, B, thr)
+        return (M, float(inl.mean())) if M is not None and inl.sum() >= 10 and inl.mean() > 0.3 else (None, 0)
+    R = feats(G[j0])
+    if R is None or len(R) < 12: raise RuntimeError("لا توجد تفاصيل كافية في هذه اللقطة لتثبيت شيء عليها.")
+    res = {j0: (np.eye(3), 1.0)}; done = 0
+    for st in (1, -1):
+        M = np.eye(3); V = np.eye(3); j = j0
+        while (j < hi if st > 0 else j > lo):
+            b = j + st; at = (M @ [p0[0], p0[1], 1.0])[:2]; P = feats(G[j]); D = None; q = 0.0
+            if P is not None: A, B = flow(G[j], G[b], P, 0.8); D, q = solve(A, B, at, 1.5)
+            if D is None: D = V
+            V = D; M = D @ M
+            # تصحيح الانجراف: مطابقة مباشرة مع فريم البداية
+            try:
+                w = cv2.warpPerspective(G[b], np.linalg.inv(M), (sw, sh), borderValue=0); A, B = flow(G[j0], w, R, 0.8); C, q2 = solve(A, B, p0, 1.5)
+                if C is not None and q2 > 0.5 and np.hypot(*((C @ [p0[0], p0[1], 1.0])[:2] - p0)) < 12: M = M @ C; q = max(q, q2)
+            except Exception: pass
+            res[b] = (M.copy(), q); j = b; done += 1
+            if done % 5 == 0: progress(0.35 + 0.64 * done / float(max(1, hi - lo)))
+    if px:
+        for j in range(lo, hi + 1): os.replace(os.path.join(px, "t%05d.jpg" % j), os.path.join(px, "f%05d.jpg" % (j - lo)))
+        for j in list(range(0, lo)) + list(range(hi + 1, n)): os.remove(os.path.join(px, "t%05d.jpg" % j))
+    fr = []
+    for j in range(lo, hi + 1):
+        M, q = res[j]; p = M @ [p0[0], p0[1], 1.0]; fr.append({"t": (f0 + j) / fps, "x": round(float(p[0]) / k, 3), "y": round(float(p[1]) / k, 3), "s": round(math.hypot(M[0, 0], M[1, 0]), 6), "r": round(math.degrees(math.atan2(M[1, 0], M[0, 0])), 5), "st": "ok" if q else "lost", "q": round(q, 3)})
+    json.dump({"ok": True, "fps": fps, "w": W, "h": H, "cutA": lo > 0, "cutB": hi < n - 1, "frames": fr}, open(cfg["out"], "w", encoding="utf-8")); progress(1.0)
+    out({"ok": True, "out": cfg["out"], "count": len(fr), "lost": sum(1 for f in fr if f["st"] == "lost")})
+
 # ================================================================ وين الفيديو على الشاشة: مطابقة فريم الفيديو مع فريم السيكونس
 # (بتشتغل مهما كان عليه Scale/Position/Adjustment Layer/Crop) → نفس صيغة ptView: إحداثيات حواف الشاشة بنسبة من الفيديو
 def cmd_register(media_img, seq_img):
-    a = cv2.imread(media_img, cv2.IMREAD_GRAYSCALE); b = cv2.imread(seq_img, cv2.IMREAD_GRAYSCALE)
+    a = _imread(media_img, cv2.IMREAD_GRAYSCALE); b = _imread(seq_img, cv2.IMREAD_GRAYSCALE)
     if a is None or b is None: raise RuntimeError("تعذّر قراءة الصور")
     ha, wa = a.shape; hb, wb = b.shape
     ka = 960.0 / max(ha, wa); kb = 960.0 / max(hb, wb)
@@ -2099,8 +2822,8 @@ def _face_dets():
     global _FD
     if _FD is None:
         d = cv2.data.haarcascades
-        _FD = (cv2.CascadeClassifier(os.path.join(d, "haarcascade_frontalface_alt2.xml")),
-               cv2.CascadeClassifier(os.path.join(d, "haarcascade_profileface.xml")))
+        _FD = (cascade(os.path.join(d, "haarcascade_frontalface_alt2.xml")),
+               cascade(os.path.join(d, "haarcascade_profileface.xml")))
     return _FD
 
 def _iou(a, b):
@@ -2530,6 +3253,7 @@ def cmd_debate(cfg_path):
             shots = [(C[j], C[j + 1] - 1) for j in range(len(C) - 1) if C[j + 1] - 1 >= C[j]]
         else:
             shots = scan_shots(cap, f0, f1, fps, lambda i, fr: None, lambda p: progress(.95 * (base + .4 * p * (t1 - t0)) / tot, "قراءة اللقطات"))
+        shots = join_same_shot(cap, shots, {} if cfg.get("cuts") else getattr(scan_shots, "dis", {}))
         out_sh = []
         for si, (a, b) in enumerate(shots):
             keys, tracks = shot_speaker_face(cap, a, b, fps, fid) if fid is not None else shot_speaker(cap, a, b, fps)
@@ -2752,6 +3476,10 @@ if __name__ == "__main__":
         elif c == "plane": cmd_plane(sys.argv[2])
         elif c == "rigid": cmd_rigid(sys.argv[2])
         elif c == "follow": cmd_follow(sys.argv[2])
+        elif c == "smart": cmd_smart(sys.argv[2])
+        elif c == "scene": cmd_scene(sys.argv[2])
+        elif c == "pick": cmd_pick(*sys.argv[2:7])
+        elif c == "cutout": cmd_cutout(sys.argv[2])
         elif c == "register": cmd_register(sys.argv[2], sys.argv[3])
         elif c == "debate": cmd_debate(sys.argv[2])
         elif c == "dthumb": cmd_dthumb(sys.argv[2])

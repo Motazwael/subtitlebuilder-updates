@@ -1,5 +1,5 @@
 {
-  "version": "1.8.148",
+  "version": "1.8.149",
   "notes": "تحسينات وإصلاحات عامة على أداء الأداة واستقرارها.",
   "files": [
     "js/cs.js",
@@ -25,6 +25,8 @@
     "css/font.css",
     "js/xalign.py",
     "js/qwen_ear.py",
+    "js/track.js",
+    "jsx/track.jsx",
     "js/debate.js",
     "jsx/debate.jsx"
   ],

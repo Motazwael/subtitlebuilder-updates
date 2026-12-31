@@ -580,6 +580,14 @@
         if (!N || !bad) return;
         bad.err ? N.fail("بناء الشبكات", bad.err, null, function () { $("sn-nbuild").click(); }) : N.done("بناء الشبكات", bad.items);
     }
+    // كل سيكونس بينعد مرة وحدة: من البناء أو من تطبيق التتبع، أيهما أول
+    function netCount(id) {
+        if (!id || !window.SBTel) return;
+        var a = []; try { a = JSON.parse(ls("counted", "[]")) || []; } catch (e) {}
+        if (a.indexOf(String(id)) >= 0) return;
+        a.push(String(id)); lsSet("counted", JSON.stringify(a.slice(-300)));
+        window.SBTel("net");
+    }
     async function netBuild0() {
         if (!NET.video) return netMsg("اختر الفيديو أولًا.", "w");
         var title = netTitle();
@@ -595,7 +603,7 @@
         var r = await jsx("sbn_netBuild", { video: NET.video, title: title, name: "شبكات - " + title.join(" "), mg: mg }, 120000);
         if (!r || !r.ok) { var e2 = r && r.error || "تعذّر التنفيذ"; netMsg(e2, "e"); return { err: e2 }; }
         NET.seqId = r.seqId; $("sn-nexp").disabled = false;
-        window.SBTel && window.SBTel("net");
+        netCount(r.seqId);
         netMsg("✓ " + r.name + " — " + r.w + "×" + r.h + " بـ " + Math.round(r.fps * 100) / 100 + " فريم" + (r.logo ? "، اللوقو" : "، ⚠️ بدون لوقو") + (r.strap ? "، الستراب 5 ث" : "، ⚠️ بدون ستراب") + ". الآن حدّد المذيع أدناه وابدأ التتبع، ثم طبّق، ثم «اكسبورت».", "ok");
         await readClip();
         return { items: [r.logo ? "" : "لم يُنزَّل اللوقو", r.strap ? "" : "لم يُنزَّل ستراب العنوان"].filter(Boolean) };
@@ -1104,8 +1112,10 @@
         var r = await jsx("sbn_apply", { ref: { nodeId: c.nodeId, track: c.track, startAbs: c.startAbs }, span: [c.startAbs, c.startAbs + (c.end - c.start)], seqId: c.seqId, keys: k.keys, scale: Math.round(k.s * 10000) / 100, posPixels: posPixels, cuts: $("sn-razor").checked ? k.cuts : [], plan: $("sn-razor").checked ? k.plan : null });
         $("sn-apply").disabled = false;
         if (!r || !r.ok) return log("فشل التطبيق: " + (r && r.error || ""), "e");
-        log("✓ وُضعت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (رسالة بريمير: " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + (r.pieces ? " — حدّثت كل القطع (" + r.pieces + ")" : "") + (r.dis ? " — أُزيل " + r.dis + " ديزولف وبطّأت الفيديو المعروض" : "") + (r.tint ? " — لُوّن " + r.tint + " مقطع بلا مذيع" : "") + ". شغّل السيكونس وتأكد.", "ok");
+        netCount(c.seqId);
+        log("✓ وُضعت " + r.keys + " كيفريم" + (r.verify && r.verify !== r.keys ? " (رسالة بريمير: " + r.verify + ")" : "") + " و Scale " + (k.s * 100).toFixed(1) + "%" + (r.cuts ? " — قصّيت الكليب " + r.cuts + " مرة عند تغيير اللقطات" : "") + (r.pieces ? " — حدّثت كل القطع (" + r.pieces + ")" : "") + (r.dis ? " — أُزيل " + r.dis + " ديزولف وبطّأت الفيديو المعروض" : "") + (r.tint ? " — لُوّن " + r.tint + " مقطع بلا مذيع" : "") + (r.lift ? " — رُفع كل مقطع بلا مذيع إلى V" + r.liftTo + "، فيمكنك إعادة سرعته أو مدّ طرفه أو إضافة ديزولف دون المساس بما يجاوره" : "") + ". شغّل السيكونس وتأكد.", "ok");
         r.tintErr && log("التلوين: " + r.tintErr, "w");
+        r.liftErr && log("تعذّر رفع بعض المقاطع إلى تراك أعلى: " + r.liftErr, "w");
         r.tintSkip && log("لم يُلوَّن " + r.tintSkip + " مقطع بلا مذيع لوجود إفكت عليه.", "w");
         r.razorErr && log("القص: " + r.razorErr, "w");
         r.disNote && log(/^pieces/.test(r.disNote) ? "لم يُحذف الانتقال (الديزولف): عدد القطع على الخط الزمني لا يطابق اللقطات (" + r.disNote.replace(/^pieces\s*/, "") + "). أعِد المقطع إلى أصله ثم طبّق من جديد." : "الديزولف: " + r.disNote, "w");
@@ -1135,7 +1145,7 @@
         // «كل الخيارات» ↔ «عرض مختصر» (المختصر هو الأساس، وبنتذكّر آخر اختيار). الإعدادات المخفية بتضل شغّالة بقيمها
         var modeSet = function (simple) {
             $("view-net").classList.toggle("sn-simple", simple); $("sn-num4").textContent = simple ? "٣" : "٤";
-            $("sn-mode").textContent = simple ? "⚙️ كل الخيارات" : "عرض مختصر ▴"; lsSet("simple", simple ? "1" : "0");
+            $("sn-mode").textContent = simple ? "كل الخيارات" : "عرض مختصر ▴"; lsSet("simple", simple ? "1" : "0");
         };
         modeSet(ls("simple", "1") === "1");
         $("sn-mode").onclick = function () { modeSet(!$("view-net").classList.contains("sn-simple")); };
@@ -2031,7 +2041,7 @@
             var bar = document.querySelector("#view-vg .history-bar");
             if (bar && !$("vg-ptrack")) {
                 var b = document.createElement("button");
-                b.id = "vg-ptrack"; b.type = "button"; b.className = "pill"; b.textContent = "🎯 تراك عنصر";
+                b.id = "vg-ptrack"; b.type = "button"; b.className = "pill"; b.textContent = "تراك عنصر";
                 b.title = "عنصر (كلمة، أيقونة، صورة) يتحرك مع جسم في الفيديو، مثل Track في أفتر إفكتس";
                 b.onclick = ptOpen; bar.appendChild(b);
             }
@@ -2039,79 +2049,11 @@
         }, 500);
     })();
 
-    // ---------------------------------------------------------------- 🎯 تتبّع (مبسّط) — من الخام
-    // نافذة فيها ٣ خيارات واضحة: عنصر بيلحق شي / عنصر ثابت على سطح (أداة «تراك عنصر») / الكاميرا بتلحق الشخص (تتبّع «شبكات»)
-    function trkChoose() {
-        var old = $("trk-modal"); old && old.remove();
-        var box = document.createElement("div");
-        box.id = "trk-modal"; box.setAttribute("dir", "rtl");
-        box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        var card = function (id, ic, t, d) { return '<button type="button" id="' + id + '" class="trk-c"><span class="trk-i">' + ic + '</span><span class="trk-t">' + t + '</span><span class="trk-d">' + d + '</span></button>'; };
-        box.innerHTML = '<style>#trk-modal .trk-c{display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 8px;border-radius:14px;background:var(--card2);border:1px solid rgba(255,255,255,.08);color:#eef1f7;cursor:pointer;font:inherit;text-align:center}#trk-modal .trk-c:hover{border-color:var(--accent2);background:rgba(16,70,229,.16)}#trk-modal .trk-i{font-size:28px;line-height:1.1}#trk-modal .trk-t{font-weight:700;font-size:13.5px}#trk-modal .trk-d{font-size:11.5px;opacity:.7;line-height:1.5}</style>' +
-            '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:14px;padding:16px;width:94%;max-width:560px;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
-            '<h2 style="margin:0 0 4px;font-size:17px;color:var(--accent-t)">🎯 تتبّع</h2><div style="font-size:12px;opacity:.75;margin-bottom:12px">ماذا تريد أن تفعل؟</div>' +
-            '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">' +
-            card("trk-obj", "🎯", "عنصر يتبع شخصًا أو سيارة", "كلمة أو أيقونة أو صورة تتحرك مع الجسم") +
-            card("trk-plane", "🏢", "عنصر ثابت على مبنى أو جدار", "يلتصق بالسطح ويتحرك معه") +
-            card("trk-cam", "🎥", "الكاميرا تلحق الشخص", "الكادر يتبع الشخص ويُبقيه في المنتصف") +
-            '</div><div style="text-align:left;margin-top:12px"><button type="button" class="link" id="trk-x">إغلاق</button></div></div>';
-        document.body.appendChild(box);
-        var close = function () { box.remove(); };
-        box.onclick = function (e) { e.target === box && close(); };
-        $("trk-x").onclick = close;
-        $("trk-obj").onclick = function () { close(); ptOpen(); $("pt-m2") && $("pt-m2").click(); };
-        $("trk-plane").onclick = function () { close(); ptOpen(); $("pt-m3") && $("pt-m3").click(); };
-        $("trk-cam").onclick = function () { close(); camOpen(); };
-    }
-    // الكاميرا تلحق الشخص: خطوات التتبّع نفسها تبعت «شبكات» (اقرأ الكليب ← ارسم مربع ← تتبّع ← طبّق) بنافذة لحالها،
-    // ولما تتسكّر بترجع الخطوات لمكانها بتبويب «شبكات»
-    function camOpen() {
-        var view = $("view-net"); if (!view) return;
-        var old = $("cam-modal"); old && old.remove();
-        var steps = Array.prototype.filter.call(view.querySelectorAll(".step"), function (st) { return st.querySelector("#sn-read,#sn-draw,#sn-full,#sn-apply"); });
-        if (!steps.length) return;
-        var box = document.createElement("div");
-        box.id = "cam-modal"; box.setAttribute("dir", "rtl");
-        box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div id="cam-in" style="background:var(--card);color:#eee;border:1px solid #444;border-radius:14px;padding:14px;width:96%;max-width:640px;max-height:94vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.5)">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><h2 style="margin:0;font-size:17px;color:var(--accent-t)">🎥 الكاميرا تلحق الشخص</h2><button type="button" class="link" id="cam-x">إغلاق</button></div>' +
-            '<div style="font-size:12px;opacity:.85;line-height:1.8;margin-bottom:8px">١. كليك مرة على كليب الفيديو بالتايم لاين ← «اقرأ الكليب المحدد».<br>٢. ارسم مربع حوالين الشخص (وجهه وكتافه) ← «▶ ابدأ التتبع».<br>٣. «طبّق على الكليب».</div>' +
-            '<div id="cam-steps"></div></div>';
-        document.body.appendChild(box);
-        var holder = $("cam-steps"), back = [];
-        steps.forEach(function (st) { back.push({ el: st, parent: st.parentNode, next: st.nextSibling }); holder.appendChild(st); });
-        var close = function () {
-            for (var i = back.length - 1; i >= 0; i--) { var b = back[i]; b.next && b.next.parentNode === b.parent ? b.parent.insertBefore(b.el, b.next) : b.parent.appendChild(b.el); }
-            box.remove();
-        };
-        $("cam-x").onclick = close;
-        engineOk || checkEngine(true);
-    }
-    // زر «🎯 تتبّع» بقسم «بعد البناء» بالخام
-    (function trkButton() {
-        var tries = 0, iv = setInterval(function () {
-            var host = document.querySelector("#view-raw .actions-special");
-            if (host && !$("trk-open-raw")) {
-                var b = document.createElement("button");
-                b.id = "trk-open-raw"; b.type = "button"; b.className = "pill"; b.textContent = "🎯 تتبّع";
-                b.title = "عنصر يتبع شخصًا أو سيارة، أو يثبت على مبنى، أو كاميرا تتبع الشخص";
-                b.onclick = trkChoose; host.appendChild(b);
-            }
-            var qh = $("q-build") && $("q-build").parentNode;
-            if (qh && !$("trk-open-q")) {
-                var bq = document.createElement("button");
-                bq.id = "trk-open-q"; bq.type = "button"; bq.className = "pill"; bq.textContent = "🎯 تتبّع";
-                bq.title = "عنصر يتبع شخصًا أو سيارة، أو يثبت على مبنى، أو كاميرا تتبع الشخص";
-                bq.onclick = trkChoose; qh.appendChild(bq);
-            }
-            if ($("trk-open-raw") && $("trk-open-q") || ++tries > 40) clearInterval(iv);
-        }, 500);
-    })();
-
     // لنافذة «الأدوات والنماذج» بـ main.js
     window.__sbNetEng = {
         check: function () { return checkEngine(true); },
         install: async function () { await install(); return engineOk; },
+        py: py, kill: killAll, findMasks: pmFindMasks, readMask: pmReadPrmf, // لـ track.js
     };
     window.__sbNetDebug = { S: S, recalc: recalc, doTrack: doTrack, readClip: readClip, apply: apply, grabFrame: grabFrame, listLost: listLost, drawStrip: drawStrip, goIssue: goIssue, drawFrame: drawFrame, pt: function () { return { PT: PT, foot: ptFoot, elem: ptElem, track: ptTrack, open: ptOpen }; } };
 

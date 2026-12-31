@@ -329,8 +329,8 @@ header h1 { font-weight:900; background:linear-gradient(90deg,#fff 20%,var(--acc
 .step.done .num { background:#fff; color:var(--accent); box-shadow:0 0 0 4px rgba(255,255,255,.1); }
 h2 { font-weight:700; }
 /* الأزرار حبوب متل عناوين الثمبنيل: الأساسي أزرق، العادي أبيض شفاف، الخطر أحمر */
-.pill { border-radius:var(--pill-r); background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); color:#fff; font-weight:700; transition:background .12s, color .12s, border-color .12s; }
-.pill:hover:not(:disabled) { background:#fff; color:#12151b; border-color:#fff; }
+.pill { border-radius:var(--pill-r); background:transparent; border:1px solid var(--line); color:#fff; font-weight:700; transition:background .12s, color .12s, border-color .12s; }
+.pill:hover:not(:disabled) { background:rgba(58,108,255,.14); color:#fff; border-color:var(--accent); }
 .pill.primary { background:var(--accent); color:#fff; border-color:transparent; box-shadow:0 4px 14px rgba(16,70,229,.35); }
 .pill.primary:hover:not(:disabled) { background:var(--accent2); color:#fff; }
 .pill.danger, .sb-red { background:var(--red); color:#fff; border-color:transparent; }
@@ -367,47 +367,18 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 
 /* ===== الخام — خطوة «القوالب والبناء»: ترتيب الأزرار بمجموعات ===== */
 #view-raw .actions-eq { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-#view-raw .actions-eq #raw-build { grid-column:1 / -1; height:46px; font-size:15px; }
-#view-raw .actions-eq #raw-apply, #view-raw .actions-eq #raw-dltest { height:36px; font-size:12.5px; background:transparent; border:1px solid var(--line); opacity:.9; }
-#view-raw .actions-eq #raw-apply:hover:not(:disabled), #view-raw .actions-eq #raw-dltest:hover:not(:disabled) { opacity:1; background:rgba(58,108,255,.14); border-color:var(--accent2); color:#fff; }
 #view-raw .actions-eq #raw-bstate { grid-column:1 / -1; }
 #view-raw .actions-eq #raw-bstate:empty { display:none; }
-#view-raw .actions-special { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; align-items:stretch; padding-top:12px; margin-top:12px; }
 #view-raw .actions-special .tag { grid-column:1 / -1; font-size:12px; letter-spacing:.02em; margin:0 0 2px; }
-#view-raw .actions-special > .pill { position:relative; height:44px; margin:0; border-radius:12px; background:var(--card2); border:1px solid rgba(255,255,255,.07); color:#e9ecf3; font-weight:600; font-size:13px; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:none; }
-#view-raw .actions-special > .pill:hover:not(:disabled) { background:#2c3240; border-color:rgba(255,255,255,.28); color:#fff; filter:none; transform:none; }
-#view-raw .actions-special #thumb-open:hover:not(:disabled) { background:rgba(16,70,229,.3) !important; border-color:#3a6cff !important; color:#fff !important; }
-#view-raw .actions-special #ref-open:hover:not(:disabled) { background:rgba(245,166,35,.22) !important; border-color:#f5a623 !important; color:#ffe7bd !important; }
-#view-raw .actions-special #raw-now:hover:not(:disabled) { background:rgba(217,22,21,.26) !important; border-color:#d91615 !important; color:#fff !important; }
-/* الترتيب: إضافات المحتوى أول، وبعدين نسخ السيكونس */
-#view-raw .actions-special #thumb-open { order:1; background:rgba(16,70,229,.16) !important; border-color:rgba(58,108,255,.45) !important; color:#cfdcff !important; }
-#view-raw .actions-special #ref-open { order:2; background:rgba(245,166,35,.12) !important; border-color:rgba(245,166,35,.45) !important; color:#ffd89a !important; }
-#view-raw .actions-special #bl-open-raw { order:3; }
-#view-raw .actions-special #trk-open-raw { order:4; }
-#view-raw .actions-special #raw-rep-now { order:5; }
-#view-raw .actions-special #raw-now { order:6; background:rgba(217,22,21,.14) !important; border-color:rgba(217,22,21,.5) !important; color:#ffb3b2 !important; }
-#view-raw .actions-special #raw-now .sb-i { position:absolute; top:4px; left:6px; width:13px; height:13px; font-size:9px; }
 #view-raw .actions-special > .sb-i, #view-raw .actions-special > .muted { order:9; }
-@media (max-width:420px) { #view-raw .actions-special { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 
 /* ===== الاقتباس — «البناء على التايم لاين»: نفس ترتيب الخام ===== */
 #view-quote .q-tplrow { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 #view-quote .q-tplrow select { flex:1 1 180px; min-width:0; width:auto; }
-#view-quote .q-actions { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; align-items:stretch; }
-#view-quote .q-actions #q-build { grid-column:1 / -1; height:46px; font-size:15px; margin:0; }
 #view-quote .q-actions .q-after { grid-column:1 / -1; font-size:12px; color:var(--muted); font-weight:600; padding-top:12px; margin-top:4px; border-top:1px dashed var(--line); }
 #view-quote .q-actions #q-bstate { grid-column:1 / -1; order:20; }
 #view-quote .q-actions #q-bstate:empty { display:none; }
-#view-quote .q-actions > .pill:not(#q-build) { position:relative; height:44px; margin:0; border-radius:12px; background:var(--card2); border:1px solid rgba(255,255,255,.07); color:#e9ecf3; font-weight:600; font-size:13px; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:none; }
-#view-quote .q-actions > .pill:not(#q-build):hover:not(:disabled) { background:#2c3240; border-color:rgba(255,255,255,.28); color:#fff; filter:none; transform:none; }
-#view-quote .q-actions #thumb-open-q { order:11; background:rgba(16,70,229,.16) !important; border-color:rgba(58,108,255,.45) !important; color:#cfdcff !important; }
-#view-quote .q-actions #thumb-open-q:hover:not(:disabled) { background:rgba(16,70,229,.3) !important; border-color:#3a6cff !important; color:#fff !important; }
-#view-quote .q-actions #ref-open-q { order:12; background:rgba(245,166,35,.12) !important; border-color:rgba(245,166,35,.45) !important; color:#ffd89a !important; }
-#view-quote .q-actions #ref-open-q:hover:not(:disabled) { background:rgba(245,166,35,.22) !important; border-color:#f5a623 !important; color:#ffe7bd !important; }
-#view-quote .q-actions #bl-open-q { order:13; }
-#view-quote .q-actions #trk-open-q { order:14; }
 #view-quote .q-actions #q-build, #view-quote .q-actions .q-after { order:0; }
-@media (max-width:520px) { #view-quote .q-actions { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 
 /* ===== الاقتباس — «راجع البيانات»: الاسم فوق الخانة، والخانات بعرض كامل فوق بعض ===== */
 #view-quote .q-review > label.fld { display:flex; flex-direction:column; align-items:stretch; gap:6px; margin:0 0 12px; font-size:12.5px; font-weight:600; color:var(--muted); }
@@ -430,6 +401,40 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color:var(--
 .sbt-lbl .muted { font-size:11px; }
 .sbt-rows { display:flex; flex-direction:column; gap:6px; }
 .sbt-line { display:flex; align-items:center; gap:6px; }
+.sbt-fit { display:flex; align-items:center; gap:8px; margin-top:6px; min-height:26px; }
+.sbt-fit .pill { font-size:11.5px; padding:3px 11px; }
+.sbt-fit .pill.on { background:var(--accent-t); color:#111; }
+.sbt-fit .muted { font-size:11px; }
+#th-ci { position:absolute; inset:0; width:100%; height:100%; z-index:2; pointer-events:none; overflow:hidden; border-radius:10px; }
+#th-ci .hit { fill:transparent; pointer-events:all; cursor:move; }
+#th-ci .ring { fill:none; pointer-events:none; }
+#th-ci .sel { fill:none; stroke:#7fa2ff; stroke-dasharray:4 3; vector-effect:non-scaling-stroke; stroke-width:1.5; pointer-events:none; }
+#th-ci .grip { fill:#fff; stroke:#1046e5; vector-effect:non-scaling-stroke; stroke-width:2; pointer-events:all; cursor:nwse-resize; }
+.sbt-pv.is-sel #th-ci .hit, .sbt-pv.is-sel #th-ci .grip { pointer-events:none; }
+.sbt-ci { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.sbt-ci .pill { display:inline-flex; align-items:center; gap:6px; }
+.sbt-sw { display:inline-flex; align-items:center; gap:4px; }
+.sbt-sw button { width:24px; height:24px; padding:0; margin:0; border:1.5px solid transparent; border-radius:50%; background:none; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:none; }
+.sbt-sw button i { display:block; width:14px; height:14px; border-radius:50%; background:#fff; }
+.sbt-sw button i.r { background:#d91615; }
+.sbt-sw button.on { border-color:#4c9dff; }
+.sbt-sw button:focus-visible { outline:2px solid #4c9dff; outline-offset:1px; }
+.sbt-sw button:disabled { opacity:.4; cursor:default; }
+.sbt-cn { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.sbt-ci[hidden] { display:none; }
+.sbt-long { margin-top:6px; padding:8px 12px; border-radius:12px; border:1px solid rgba(255,190,80,.45); background:rgba(255,190,80,.09); font-size:12px; line-height:1.7; }
+.sbt-long[hidden] { display:none; }
+.sbt-long b { display:block; font-size:12.5px; }
+.sbt-long ul { margin:2px 0; padding:0 18px 0 0; }
+.sbt-num { display:inline-flex; align-items:center; direction:ltr; height:26px; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
+.sbt-num:focus-within { border-color:var(--accent-t); }
+.sbt-num button { display:flex; align-items:center; justify-content:center; width:28px; height:100%; padding:0; margin:0; border:0; border-radius:0; background:transparent; color:inherit; box-shadow:none; cursor:pointer; }
+.sbt-num button:hover:not(:disabled) { background:rgba(127,162,255,.18); }
+.sbt-num button:disabled { opacity:.3; cursor:default; }
+.sbt-num svg { width:12px; height:12px; stroke:currentColor; stroke-width:2; stroke-linecap:round; fill:none; }
+.sbt-num input { width:38px; height:100%; padding:0; margin:0; border:0; border-radius:0; background:transparent; box-shadow:none; color:inherit; font-size:12px; font-weight:700; text-align:center; }
+.sbt-num input:focus { outline:none; box-shadow:none; }
+.sbt-num i { font-style:normal; font-size:11px; opacity:.6; margin-left:-4px; }
 .sbt-line .th-ln { flex:1; min-width:0; padding:7px 14px; border-radius:999px; border:1px solid var(--line); font-size:15px; font-weight:700; transition:box-shadow .15s; }
 .sbt-line .th-ln::placeholder { color:inherit; opacity:.5; font-weight:600; }
 .sbt-line .th-ln:focus { outline:none; box-shadow:0 0 0 3px rgba(127,162,255,.45); }
@@ -759,14 +764,6 @@ select option:disabled { color:#7d8496; }
 #view-reel .st-tbl select, #view-reel .st-tbl input, #view-reel .st-tbl textarea { padding:3px 6px; font-size:12px; border-radius:8px; }
 #view-reel button:not(.pill):not(.sbe-btn):not(.link):not(.sb-i) { padding:4px 12px; border-radius:999px; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.07); color:#fff; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
 #view-reel button:not(.pill):not(.sbe-btn):not(.link):not(.sb-i):hover:not(:disabled) { background:#fff; color:#12151b; }
-#view-reel .sbh-acts { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
-#view-reel .sbh-acts #st-build { grid-column:1 / -1; height:46px; font-size:15px; }
-#view-reel .sbh-acts > .pill:not(#st-build) { height:44px; margin:0; padding:0 8px; border-radius:12px; background:var(--card2); border:1px solid rgba(255,255,255,.07); color:#e9ecf3; font-weight:600; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:none; }
-#view-reel .sbh-acts > .pill:not(#st-build):hover:not(:disabled) { background:#2c3240; border-color:rgba(255,255,255,.28); color:#fff; }
-#view-reel .sbh-acts #thumb-open-st { background:rgba(16,70,229,.16) !important; border-color:rgba(58,108,255,.45) !important; color:#cfdcff !important; }
-#view-reel .sbh-acts #ref-open-st { background:rgba(245,166,35,.12) !important; border-color:rgba(245,166,35,.45) !important; color:#ffd89a !important; }
-#view-reel .sbh-acts #st-clear { order:9; }
-@media (max-width:420px) { #view-reel .sbh-acts { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 
 /* ===== شريط الأدوات تحت الهيدر (sbBrandTabs ← bar()): مجلد اليوم بجهة، والفحص والتحديث و«نسخة عرضي» بالجهة التانية ===== */
 #sbh-bar { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin:0 0 8px; padding:5px; background:rgba(26,30,38,.92); border:1px solid var(--line); border-radius:22px; }
@@ -942,3 +939,33 @@ header .author { display:none !important; }
 #th-gxu::before { --ic:url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"%3E%3Cpath d="M8.5 5 4 9.5 8.5 14M4 9.5h10a5.5 5.5 0 0 1 0 11h-3"/%3E%3C/svg%3E'); }
 #th-er::before, #th-ergo::before { --ic:url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"%3E%3Cpath d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M9 12h6"/%3E%3C/svg%3E'); }
 #th-man::before { --ic:url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"%3E%3Cpath d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.8z"/%3E%3Cpath d="m14.5 6 3.5 3.5"/%3E%3C/svg%3E'); }
+
+/* ===== ستايل واحد للأزرار بكل التبويبات (متل «نقاش الساعة») =====
+   الأساسي: أزرق بعرض كامل. «الآن»: أحمر بعرض كامل. الباقي: حبّة صغيرة شفافة بنفس الشكل. */
+#view-raw .actions-special, #view-quote .q-actions, #view-reel .sbh-acts { display:flex; flex-wrap:wrap; gap:8px; align-items:stretch; }
+#view-raw .actions-special { padding-top:12px; margin-top:12px; }
+#view-raw .actions-special .tag, #view-quote .q-actions .q-after, #q-bstate { flex:1 0 100%; }
+#view-raw .actions-special > .pill, #view-quote .q-actions > .pill, #view-reel .sbh-acts > .pill, #view-raw .actions-eq > .pill {
+  position:relative; order:5; flex:1 1 calc(33.33% - 8px); min-width:112px; height:36px; margin:0; padding:0 12px; border-radius:999px; background:transparent !important; border:1px solid var(--line); color:var(--text) !important;
+  font-size:12.5px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:none; }
+#view-raw .actions-special > .pill:hover:not(:disabled), #view-quote .q-actions > .pill:hover:not(:disabled), #view-reel .sbh-acts > .pill:hover:not(:disabled), #view-raw .actions-eq > .pill:hover:not(:disabled) { border-color:var(--accent); background:rgba(58,108,255,.14) !important; color:#fff !important; }
+#view-raw .actions-eq > #raw-build, #view-quote .q-actions > #q-build, #view-reel .sbh-acts > #st-build,
+#view-raw .actions-special > #thumb-open, #view-quote .q-actions > #thumb-open-q, #view-reel .sbh-acts > #thumb-open-st,
+#view-raw .actions-special > #raw-now, #view-quote .q-actions > #q-now,
+#raw-parse, #q-parse, #sn-nbuild, #sn-read, #sn-track, #sn-apply { flex:1 0 100%; height:44px; padding:0 16px; border:1px solid transparent; border-radius:999px; background:var(--accent) !important; color:#fff !important; font-size:14px; font-weight:700; box-shadow:0 4px 14px rgba(16,70,229,.35); }
+#view-raw .actions-eq > #raw-build:hover:not(:disabled), #view-quote .q-actions > #q-build:hover:not(:disabled), #view-reel .sbh-acts > #st-build:hover:not(:disabled),
+#view-raw .actions-special > #thumb-open:hover:not(:disabled), #view-quote .q-actions > #thumb-open-q:hover:not(:disabled), #view-reel .sbh-acts > #thumb-open-st:hover:not(:disabled),
+#raw-parse:hover:not(:disabled), #q-parse:hover:not(:disabled), #sn-nbuild:hover:not(:disabled), #sn-read:hover:not(:disabled), #sn-track:hover:not(:disabled), #sn-apply:hover:not(:disabled) { background:var(--accent2) !important; border-color:transparent; }
+#view-raw .actions-special > #raw-now, #view-quote .q-actions > #q-now { background:var(--red) !important; box-shadow:none; }
+#view-raw .actions-special > #raw-now:hover:not(:disabled), #view-quote .q-actions > #q-now:hover:not(:disabled) { background:#ef2a29 !important; border-color:transparent; }
+#view-raw .actions-special > #raw-now .sb-i { position:absolute; top:14px; left:16px; width:16px; height:16px; margin:0; font-size:10px; color:#fff; border-color:#fff; }
+#view-raw .actions-eq > #raw-build { grid-column:1 / -1; }
+#view-raw .actions-special .tag, #view-quote .q-actions #q-build, #view-quote .q-actions .q-after, #view-reel .sbh-acts #st-build { order:0; }
+#view-raw .actions-special > #raw-now, #view-quote .q-actions > #q-now { order:1; }
+#view-raw .actions-special > #thumb-open, #view-quote .q-actions > #thumb-open-q, #view-reel .sbh-acts > #thumb-open-st { order:2; }
+#ref-open-sub { background:transparent !important; border-color:var(--line); color:var(--text) !important; }
+#thumb-open-vg { background:var(--accent) !important; border-color:transparent; color:#fff !important; }
+.ddbtn:not(.nm) { border-radius:999px; padding:5px 14px; background:rgba(255,255,255,.05); color:var(--text); }
+.ddbtn:not(.nm):hover { border-color:var(--accent); }
+.vg-how, .vg-how-b { border-radius:999px; }
+.actions-special > .pill[hidden], .q-actions > .pill[hidden], .sbh-acts > .pill[hidden], .actions-eq > .pill[hidden] { display:none !important; }
