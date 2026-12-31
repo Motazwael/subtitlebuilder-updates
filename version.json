@@ -1,5 +1,5 @@
 {
-  "version": "1.8.152",
+  "version": "1.8.153",
   "notes": "تحسينات وإصلاحات عامة على أداء الأداة واستقرارها.",
   "files": [
     "js/cs.js",
@@ -47,13 +47,13 @@
     "js/numwords.js": "197f621a2ceab4adfec56500dc491cfc202e2848c3ec32aeb8c70f12b1352a3b",
     "js/onset.js": "2103c4f4624cc77bdca033b09b961b549c2b62b4aad782a3b9145911d3597668",
     "js/verify.js": "0d0bfffc1f03dff44220c3ad6b433b042bbfff2364a93ea52ca846b29b47bd82",
-    "js/shape.js": "36b854b0e858158603627607a5b2db5cddbd57cecf6245e44f87ebab4c20c13f",
-    "js/raw.js": "b16160a20798168caedc0f452e12e498252a4499770a30a6bd40a23a9ea232b0",
-    "js/quote.js": "84ac5d271b09836e7cbc48e52cb3bc81fe41f5b6f79672567d150d02a7085437",
+    "js/shape.js": "ab365a4aec9c76b220d16a8f9a2230c4e9d752a51f995c81b23bea751b530950",
+    "js/raw.js": "2e8b262f5a83c55cfb728875a779afd04246fa5a6e74a39bae69a0e4e0b28e44",
+    "js/quote.js": "538f91b8bd85160c5990acf620f9a03b77443396ccae96dfb5641bf87d04a9ec",
     "js/story.js": "4d8003f5b953a5c03eeaf4a6b3a735459d83a1cefc576b3e84dfd0f5522a06de",
-    "js/main.js": "4f1d145811c5109d3d675466ad89300a8f34a2ff4c0b87025b5ee356755a04f6",
+    "js/main.js": "0025649448c741afe7307adf14eba9a6a13fc229b0edb35eea67834d58b83019",
     "js/updater.js": "635596bc8c213f17dc2044f82180f853fbbb8d9724c69edb601a18ca29abcd1a",
-    "jsx/host.jsx": "9f84c3178a4808f3672a43fafb0b12adad32dbdc30a5dc7567fb1fea5dd9d773",
+    "jsx/host.jsx": "37a072345246972a64f97accd06b4591c51de8e397ae34898325c868742cd331",
     "jsx/thumb_ps.jsx": "0597cccc8b6f423c384944a556bd06ff9a98bbcdc4d5d915eda9fc93c1a67a64",
     "css/style.css": "3955c12c27ba86c63cd88cc13d82543e02c920f35e236a3124e7391190729fcd",
     "js/net.js": "83640776b2ea48ab335c70b84954497726cfb272892486e9f384e49087406049",
@@ -71,6 +71,6 @@
     "js/license.js": "35ab0770974405613df310ae2ce81b487f8c295e4fee870863ef0ed2063883b1",
     "assets/logo.png": "a42cc0153b6d89f937bc67ca95a21e1ce22e345925d8c290917d75d36878d80f"
   },
-  "sig": "MEYCIQCY1INnmO1YLuBeHShferbyXFsLw0Hom+wL23c3fm4ZGwIhAKofAFjjyJW1e9pRn3S5fPCSVqFmXLCdgmfEgTq2Xsi5",
-  "sigFor": "1.8.152"
+  "sig": "MEQCIEHwf9iKTX9AKHxIbcDjSczmoYvzKnM2JYiC+KXaqYODAiBjk/zpbtLqU89XPC2m7maIFDMg2b+5OMmNw04/js4WAw==",
+  "sigFor": "1.8.153"
 }

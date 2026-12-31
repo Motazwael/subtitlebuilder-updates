@@ -48,10 +48,11 @@
         s = /(?:^|\.)(?:facebook\.com|fb\.watch|fb\.com|instagram\.com|twitter\.com|x\.com|t\.co|tiktok\.com|youtube\.com|youtu\.be|t\.me|telegram\.me|vimeo\.com)$/i,
         // بعض المحررين بيكتبوا اسم المنصة نفسها جنب "المصدر" بدل اسم القناة/الحساب الحقيقي (مثلاً "المصدر: تليجرام").
         // المنصة أصلاً ظاهرة من أيقونة موقرت المصدر، فقيمة مصدر هي بس اسم منصة (بدون أي شي تاني) زائدة ومحذوفة.
-        platformWord = "facebook|فيسبوك|فيس بوك|فيس|instagram|انستغرام|إنستغرام|انستجرام|إنستجرام|ستوري\\s*انستغرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|تلجرام|تيليجرام|تلیگرام|youtube|يوتيوب|tiktok|تيك\\s*توك|تيكتوك|whatsapp|واتساب|واتس\\s*اب",
+        platformWord = "facebook|فيسبوك|فيس بوك|فيس|instagram|انستغرام|إنستغرام|انستجرام|إنستجرام|ستوري\\s*انستغرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|تلجرام|تيليجرام|تلیگرام|[أإا]نست(?:ا|ا?[غجقك]رام)|ت[يی]?ل[يی]?[غجقكگ]رام|youtube|يوتيوب|tiktok|تيك\\s*توك|تيكتوك|whatsapp|واتساب|واتس\\s*اب",
         noSourceRe = /^(?:[\s\-–—_•*·.:：|\/\\،,؛؟?!]*|لا\s*يوجد(?:\s*مصدر)?|لا\s*شيء|لا\s*شي|بدون(?:\s*مصدر)?|بلا(?:\s*مصدر)?|غير\s*(?:متوفر|معروف|متاح)|مجهول|لا|n\/?a|none|null|nil|no\s*source|unknown|tbd|x+)$/i,
         platformOnly = new RegExp("^\\s*(?:" + platformWord + ")\\s*$", "i"),
-        platformPrefix = new RegExp("^\\s*(?:" + platformWord + ")\\s+(?=\\S)", "i"),
+        platformPrefix = new RegExp("^\\s*(?:(?:على|عبر|من|حساب|قناة|صفحة|منصة)\\s+)?(?:" + platformWord + ")(?:\\s*[:：\\-–—|/،,]\\s*|\\s+)(?=\\S)", "i"),
+        platformSuffix = new RegExp("(\\S)(?:\\s+|\\s*[\\-–—|/،,(]\\s*)(?:(?:على|عبر)\\s+)?(?:" + platformWord.replace("|x|", "|") + ")\\s*\\)?\\s*$", "i"),
         mdLinkRe = /\[([^\]]+)\]\(https?:\/\/[^\s)]+\)/g,
         // رابط خام جنب اسم المصدر («YemenAFMedia https://x.com/YemenAFMedia») — الرابط مش جزء من الاسم.
         // إذا ما في غير الرابط، منطلع اسم الحساب منه (x.com/فلان ← فلان).
@@ -208,6 +209,31 @@
         return { title: "", subtitle: "", url: "", thumbUrl: "", from: null, to: null, source: "", location: "", notes: "", caption: "", date: "", ranges: [], urls: [], urlIdx: [], srcBy: null, urlSrc: [], urlNotes: [], badTimes: [] }
     }
 
+    // ملاحظات المحرر اللي لازم تنعمل باليد: منشيل منها اللي الأداة بتعمله لحالها (كتم الصوت، الصوت الأصلي، بقاء المصدر)
+    function todoOf(notes, skip) {
+        var out = [];
+        String(notes || "").split("\n").forEach(function (x) {
+            if (skip && skip.indexOf(x) >= 0) return;
+            var v = x.replace(/ـ/g, "").replace(/(?:احذف|حذف|شيل|اكتم|كتم|إلغاء|الغاء)\s*(?:ال)?صوت(?:\s*(?:ال)?فيديو)?(?:\s*(?:ال)?[أا]صلي)?(?:\s+و(?=[\u0600-\u06FF]{3}))?/g, " ").replace(/(?:ال)?صوت\s*من\s*المصدر\s*ال[أا]صلي/g, " ").replace(/\s+/g, " ").replace(/^[\s\-–—_•*.،,؛:|+]+/, "").replace(/[\s\-–—_•*،,؛:|+]+$/, "").trim();
+            if (!/[\u0600-\u06FFa-z]{3}/i.test(v) || /^#/.test(v) || srcKeepRe.test(v) || !doRe.test(v)) return;
+            out.indexOf(v) < 0 && out.push(v.slice(0, 200))
+        });
+        return out.slice(0, 8)
+    }
+    // تعليمة للمونتير، مش اسم أو جملة من الخبر
+    var doRe = /موسيق|مونتير|مونتاج|رجاء|يرجى|يُرجى|نرجو|[أا]رجو|انتبه|(?:^|\s)و?(?:استخد(?:م|ام)|نستخدم|[أا]ضف|[إا]ضاف[ةه]|ضع|نضع|حط|احذف|حذف|نحذف|قص|نقص|اقتطاع|تغطي[ةه]|غط[يِّ]|تمويه|تشويش|بلور|نا?[أا]?خذ|خذ|خد|التركيز|ركز|زوم|تكبير|[إا]براز|[إا]?[أا]?ظهار|تسريع|تبطيء|تبطي|مؤثر(?:ات)?|هايلايت|عدم|لا\s+(?:ن|ت)ستخدم|يمكن\s+(?:الاستفادة|استخدام)|نبد[أا]|ابد[أا]|ترتيب|كتم|اكتم)(?=\s|$|[.,،؛:!])/;
+    // اسم المصدر بدون رابط وبدون اسم المنصة («تليجرام hadshot» ← «hadshot»). نفسه للأداة ولجواب كلود
+    function srcName(v) {
+        var t = srcClean(String(v || "").replace(mdLinkRe, "$1")).trim();
+        if (platformOnly.test(t)) return t;
+        t = t.replace(platformPrefix, "").replace(platformSuffix, "$1");
+        return t.replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim()
+    }
+    function srcAI(v) {
+        return String(v || "").split("\n").map(srcName).filter(function (x) { return x && !noSourceRe.test(x) && !platformOnly.test(x) && !creditLabelOnlyRe.test(x) }).join(" ")
+    }
+    var srcKeepRe = /المصدر[^\n]{0,30}(?:طوال|طيلة|طول |كامل |لآخر|لاخر|حتى )/;
+
     function p(e) {
         var lines = String(e || "").split(/\r?\n/).map(f),
             records = [],
@@ -284,8 +310,25 @@
             return !1
         }
 
+        // مديات القص مكتوبة تحت «ملاحظات» («00:07 – 01:18» كل وحدة بسطر لحالها) والسكربت ما فيه ولا توقيت تاني = قص.
+        // بس إذا السطور ورا بعض: وقت وتحته كلام وبعده وقت = ترجمة، مش قص
+        function noteCuts() {
+            var ls = cur.noteLs;
+            if (!ls || cur.urls.length > 1 || !cur.url || null != cur.from || null != cur.to || cur.badTimes.length || cur.ranges.some(function (rr) { return null != rr[0] || null != rr[1] })) return;
+            var at = [], n0 = [];
+            ls.forEach(function (x) { /[^\s\-–—_•*.]/.test(x) && n0.push(x) });
+            n0.forEach(function (x, k) { !dateLikeRe.test(x) && parseRange(x) && at.push(k) });
+            if (!at.length || at[at.length - 1] - at[0] !== at.length - 1) return;
+            linkAt = null, pendPick = null, pendZoom = !1;
+            var cut = at.map(function (k) { return n0[k] });
+            cut.forEach(function (x) { var g = parseRange(x); pushRange(g[0], g[1]) });
+            cur.from = cur.ranges[0][0], cur.to = cur.ranges[0][1];
+            cur.notes = cur.notes.split("\n").filter(function (x) { return cut.indexOf(x) < 0 }).join("\n").replace(/^[\s\-–—]+\n/, "").trim()
+        }
+
         function flushRecord() {
             if (m(cur)) {
+                noteCuts();
                 // فولدر درايف: مدى وقت بدون رقم فيديو بياخد آخر رقم انكتب قبله (أو الرقم الوحيد لو في واحد بس)،
                 // مثلاً «2» فوق الرابط و«تايم كود: 00:05 – 00:52 / 01:53 - 02:19» تحت بالملاحظات = فيديو 2 بمديين.
                 if (isFolderUrl(cur.url) && cur.ranges.length) {
@@ -326,9 +369,10 @@
                 urlList.forEach(function (u, ui) {
                     rangesFor(ui).forEach(function (rr) {
                         var clone = {};
-                        for (var k in cur) if ("ranges" !== k && "urls" !== k && "urlIdx" !== k && "srcBy" !== k && "urlSrc" !== k && "urlNotes" !== k) clone[k] = cur[k];
+                        for (var k in cur) if ("ranges" !== k && "urls" !== k && "urlIdx" !== k && "srcBy" !== k && "urlSrc" !== k && "urlNotes" !== k && "noteLs" !== k && "subLs" !== k) clone[k] = cur[k];
                         // ملاحظة مكتوبة لفيديو معيّن («فيديو 2 (هنا نحذف الصوت)») بتروح إله هو بس
                         cur.urlNotes[ui] && (clone.notes = (clone.notes ? clone.notes + "\n" : "") + cur.urlNotes[ui]);
+                        clone.todo = todoOf(clone.notes, cur.subLs);
                         clone.source = srcFor(ui);
                         clone.url = u, clone.from = rr[0], clone.to = rr[1], clone.pick = rr[2] || "", clone.zoom = !!rr[3], records.push(clone)
                     })
@@ -382,7 +426,7 @@
                 }
                 // «المصدر: X» جوّا خانة اللينك: مصدر آخر رابط انكتب فوقه
                 if ("\u0002" === ln.charAt(0)) {
-                    var sv = srcClean(ln.slice(1).replace(mdLinkRe, "$1")).replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
+                    var sv = srcName(ln.slice(1));
                     if (sv && !noSourceRe.test(sv) && !platformOnly.test(sv) && cur.urls.length) cur.urlSrc[cur.urls.length - 1] = sv, cur.source || (cur.source = sv);
                     return
                 }
@@ -479,13 +523,16 @@
                 // «فيديو 1   اسم الحساب» بنفس السطر (سطرين مرقّمين أو أكتر) = مصدر كل فيديو لحاله
                 var sLab = /^(?:فيديو|مقطع|video|clip)\s*(\d{1,2})(?!\d)\s*[:：\-–—]?\s*(\S.*)$/i, sNum = buf.map(function (ln) { var q = sLab.exec(latinDigits(ln)) || /^\u0001(\d+)$/.exec(ln); return q ? q[1] : "" }).filter(Boolean);
                 if (sNum.length > 1 && sNum.some(function (q) { return q !== sNum[0] })) buf = buf.reduce(function (all, ln) { var q = sLab.exec(latinDigits(ln)); return all.concat(q ? ["\u0001" + q[1], ln.slice(ln.length - q[2].length)] : [ln]) }, []);
+                // «1» لحاله وتحته الحساب، «2» لحاله وتحته الحساب = مصدر كل فيديو
+                var dig = buf.map(function (ln) { var q = /^\s*(\d{1,2})\s*[.)\-–:]?\s*$/.exec(latinDigits(ln)); return q ? +q[1] : 0 }), dn = dig.filter(Boolean);
+                dn.length > 1 && dn.every(function (q, k) { return q === k + 1 }) && dig[0] && (buf = buf.map(function (ln, k) { return dig[k] ? "\u0001" + dig[k] : ln }));
                 // مصادر مرقّمة: سطر «\u0001N» (من «فيديو N») أو رقم لحاله = بداية مصدر الفيديو N
                 if (buf.some(function (ln) { return /^\u0001\d+$/.test(ln) })) {
                     var by = {}, curN = 0;
                     buf.forEach(function (ln) {
                         var lm = /^\u0001(\d+)$/.exec(ln);
                         if (lm) { curN = +lm[1]; return }
-                        var vv = srcClean(ln.replace(mdLinkRe, "$1")).replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim();
+                        var vv = srcName(ln);
                         if (!vv || noSourceRe.test(vv) || platformOnly.test(vv) || creditLabelOnlyRe.test(vv)) return;
                         by[curN] = by[curN] ? by[curN] + " " + vv : vv
                     });
@@ -498,7 +545,7 @@
                 var parts = buf.map(function (ln) {
                     // المحرر أحياناً بيكتب «-» (أو «لا يوجد»…) جنب المصدر يعني ما في مصدر — هاد مش مصدر.
                     // ونقطة/شحطة بأول السطر («- رويترز») مجرد تنسيق، بنشيلها ومنخلي الاسم.
-                    return srcClean(ln.replace(mdLinkRe, "$1")).replace(platformPrefix, "").replace(/^[\s\-–—_•*·:：|\/\\.،,؛]+/, "").replace(/\s+/g, " ").trim()
+                    return srcName(ln)
                 }).filter(function (ln) { return ln && !noSourceRe.test(ln) && !platformOnly.test(ln) && !creditLabelOnlyRe.test(ln) });
                 v = parts.join(" ").trim();
                 if (v) cur.source = v
@@ -534,6 +581,9 @@
                 var tplNote = /^(?:عام[ةه]?|ملاحظات(?:\s*(?:لل?مونتير|للمونتاج|عام[ةه]))?|المحتوى\s*البصري(?:\s*[\/|\-–]\s*الترجم[ةه])?|الترجم[ةه]|نص\s*الترجم[ةه]|توقيت\s*(?:البداي[ةه]|النهاي[ةه]))\s*[:：]?\s*$/;
                 buf = buf.map(function (x) { return String(x).replace(/^\s*ملاحظات\s*(?:لل?مونتير|للمونتاج)\s*[:：]\s*/, ""); }).filter(function (x) { return !tplNote.test(String(x).trim()); });
                 v = buf.join("\n").trim();
+                /^\s*(?:ال)?ملاحظ/.test(fieldRaw) && (cur.noteLs = (cur.noteLs || []).concat(buf.map(String)));
+                // نص تحت «السابتيتل/تايتل» ترجمة، مش تعليمات للمونتير
+                /^\s*(?:ال)?(?:ساب|سب|تايتل|Description)/i.test(fieldRaw) && (cur.subLs = (cur.subLs || []).concat(buf.map(String)));
                 if (v) cur.notes = (cur.notes ? cur.notes + "\n" : "") + v
             }
             buf = []
@@ -621,6 +671,7 @@
             }), m(i) ? [i] : []
         },
         toSec: a,
+        srcAI: srcAI,
         range: parseRange,
         fmt: function (e) {
             if (null == e) return "";

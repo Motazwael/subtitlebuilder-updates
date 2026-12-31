@@ -735,9 +735,21 @@ function sb_placeAll(items, trackNum, opts) {
           _sbSetEnd(ti, t);
           r.trimmed = Math.abs(ti.end.seconds - (zero + it.end)) < 0.05;
         } catch (e1) { r.error = 'Could not set duration: ' + e1; }
+        // maxEnd: الطول الأصلي بيضل، بس ما بيطلع عن آخر الفيديو. endTrk: آخر الفيديو = آخر كليب على هالتراك
+        if (it.end == null && (it.maxEnd > 0 || it.endTrk > 0)) try {
+          var mxE = it.maxEnd > 0 ? Number(it.maxEnd) : 0;
+          if (!mxE && it.endTrk <= seq.videoTracks.numTracks) { var eTk = seq.videoTracks[it.endTrk - 1]; for (var ec = 0; ec < eTk.clips.numItems; ec++) mxE = Math.max(mxE, eTk.clips[ec].end.seconds - zero); }
+          if (mxE > ti.start.seconds - zero + 0.5 && ti.end.seconds - zero > mxE + 0.02) { var tE = new Time(); tE.ticks = snapT(zero + mxE); _sbSetEnd(ti, tE); }
+        } catch (eMx) {}
         r.log = _sbFill(ti.getMGTComponent(), it.lines, it.menus, it.menuNames, it.textNames);
         if (isNew && it.label != null) { try { ti.projectItem.setColorLabel(it.label); r.lab = 'set ' + it.label + ' -> ' + ti.projectItem.getColorLabel(); } catch (e7) { r.lab = 'projectItem: ' + e7; try { ti.setColorLabel(it.label); r.lab += ' | ti ok'; } catch (e8) { r.lab += ' | ti: ' + e8; } } }
         if (isNew && it.dy) { try { var se = _sbShift(ti, it.dy); if (se) r.error = se; } catch (e5) { r.error = 'shift: ' + e5; } }
+        // ارتفاع ثابت بالطولي (بمقياس 1920). العرضي إله ترتيبه لحاله
+        if (isNew && it.posY != null && Number(seq.frameSizeVertical) > Number(seq.frameSizeHorizontal)) {
+          var pMo = _sbYtMotion(ti), pPo = pMo && _sbYtProp(pMo, /^Position$/), pCu = null;
+          try { pCu = pPo.getValue(); } catch (ePo) {}
+          if (!pCu || !_sbYtSet(pPo, [pCu[0], Number(it.posY) / 1920])) r.log.push({ name: 'position', ok: true, warn: true, got: 'position not set' });
+        }
         if (it.scaleAbs != null) {
           var sdn = false;
           try { sdn = _sbMgtSetScale(ti.getMGTComponent(), Number(it.scaleAbs)); } catch (e6) {}
@@ -1385,10 +1397,8 @@ function sb_fillRaw(spec) {
             ti.remove(false, false); r.note = 'removed (empty)'; out.push(r); continue;
           }
           if (s1 > spec.end) s1 = spec.end;
-          // Title/source/location/date mogrts always keep exactly the start/end they already have on the
-          // timeline (as authored) — only their text/icon/color changes here. We never stretch or trim them
-          // to the video's length, so the editor stays free to re-time or extend the video afterward without
-          // the overlays snapping back. Only the SEQUENCE's own work-area in/out (set below, unconditionally)
+          // Title/source/location/date mogrts keep the start/end they already have on the timeline (as authored),
+          // except that whatever runs past the end of the last video is cut there (loop after this one). Only the SEQUENCE's own work-area in/out (set below, unconditionally)
           // follows the video length automatically. This matters most with several clips/timecodes placed
           // back-to-back (spec.end is always the end of the LAST one, so the work area still spans all of them).
           var lines = want.length;
@@ -1422,6 +1432,12 @@ function sb_fillRaw(spec) {
       }
     }
     if (!noVideo) { try { try { seq.setInPoint(zero); seq.setOutPoint(zero + spec.end); } catch (ew) { seq.setInPoint(String(Math.round(zero * 254016000000))); seq.setOutPoint(String(Math.round((zero + spec.end) * 254016000000))); } } catch (ew2) {} }
+    // العنوان والمصدر والموقع والتاريخ: منقصّ بس اللي طالع عن آخر الفيديو (طلب معتز)، ومنغيّر النهاية لحالها
+    if (!noVideo) for (t = 1; t < seq.videoTracks.numTracks; t++) for (c = 0; c < seq.videoTracks[t].clips.numItems; c++) {
+      var lg = seq.videoTracks[t].clips[c], isK = false;
+      for (k = 0; k < rules.length; k++) if (rules[k].re.test(String(lg.name))) isK = true;
+      if (isK && lg.start.seconds - zero < spec.end - 0.05 && lg.end.seconds - zero > spec.end + 0.05) overlays.push(lg);
+    }
     // overlays (AJA.png, black.png, adjustment layer ...) cut to the video length
     var cut = 0;
     for (k = 0; k < overlays.length; k++) { try { _sbSetEnd(overlays[k], T(spec.end)); cut++; } catch (eo) {} }

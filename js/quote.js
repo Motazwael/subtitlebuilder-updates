@@ -672,14 +672,7 @@
         if (out.source) out.source = out.source.split("\n").filter(function (x) { return !/^\s*(?:[-–—_.•*·:：|\/\\]+|لا\s*يوجد(?:\s*مصدر)?|بدون(?:\s*مصدر)?|لا\s*شيء|n\/?a|none)?\s*$/i.test(x); }).join("\n");
         if (out.source) out.source = out.source.split("\n").map(function (x) { var y = x.replace(/https?:\/\/\S+/gi, "").replace(/\s+/g, " ").trim(); return y || x.trim(); }).join("\n");
         if (out.source) {
-            var PLAT = /^\s*(?:facebook|فيسبوك|فيس\s*بوك|instagram|انستغرام|إنستغرام|انستجرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|youtube|يوتيوب|tiktok|تيك\s*توك|تيكتوك|whatsapp|واتساب)\s*$/i,
-                srcL = out.source.split("\n").filter(function (x) { return x.trim() && !PLAT.test(x); });
-            srcL.length && (out.source = srcL.join("\n"));
-            // اسم المنصة لازق بالاسم بنفس السطر («اكس SenatorBaldwin»، «SenatorBaldwin - يوتيوب»، «على اكس: فلان») — المنصة بتبيّن من الأيقونة
-            var PW = "(?:facebook|فيسبوك|فيس\\s*بوك|instagram|انستغرام|إنستغرام|انستجرام|twitter|تويتر|[اإ]كس|x|telegram|تيليغرام|تلغرام|تليجرام|youtube|يوتيوب|tiktok|تيك\\s*توك|تيكتوك|whatsapp|واتساب)",
-                PRE = new RegExp("^\\s*(?:(?:على|عبر|من|حساب|قناة|صفحة|منصة)\\s+)?" + PW + "\\s*[:：\\-–—|/،,]?\\s+(?=\\S)", "i"),
-                SUF = new RegExp("(\\S)(?:\\s+|\\s*[\\-–—|/،,(]\\s*)(?:(?:على|عبر)\\s+)?" + PW.replace("|x|", "|") + "\\s*\\)?\\s*$", "i");
-            out.source = out.source.split("\n").map(function (x) { var y = x.replace(PRE, "").replace(SUF, "$1").trim(); return y || x.trim(); }).join("\n");
+            out.source = noPlat(out.source);
         }
         if (!out.guestName && guestFromSub) { out.guestName = guestFromSub.name; out.guestTitle = guestFromSub.title; }
         out.guestName && out.speakers.indexOf(out.guestName) < 0 && out.speakers.unshift(out.guestName);
@@ -719,6 +712,15 @@
     // ===== جواب كلود ← نفس شكل parse() =====
     // كل قيمة لازم تكون مكتوبة بالسكربت، وإلا منرفض الجواب كله. اللي طلع متل القارئ العادي بيضل متل ما هو
     // بيرجّع { q, miss:[…], lost:[…], diff:[…] } أو { why:"…" }
+    // اسم المنصة لحاله بسطر، أو لازق بالاسم («اكس SenatorBaldwin»، «SenatorBaldwin - يوتيوب»، «على اكس: فلان») — المنصة بتبيّن من الأيقونة
+    function noPlat(v) {
+        var PW = "(?:facebook|فيسبوك|فيس\\s*بوك|instagram|[أإا]نست(?:ا|ا?[غجقك]رام)|twitter|تويتر|[اإ]كس|x|telegram|ت[يی]?ل[يی]?[غجقكگ]رام|youtube|يوتيوب|tiktok|تيك\\s*توك|تيكتوك|whatsapp|واتساب)",
+            PLAT = new RegExp("^\\s*" + PW + "\\s*$", "i"),
+            PRE = new RegExp("^\\s*(?:(?:على|عبر|من|حساب|قناة|صفحة|منصة)\\s+)?" + PW + "(?:\\s*[:：\\-–—|/،,]\\s*|\\s+)(?=\\S)", "i"),
+            SUF = new RegExp("(\\S)(?:\\s+|\\s*[\\-–—|/،,(]\\s*)(?:(?:على|عبر)\\s+)?" + PW.replace("|x|", "|") + "\\s*\\)?\\s*$", "i"),
+            L = String(v || "").split("\n"), M = L.filter(function (x) { return x.trim() && !PLAT.test(x); });
+        return (M.length ? M : L).map(function (x) { var y = x.replace(PRE, "").replace(SUF, "$1").trim(); return y || x.trim(); }).join("\n");
+    }
     function aiLoose(v) {
         return normDigits(String(v || "")).normalize("NFC").replace(/[\u064B-\u065F\u0670\u0640\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     }
@@ -763,9 +765,9 @@
         var vids = (data.videos || []).map(function (v) {
             var u = String(v.url || "").trim();
             if (!/^https?:\/\/\S+$/i.test(u) || !new RegExp(u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=$|[\\s)>\\]\"'،|])").test(flat)) { bad.push(u.slice(0, 60) || "رابط ناقص"); return null; }
-            return { url: u, source: val(v.source), guest: v.guest_name ? { name: val(v.guest_name), title: val(v.guest_title) } : null };
+            return { url: u, source: noPlat(val(v.source)), guest: v.guest_name ? { name: val(v.guest_name), title: val(v.guest_title) } : null };
         }).filter(Boolean);
-        out.source = keepSrc(val(data.source) || (vids[0] ? vids[0].source : ""), rule.source);
+        out.source = keepSrc(noPlat(val(data.source)) || (vids[0] ? vids[0].source : ""), rule.source);
         // أكتر من فيديو: الضيف الرئيسي هو ضيف الفيديو الأول، متل القارئ العادي (كل فيديو اسمه معه لحاله)
         if (vids.length > 1 && vids[0].guest && vids[0].guest.name) out.guestName = keep(vids[0].guest.name, rule.guestName), out.guestTitle = aiLoose(out.guestName) === aiLoose(rule.guestName) ? keep(vids[0].guest.title, rule.guestTitle) : vids[0].guest.title;
         var urls = vids.map(function (v) { return v.url; }), miss = (rule.links || []).filter(function (u) { return urls.indexOf(u) < 0; }), lost = [];
