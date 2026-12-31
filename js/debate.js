@@ -1420,7 +1420,7 @@
         ".sdt-pv.busy{opacity:.55}",
         ".sdt-half{position:absolute;inset:0;overflow:hidden;cursor:grab}.sdt-half img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}",
         ".sdt-gap{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:center;background:repeating-linear-gradient(45deg,#141922 0 8px,#1a202b 8px 16px);color:#8c94a4;font-size:10.5px;text-align:center;direction:rtl}",
-        ".sdt-l{width:252px;position:sticky;top:56px}",
+        ".sdt-l{width:252px}@media(min-width:640px){.sdt-l{position:sticky;top:56px}}",
         ".sdt-tpl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.sdt-tpl.old{opacity:.45}",
         ".sdt-wt{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:3px 12px;border-radius:999px;font-size:11px;white-space:nowrap;background:rgba(0,0,0,.65);color:#fff;pointer-events:none;direction:rtl}",
         ".sdt-l button{font:inherit;cursor:pointer}.sdt-l button:disabled{opacity:.4;cursor:default}",

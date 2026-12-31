@@ -106,6 +106,88 @@ function _sdQSize(text, max) {
   for (var k = 0; k < S.length; k++) if ((!(max > 0) || S[k] <= max) && fits(S[k])) return S[k];
   return -60;   // ما بيوسع حتى بأصغر حجم
 }
+// ---------------------------------------------------------------- فلاش الهوك
+function _sdIsFlash(nm, kind, len) { return kind === 'a' ? /camera|shutter/i.test(nm) && len < 6 : (nm === 'Adjustment Layer' || nm === 'Color Matte') && len < 1.2; }
+// كل مجموعة فلاش على حد. احتياط لو move كتب فوق اللي بطريقه: اللي رايح لقدّام من الآخر للأول، واللي راجع لورا من الأول للآخر
+function _sdFlashFit(seq, groups, bounds, tpf, log) {
+  var nb = bounds.length, ng = groups.length, use = groups.slice(Math.max(0, ng - nb)), i, k, moved = 0, made = 0, J = [], miss = nb - use.length;
+  for (i = 0; i < ng - nb; i++) for (k = 0; k < groups[i].clips.length; k++) try { groups[i].clips[k].remove(false, false); } catch (x) {}
+  for (i = 0; i < use.length; i++) {
+    var off = Number(bounds[i + miss]) - use[i].at;
+    for (k = 0; k < use[i].clips.length; k++) J.push({ c: use[i].clips[k], s: use[i].clips[k].start.seconds, off: off });
+  }
+  J.sort(function (a, b) { return a.off > 0 !== b.off > 0 ? (a.off > 0 ? -1 : 1) : a.off > 0 ? b.s - a.s : a.s - b.s; });
+  for (i = 0; i < J.length; i++) {
+    if (Math.abs(J[i].off) < 0.001) { moved++; continue; }
+    try { J[i].c.move(_sdTk(J[i].off, tpf)); moved++; } catch (e) { log.push('flash: ' + e); }
+  }
+  // هوكات أكثر من فلاشات القالب: نسخة من آخر فلاش على كل حد ناقص
+  if (miss > 0 && use.length) {
+    var last = use[use.length - 1], at0 = Number(bounds[nb - 1]);
+    for (i = 0; i < miss; i++) made += _sdFlashCopy(seq, at0, Number(bounds[i]) - at0, tpf) ? 1 : 0;
+    if (made < miss) log.push('عدد الهوكات أكثر من انتقالات القالب، وتعذّر إنشاء ' + (miss - made) + ' منها. أضفها يدويًا.');
+  }
+  // أي قطعة فلاش بعيدة عن كل الحدود = انتقال زيادة
+  var extra = 0;
+  for (var g = 0; g < 2; g++) { var G = g ? seq.audioTracks : seq.videoTracks;
+    for (i = 0; i < G.numTracks; i++) for (k = G[i].clips.numItems - 1; k >= 0; k--) {
+      var c = G[i].clips[k], s = c.start.seconds, near = false;
+      if (!_sdIsFlash(String(c.name), g ? 'a' : 'v', c.end.seconds - s)) continue;
+      for (var b = 0; b < nb; b++) if (Math.abs(s - Number(bounds[b])) < 0.45) near = true;
+      if (!near) { try { c.remove(false, false); extra++; } catch (x2) {} }
+    } }
+  return { moved: moved, made: made, extra: extra };
+}
+function _sdFlashCopy(seq, at, off, tpf) {
+  var S = [], g, i, k, n = 0;
+  for (g = 0; g < 2; g++) { var G = g ? seq.audioTracks : seq.videoTracks; for (i = 0; i < G.numTracks; i++) for (k = 0; k < G[i].clips.numItems; k++) { var c = G[i].clips[k]; if (_sdIsFlash(String(c.name), g ? 'a' : 'v', c.end.seconds - c.start.seconds) && Math.abs(c.start.seconds - at) < 0.45) S.push({ c: c, t: G[i] }); } }
+  for (i = 0; i < S.length; i++) {
+    var o = S[i].c, it = o.projectItem, s = o.start.seconds + off, d = null;
+    try {
+      it.setOutPoint(o.outPoint, 4); it.setInPoint(o.inPoint, 4); it.setOutPoint(o.outPoint, 4);
+      S[i].t.overwriteClip(it, _sdTk(s, tpf)); d = _sdAt(S[i].t, s);
+      if (d) { d.end = _sdTk(s + o.end.seconds - o.start.seconds, tpf); _sdCopyFx(o, d); try { d.name = String(o.name); } catch (e0) {} n++; }
+    } catch (e) {}
+    try { it.clearInPoint(4); it.clearOutPoint(4); } catch (e2) {}
+  }
+  return S.length > 0 && n === S.length;
+}
+// قيم وكيفريمات كل المؤثرات من كليب لنسخته
+function _sdCopyFx(o, d) {
+  var sh = d.inPoint.seconds - o.inPoint.seconds;
+  for (var i = 0; i < o.components.numItems && i < d.components.numItems; i++) {
+    var A = o.components[i], B = d.components[i]; if (String(A.matchName) !== String(B.matchName)) continue;
+    for (var j = 0; j < A.properties.numItems && j < B.properties.numItems; j++) {
+      var p = A.properties[j], q = B.properties[j], K = null;
+      try {
+        if (p.isTimeVarying()) {
+          K = p.getKeys(); q.setTimeVarying(true);
+          for (var k = 0; k < K.length; k++) { var t = _sdT(K[k].seconds + sh); q.addKey(t); q.setValueAtKey(t, p.getValueAtKey(K[k]), k === K.length - 1); }
+        } else q.setValue(p.getValue(), true);
+      } catch (e) {}
+    }
+  }
+}
+function _sdFlashBlur(seq, bounds, log) {
+  var n = 0, vt, i, b;
+  try {
+    app.enableQE();
+    var qs = qe.project.getActiveSequence(), LB = qe.project.getVideoTransitionByName('Lens Blur');
+    for (vt = 0; vt < seq.videoTracks.numTracks; vt++) {
+      var qt = qs.getVideoTrackAt(vt), had = false, C = seq.videoTracks[vt].clips;
+      for (i = qt.numTransitions - 1; i >= 0; i--) { var z = qt.getTransitionAt(i); if (String(z.name) === 'Lens Blur') { had = true; try { z.remove(); } catch (e1) {} } }
+      // الانتقال ممكن يكون راح مع نقل الكليب: التراك اللي عليه الـAdjustment Layer هو تراك الفلاش
+      for (i = 0; i < C.numItems && !had; i++) if (String(C[i].name) === 'Adjustment Layer' && C[i].end.seconds - C[i].start.seconds < 1.2) had = true;
+      if (!had || !LB) continue;
+      for (b = 0; b < bounds.length; b++) {
+        var hit = null, best = 0.12;
+        for (i = 0; i < qt.numItems; i++) { var q = qt.getItemAt(i); if (String(q.type) !== 'Clip') continue; var dd = Math.abs(q.start.secs - Number(bounds[b])); if (dd < best) { best = dd; hit = q; } }
+        if (hit) try { hit.addTransition(LB, true, '00:00:00:10', '00:00:00:00', 0.5, false, true); n++; } catch (e2) { log.push('LB: ' + e2); }
+      }
+    }
+  } catch (e) { log.push('QE: ' + e); }
+  return n;
+}
 function sbd_build(specJson) {
   var log = [];
   try {
@@ -125,12 +207,12 @@ function sbd_build(specJson) {
         if (!tplItems[nm0] || (tplItems[nm0].off && !off0)) tplItems[nm0] = { item: cl0.projectItem, track: t0, clip: cl0, off: off0, dur: cl0.end.seconds - cl0.start.seconds };
       }
     }
-    var MGF = spec.mogrts || {}, mgLib = 0, BLUE = spec.blue || {}, blueN = 0, blueWarn = {};
+    var MGF = spec.mogrts || {}, mgLib = 0, BLUE = spec.blue || {}, blueN = 0;
     // الاسم والسؤال دايمًا بالأزرق (مش الأحمر)
     function toBlue(c, name) {
       if (!c) return;
       var bi = BLUE[name] != null && BLUE[name] >= 0 ? BLUE[name] : 1;
-      if (_sdMgColor(c, bi)) { blueN++; if (!(BLUE[name] >= 0) && !blueWarn[name]) { blueWarn[name] = 1; log.push('لم أقرأ خيارات اللون في «' + name + '»، فاخترت الخيار الثاني (الأزرق عادةً). راجعه.'); } }
+      if (_sdMgColor(c, bi)) blueN++;
     }
     try { srcPath = String(tpl.videoTracks[0].clips[0].projectItem.getMediaPath()); } catch (es) {}
     // 1) نسخة من القالب
@@ -331,8 +413,9 @@ function sbd_build(specJson) {
       if (nm === 'GRADING *LOCKED*' || nm === 'Logo AJA') { try { cl.end = _sdT(end); } catch (x) {} return; }
       if (/^gr\.png$/i.test(nm)) { try { cl.end = _sdT(hookEnd); } catch (x) {} return; }
       if (kind === 'a' && !vidName[nm] && /\.(mp4|wav|mp3|aif+)$/i.test(nm) && !/camera|shutter/i.test(nm) && s < 0.05 && e > 5) { musicFit(cl, idx); return; }
-      if (e - s < 1.2 && (nm === 'Adjustment Layer' || nm === 'Color Matte' || /camera|shutter/i.test(nm))) {
-        var mid = (s + e) / 2, g = null;
+      var cam = kind === 'a' && /camera|shutter/i.test(nm);
+      if (cam ? e - s < 6 : e - s < 1.2 && (nm === 'Adjustment Layer' || nm === 'Color Matte')) {
+        var mid = cam ? s + Math.min(0.1, (e - s) / 2) : (s + e) / 2, g = null;
         for (var gi = 0; gi < groups.length; gi++) if (Math.abs(groups[gi].mid - mid) < 0.6) g = groups[gi];
         if (!g) { g = { mid: mid, clips: [] }; groups.push(g); }
         g.clips.push(cl);
@@ -353,28 +436,10 @@ function sbd_build(specJson) {
     eachClip(function (cl, kind) { var nm = String(cl.name); if (kind === 'a' && !vidName[nm] && /\.(mp4|wav|mp3|aif+)$/i.test(nm) && !/camera|shutter/i.test(nm) && cl.start.seconds < 0.05) musN++; });
     if (!musN) log.push('لا توجد موسيقى في سيكونس القالب «' + spec.tpl + '»، فلم تُضَف موسيقى للهوك');
     var bounds = spec.bounds || [], fl = 0;
-    // الحدود الجديدة: آخر حد بالقالب (قبل المحتوى) = آخر حد جديد، واللي قبله بالترتيب. الزايد بيتشال
-    var gUse = groups.slice(Math.max(0, groups.length - bounds.length)), gDrop = groups.slice(0, Math.max(0, groups.length - bounds.length));
-    for (var gd = 0; gd < gDrop.length; gd++) for (var gc = 0; gc < gDrop[gd].clips.length; gc++) try { gDrop[gd].clips[gc].remove(false, false); } catch (x) {}
-    for (var gu = 0; gu < gUse.length; gu++) {
-      var off = new Time(); off.seconds = Number(bounds[gu]) - gUse[gu].at;
-      for (var gk = 0; gk < gUse[gu].clips.length; gk++) { try { gUse[gu].clips[gk].move(off); fl++; } catch (emv) { log.push('flash: ' + emv); } }
-    }
-    // ترانزشن الفلاش (Lens Blur) ما بيتحرك مع الكليبات: منشيل القديم ومنحطه على كل فلاش جديد
-    var trN = 0;
-    try {
-      app.enableQE();
-      var qs = qe.project.getActiveSequence(), LB = qe.project.getVideoTransitionByName('Lens Blur');
-      for (var vt2 = 0; vt2 < seq.videoTracks.numTracks; vt2++) {
-        var qt = qs.getVideoTrackAt(vt2), had = false;
-        for (var tj = qt.numTransitions - 1; tj >= 0; tj--) { var tz = qt.getTransitionAt(tj); if (String(tz.name) === 'Lens Blur') { had = true; try { tz.remove(); } catch (etr) {} } }
-        if (!had || !LB) continue;
-        for (var ti2 = 0; ti2 < qt.numItems; ti2++) {
-          var qi = qt.getItemAt(ti2); if (String(qi.type) !== 'Clip') continue;
-          for (var bb = 0; bb < bounds.length; bb++) if (Math.abs(qi.start.secs - Number(bounds[bb])) < 0.12) { try { qi.addTransition(LB, true, '00:00:00:10', '00:00:00:00', 0.5, false, true); trN++; } catch (eat) { log.push('LB: ' + eat); } }
-        }
-      }
-    } catch (eq) { log.push('QE: ' + eq); }
+    // الحدود الجديدة: آخر حد بالقالب (قبل المحتوى) = آخر حد جديد، واللي قبله بالترتيب. الزايد بيتشال، والناقص بينعمل
+    var flX = _sdFlashFit(seq, groups, bounds, seqTpf, log); fl = flX.moved;
+    // ترانزشن الفلاش (Lens Blur) ما بيتحرك مع الكليبات: منشيل القديم ومنحط واحد بس على كل فلاش
+    var trN = _sdFlashBlur(seq, bounds, log);
     // 6) الموقرتات: نص الهوك (سطرين)، السؤال، أسماء الضيوف
     // قطعة من نص الموقرت (من ثانية a ولطول len) بحدود حقيقية: لو قصّرناها بـ clip.end بتضل نهايتها الداخلية على آخر الموقرت،
     // فبريمير ما بيخلي المونتير يسحبها لبرّا

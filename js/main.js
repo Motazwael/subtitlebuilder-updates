@@ -3334,7 +3334,7 @@
     }
     // نسخة «الآن»: بدّل الإحالة على السيكونس المفتوح لنفس الشكل بالأحمر (AJ_NOW_Red_…) بنفس المكان
     async function refSwapRed() {
-        var L = await m("sb_refList");
+        var L = await m("sb_refList", p("sb.refpath", ""));
         if (!L || !L.ok) return void f("الإحالة: " + (L && L.error || "تعذّر القراءة"), "w");
         if (!L.inSeq.length) return void f("⚠️ لا تنسَ الإحالة — لا توجد إحالة في هذا السيكونس.", "w");
         var cur = L.inSeq[0];
@@ -3380,7 +3380,7 @@
             ev.target === box && close()
         }, document.getElementById("ref-close").onclick = close;
         msg("جاري البحث عن الإحالة…");
-        var inProj = await m("sb_refList");
+        var inProj = await m("sb_refList", p("sb.refpath", ""));
         inProj && inProj.ok && inProj.items.forEach(function(x) {
             addOpt(x.path, "★ بالمشروع: " + x.name)
         });
@@ -3441,8 +3441,13 @@
     // لو في إحالة أصلاً على السيكونس ما منلمسها. لو فشلت بتطلع نافذة الإحالة مع السبب.
     async function refAuto() {
         try {
-            var L = await m("sb_refList");
+            var L = await m("sb_refList", p("sb.refpath", ""));
             if (!L || !L.ok) return void refPopup();
+            // إحالتين فوق بعض بنفس الوقت: بتضل وحدة (اللي على أعلى مسار)
+            if ((L.inSeq || []).some(function(x, k, A) { return A.some(function(y, q) { return q > k && x.at < y.at + y.dur && y.at < x.at + x.dur }) })) {
+                var r2 = await m("sb_refDedupe");
+                r2 && r2.ok && r2.n && f("كانت الإحالة مكررة على السيكونس، فأُبقي على واحدة.", "ok")
+            }
             if (L.inSeq && L.inSeq.length) return void f("الإحالة موجودة على السيكونس (" + L.inSeq[0].name + ").", "ok");
             var last = p("sb.refpath", ""),
                 pick = last && e.existsSync(last) ? refRight(last) : "";
@@ -3564,8 +3569,18 @@
         try { if (!e.existsSync(THUMB_TPL_DEF)) { var d = sbTplLast(), k = d && e.readdirSync(r.join(d, "THUMB")).filter(function(x) { return /\.psd$/i.test(x) && "." !== x[0] && !/نقاش/.test(x) })[0]; if (k) return r.join(d, "THUMB", k) } } catch (x) {}
         return THUMB_TPL_DEF
     }
+    // القالب الحالي: اللي اختاره المستخدم إذا لسا موجود، وإلا الافتراضي أو اللي نزل مع القوالب
+    function thumbTplCur() { var t = p("sb.thumbtpl", ""); return t && e.existsSync(t) ? t : sbThumbDef() }
+    // جهاز ما نزلت عليه القوالب بعد: بتنزل لحالها من السيرفر
+    async function thumbTplGet(msg) {
+        var t = thumbTplCur(), why = "";
+        if (e.existsSync(t)) return t;
+        try { await sbTplPack(msg || function() {}) } catch (x) { why = String(x && x.message || x) }
+        if (e.existsSync(t = thumbTplCur())) return t;
+        throw new Error((why || "قالب الثمبنيل غير موجود في ملف القوالب.") + " يمكنك اختيار القالب من «تغيير القالب».")
+    }
     function thumbTpl(ask) {
-        var t = p("sb.thumbtpl", "") || sbThumbDef();
+        var t = thumbTplCur();
         if (!ask && t && e.existsSync(t)) return t;
         var pk = b(!1, "اختر قالب الثمبنيل (PSD)", ["psd", "psb"]);
         return pk && pk[0] ? (h("sb.thumbtpl", pk[0]), pk[0]) : (t && e.existsSync(t) ? t : "")
@@ -3894,7 +3909,7 @@
     // تسخين: لما تنفتح النافذة منفتح القالب بالفوتوشوب بالخلفية (وهو البريمير عم يصدّر اللقطة)
     function thumbWarm() {
         try {
-            var tpl = p("sb.thumbtpl", "") || sbThumbDef();
+            var tpl = thumbTplCur();
             if (!tpl || !e.existsSync(tpl)) return;
             // نسخة القالب المحلية بتنجهّز بالخلفية وهو البريمير عم يصدّر اللقطة. فتح القالب بالفوتوشوب مسبقاً موقّف مع THUMB_KEEP_TPL
             if (!THUMB_KEEP_TPL) { thumbTplCache(tpl).catch(function(x) { console.log("[thumb] warm", x && x.message || x) }); return }
@@ -3976,8 +3991,7 @@
         try { last = JSON.parse(p(TL(), "{}")) || {} } catch (t) {}
         if (!last.jpg || !last.frame || !e.existsSync(last.frame)) throw new Error("لا يوجد ثمبنيل سابق للتعديل عليه — أنشئ واحدًا أولًا");
         THUMB_FREE && (last.jpg = r.join(r.dirname(last.jpg), thumbLinesName(o.lines && o.lines.length ? o.lines : last.lines) + ".jpg")), last.jpg = thumbDest(last.jpg, null != o.now ? !!o.now : !!last.now);
-        var tpl = last.template && e.existsSync(last.template) ? last.template : thumbTpl(!1);
-        if (!tpl) throw new Error("لم أجد قالب الفوتوشوب — اختره من «تغيير القالب»");
+        var tpl = last.template && e.existsSync(last.template) ? last.template : await thumbTplGet(msg);
         var tmp = r.join(n.tmpdir(), "sb_thumb_" + Date.now());
         e.mkdirSync(tmp, { recursive: !0 });
         THUMB_FREE && o.preview || e.mkdirSync(r.dirname(last.jpg), { recursive: !0 });
@@ -4200,8 +4214,7 @@
     }
     async function thumbRun(lines, now, msg, opt) {
         opt = opt || {};
-        var tpl = thumbTpl(!1);
-        if (!tpl) throw new Error("لم أجد قالب الفوتوشوب — اختره من «تغيير القالب»");
+        var tpl = await thumbTplGet(msg);
         var g = opt.photo ? await thumbFromFile(opt.photo) : await thumbGrab(msg), fr = { project: g.project };
         // فولدر باسم السيكونس جنب ملف المشروع، والثمبنيل جوّاه بنفس الاسم
         var clean = function(x) { return String(x || "").replace(/[\\\/:*?"<>|]/g, " ").replace(/[\u0640]/g, "").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 80) },
@@ -4296,7 +4309,7 @@
         var $ = function(x) { return box.querySelector("#" + x) || document.createElement("input") },
             msg = function(t, bad) { var el = $("th-msg"); el.textContent = t || "", el.className = "sbt-msg" + (bad ? " is-err" : /^✔/.test(String(t || "")) ? " is-ok" : "") },
             esc = function(s0) { return String(s0).replace(/[&<>"']/g, function(ch) { return "&#" + ch.charCodeAt(0) + ";" }) },
-            showTpl = function() { var t = p("sb.thumbtpl", "") || sbThumbDef(); $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (غير موجود — اختره)") };
+            showTpl = function() { var t = thumbTplCur(); $("th-tpl").textContent = "القالب: " + r.basename(t) + (e.existsSync(t) ? "" : " (سينزل تلقائيًا)") };
         // كبسة برّا النافذة ما بتسكّرها (كانت تضيع الشغل بالغلط) — بس زر ✕
         $("th-close").onclick = function() { box.remove(), thumbCleanup() };
         // مكان الحفظ: الصورة والـ PSD بنفس المجلد. بالتاب بينحفظ للمرة الجاية، وبالنافذة لهالمادة بس
@@ -4915,7 +4928,7 @@
             var failed = !1, t0 = Date.now();
             try {
                 var res = await thumbRun(lines, $("th-now").checked, msg, { center: $("th-center").checked, photo: photo, kind: src, title: guessT, colors: getColors(), shrink: FIT });
-                msg("✔ المعاينة جاهزة (" + Math.max(1, Math.round((Date.now() - t0) / 1e3)) + " ث) — حرّك الصورة أو كبّرها أو عدّل العنوان، ثم اضغط «حفظ الثمبنيل»" + (res && res.note ? " · " + res.note : "")), syncSplit()
+                msg("✔ المعاينة جاهزة (" + Math.max(1, Math.round((Date.now() - t0) / 1e3)) + " ث) — حرّك الصورة أو كبّرها أو عدّل العنوان، ثم اضغط «حفظ الثمبنيل»" + (res && res.note ? " · " + res.note : "")), syncSplit(), showTpl()
             } catch (err) {
                 failed = !0, msg(String(err.message || err), !0), f("الثمبنيل: " + (err.message || err), "e")
             } finally {
@@ -5116,6 +5129,8 @@
                 THUMB_HD_INFO = { title: String(res.src || ""), lines: res.lines || [] };
                 try { localStorage.setItem("sb.thumbhdinfo", JSON.stringify(THUMB_HD_INFO)) } catch (t) {}
                 f("نسخة عرضي: أُنشئ «" + res.name + "» (1920×1080)" + (res.log && res.log.length ? " — " + res.log.join("، ") : ""), "ok");
+                // سيكونس «الآن»: الشعار بالنسخة العرضية لازم يكون «الآن» كمان
+                res.now && await sbLogoNow();
                 thumbPopup("raw", !0)
             } catch (err) {
                 f("نسخة عرضي: " + (err.message || err), "e"), alert("نسخة عرضي: " + (err.message || err))
@@ -8999,6 +9014,27 @@
         var inPack = function(d) { try { return e.readdirSync(r.join(d, "MOGRT")).filter(function(x) { return "." !== x[0] && /\.mogrt$/i.test(x) }).map(function(x) { return r.join(d, "MOGRT", x) }).filter(function(x) { return sbSha16(x) === hash })[0] || "" } catch (x) { return "" } };
         return inPack(sbTplLast()) || inPack(await sbTplPack(function(s) { f(s) }))
     }
+    // شعار «الآن»: كل كليبات «Logo AJA» على خيار «AJA Now»، وصورة AJA.png بتتبدّل بالموقرت (نسخة أحمر الآن + نسخة عرضي)
+    async function sbLogoNow() {
+        var nowOpt = async function(fp) {
+            var k = -1;
+            if (fp) try { ((((await F(fp, !1)).menus || [])[0] || {}).options || []).forEach(function(o0, k0) { k < 0 && /now|الآن/i.test(o0) && (k = k0) }) } catch (x) {}
+            return k >= 0 ? k : d("raw-logoidx", 1)
+        }, png = await m("sb_logoPngCount", {}), fr = await m("sb_findClipsByName", ["Logo AJA"]), has = fr && fr.ok && fr.found["Logo AJA"], done = !1;
+        if (png && png.ok && png.n) {
+            // قالب شعاره صورة ثابتة: موقرت الشعار من ملف القوالب، وإلا من مكتبة الموظف
+            var lgF = function() { var d0 = sbTplLast(), q0 = d0 && r.join(d0, "MOGRT", "Logo AJA.mogrt"); return q0 && e.existsSync(q0) ? q0 : "" }, lgP = lgF();
+            if (!lgP) try { await sbTplPack(function(t0) { f(t0) }), lgP = lgF() } catch (xl) { f("القوالب: " + (xl.message || xl), "w") }
+            if (!lgP) { var lgL = l.filter(function(t0) { return /^logo\s*aja\s*$/i.test(String(t0.name || "").trim()) })[0]; lgP = lgL && (lgL.src || lgL.file) || "" }
+            var lgR = lgP ? await m("sb_logoPngToMogrt", lgP, await nowOpt(lgP)) : null;
+            if (!lgR || !lgR.ok) return f("تعذّر تبديل الشعار إلى «الآن»: " + (lgR && lgR.error || "موقرت «Logo AJA» غير موجود") + ".", "e"), !1;
+            done = !0
+        }
+        var all = await m("sb_logoMenuAll", await nowOpt(has && has.path));
+        if (all && all.ok) return f('بدّلت الشعار إلى "AJA Now"' + (all.n > 1 ? " (" + all.n + " قطع)" : "") + ".", "ok"), !0;
+        if (done && !(all && all.n)) return f('بدّلت الشعار إلى "AJA Now".', "ok"), !0;
+        return f(all && all.n ? "تعذّر تبديل الشعار إلى «الآن»: " + all.error + "." : "لم يُعثر على الشعار في السيكونس لتبديله.", "e"), !1
+    }
     // الشعار المعتمد = موقرت «Logo AJA» (العادي و«الآن») بمكانه الأصلي. قالب شعاره صورة (AJA.png) بيتبدّل وقت البناء
     async function sbLogoReady(seqId) {
         try {
@@ -9074,7 +9110,7 @@
     var se = [
         ["raw-mg", "sb.rawmg", /raw\s*title\s*1/i],
         ["raw-mg2", "sb.rawmg2", /title\s*2\s*raw/i],
-        ["raw-msrc", "sb.rawmsrc", /(^|[\s_-])source$|مصدر/i],
+        ["raw-msrc", "sb.rawmsrc", /(^|[\s_-])source(\s*v[\s.]*\d+)?$|مصدر/i],
         ["raw-mloc", "sb.rawmloc", /location\s*date/i],
         ["raw-mdate", "sb.rawmdate", /info\s*date/i]
     ];
@@ -9225,7 +9261,7 @@
         var e = pe(t);
         if (!e) return -1;
         var n = l.filter(function(t) {
-            return /(^|[\s_-])source$|مصدر/i.test(String(t.name).trim())
+            return /(^|[\s_-])source(\s*v[\s.]*\d+)?$|مصدر/i.test(String(t.name).trim())
         })[0];
         if (!n) return ve._warnedName || (ve._warnedName = 1, f("لم يُعثر على موقرت المصدر ضمن «قوالب السكربت» (يُتوقَّع أن ينتهي اسمه بـ source أو يحتوي على «مصدر») لتغيير أيقونته تلقائيًا حسب الرابط.", "w")), -1;
         var r = (n.menus || []).filter(function(t) {
@@ -9791,7 +9827,8 @@
                             return t.label
                         })
                     }],
-                    pr = await m("sb_placeAll", queue, 10);
+                    hit0 = window.__sbHit, pr = await m("sb_placeAll", queue, 10);
+                window.__sbHit = hit0 || "";
                 pr && pr.ok ? (pr.results || []).forEach(function(t) {
                     f("الصوت من المصدر الأصلي: " + (t.ok ? "نزل على V10 عند 00:00:05:01 من بداية الفيديو" : t.error || "فشل"), t.ok ? "ok" : "e")
                 }) : f("تعذّر إضافة الصوت من المصدر الأصلي: " + (pr && pr.error || "غير معروف"), "e")
@@ -10763,40 +10800,7 @@
                         mr = await m("sb_setMogrtMenu", info.track, info.name, "^\\s*اللون|colou?r", useIdx);
                     mr && mr.ok ? f("غيّرت لون «" + nm + "» إلى أحمر (خيار رقم " + useIdx + (idx >= 0 ? " — من قراءة خيارات الموقرت" : " — الافتراضي") + ").", "ok") : f("تعذّر تغيير لون «" + nm + "» تلقائياً: " + (mr && mr.error || "غير معروف") + ". إذا لم يكن الرقم ٠ صحيحًا، غيّره في حقل «رقم خيار اللون الأحمر» في إعدادات الخام.", "w")
                 } else f("لا توجد على السيكونس موقرتات عنوان بأسماء: " + titleNames.join("، ") + ".", "w");
-            // "Logo AJA" مش كليب مختلف لازم يتبدّل — هو نفسه موقرت فيه قائمة منسدلة اسمها "Menu Control" بخيارين
-            // "AJA" و"AJA Now"، فبس بنبدّل خيار القائمة زي ما عملنا باللون، بدون أي حذف/استيراد لملف جديد.
-            var fr2 = await m("sb_findClipsByName", ["Logo AJA"]),
-                logoIdxDefault = d("raw-logoidx", 1);
-            if (!fr2 || !fr2.ok || !fr2.found["Logo AJA"]) {
-                // قالب شعاره صورة ثابتة (AJA.png): منحط مكانها موقرت الشعار من ملف القوالب، وإلا من مكتبة الموظف
-                var lgF = function() { var d0 = sbTplLast(), q0 = d0 && r.join(d0, "MOGRT", "Logo AJA.mogrt"); return q0 && e.existsSync(q0) ? q0 : "" },
-                    lgP = lgF(), lgI = -1, fr3 = await m("sb_findClipsByName", ["AJA.png"]);
-                if (!fr3 || !fr3.ok || !fr3.found["AJA.png"]) f("لم يُعثر على الشعار في السيكونس لتبديله.", "w");
-                else {
-                    if (!lgP) try { await sbTplPack(function(t0) { f(t0) }), lgP = lgF() } catch (xl) { f("القوالب: " + (xl.message || xl), "w") }
-                    if (!lgP) { var lgL = l.filter(function(t0) { return /^logo\s*aja\s*$/i.test(String(t0.name || "").trim()) })[0]; lgP = lgL && (lgL.src || lgL.file) || "" }
-                    if (lgP) try { ((((await F(lgP, !1)).menus || [])[0] || {}).options || []).forEach(function(o0, k0) { lgI < 0 && /now|الآن/i.test(o0) && (lgI = k0) }) } catch (xl) {}
-                    var lgR = lgP ? await m("sb_logoPngToMogrt", lgP, lgI >= 0 ? lgI : logoIdxDefault) : null;
-                    lgR && lgR.ok ? f('بدّلت الشعار إلى "AJA Now".', "ok") : f("تعذّر تبديل الشعار: " + (lgR && lgR.error || "موقرت «Logo AJA» غير موجود") + ".", "w")
-                }
-            }
-            else {
-                var logoInfo = fr2.found["Logo AJA"],
-                    logoIdx = -1;
-                if (logoInfo.path) try {
-                    var ldefn = await F(logoInfo.path, !1),
-                        logoMenu = (ldefn.menus || [])[0];
-                    if (logoMenu)
-                        for (var li = 0; li < logoMenu.options.length; li++)
-                            if (/now|الآن/i.test(logoMenu.options[li])) {
-                                logoIdx = li;
-                                break
-                            }
-                } catch (tel) {}
-                var useLogoIdx = logoIdx >= 0 ? logoIdx : logoIdxDefault,
-                    rr = await m("sb_setMogrtMenu", logoInfo.track, logoInfo.name, "menu\\s*control|قائمة|شعار", useLogoIdx);
-                rr && rr.ok ? f('بدّلت الشعار إلى "AJA Now" (خيار رقم ' + useLogoIdx + (logoIdx >= 0 ? " — من قراءة خيارات الموقرت" : " — الافتراضي") + ").", "ok") : f("تعذّر تبديل الشعار: " + (rr && rr.error || "غير معروف") + ". إذا لم يكن الرقم ١ صحيحًا، غيّره في حقل «رقم خيار شعار AJA Now» في إعدادات الخام.", "w")
-            }
+            await sbLogoNow();
             try {
                 await refSwapRed()
             } catch (te) {
@@ -13290,7 +13294,7 @@
                 re: "title\\s*1|raw\\s*title|^عنوان$"
             }, {
                 key: "src",
-                re: "(^|[\\s-])source$|مصدر"
+                re: "(^|[\\s-])source(\\s*v[\\s.]*\\d+)?\\s*$|مصدر"
             }, {
                 key: "loc",
                 re: "location\\s*date|موقع|مكان"
@@ -14120,14 +14124,17 @@
             bst.textContent = "أنزّل السبتايتل بموقرت " + capW.name + "…";
             var cr = await m("sb_placeAll", capItems, capTrk),
                 cOk = cr && cr.ok && cr.results ? cr.results.filter(function(t) { return t.ok }).length : 0,
-                nY = capItems.filter(function(t) { return "Sub-Int" === t.name }).length;
+                nY = capItems.filter(function(t) { return "Sub-Int" === t.name }).length,
+                cBad = (cr && cr.results || []).filter(function(t) { return !t.ok && t.error })[0];
             if (cr && cr.ok) try { await m("sb_labelClips", cr.track, capItems.map(function(t) { return { start: t.start, label: t.label } })) } catch (t) {}
             // 🧠 نسخة من الكابشنات زي ما عملناها — عشان «تعلّم من تعديلي» يقارن معها
             if (cr && cr.ok) try { var lsq = await m("sb_activeSeq"); lsq && lsq.ok && sbLearnSnap(lsq.id, capItems.map(function(t) { return { s: t.start, e: t.end, t: t.lines[0] } }), [capW.name, capY.name], "undefined" != typeof srcW && srcW && srcW.map ? srcW.map(function(x) { return [x.t, Math.round(x.s * 1e3) / 1e3] }) : null) } catch (t) {}
-            f("أُنزل " + cOk + " من " + capItems.length + " سبتايتل بموقرت «" + capW.name + "» على V" + (cr && cr.track || capTrk) + (nY ? " — " + (capItems.length - nY) + " أبيض (" + (mainSpk || q.guestName || "الضيف") + ") و" + nY + " أصفر (" + Object.keys(spkCount).filter(function(k) { return k !== mainSpk }).map(function(k) { return k || "بدون اسم" }).join("، ") + ")" : " (أبيض)") + "." + (cr && cr.error ? " خطأ: " + cr.error : ""), cOk === capItems.length ? "ok" : cOk ? "w" : "e");
-            return bst.textContent = "تم ✓ (فيديو + " + cOk + " سبتايتل)", void await setIO()
-        }
-        f("لم يُعثر على موقرت السبتايتل (AJ_Subtitle) في مكتبتك — ستُنزَّل الترجمة كتراك كابشن.", "w");
+            f("أُنزل " + cOk + " من " + capItems.length + " سبتايتل بموقرت «" + capW.name + "» على V" + (cr && cr.track || capTrk) + (nY ? " — " + (capItems.length - nY) + " أبيض (" + (mainSpk || q.guestName || "الضيف") + ") و" + nY + " أصفر (" + Object.keys(spkCount).filter(function(k) { return k !== mainSpk }).map(function(k) { return k || "بدون اسم" }).join("، ") + ")" : " (أبيض)") + "." + (cr && cr.error || cBad ? " خطأ: " + (cr.error || cBad.error) : ""), cOk === capItems.length ? "ok" : cOk ? "w" : "e");
+            // ولا سبتايتل نزل على التايم لاين: الترجمة بتنزل كتراك كابشن بدل ما تضيع
+            var cAny = (cr && cr.results || []).some(function(t) { return t.trk });
+            if (cOk || cAny || !capItems.length) return bst.textContent = "تم ✓ (فيديو + " + cOk + " سبتايتل)", void await setIO();
+            f("لم ينزل موقرت السبتايتل على هذا الجهاز، فستُنزَّل الترجمة كتراك كابشن.", "w")
+        } else f("لم يُعثر على موقرت السبتايتل (AJ_Subtitle) في مكتبتك — ستُنزَّل الترجمة كتراك كابشن.", "w");
         bst.textContent = "أبني تراك كابشن للترجمة…";
         var info = await m("sb_info");
         if (!info || !info.ok) return bst.textContent = "تعذّر قراءة معلومات السيكونس.", void f("تعذّر قراءة الفريم ريت: " + (info && info.error || ""), "e");
@@ -15430,7 +15437,7 @@
 
 // بصمات الملفات اللي المُحدِّثات القديمة ما بتعرفها (قائمة ملفاتها ثابتة، فكان main.js يتحدّث وتبويب «شبكات» يضل قديم
 // والرقم مكتوب «آخر إصدار»). عند كل فتح: أي ملف بصمته غير هدول بينزل من جديد لحاله. السطر بينكتب تلقائياً وقت النشر (stamp.py).
-var SB_SUMS = {"js/quote.js": "695be39459a37ba3", "js/net.js": "ad168b5c2b3a9148", "jsx/net.jsx": "ff8379d7f6e51fff", "js/sbtrack.py": "d7c9078cc8f523f8", "js/track.js": "e2cbfc4dfb609c61", "jsx/track.jsx": "e3ba55cac505ca61", "js/debate.js": "0df099764336de70", "jsx/debate.jsx": "38352764c5a73965", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "dca4364a90b4f434", "js/xalign.py": "8a16d0b2da69eea4", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
+var SB_SUMS = {"js/quote.js": "695be39459a37ba3", "js/net.js": "ad168b5c2b3a9148", "jsx/net.jsx": "ff8379d7f6e51fff", "js/sbtrack.py": "d7c9078cc8f523f8", "js/track.js": "e2cbfc4dfb609c61", "jsx/track.jsx": "e3ba55cac505ca61", "js/debate.js": "39c6684496ca6142", "jsx/debate.jsx": "8d9a22cd78b28a71", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "dca4364a90b4f434", "js/xalign.py": "8a16d0b2da69eea4", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
 window.SBHeal = async function(files) {
     var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
     "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));

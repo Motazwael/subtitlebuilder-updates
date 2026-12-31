@@ -530,6 +530,46 @@ function sb_layout(n, s, e) {
   } catch (e9) { return _sbJson({ ok: false, error: String(e9) }); }
 }
 
+// تنزيل موقرت على التايم لاين. بعض الأجهزة بريمير بيرمي «Unknown error exception» من importMGT:
+// منفتح قفل التراك، وبعدها منجرّب نسخة بمسار إنجليزي (اسم مستخدم عربي)، وبعدها عنصر الموقرت نفسه لو موجود بالمشروع.
+var _sbMgAlt = {}; // المسار البديل اللي زبط، عشان باقي السبتايتلات ما تعيد المحاولات
+var _sbRelockT = [];
+function _sbRelock() { while (_sbRelockT.length) try { _sbRelockT.pop().setLocked(1); } catch (e) {} }
+function _sbImportMg(seq, path, ticks, tv) {
+  var f = new File(path), err = '', got = null, lk = false, tr = seq.videoTracks[tv], c;
+  if (!f.exists) throw new Error('ملف الموقرت غير موجود: ' + f.fsName);
+  var had = {}, sec = Number(ticks) / SB_TICKS;
+  for (c = 0; c < tr.clips.numItems; c++) if (Math.abs(tr.clips[c].start.seconds - sec) < 0.02) had[String(tr.clips[c].nodeId)] = 1;
+  var look = function () { for (var q = 0; q < tr.clips.numItems; q++) if (Math.abs(tr.clips[q].start.seconds - sec) < 0.02 && !had[String(tr.clips[q].nodeId)]) return tr.clips[q]; return null; };
+  var go = function (fp) { var r = null; try { r = seq.importMGT(fp, String(ticks), tv, 0); } catch (e) { err = err || String(e); r = look(); } return r; };
+  // على تراك مقفول بريمير ما بيرمي خطأ: بيفتح تراك جديد وبينزّل الموقرت عليه. فالقفل بينفتح قبل
+  try { lk = tr.isLocked(); if (lk) { tr.setLocked(0); _sbRelockT.push(tr); } } catch (e1) {}
+  got = go(_sbMgAlt[f.fsName] || f.fsName);
+  if (got) return got;
+  try {
+    var win = /windows/i.test($.os), base = win ? String($.getenv('PUBLIC') || 'C:\\Users\\Public') + '\\Documents\\SubtitleBuilder' : '/Users/Shared/SubtitleBuilder', top = new Folder(base), d;
+    if (!top.exists) top.create();
+    d = new Folder(base + (win ? '\\' : '/') + f.length); // الاسم بيضل نفسه، والحجم بيفرّق بين النسخ
+    if (d.exists || d.create()) {
+      var nm = decodeURI(f.name).replace(/[^A-Za-z0-9 ._-]/g, '_'), to = new File(d.fsName + (win ? '\\' : '/') + nm);
+      if (to.exists && to.length === f.length || f.copy(to.fsName)) { got = go(to.fsName); if (got) _sbMgAlt[f.fsName] = to.fsName; }
+    }
+  } catch (e2) {}
+  if (!got) try {
+    var want = decodeURI(f.name).replace(/\.mogrt$/i, '').replace(/^\s+|\s+$/g, '').toLowerCase(), item = null;
+    (function walk(bin, dep) {
+      for (var k = 0; k < bin.children.numItems && !item && dep < 8; k++) {
+        var x = bin.children[k];
+        if (x.type === 2) walk(x, dep + 1);
+        else if (String(x.name).replace(/^\s+|\s+$/g, '').toLowerCase() === want && /\.(aegraphic|mogrt)$/i.test(String(x.getMediaPath() || ''))) item = x;
+      }
+    })(app.project.rootItem, 0);
+    if (item) { var t0 = new Time(); t0.ticks = String(ticks); tr.overwriteClip(item, t0); got = look(); }
+  } catch (e3) {}
+  if (!got) throw new Error('رفض بريمير ' + app.version + ' فتح الموقرت «' + decodeURI(f.name) + '» (' + (err || 'بلا سبب') + ') من ' + f.fsName);
+  return got;
+}
+
 function sb_placeAll(items, trackNum, opts) {
   try {
     var seq = app.project.activeSequence;
@@ -538,6 +578,7 @@ function sb_placeAll(items, trackNum, opts) {
     var vt = trackNum > 0 ? trackNum - 1 : Math.max(0, seq.videoTracks.numTracks - 1);
     if (vt + 1 > seq.videoTracks.numTracks) {   // the requested track does not exist yet: try to add video tracks
       try { app.enableQE(); var qs = qe.project.getActiveSequence(); qs.addTracks(vt + 1 - seq.videoTracks.numTracks, seq.videoTracks.numTracks, 0); } catch (eq) {}
+      seq = app.project.activeSequence;
       if (vt + 1 > seq.videoTracks.numTracks) return _sbJson({ ok: false, error: 'التراك V' + (vt + 1) + ' غير موجود (السيكونس فيه ' + seq.videoTracks.numTracks + ' تراك فيديو). أضف تراكات أو غيّر رقم التراك.' });
     }
     var results = [], labeled = {}, lvTrack = [];
@@ -566,7 +607,7 @@ function sb_placeAll(items, trackNum, opts) {
             if (tv < 0) tv = vt;
           }
           lvTrack[it.lv > 0 ? it.lv : 0] = tv;
-          ti = seq.importMGT(new File(it.path).fsName, ticks, tv, 0);
+          ti = _sbImportMg(seq, it.path, ticks, tv);
         }
         if (!ti) { r.error = 'importMGT returned nothing.'; results.push(r); continue; }
         try { r.trk = tv + 1; r.at = ti.start.seconds - zero; r.nm = String(ti.name); } catch (eat) {}
@@ -595,6 +636,7 @@ function sb_placeAll(items, trackNum, opts) {
       } catch (e) { r.error = String(e); }
       results.push(r);
     }
+    _sbRelock();
     var starts = [];
     try { var trk = seq.videoTracks[vt]; for (var q = 0; q < trk.clips.numItems; q++) starts.push(Math.round((trk.clips[q].start.seconds - zero) * 1000) / 1000); } catch (e6) {}
     var sid = ''; try { sid = String(seq.sequenceID); } catch (esid) {}
@@ -1538,6 +1580,37 @@ function sb_setMogrtMenu(track, clipName, labelRe, value) {
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
+// خيار الشعار (عادي / «الآن») على كل كليبات «Logo AJA» بالسيكونس، مش أول واحد بس. منتأكد إن القيمة ثبتت
+function sb_logoMenuAll(value) {
+  try {
+    var seq = app.project.activeSequence, n = 0, ok = 0, path = '', t, c, k;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    for (t = 0; t < seq.videoTracks.numTracks; t++) for (c = 0; c < seq.videoTracks[t].clips.numItems; c++) {
+      var ti = seq.videoTracks[t].clips[c]; if (!_sbIsLogo(ti)) continue;
+      n++; k = _sbMenuProp(ti, /menu\s*control|قائمة|شعار/i);
+      if (!k) continue;
+      try { k.setValue(Number(value), true); if (Number(k.getValue()) === Number(value)) ok++; } catch (e1) {}
+    }
+    return _sbJson({ ok: n > 0 && ok === n, n: n, done: ok, error: ok === n ? '' : 'تبدّل ' + ok + ' من ' + n });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+function _sbIsLogo(ti) { return /^logo\s*aja(\s*v[\s.]*\d+)?\s*$/i.test(String(ti.name)); }
+function _sbMenuProp(ti, re) {
+  var m = null; try { m = ti.getMGTComponent(); } catch (e) {}
+  for (var i = 0; m && i < m.properties.numItems; i++) { try { if (re.test(String(m.properties[i].displayName)) && /^-?\d+$/.test(String(m.properties[i].getValue()))) return m.properties[i]; } catch (e2) {} }
+  return null;
+}
+// هل السيكونس نسخة «الآن»؟ شعاره على «الآن»، أو اسمه بينتهي بـ«الآن» وعنوانه أحمر
+function _sbIsNow(seq) {
+  var named = /الآن(\s*\d+)?\s*$/.test(String(seq.name)), t, c, p;
+  for (t = 0; t < seq.videoTracks.numTracks; t++) for (c = 0; c < seq.videoTracks[t].clips.numItems; c++) {
+    var ti = seq.videoTracks[t].clips[c];
+    if (_sbIsLogo(ti)) { p = _sbMenuProp(ti, /menu\s*control|قائمة|شعار/i); if (p && Number(p.getValue()) === 1) return true; }
+    else if (named && /Title/i.test(String(ti.name))) { p = _sbMenuProp(ti, /^\s*اللون|colou?r/i); if (p && Number(p.getValue()) === 0) return true; }
+  }
+  return false;
+}
+
 // قالب الخام اللي شعاره صورة (AJA.png): منحط مكانها موقرت «Logo AJA» بنفس التراك والتوقيت، ومنختار خياره («الآن»)
 function sb_logoPngCount(spec) {
   try {
@@ -1562,7 +1635,7 @@ function sb_logoPngToMogrt(file, menuIdx, own) {
         png++;
         L[i].clip.remove(false, false);
         var k = null, m = null, set = false;
-        try { k = seq.importMGT(new File(file).fsName, L[i].s, t, 0); } catch (e1) { err = String(e1); }
+        try { k = _sbImportMg(seq, file, L[i].s, t); } catch (e1) { err = String(e1); }
         if (k) {
           try { k.end = L[i].e; } catch (e2) {}
           // اللوجو جوّا الموقرت أعلى من الصورة بـ81 بكسل: منزّله عشان يضل بمكانه لما يتحول
@@ -1581,6 +1654,7 @@ function sb_logoPngToMogrt(file, menuIdx, own) {
         for (var b = 0; b < tr.clips.numItems; b++) if (String(tr.clips[b].start.ticks) === String(L[i].s)) try { tr.clips[b].end = L[i].e; } catch (e7) {}
       }
     }
+    _sbRelock();
     return _sbJson({ ok: png > 0 && n === png, png: png, done: n, error: err });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
@@ -1699,11 +1773,14 @@ function sb_extRoot() {
 // ===== الإحالة (Floating Live) — نسخة كيمو =====
 // كليب الإحالة: ملف من فولدر «Floating Live» (AJ_Net_Box، AJ_NOW_Red_Box، AJ_Blue_Vertical…)
 var SB_REF_RE = /(^|[\/\\])Floating Live[\/\\]|^AJ_(Net|NOW_Red|NOW|Blue|White)_(Box|Vertical)/i;
-function _sbIsRef(name, path) { return SB_REF_RE.test(String(path || '')) || SB_REF_RE.test(String(name || '')); }
+// ملف اختاره الموظف باسم أو فولدر غير المعتاد: منتذكره عشان ينعرف إنه إحالة وما تنزل فوقه وحدة ثانية
+var _sbRefOwn = {};
+function _sbIsRef(name, path) { return (path && _sbRefOwn[_sbNorm(String(path))] === 1) || SB_REF_RE.test(String(path || '')) || SB_REF_RE.test(String(name || '')); }
 
 // كل كليبات الإحالة الموجودة بالمشروع
-function sb_refList() {
+function sb_refList(last) {
   try {
+    if (last) _sbRefOwn[_sbNorm(new File(String(last)).fsName)] = 1;
     var out = [];
     (function walk(bin, depth) {
       if (depth > 8) return;
@@ -1909,13 +1986,62 @@ function sb_refAdd(path, atSec, gainDb, prefTrack) {
     gain();
     // لو السيكونس ما فيه مسار صوت بنفس الرقم، صوت الإحالة ما بينزل مع الصورة — بنزّله لحاله على أول مسار صوت فاضي (مش A1)
     if (!aTrack) {
+      // بعض نسخ بريمير بتنزّل الصورة كمان مع الصوت على مسار الفيديو المقابل: لازم يكون فاضي، والنسخة الزيادة بتنحذف
       for (i = nA - 1; i >= 1 && !aTrack; i--)
-        if (_sbFree(seq.audioTracks[i], at, at + dur)) {
+        if (_sbFree(seq.audioTracks[i], at, at + dur) && (i >= seq.videoTracks.numTracks || i === vi || _sbFree(seq.videoTracks[i], at, at + dur))) {
           try { seq.audioTracks[i].overwriteClip(item, at); } catch (e4) {}
           gain();
         }
     }
-    return _sbJson({ ok: true, track: vi + 1, prefBusy: pref > 0 && !prefOk ? pref : 0, addedV: addedV, audioTrack: aTrack, gainSet: set, imported: imported, name: String(item.name), at: Number(atSec || 0), dur: dur });
+    var extra = _sbRefExtra(seq, vi, aTrack - 1, at, at + dur);
+    return _sbJson({ ok: true, track: vi + 1, prefBusy: pref > 0 && !prefOk ? pref : 0, addedV: addedV, audioTrack: aTrack, gainSet: set, imported: imported, extra: extra, name: String(item.name), at: Number(atSec || 0), dur: dur });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
+// إحالة وحدة بس بنفس الوقت: بيضل كليب الصورة على المسار vi والصوت على ai، والباقي المتراكب معهم بينحذف
+function _sbRefExtra(seq, vi, ai, a, b) {
+  var n = 0, g, i, c;
+  for (g = 0; g < 2; g++) {
+    var G = g ? seq.audioTracks : seq.videoTracks, keep = g ? ai : vi;
+    if (keep < 0) continue;
+    for (i = 0; i < G.numTracks; i++) {
+      if (i === keep) continue;
+      for (c = G[i].clips.numItems - 1; c >= 0; c--) {
+        var cl = G[i].clips[c], mp = '';
+        if (!(cl.start.seconds < b - 0.001 && cl.end.seconds > a + 0.001)) continue;
+        try { mp = String(cl.projectItem.getMediaPath() || ''); } catch (e1) {}
+        if (_sbIsRef(cl.name, mp) && _sbRefDrop(G[i], cl)) n++;
+      }
+    }
+  }
+  return n;
+}
+// حذف كليب حتى لو مساره مقفول (وبيرجع يتقفل). true = انحذف فعلاً
+function _sbRefDrop(tr, cl) {
+  var lk = false, n0 = tr.clips.numItems;
+  try { lk = tr.isLocked(); if (lk) tr.setLocked(0); } catch (e1) {}
+  try { cl.remove(false, false); } catch (e2) {}
+  if (lk) try { tr.setLocked(1); } catch (e3) {}
+  return tr.clips.numItems < n0;
+}
+
+// إحالات متراكبة موجودة من قبل: بتضل اللي على أعلى مسار مع مسار صوت واحد
+function sb_refDedupe() {
+  try {
+    var seq = app.project.activeSequence, L = _sbRefInSeq(), z = _sbZero(seq), n = 0, ai, i, c, k;
+    L.sort(function (x, y) { return y.track - x.track; });
+    for (k = 0; k < L.length; k++) {
+      var t = L[k], a = z + t.at, b = a + t.dur, live = false;
+      // ممكن تكون انحذفت مع اللي فوقها
+      for (c = 0; c < seq.videoTracks[t.track - 1].clips.numItems; c++) if (Math.abs(seq.videoTracks[t.track - 1].clips[c].start.seconds - a) < 0.05) live = true;
+      if (!live) continue;
+      for (ai = -1, i = seq.audioTracks.numTracks - 1; i >= 0 && ai < 0; i--) for (c = 0; c < seq.audioTracks[i].clips.numItems; c++) {
+        var x = seq.audioTracks[i].clips[c], mp = ''; try { mp = String(x.projectItem.getMediaPath() || ''); } catch (e1) {}
+        if (_sbNorm(mp) === _sbNorm(t.path) && Math.abs(x.start.seconds - a) < 0.05) { ai = i; break; }
+      }
+      n += _sbRefExtra(seq, t.track - 1, ai, a, b);
+    }
+    return _sbJson({ ok: true, n: n });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 
@@ -1931,7 +2057,7 @@ function sb_refRemove() {
         for (var c = tr.clips.numItems - 1; c >= 0; c--) {
           var cl = tr.clips[c], mp = '', nm = '';
           try { nm = String(cl.name); mp = String(cl.projectItem.getMediaPath() || ''); } catch (e1) {}
-          if (_sbIsRef(nm, mp)) { try { cl.remove(false, false); n++; } catch (e2) {} }
+          if (_sbIsRef(nm, mp)) { if (_sbRefDrop(tr, cl)) n++; }
         }
       }
     return _sbJson({ ok: true, removed: n });
@@ -1943,6 +2069,7 @@ function sb_refRemove() {
 function sb_refReplace(path, defAt, gainDb, wantTrack) {
   try {
     if (!app.project.activeSequence) return _sbJson({ ok: false, error: 'افتح السيكونس أولاً.' });
+    _sbRefOwn[_sbNorm(new File(String(path)).fsName)] = 1;
     var cur = _sbRefInSeq(), at = Number(defAt == null ? 7 : defAt), removed = 0, oldName = '';
     var sq = app.project.activeSequence, nA0 = sq.audioTracks.numTracks, oldA = -1;
     if (cur.length) {
@@ -1953,6 +2080,7 @@ function sb_refReplace(path, defAt, gainDb, wantTrack) {
         }
       at = Math.max(0, cur[0].at); oldName = cur[0].name;
       var r = eval('(' + sb_refRemove() + ')'); removed = r && r.removed || 0;
+      if (_sbRefInSeq().length) return _sbJson({ ok: false, error: 'تعذّر حذف الإحالة القديمة، فلم تُضَف واحدة ثانية فوقها. احذفها يدويًا وحاول مرة أخرى.' });
     }
     var res = eval('(' + sb_refAdd(path, at, gainDb, wantTrack) + ')');
     // بريمير بيزيد مسار صوت جديد مع كل تبديل: منشيل مسار الإحالة القديم إذا ضل فاضي، حتى ما تتراكم المسارات
@@ -2054,7 +2182,7 @@ function sb_srcUpgrade(spec) {
       var lk = false; try { lk = tr.isLocked(); if (lk) tr.setLocked(0); } catch (e3) {}
       // منحط الجديد فوق القديم بنفس البداية، ومنتأكد إنه نزل قبل ما نكمل
       ti.remove(false, false);
-      var nw = null; try { nw = seq.importMGT(new File(spec.file).fsName, String(st), L[i].t, 0); } catch (e4) {}
+      var nw = null; try { nw = _sbImportMg(seq, spec.file, String(st), L[i].t); } catch (e4) {}
       for (j = 0; j < tr.clips.numItems; j++) if (Math.abs(tr.clips[j].start.seconds - sec) < 0.03) { nw = tr.clips[j]; break; }
       var back = !nw;
       if (back) { // فشل الجديد: منرجّع القديم مكانه بنفس قيمه
@@ -2560,6 +2688,7 @@ function sb_youtube(arg) {
     if (!src) return _sbJson({ ok: false, error: 'افتح السيكونس الطولي أولاً' });
     var sw = Number(src.frameSizeHorizontal), sh = Number(src.frameSizeVertical);
     if (!(sh > sw)) return _sbJson({ ok: false, error: 'السيكونس المفتوح ليس طوليًا (' + sw + '×' + sh + ')' });
+    var isNow = false; try { isNow = _sbIsNow(src); } catch (eNow) {}
     var c0 = eval('(' + sb_cloneSequence(String(src.sequenceID), String(src.name) + ' - عرضي', '', String(src.name)) + ')');
     if (!c0.ok) return _sbJson(c0);
     var seq = null;
@@ -2670,6 +2799,6 @@ function sb_youtube(arg) {
       }
     } catch (eT) {}
     try { app.project.openSequence(seq.sequenceID); app.project.activeSequence = seq; } catch (eO) {}
-    return _sbJson({ ok: true, id: c0.id, name: c0.name, src: String(src.name), lines: tLines, counts: n, log: log });
+    return _sbJson({ ok: true, id: c0.id, name: c0.name, src: String(src.name), now: isNow, lines: tLines, counts: n, log: log });
   } catch (e) { return _sbJson({ ok: false, error: String(e) + (e.line ? ' @' + e.line : '') }); }
 }
