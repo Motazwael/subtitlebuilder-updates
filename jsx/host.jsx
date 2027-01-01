@@ -1664,6 +1664,7 @@ function sb_fillQuote(spec) {
     for (var key in found) {
       var fnd = found[key], want = texts[key], r = { track: fnd.track, name: fnd.name, ok: false, log: [] };
       try { r.path = String(fnd.ti.projectItem.getMediaPath() || ''); } catch (epath) {}
+      try { r.at = fnd.ti.start.seconds - _sbZero(seq); r.dur = fnd.ti.end.seconds - fnd.ti.start.seconds; } catch (eat) {}
       try {
         if (!want || !want.length || !want[0]) {
           try { fnd.ti.disabled = true; r.note = 'disabled (empty)'; r.ok = true; } catch (ed) { r.note = 'empty, could not disable: ' + ed; }
@@ -1752,6 +1753,62 @@ function sb_quoteSplitAt(spec) {
       for (var mi = 0; mi < comp.properties.numItems; mi++) { var pm = comp.properties[mi], dn = '', rv = ''; try { dn = String(pm.displayName); rv = String(pm.getValue()); } catch (e3) { continue; } if (re.test(dn) && /^-?\d+$/.test(rv)) { try { pm.setValue(Number(spec.menuVal), true); log.push('icon=' + spec.menuVal); } catch (e4) {} break; } }
     }
     return _sbJson({ ok: true, log: log });
+  } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
+}
+
+// متحدثين بالاقتباس: موقرت الاسم اللي بالقالب بياخد أول متحدث، ولكل متحدث بعده نسخة لما يبلّش يحكي (نفس المكان والحجم والخيارات).
+// spec: {track, name, path, items:[{at, end, texts}]} — onlyText: نصوص بس على النسخ الموجودة بالترتيب
+function _sbNameTexts(ti, want) {
+  var comp = ti.getMGTComponent(), fields = [], bad = [], i, g, got;
+  for (i = 0; i < comp.properties.numItems; i++) { var p = comp.properties[i], raw = ''; try { raw = String(p.getValue()); } catch (e0) { continue; } if (_sbIsText(raw)) fields.push(p); }
+  for (i = 0; i < fields.length; i++) {
+    var v = i < want.length && want[i] != null ? String(want[i]) : '';
+    for (g = 0; g < 4; g++) { got = ''; try { got = _sbSetAny(fields[i], v); } catch (e1) {} if (got === v) break; try { $.sleep(120); } catch (e2) {} }
+    if (got !== v) bad.push(String(fields[i].displayName));
+  }
+  return bad.length ? 'لم يثبت النص (' + _sbNames(bad) + ')' : '';
+}
+function sb_quoteNames(spec) {
+  try {
+    var seq = app.project.activeSequence;
+    if (!seq) return _sbJson({ ok: false, error: 'No active sequence.' });
+    var tv = Number(spec.track) - 1, trk = seq.videoTracks[tv], zero = _sbZero(seq), nm = String(spec.name), L = [], c, k, res = [];
+    if (!trk) return _sbJson({ ok: false, error: 'invalid track' });
+    for (c = 0; c < trk.clips.numItems; c++) if (String(trk.clips[c].name) === nm) L.push(trk.clips[c]);
+    if (!L.length) return _sbJson({ ok: false, error: 'clip not found: ' + nm });
+    L.sort(function (a, b) { return a.start.seconds - b.start.seconds; });
+    var items = spec.items || [];
+    if (spec.onlyText) {
+      if (L.length !== items.length) return _sbJson({ ok: false, count: L.length, error: 'عدد موقرتات الاسم على التايم لاين ' + L.length + ' وعدد المتحدثين ' + items.length });
+      for (k = 0; k < items.length; k++) res.push({ err: _sbNameTexts(L[k], items[k].texts || []) });
+      return _sbJson({ ok: true, results: res });
+    }
+    var tpf = Number(seq.timebase) || 0, snap = function (s) { var tk = Math.round((zero + s) * SB_TICKS); return tpf > 0 ? Math.round(tk / tpf) * tpf : tk; };
+    var T = L[0], setEnd = function (ti, s) { var t = new Time(); t.ticks = String(snap(s)); _sbSetEnd(ti, t); };
+    for (k = 0; k < items.length; k++) {
+      var it = items[k], r = { at: it.at, err: '' }, ti = null;
+      try {
+        if (k === 0) {
+          ti = T;
+          var off = snap(it.at) - Number(T.start.ticks);
+          if (Math.abs(off) > tpf / 2) { var mv = new Time(); mv.ticks = String(off); T.move(mv); }
+        } else {
+          ti = _sbImportMg(seq, spec.path, String(snap(it.at)), tv);
+          if (!ti) throw new Error('لم ينزل الموقرت');
+          // نفس خيارات الموقرت (اللون مثلًا) ونفس مكانه وحجمه بالقالب
+          var a = T.getMGTComponent(), b = ti.getMGTComponent(), x, y;
+          for (x = 0; x < a.properties.numItems; x++) { var pa = a.properties[x], va; try { va = pa.getValue(); } catch (e3) { continue; } if (typeof va !== 'number' && typeof va !== 'boolean') continue; for (y = 0; y < b.properties.numItems; y++) if (String(b.properties[y].displayName) === String(pa.displayName)) { try { if (b.properties[y].getValue() !== va) b.properties[y].setValue(va, true); } catch (e4) {} break; } }
+          var ma = _sbYtMotion(T), mb = _sbYtMotion(ti), nn = [/^Position$/, /^Scale$/, /^Anchor Point$/];
+          if (ma && mb) for (x = 0; x < nn.length; x++) { try { _sbYtSet(_sbYtProp(mb, nn[x]), _sbYtProp(ma, nn[x]).getValue()); } catch (e5) {} }
+        }
+        setEnd(ti, it.end);
+        r.err = _sbNameTexts(ti, it.texts || []);
+        r.s = ti.start.seconds - zero; r.e = ti.end.seconds - zero;
+      } catch (e) { r.err = String(e); }
+      res.push(r);
+    }
+    try { _sbRelock(); } catch (eR) {}
+    return _sbJson({ ok: true, results: res });
   } catch (e) { return _sbJson({ ok: false, error: String(e) }); }
 }
 

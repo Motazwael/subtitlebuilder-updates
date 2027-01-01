@@ -3189,15 +3189,17 @@
     }
     // ===== 🩺 فحص الجهاز: الموقرتات اللي الأداة بتجيبها من المكتبة + المحركات + الأدوات =====
     // req=1: الأداة بتجيبه من المكتبة دايماً (بدونه الشغل بيفشل/بينقص). sha = أول 16 حرف من بصمة النسخة المعدّلة
+    // آخر خانتين: بصمة النسخة المعتمدة (صيغة أفتر 2026، بتفتح على بريمير 26 و27)، وبعدها نسخة 2027 القديمة (بتفتح على 27 بس):
+    // بتنستعمل لحد ما ينزل ملف القوالب الجديد
     var SB_HEALTH_MG = [
-        ["NR", "AJ - Name Reporter", /^AJ\s*-\s*Name\s*Reporter$/i, 1, "الخام: «الصوت من المصدر الأصلي»", "5b6efa129b823c35"],
-        ["SUB", "AJ_Subtitle", /^aj[\s_-]*subtitle\s*$/i, 1, "الاقتباس: الترجمة", "e5daeb7e280d825d"],
+        ["NR", "AJ - Name Reporter", /^AJ\s*-\s*Name\s*Reporter$/i, 1, "الخام: «الصوت من المصدر الأصلي»", "b4e1c5e66dd8da6e", "5b6efa129b823c35"],
+        ["SUB", "AJ_Subtitle", /^aj[\s_-]*subtitle\s*$/i, 1, "الاقتباس: الترجمة", "fe950d99a36c36bd", "e5daeb7e280d825d"],
         ["HL2", "AJ_Highlight 02", /^aj[\s_-]*highlight\s*0?2\s*$/i, 1, "الاقتباس: نص الهوك", "54810ffb2dcb33ca"],
-        ["NAME", "AJ - Name", /^aj[\s_-]*name\s*$/i, 1, "القصة القصيرة: اسم الضيف", "9b4d8cbdeaa5b488"],
-        ["INFO", "AJ - Info Date", /^aj[\s_-]*info[\s_-]*date\s*$/i, 0, "المصدر (احتياط)", "c72f23f356945c2b"],
+        ["NAME", "AJ - Name", /^aj[\s_-]*name\s*$/i, 1, "القصة القصيرة: اسم الضيف", "346c87c7ca526a14", "9b4d8cbdeaa5b488"],
+        ["INFO", "AJ - Info Date", /^aj[\s_-]*info[\s_-]*date\s*$/i, 0, "المصدر (احتياط)", "06a56d8f8523fd34", "c72f23f356945c2b"],
         ["SRC", "AJ - Source", /^aj[\s_-]*source(?:\s*v[\s.]*\d+)?\s*$/i, 0, "المصدر", "1a099522848950aa"],
-        ["T2", "AJ - Title 2 RAW", /^aj[\s_-]*title\s*2\s*raw\s*$/i, 0, "الخام (احتياط)", "5520daf2291cfc76"],
-        ["LOGO", "Logo AJA", /^logo\s*aja\s*$/i, 0, "الشعار (احتياط)", "73cc7d21af00879a"]
+        ["T2", "AJ - Title 2 RAW", /^aj[\s_-]*title\s*2\s*raw\s*$/i, 0, "الخام (احتياط)", "5415eb8be99337aa", "5520daf2291cfc76"],
+        ["LOGO", "Logo AJA", /^logo\s*aja\s*$/i, 0, "الشعار (احتياط)", "fbfb9847e3da4cf2", "73cc7d21af00879a"]
     ];
     var _sbHashC = {};
     // هل الشخص بيشتغل بالفيديوغراف؟ (العدّاد «sub» بيزيد بس لما يبني بالفيديوغراف). اللي شغله خام واقتباس وشبكات
@@ -3210,7 +3212,7 @@
             if (it && fp && ex(fp)) try {
                 var mt = e.statSync(fp).mtimeMs, ck = fp + "|" + mt;
                 null == _sbHashC[ck] && (_sbHashC[ck] = require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex").slice(0, 16));
-                _sbHashC[ck] !== z[5] && (st = "old")
+                _sbHashC[ck] !== z[5] && (_sbHashC[ck] !== z[6] || sbTplOldPr()) && (st = "old")
             } catch (x) {}
             out.push({ g: "mg", k: z[0], name: z[1], use: z[4], req: z[3], st: st })
         });
@@ -3368,6 +3370,13 @@
         return found && h("sb.refdir", found), found
     }
 
+    // الإحالات المعتمدة موجودة بملف القوالب (فولدر Floating Live): ما في داعي حدا يختارها من جهازه
+    async function refPack() {
+        var at = function(d) { var q = d && r.join(d, "Floating Live"); return q && e.existsSync(q) ? q : "" }, hit = at(sbTplLast());
+        if (hit || refPack.miss && Date.now() - refPack.miss < 6e5) return hit;
+        try { hit = at(await sbTplPack(function() {})) } catch (x) {}
+        return refPack.miss = hit ? 0 : Date.now(), hit
+    }
     async function refFiles(dir) {
         var out = [], cnt = 0;
         if (!dir) return out;
@@ -3410,15 +3419,16 @@
     async function refSwapRed() {
         var L = await m("sb_refList", p("sb.refpath", ""));
         if (!L || !L.ok) return void f("الإحالة: " + (L && L.error || "تعذّر القراءة"), "w");
-        if (!L.inSeq.length) return void f("⚠️ لا تنسَ الإحالة — لا توجد إحالة في هذا السيكونس.", "w");
+        if (!L.inSeq.length) return;
         var cur = L.inSeq[0];
         if (/NOW_Red/i.test(cur.name)) return void f("الإحالة أصلاً حمرا (" + cur.name + ").", "ok");
         var sm = /_(Vertical\s*(Left|Right)|Box_top right|Box)\.\w+$/i.exec(cur.name) || /_(Vertical\s*(Left|Right)|Box_top right|Box)\.\w+$/i.exec(r.basename(cur.path)),
             want = "AJ_NOW_Red_" + (sm ? sm[1].replace(/Left/i, "Right") : "Vertical Right"),
-            pool = L.items.concat(await refFiles(await refDir())),
-            hit = pool.filter(function(x) {
-                return r.basename(x.path).replace(/\.\w+$/, "").toLowerCase() === want.toLowerCase()
-            })[0];
+            pool = L.items.concat(await refFiles(await refPack()));
+        var isW = function(x) { return r.basename(x.path).replace(/\.\w+$/, "").toLowerCase() === want.toLowerCase() };
+        pool.some(isW) || (pool = pool.concat(await refFiles(await refDir())));
+        var
+            hit = pool.filter(isW)[0];
         if (!hit) return void f("لم يُعثر على ملف «" + want + "» — بدّل الإحالة يدوي من زر «إضافة الإحالة».", "w");
         var res = await m("sb_refReplace", hit.path, 7, -10, cur.track);
         res && res.ok ? f("بدّلت الإحالة إلى الأحمر: " + r.basename(hit.path) + " على V" + res.track + ".", "ok") : f("تبديل الإحالة: " + (res && res.error || ""), "e")
@@ -3429,7 +3439,7 @@
         old && old.remove();
         var box = document.createElement("div");
         box.id = "ref-modal", box.setAttribute("dir", "rtl"), box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center";
-        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 10px;font-size:18px;color:#ffb347">⚠️ لا تنسَ الإحالة</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">توضع فوق اللوقو عند 00:00:07:00 وصوتها −10 dB</div><select id="ref-sel" style="width:100%;margin-bottom:10px"></select><label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:10px">اللاير<select id="ref-layer" style="flex:1"><option value="0">تلقائي — فوق اللوقو في مكان فارغ</option></select></label><div id="ref-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="ref-add" class="pill primary">أضف / استبدل الإحالة</button><button id="ref-pick" class="pill">اختيار من الجهاز</button><button id="ref-del" class="pill" style="background:#c0392b;color:#fff">حذف الإحالة</button><button id="ref-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
+        box.innerHTML = '<div style="background:var(--card);color:#eee;border:1px solid #444;border-radius:10px;padding:16px;width:90%;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.5)"><h2 style="margin:0 0 10px;font-size:18px;color:#ffb347">الإحالة</h2><div style="font-size:12px;opacity:.8;margin-bottom:8px">توضع فوق اللوقو عند 00:00:07:00 وصوتها −10 dB</div><select id="ref-sel" style="width:100%;margin-bottom:10px"></select><label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:10px">اللاير<select id="ref-layer" style="flex:1"><option value="0">تلقائي — فوق اللوقو في مكان فارغ</option></select></label><div id="ref-msg" style="font-size:12px;min-height:16px;margin-bottom:10px"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="ref-add" class="pill primary">أضف / استبدل الإحالة</button><button id="ref-pick" class="pill">اختيار من الجهاز</button><button id="ref-del" class="pill" style="background:#c0392b;color:#fff">حذف الإحالة</button><button id="ref-close" class="link">إغلاق</button></div></div>', document.body.appendChild(box);
         var sel = document.getElementById("ref-sel"),
             msg = function(t, bad) {
                 var el = document.getElementById("ref-msg");
@@ -3469,7 +3479,9 @@
                 lay.value = String(cur && cur.track || 0), lay.selectedIndex < 0 && (lay.value = "0")
             };
         fillLay(inProj, inProj && inProj.inSeq && inProj.inSeq[0]);
-        var dir = await refDir(), rfs = await refFiles(dir);
+        var pkd = await refPack(), dir = await refDir(), rfs = (await refFiles(pkd)).concat(dir && dir !== pkd ? await refFiles(dir) : []);
+        // نفس الملف بالقوالب وبجهازه: بيطلع مرة وحدة
+        rfs = rfs.filter(function(x, k) { return !rfs.slice(0, k).some(function(y) { return y.name === x.name }) }), dir = dir || pkd;
         if (!document.getElementById("ref-pick")) return; // انسكّرت النافذة وإحنا بندوّر
         rfs.forEach(function(x) {
             addOpt(x.path, x.label)
@@ -3486,7 +3498,7 @@
             })[0];
             wv ? sel.value = wv.path : inProj && inProj.ok && inProj.items.length && (sel.value = inProj.items[0].path)
         }
-        curIn ? msg("الإحالة الحالية: " + curIn.name + " — اختر غيرها من القائمة لاستبدالها.") : msg(opts.length ? inProj && inProj.ok && inProj.items.length ? "الإحالة موجودة بالمشروع ✔" : dir ? "غير موجودة في المشروع — اخترها من مجلد Floating Live" : "" : "لا توجد إحالة في المشروع ولا مجلد Floating Live — اخترها من الجهاز", !opts.length);
+        curIn ? msg("الإحالة الحالية: " + curIn.name + " — اختر غيرها من القائمة لاستبدالها.") : msg(opts.length ? inProj && inProj.ok && inProj.items.length ? "الإحالة موجودة بالمشروع ✔" : dir ? "اختر الإحالة من القائمة" : "" : "لا توجد إحالة في المشروع ولا مجلد Floating Live — اخترها من الجهاز", !opts.length);
         document.getElementById("ref-pick").onclick = function() {
             var got = b(!1, "اختر ملف الإحالة", ["mov", "mp4", "mxf"]);
             got && got[0] && (addOpt(got[0], r.basename(got[0])), sel.value = got[0], h("sb.refdir", r.dirname(got[0])), msg("اخترت: " + r.basename(got[0])))
@@ -3518,7 +3530,7 @@
     async function refAuto() {
         try {
             var L = await m("sb_refList", p("sb.refpath", ""));
-            if (!L || !L.ok) return void refPopup();
+            if (!L || !L.ok) return void f("تعذّرت إضافة الإحالة تلقائيًا: " + (L && L.error || "لم يستجب بريمير") + ". أضفها من زر «إضافة الإحالة».", "w");
             // إحالتين فوق بعض بنفس الوقت: بتضل وحدة (اللي على أعلى مسار)
             if ((L.inSeq || []).some(function(x, k, A) { return A.some(function(y, q) { return q > k && x.at < y.at + y.dur && y.at < x.at + x.dur }) })) {
                 var r2 = await m("sb_refDedupe");
@@ -3528,7 +3540,7 @@
             var last = p("sb.refpath", ""),
                 pick = last && e.existsSync(last) ? refRight(last) : "";
             if (!pick) {
-                var files = await refFiles(await refDir()),
+                var files = await refFiles(await refPack() || await refDir()),
                     wv = files.filter(function(x) {
                         return /White_Vertical Right/i.test(x.name)
                     })[0] || files.filter(function(x) {
@@ -3536,11 +3548,11 @@
                     })[0] || files[0];
                 pick = wv ? wv.path : L.items.length ? L.items[0].path : ""
             }
-            if (!pick) return f("⚠️ لا تنسَ الإحالة — لم يُعثر على مجلد Floating Live، اخترها من الجهاز.", "w"), void refPopup();
+            if (!pick) return;
             var res = await m("sb_refReplace", pick, 7, -10);
-            res && res.ok ? (h("sb.refpath", pick), f("✔ أضفت الإحالة تلقائياً: " + res.name + " على V" + res.track + (res.addedV ? " (زدت " + res.addedV + " مسار فيديو)" : "") + " بالثانية " + (+res.at).toFixed(1) + (res.gainSet ? "، الصوت −10 dB." : " — وطّي صوتها يدوي.") + " (لتغييرها: زر «إضافة الإحالة»)", res.gainSet ? "ok" : "w")) : (f("تعذّرت إضافة الإحالة تلقائيًا: " + (res && res.error || ""), "e"), refPopup())
+            res && res.ok ? (h("sb.refpath", pick), f("✔ أضفت الإحالة تلقائياً: " + res.name + " على V" + res.track + (res.addedV ? " (زدت " + res.addedV + " مسار فيديو)" : "") + " بالثانية " + (+res.at).toFixed(1) + (res.gainSet ? "، الصوت −10 dB." : " — وطّي صوتها يدوي.") + " (لتغييرها: زر «إضافة الإحالة»)", res.gainSet ? "ok" : "w")) : (f("تعذّرت إضافة الإحالة تلقائيًا: " + (res && res.error || "") + ". أضفها من زر «إضافة الإحالة».", "e"))
         } catch (err) {
-            f("الإحالة: " + (err.message || err), "e"), refPopup()
+            f("الإحالة: " + (err.message || err), "e")
         }
     }
 
@@ -9306,9 +9318,12 @@
     var SB_SRC_OK = { ae: "dbbd77563f61eeff", mg: "1a099522848950aa" };
     function sbSha16(fp) { try { return require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex").slice(0, 16) } catch (x) { return "" } }
     // ملف موقرت من حزمة القوالب حسب بصمته (الموجودة عالجهاز، وإلا بتنزل)
-    async function sbPackMg(hash) {
-        var inPack = function(d) { try { return e.readdirSync(r.join(d, "MOGRT")).filter(function(x) { return "." !== x[0] && /\.mogrt$/i.test(x) }).map(function(x) { return r.join(d, "MOGRT", x) }).filter(function(x) { return sbSha16(x) === hash })[0] || "" } catch (x) { return "" } };
-        return inPack(sbTplLast()) || inPack(await sbTplPack(function(s) { f(s) }))
+    async function sbPackMg(hash, old) {
+        var inPack = function(d, hash) { try { return e.readdirSync(r.join(d, "MOGRT")).filter(function(x) { return "." !== x[0] && /\.mogrt$/i.test(x) }).map(function(x) { return r.join(d, "MOGRT", x) }).filter(function(x) { return sbSha16(x) === hash })[0] || "" } catch (x) { return "" } };
+        var hit = inPack(sbTplLast(), hash), dn = "";
+        if (hit) return hit;
+        try { dn = await sbTplPack(function(s) { f(s) }) } catch (x) { if (!old || !inPack(sbTplLast(), old)) throw x }
+        return inPack(dn, hash) || old && inPack(dn || sbTplLast(), old) || ""
     }
     // شعار «الآن»: كل كليبات «Logo AJA» على خيار «AJA Now»، وصورة AJA.png بتتبدّل بالموقرت (نسخة أحمر الآن + نسخة عرضي)
     async function sbLogoNow() {
@@ -9336,7 +9351,7 @@
         try {
             var L = await m("sb_logoPngCount", { seqId: seqId || "" });
             if (!L || !L.ok || !L.n) return;
-            var fp = await sbPackMg(SB_HEALTH_MG.filter(function(x) { return "LOGO" === x[0] })[0][5]);
+            var lgH = SB_HEALTH_MG.filter(function(x) { return "LOGO" === x[0] })[0], fp = await sbPackMg(lgH[5], lgH[6]);
             if (!fp) return void f("موقرت «Logo AJA» غير موجود في ملف القوالب، فبقي الشعار صورة.", "w");
             var R = await m("sb_logoPngToMogrt", fp, 0, !0);
             R && R.ok ? f("وُضع موقرت «Logo AJA» بدل صورة الشعار.", "ok") : f("تعذّر وضع موقرت الشعار، فبقيت الصورة: " + (R && R.error || "لم يستجب بريمير"), "w")
@@ -11533,9 +11548,13 @@
         var z = SB_HEALTH_MG.filter(function(x) { return x[0] === key })[0], sha = function(fp) { try { return require("crypto").createHash("sha256").update(e.readFileSync(fp)).digest("hex").slice(0, 16) } catch (x) { return "" } },
             named = cur && z[2].test(String(cur.name || "").trim());
         if (named && sha(cur.file) === z[5]) return cur;
-        var inPack = function(d) { try { return e.readdirSync(r.join(d, "MOGRT")).filter(function(x) { return "." !== x[0] && /\.mogrt$/i.test(x) && z[2].test(x.replace(/\.mogrt$/i, "").trim()) }).map(function(x) { return r.join(d, "MOGRT", x) }).filter(function(x) { return sha(x) === z[5] })[0] || "" } catch (x) { return "" } };
+        var inPack = function(d, h) { try { return e.readdirSync(r.join(d, "MOGRT")).filter(function(x) { return "." !== x[0] && /\.mogrt$/i.test(x) && z[2].test(x.replace(/\.mogrt$/i, "").trim()) }).map(function(x) { return r.join(d, "MOGRT", x) }).filter(function(x) { return sha(x) === h })[0] || "" } catch (x) { return "" } };
         try {
-            var fp = inPack(sbTplLast()) || inPack(await sbTplPack(function(s) { f(s) }));
+            var fp = inPack(sbTplLast(), z[5]), er = null, dn = "";
+            if (!fp) { try { dn = await sbTplPack(function(s) { f(s) }) } catch (x) { er = x } fp = inPack(dn, z[5]) }
+            // ملف القوالب الجديد لسا ما وصل: نسخة 2027 القديمة متل قبل
+            if (!fp && z[6]) { if (named && sha(cur.file) === z[6]) return cur; fp = inPack(dn || sbTplLast(), z[6]) }
+            if (!fp && er) throw er;
             if (!fp) throw new Error("غير موجود في ملف القوالب");
             var v = await F(fp, !1);
             named && ["id", "color", "pick", "ref", "fav"].forEach(function(k) { null != cur[k] && (v[k] = cur[k]) }), named && null != cur.colorIdx && (v.colorIdx = cur.colorIdx);
@@ -11551,6 +11570,27 @@
         try { e.readdirSync(root).forEach(function(k) { if (/^pack-[\w-]+$/.test(k)) try { L.push({ d: r.join(root, k), t: e.statSync(r.join(root, k, "ok.txt")).mtimeMs }) } catch (x) {} }) } catch (x) {}
         return L.sort(function(x, y) { return y.t - x.t }).map(function(x) { return x.d })[0] || ""
     }
+    // فك الـzip بالكود: أداة tar اللي بويندوز ما بتقرا الأسماء العربية جوّا الملف على أجهزة كتير، فبيفشل الفك كله
+    async function sbTplUnzip(zb, out) {
+        var zl = require("zlib"), bad = function() { return new Error("ملف القوالب تالف") }, E0 = -1, k, o;
+        for (k = zb.length - 22; k >= 0 && k >= zb.length - 65557; k--) if (0x06054b50 === zb.readUInt32LE(k)) { E0 = k; break }
+        if (E0 < 0) throw bad();
+        var cnt = zb.readUInt16LE(E0 + 10), root = r.resolve(out);
+        for (k = 0, o = zb.readUInt32LE(E0 + 16); k < cnt; k++) {
+            if (o + 46 > zb.length || 0x02014b50 !== zb.readUInt32LE(o)) throw bad();
+            var me = zb.readUInt16LE(o + 10), cs = zb.readUInt32LE(o + 20), us = zb.readUInt32LE(o + 24), nl = zb.readUInt16LE(o + 28), lo = zb.readUInt32LE(o + 42), nm = zb.slice(o + 46, o + 46 + nl).toString("utf8");
+            o += 46 + nl + zb.readUInt16LE(o + 30) + zb.readUInt16LE(o + 32);
+            if (/^__MACOSX\/|(^|\/)(\._[^\/]*|\.DS_Store)$/.test(nm)) continue;
+            var fp = r.resolve(root, nm);
+            if (/[\\:\0]/.test(nm) || 0 !== fp.indexOf(root + r.sep)) throw bad();
+            if (/\/$/.test(nm)) { e.mkdirSync(fp, { recursive: !0 }); continue }
+            if (lo + 30 > zb.length || 0x04034b50 !== zb.readUInt32LE(lo) || 0 !== me && 8 !== me) throw bad();
+            var st = lo + 30 + zb.readUInt16LE(lo + 26) + zb.readUInt16LE(lo + 28), raw = zb.slice(st, st + cs);
+            var dt = 0 === me ? raw : await new Promise(function(ok, no) { zl.inflateRaw(raw, function(x, d) { x ? no(bad()) : ok(d) }) });
+            if (raw.length !== cs || dt.length !== us) throw bad();
+            e.mkdirSync(r.dirname(fp), { recursive: !0 }), e.writeFileSync(fp, dt)
+        }
+    }
     // ملف القوالب كله من سيرفر الأجهزة (ما في رابط بالكود). كل نسخة بفولدر لحالها عشان المشاريع القديمة تضل مربوطة
     function sbTplPack(say) {
         return sbTplPackBusy = sbTplPackBusy || (async function() {
@@ -11558,9 +11598,10 @@
             say("أتأكد من القوالب…");
             try { inf = await sbTplAsk({}) } catch (x) { if (last && "device" !== x.code) return last; throw x }
             if (!/^[\w-]{3,40}$/.test(inf.rev) || !(inf.size > 0) || !(inf.part > 0)) throw sbTplErr({ error: "server" });
-            var dir = r.join(sbTplRoot(), "pack-" + inf.rev);
+            // على ويندوز فولدر جديد: القديم (فك tar) أسماؤه العربية ممكن تكون مخرّبة
+            var dir = r.join(sbTplRoot(), "pack-" + inf.rev + ("win32" === process.platform ? "-u" : ""));
             if (e.existsSync(r.join(dir, "ok.txt"))) return dir;
-            var tag = Date.now(), zip = r.join(n.tmpdir(), "sb_tpl_" + tag + ".zip"), tmp = dir + ".new" + tag, cnt = Math.ceil(inf.size / inf.part), next = 0, got = 0, buf = [];
+            var tag = Date.now(), tmp = dir + ".new" + tag, cnt = Math.ceil(inf.size / inf.part), next = 0, got = 0, buf = [];
             // بقايا تنزيل انقطع (اللوحة تسكّرت بالنص) وصار إلها أكتر من ساعة
             try { e.readdirSync(sbTplRoot()).forEach(function(k) { var z = /^pack-[\w-]+\.new(\d{13})$/.exec(k); z && tag - z[1] > 36e5 && e.rmSync(r.join(sbTplRoot(), k), { recursive: !0, force: !0 }) }) } catch (x) {}
             e.mkdirSync(tmp, { recursive: !0 });
@@ -11577,13 +11618,12 @@
                 var zb = Buffer.concat(buf); buf = [];
                 // البصمة من السيرفر (إذا بيبعتها): ملف ناقص أو متغيّر ما بينفك
                 if (/^[0-9a-f]{64}$/i.test(inf.sha256 || "") && require("crypto").createHash("sha256").update(zb).digest("hex") !== String(inf.sha256).toLowerCase()) throw new Error("ملف القوالب لا يطابق البصمة. حاول مرة أخرى.");
-                e.writeFileSync(zip, zb), zb = null;
-                await new Promise(function(ok, bad) { a.execFile("win32" === process.platform ? "tar" : "/usr/bin/tar", ["-xf", zip, "-C", tmp], { windowsHide: !0, maxBuffer: 1e7 }, function(x, so, se) { x ? bad(new Error("فك القوالب: " + String(se || x.message).slice(0, 160))) : ok() }) });
+                try { await sbTplUnzip(zb, tmp) } catch (x) { throw new Error("فك القوالب: " + String(x && x.message || x).slice(0, 160)) }
+                zb = null;
                 if (!sbTplFind(r.join(tmp, "RAW"))) throw new Error("ملف القوالب لا يحتوي على مشروع الخام");
                 e.writeFileSync(r.join(tmp, "ok.txt"), inf.rev);
                 e.renameSync(tmp, dir)
             } finally {
-                try { e.unlinkSync(zip) } catch (x) {}
                 try { e.rmSync(tmp, { recursive: !0, force: !0 }) } catch (x) {}
             }
             return dir
@@ -11707,8 +11747,74 @@
             try { var h = ev.clipboardData && ev.clipboardData.getData("text/html"); ta.__sbYel = h ? sbQYelFrags(h) : [] } catch (x) {}
         }, !0), ta.addEventListener("input", function() { ta.value.trim() || (ta.__sbYel = []) }));
     }();
+    // ===== متحدثين بالاقتباس: الأساسي (أبيض) بخاناته، والتاني (أصفر) بخانتين تحتهم بيبينوا بس لما يكون موجود =====
+    function sbQuoteG2(q) { return !q || !q.guests || q.guests.length < 2 || q.videos && q.videos.length > 1 ? null : q.guests.filter(function(g) { return g.name !== q.guestName })[0] || null }
+    function sbQuoteG2Row(q) {
+        var at = i("q-gtitle") && i("q-gtitle").closest("label"), g = sbQuoteG2(q);
+        if (!at) return;
+        i("q-gname2") || [["q-gtitle2", "تعريف المتحدث الثاني"], ["q-gname2", "المتحدث الثاني (أصفر)"]].forEach(function(z) {
+            var l = document.createElement("label"), n = document.createElement("input");
+            l.className = at.className, l.textContent = z[1] + " ", n.id = z[0], n.type = "text", n.dir = "auto", l.appendChild(n), at.parentNode.insertBefore(l, at.nextSibling)
+        });
+        i("q-gname2").value = g ? g.name : "", i("q-gtitle2").value = g ? g.title || "" : "";
+        ["q-gname2", "q-gtitle2"].forEach(function(id) { i(id).closest("label").style.display = g ? "" : "none" });
+        // الأسماء بالعكس: كبسة وحدة بتبدّلهم، بلا ما يقلب دوائر الأسطر كلها (الدوائر = مين بيحكي، مش اللون بس)
+        var sw = i("q-gswap");
+        if (!sw) {
+            sw = document.createElement("button"), sw.id = "q-gswap", sw.type = "button", sw.className = "pill", sw.textContent = "بدّل الاسمين", sw.title = "يضع كل اسم مكان الآخر دون تغيير ألوان الترجمة";
+            sw.style.cssText = "width:auto;padding:4px 12px;font-size:12px;margin:2px 0 8px";
+            var t2 = i("q-gtitle2").closest("label");
+            t2.parentNode.insertBefore(sw, t2.nextSibling)
+        }
+        sw.style.display = g ? "" : "none", sw.onclick = function() {
+            [["q-gname", "q-gname2"], ["q-gtitle", "q-gtitle2"]].forEach(function(z) { var a = i(z[0]), b = i(z[1]), v = a.value; a.value = b.value, b.value = v });
+            sbQuoteReadF(q), sbQuoteRender(q), f("بُدّل الاسمان: الأبيض «" + q.guestName + "»." + (q.nameOrder ? " اضغط «حدّث النصوص» لتحديث السيكونس." : ""), "ok")
+        }
+    }
+    // اللي بالخانات ← q. اسم تعدّل: أسطره واللون الأبيض بيمشوا معه
+    function sbQuoteReadF(q) {
+        var g2 = sbQuoteG2(q), g1 = g2 && q.guests.filter(function(g) { return g.name === q.guestName })[0], was = q.guestName || "";
+        [["q-title", "title"], ["q-source", "source"], ["q-location", "location"], ["q-gname", "guestName"], ["q-gtitle", "guestTitle"]].forEach(function(z) { var el = i(z[0]); el && (q[z[1]] = String(el.value || "").trim()) });
+        // التغييرين مع بعض: لو بدّل الاسمين بين الخانتين، وحدة ورا وحدة كانت تقلب الألوان
+        var mp = {}, ren = function() { var to = function(k) { return k && Object.prototype.hasOwnProperty.call(mp, k) ? mp[k] : k }; (q.lines || []).forEach(function(l) { l.spk && (l.spk = to(l.spk)) }), q.whiteKey && (q.whiteKey = to(q.whiteKey)) };
+        was && was !== q.guestName && (mp[was] = q.guestName);
+        if (!g2) return ren();
+        g1 && (g1.name = q.guestName, g1.title = q.guestTitle);
+        var n2 = String(i("q-gname2") && i("q-gname2").value || "").trim();
+        i("q-gtitle2") && (g2.title = String(i("q-gtitle2").value || "").trim());
+        n2 && n2 !== g2.name && (mp[g2.name] = n2, g2.name = n2), ren()
+    }
+    // مين بينكتب اسمه ووين: كل متحدث لما يبلّش يحكي. minT = مكان الاسم بالقالب (بعد العنوان)
+    function sbQuoteNamePlan(q, cues, minT, dur) {
+        var g2 = sbQuoteG2(q), runs = [], out = [];
+        if (!g2) return [];
+        cues.slice().sort(function(a, b) { return a.start - b.start }).forEach(function(x) {
+            var k = x.spk || q.guestName, z = runs[runs.length - 1];
+            z && z.k === k ? z.e = Math.max(z.e, x.end) : runs.push({ k: k, s: x.start, e: x.end })
+        });
+        q.guests.forEach(function(g) {
+            var R = runs.filter(function(r) { return r.k === g.name }).map(function(r) { return { s: Math.max(r.s, minT), e: r.e } }).filter(function(r) { return r.e - r.s >= 1 }),
+                b = R.filter(function(r) { return r.e - r.s >= 2.5 })[0] || R.sort(function(a, z) { return z.e - z.s - (a.e - a.s) })[0];
+            b && out.push({ g: g, at: b.s, end: Math.min(b.s + dur, b.e) })
+        });
+        return out.sort(function(a, b) { return a.at - b.at })
+    }
+    async function sbQuoteNames(q, cues, nm) {
+        var g2 = sbQuoteG2(q);
+        if (!g2 || !nm || !nm.ok || null == nm.at) return;
+        q.nameOrder = null;
+        var P = sbQuoteNamePlan(q, cues, nm.at, nm.dur > 1 ? nm.dur : 5), miss = q.guests.filter(function(g) { return !P.some(function(x) { return x.g === g }) });
+        miss.length && f("⚠ لا يوجد وقت كافٍ لتعريف: " + miss.map(function(g) { return g.name }).join("، ") + " (لم يُحدد له كلام في أسطر الترجمة، أو كلامه أقصر من ثانية بعد العنوان).", "w");
+        if (!P.length) return;
+        var mg = P.length > 1 ? await sbMgGood("NAME", Wt(/^aj[\s_-]*name\s*$/i)) : null;
+        if (P.length > 1 && !mg) return f("⚠ موقرت «AJ - Name» غير موجود على هذا الجهاز، فلم يُنزَّل تعريف المتحدث الثاني.", "w");
+        var r = await m("sb_quoteNames", { track: nm.track, name: nm.name, path: mg ? mg.file : "", items: P.map(function(x) { return { at: x.at, end: x.end, texts: [cleanPunct(x.g.name), cleanPunct(x.g.title || "")] } }) });
+        if (!r || !r.ok) return f("تعذّر تنزيل تعريف المتحدثين: " + (r && r.error || "غير معروف"), "e");
+        q.nameOrder = P.map(function(x) { return x.g === g2 ? 2 : 1 });
+        P.forEach(function(x, k) { var z = r.results[k] || {}; f("تعريف «" + x.g.name + "» من " + sbQuoteMmss(x.at) + (z.err ? ": " + z.err : ""), z.err ? "e" : "ok") })
+    }
     function sbQuoteRender(q) {
-        i("q-title").value = q.title || "", i("q-source").value = q.source || "", i("q-location").value = q.location || "", i("q-gname").value = q.guestName || "", i("q-gtitle").value = q.guestTitle || "";
+        i("q-title").value = q.title || "", i("q-source").value = q.source || "", i("q-location").value = q.location || "", i("q-gname").value = q.guestName || "", i("q-gtitle").value = q.guestTitle || "", sbQuoteG2Row(q);
         i("q-n").textContent = q.lines.length, sbLongHint("quote"), sbQuoteLinkRow(q);
         var fmt = function(s) {
             if (s == null) return "";
@@ -11736,10 +11842,11 @@
             bt.onclick = function() {
                 var L = c.quote && c.quote.lines[parseInt(bt.getAttribute("data-qs"), 10)];
                 if (!L) return;
+                sbQuoteReadF(q), mainK = q.whiteKey, cnt = {}, q.lines.forEach(function(l) { var k = spkKey(l); cnt[k] = (cnt[k] || 0) + 1 });
                 if (spkKey(L) !== mainK) L.spk = q.guestName && mainK === q.guestName ? "" : mainK;
                 else {
                     // اسم المتحدث التاني اللي بالسكربت لو موجود، وإلا «المحاور»
-                    var other = Object.keys(cnt).filter(function(k) { return k !== mainK })[0];
+                    var g2 = sbQuoteG2(q), other = Object.keys(cnt).filter(function(k) { return k !== mainK })[0] || (g2 && g2.name);
                     L.spk = other || "المحاور"
                 }
                 sbQuoteRender(c.quote)
@@ -11870,7 +11977,7 @@
     var sbAiQRun = null, sbAiQMem = {};
     function sbAiQuote(q, txt) {
         if (!sbAiOn() || sbAiVer < 3 || !SubQuote.fromAI) return !1;
-        var F = ["q-title", "q-source", "q-location", "q-gname", "q-gtitle"], vals = function() { return F.map(function(id) { return (i(id) || {}).value }).join("\n|") },
+        var F = ["q-title", "q-source", "q-location", "q-gname", "q-gtitle", "q-gname2", "q-gtitle2"], vals = function() { return F.map(function(id) { return (i(id) || {}).value }).join("\n|") },
             was = JSON.stringify(q), wasF = vals(), me = { q: q }, fl = null, end = "";
         try { fl = sbFlow("quoteai", i("q-parse"), "أحلّل السكربت", [{ k: "read", n: "قراءة السكربت" }, { k: "ai", n: "كلود يراجع الضيف والمصدر والترجمة والتوقيت" }, { k: "ai2", n: "مراجعة ثانية أدق" }, { k: "cards", n: "تعبئة البيانات" }], "اكتمل التحليل") } catch (x) {}
         fl && (fl.go("read"), fl.go("ai", "المحلّل العادي لقى " + q.lines.length + " سطر ترجمة"));
@@ -13817,10 +13924,13 @@
     // «حدّث النصوص» للاقتباس: خانات «راجع البيانات» على موقرتات السيكونس المفتوح، بلا إعادة بناء. الخانة الفاضية ما بتلمس موقرتها
     async function sbQuoteTexts() {
         var g = function(id) { return cleanPunct(String(i(id) && i(id).value || "").trim()) }, q = c.quote, T = {}, L = sbQTitleLines(String(i("q-title") && i("q-title").value || ""));
-        q && [["q-title", "title"], ["q-source", "source"], ["q-location", "location"], ["q-gname", "guestName"], ["q-gtitle", "guestTitle"]].forEach(function(z) { i(z[0]) && (q[z[1]] = String(i(z[0]).value || "").trim()) });
+        q && sbQuoteReadF(q);
+        // متحدثين على التايم لاين: كل تعريف بياخد اسم صاحبه، مش أول واحد بس
+        var g2 = q && sbQuoteG2(q), two = g2 && q.nameOrder && q.nameOrder.length > 1;
         L.length && (T.title = 1 === L.length ? L.concat([""]) : L), g("q-source") && (T.src = [sbFixHandleAt(g("q-source"))]), g("q-location") && (T.loc = [g("q-location")]), g("q-gname") && (T.name = [g("q-gname"), g("q-gtitle")]);
         var RU = SB_Q_RULES.filter(function(z) { return T[z.key] });
         if (!RU.length) return f("لا توجد نصوص للتحديث. املأ خانات «راجع البيانات» أولًا.", "w"), !1;
+        two && delete T.name, two && (RU = RU.filter(function(z) { return "name" !== z.key }));
         var fr = await m("sb_fillQuote", { rules: RU, texts: T }), N = { title: "العنوان", src: "المصدر", loc: "المكان", name: "اسم الضيف" }, okN = 0, bad = 0;
         if (!fr || !fr.ok) return f("تعذّر تحديث النصوص: " + (fr && fr.error || "غير معروف"), "e"), !1;
         Object.keys(fr.filled || {}).forEach(function(k) {
@@ -13828,6 +13938,11 @@
             var g1 = z.ok && !z.warn;
             g1 ? okN++ : bad++, f("تحديث · " + (N[k] || k) + ": " + (g1 ? "تم" : z.warn || z.error || "فشل"), g1 ? "ok" : "e")
         });
+        if (two) {
+            var nt = await m("sb_quoteNames", { track: q.nameAt.track, name: q.nameAt.name, onlyText: 1, items: q.nameOrder.map(function(k) { return { texts: 2 === k ? [cleanPunct(g2.name), cleanPunct(g2.title || "")] : [g("q-gname"), g("q-gtitle")] } }) }),
+                ne = !nt || !nt.ok ? nt && nt.error || "غير معروف" : nt.results.map(function(z) { return z.err }).filter(Boolean)[0];
+            ne ? bad++ : okN++, f("تحديث · تعريف المتحدثين: " + (ne || "تم"), ne ? "e" : "ok")
+        }
         (fr.missing || []).length && f("لا يوجد على السيكونس المفتوح: " + fr.missing.map(function(k) { return N[k] || k }).join("، ") + ".", "w");
         return okN > 0 && !bad
     }
@@ -13842,7 +13957,7 @@
             q = c.quote;
         if (!q || !q.lines || !q.lines.length) return bst.textContent = "حلّل السكربت أولاً.", void f("حلّل سكربت الاقتباس أولاً (الخطوة ١).", "w");
         // اللي عدّله المحرر بخانات «راجع البيانات» هو اللي بينزل (مش اللي انقرأ من السكربت)
-        [["q-title", "title"], ["q-source", "source"], ["q-location", "location"], ["q-gname", "guestName"], ["q-gtitle", "guestTitle"]].forEach(function(z) { var el = i(z[0]); el && (q[z[1]] = String(el.value || "").trim()) });
+        sbQuoteReadF(q);
         await matEnsure(matCur("quote"));
         // غيّر الرابط بالخانة وكبس «ابنِ» مباشرة
         var lkNew = i("q-link") && !i("q-linkrow").hidden ? i("q-link").value.trim() : "";
@@ -14970,6 +15085,8 @@
             } else f("🔎 المراجعة: كل الكابشنات (" + rvC.length + ") سليمة التوقيت والنص.", "ok")
         } catch (rvE) { console.log("[review]", rvE) }
         if (!await ensureSeq("بناء تراك الترجمة")) return;
+        // تعريف كل متحدث لما يبلّش يحكي
+        try { var nmF = fr && fr.filled && fr.filled.name; nmF && (q.nameAt = { track: nmF.track, name: nmF.name }), MV || await sbQuoteNames(q, cues, nmF) } catch (eNm) { f("تعذّر تنزيل تعريف المتحدثين: " + String(eNm.message || eNm), "e") }
         if (c.qSampleSeq && c.qSampleSeq === targetSeqId) {
             var smp = await m("sb_dropSamples", targetSeqId);
             smp && smp.ok ? (c.qSampleSeq = null, smp.removed && f("أُزيلت كابشنات المثال من نسخة القالب (" + smp.removed + ").", "ok")) : f("تعذّرت إزالة كابشنات المثال من نسخة القالب، احذفها يدويًا.", "w");
@@ -15068,7 +15185,7 @@
         var btn = document.createElement("button");
         btn.type = "button", btn.id = "q-clear", btn.className = "link", btn.textContent = "حذف النصوص", row.appendChild(btn);
         btn.onclick = function() {
-            ["q-text", "q-url", "q-title", "q-source", "q-location", "q-gname", "q-gtitle", "q-link", "q-vfile"].forEach(function(id) { i(id) && (i(id).value = "") }); sbRawTableHide("q-text");
+            ["q-text", "q-url", "q-title", "q-source", "q-location", "q-gname", "q-gtitle", "q-gname2", "q-gtitle2", "q-link", "q-vfile"].forEach(function(id) { i(id) && (i(id).value = "") }); sbRawTableHide("q-text");
             i("q-lines") && (i("q-lines").innerHTML = ""), i("q-n") && (i("q-n").textContent = "0");
             sbQuoteNotes(), ["q-state", "q-bstate"].forEach(function(id) { i(id) && (i(id).textContent = "") });
             i("q-st2") && (i("q-st2").hidden = !0), i("q-st3") && (i("q-st3").hidden = !0);
@@ -16345,7 +16462,7 @@
 
 // بصمات الملفات اللي المُحدِّثات القديمة ما بتعرفها (قائمة ملفاتها ثابتة، فكان main.js يتحدّث وتبويب «شبكات» يضل قديم
 // والرقم مكتوب «آخر إصدار»). عند كل فتح: أي ملف بصمته غير هدول بينزل من جديد لحاله. السطر بينكتب تلقائياً وقت النشر (stamp.py).
-var SB_SUMS = {"js/quote.js": "538f91b8bd85160c", "js/net.js": "83640776b2ea48ab", "jsx/net.jsx": "16eed57d0d012183", "js/sbtrack.py": "7ce1c633b1075a2a", "js/track.js": "52087557cb876e82", "jsx/track.jsx": "fea714cb7b535ec1", "js/debate.js": "0c3cddbb36e8a4e9", "jsx/debate.jsx": "8ba0fa7d0b0235eb", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "0597cccc8b6f423c", "js/xalign.py": "8891d274eff69460", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
+var SB_SUMS = {"js/quote.js": "880a102caa7c988e", "js/net.js": "83640776b2ea48ab", "jsx/net.jsx": "16eed57d0d012183", "js/sbtrack.py": "7ce1c633b1075a2a", "js/track.js": "52087557cb876e82", "jsx/track.jsx": "fea714cb7b535ec1", "js/debate.js": "0c3cddbb36e8a4e9", "jsx/debate.jsx": "8ba0fa7d0b0235eb", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "0597cccc8b6f423c", "js/xalign.py": "8891d274eff69460", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
 window.SBHeal = async function(files) {
     var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
     "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));

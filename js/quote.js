@@ -153,6 +153,53 @@
         if (m && m[1].trim().split(/\s+/).length <= 5) return { name: m[1].trim(), title: m[2].trim() };
         return { name: t, title: "" };
     }
+    // ===== شخصين بالفيديو (محاور وضيف، أو ضيفين) =====
+    // «مهدي حسن / إعلامي بريطاني / إيهود أولمرت / رئيس الوزراء الإسرائيلي الأسبق»: اسم وتحته صفته، مرتين أو أكتر
+    var JOB_RE = /(?:^|\s)(?:ال|و|وال)?(?:رئيسة?|وزيرة?|نائبة?|سفيرة?|مبعوثة?|مندوبة?|أمين|أمينة|مديرة?|قائدة?|عضوة?|ناطقة?|متحدثة?|مستشارة?|إعلامية?|اعلامية?|صحفية?|صحافية?|مذيعة?|محاورة?|مقدمة?|مراسلة?|محررة?|كاتبة?|محللة?|خبيرة?|باحثة?|أستاذة?|استاذة?|ناشطة?|سياسية?|دبلوماسية?|محامية?|طبيبة?|لواء|عميد|عقيد|جنرال|ضابطة?|جندية?|سيناتور|حاكمة?|عمدة|ملكة?|أميرة?|شيخ|مؤسسة?|مرشحة?|زعيمة?|والدة?|ممثلة?|مخرجة?|مسؤولة?|شاهدة?|أسيرة?|مواطنة?|لاعبة?|مدربة?)(?=\s|$)/,
+        HOST_RE = /(?:^|\s)(?:ال)?(?:إعلامية?|اعلامية?|صحفية?|صحافية?|مذيعة?|محاورة?|مقدمة?|مراسلة?)(?=\s|$)/;
+    function pairGuests(L) {
+        var nm = function (x) { return /^[ء-ي\u064B-\u0652.\-' ]+$/.test(x) && x.split(/\s+/).length >= 2 && x.split(/\s+/).length <= 5 && !JOB_RE.test(x); }, jb = function (x) { return JOB_RE.test(x) && x.length <= 80; }, g = [], k;
+        L = L.map(function (x) { return String(x).trim(); }).filter(Boolean);
+        // كل واحد بسطر: «مهدي حسن - إعلامي بريطاني»
+        var one = L.map(splitNameTitle);
+        if (L.length >= 2 && L.length <= 4 && one.every(function (z) { return z.title && nm(z.name) && jb(z.title); })) return one;
+        if (L.length < 4 || L.length > 8 || L.length % 2) return [];
+        for (k = 0; k < L.length; k += 2) { if (!nm(L[k]) || !jb(L[k + 1])) return []; g.push({ name: L[k], title: L[k + 1] }); }
+        return g;
+    }
+    // مين بيحكي بكل سطر، ومين الأساسي (الأبيض = الأكتر كلام). الأساسي أسطره بلا spk، والتاني اسمه مكتوب على أسطره
+    function duo(q) {
+        var G = q.guests || [], L = q.lines || [], n = L.length;
+        if (G.length < 2 || (q.links || []).length > 1 || !n) return q;
+        var key = function (x) { return aiLoose(x); }, host = G.filter(function (g) { return HOST_RE.test(g.title); }), rest = G.filter(function (g) { return host.indexOf(g) < 0; });
+        var who = function (s) {
+            if (!s) return null;
+            var k = key(s), z = G.filter(function (g) { return key(g.name) === k; })[0];
+            if (z) return z;
+            z = G.filter(function (g) { return (" " + key(g.name) + " ").indexOf(" " + k + " ") >= 0; });
+            if (z.length === 1) return z[0];
+            if (host.length === 1 && /(?:محاور|مذيع|صحفي|صحافي|سائل|مراسل|مقدم)/.test(k)) return host[0];
+            return rest.length === 1 && /^(?:ال)?ضيفة?$/.test(k) ? rest[0] : null;
+        };
+        var W = L.map(function (l) { return who(l.spk); });
+        delete q.spkGuess; delete q.spkUnknown;
+        if (!L.some(function (l) { return l.spk; })) {
+            // السكربت ما بيقول مين بيحكي: محاور واحد وضيف واحد، وسؤال واحد ← لحد السؤال محاور، وبعده الضيف
+            var Q = [];
+            L.forEach(function (l, k) { /[؟?]["»”'\s.]*$/.test(l.text || "") && Q.push(k); });
+            var run = Q.length && Q[Q.length - 1] - Q[0] === Q.length - 1, e = run ? Q[Q.length - 1] : -1;
+            if (G.length === 2 && host.length === 1 && run && e < n - 1) W = L.map(function (l, k) { return k <= e ? host[0] : rest[0]; }), q.spkGuess = true;
+            else q.spkUnknown = true;
+        } else W = W.map(function (w, k) { return w || L[k].spk ? w : who(q.guestName) || null; });
+        var cnt = G.map(function (g) { return W.filter(function (w) { return w === g; }).length; }), m = 0;
+        G.forEach(function (g, k) { (cnt[k] > cnt[m] || cnt[k] === cnt[m] && HOST_RE.test(G[m].title) && !HOST_RE.test(g.title)) && (m = k); });
+        // ترتيب السكربت هو الحكم: أول اسم مكتوب = الأول والأبيض (إذا إله كلام). «مهدي حسن» قبل «أولمرت» ← مهدي أبيض
+        cnt[0] && !q.spkUnknown && (m = 0);
+        L.forEach(function (l, k) { if (W[k] === G[m]) delete l.spk; else if (W[k]) l.spk = W[k].name; });
+        q.guestName = G[m].name; q.guestTitle = G[m].title || ""; q.whiteKey = q.guestName;
+        q.speakers = [q.guestName].concat(q.speakers || [], G.map(function (g) { return g.name; })).filter(function (x, k, a) { return x && a.indexOf(x) === k; });
+        return q;
+    }
     // «المصدر: رويترز» — عنوان الحقل وقيمته بنفس السطر
     function inlineLabel(line) {
         var m = /^([^:：]{2,40}?)\s*[:：]\s*(\S.*)$/.exec(String(line || "").trim());
@@ -262,6 +309,8 @@
         L.length ? T.length || R.length || w.push("لا يوجد أي تايم كود، لا للفيديو ولا للترجمة.") : w.push("لا يوجد أي سطر ترجمة. تأكد من وجود عنوان «سابتيتل» فوقها.");
         q.title || w.push("لم يُعثر على العنوان الرئيسي.");
         /[^\s\-–—_.]/.test(q.guestName || "") || w.push("لم يُعثر على اسم الضيف.");
+        q.spkUnknown && w.push("في السكربت أكثر من متحدث (" + q.guests.map(function (x) { return x.name; }).join("، ") + ")، لكنه لا يحدد من يقول كل جملة. حدّد جمل المتحدث الثاني من الدوائر بجانب أسطر الترجمة.");
+        q.spkGuess && w.push("السكربت لا يحدد من يتكلم، فاعتُبر الكلام حتى السؤال للمحاور وما بعده للضيف. تأكد من ألوان الدوائر بجانب أسطر الترجمة.");
         var g = [q.guestName, q.guestTitle].concat((q.guests || []).map(function (x) { return x.name; }), (q.speakers || [])).filter(Boolean);
         n = (q.notes || []).concat((q.softNotes || []).filter(function (t) { return !g.some(function (x) { return t.indexOf(x) >= 0; }); }));
         return { w: w, n: n, conf: conf };
@@ -647,6 +696,11 @@
                         }
                         gGrp = gGrp.filter(function (g0) { return g0.length && g0.length <= 2 && g0[0].split(/\s+/).length <= 5; });
                         gGrp.length > 1 && (out.guests = gGrp.map(function (g0) { var t0 = g0.length > 1 ? { name: g0[0], title: g0[1] } : splitNameTitle(g0[0]); return { name: t0.name, title: t0.title || "" }; }));
+                        if (gGrp.length < 2) {
+                            var gFlat = []; for (var gz = v1; gz < gq; gz++) lines[gz] && gFlat.push(lines[gz]);
+                            var gP = pairGuests(gFlat);
+                            gP.length > 1 && (out.guests = gP, gP.forEach(function (g1) { out.speakers.indexOf(g1.name) < 0 && out.speakers.push(g1.name); }));
+                        }
                         var dnt = splitNameTitle(val);
                         out.guestName = out.guestName || dnt.name;
                         dnt.name && out.speakers.indexOf(dnt.name) < 0 && out.speakers.push(dnt.name);
@@ -690,6 +744,7 @@
         }
         // «الضيف:»/«الضيفة:» بالنص = نفس الضيف الأساسي (مش متحدث تاني)
         out.lines.forEach(function (l) { l.spk && /^(?:ال)?ضيفة?$/.test(l.spk) && (out.guestName ? l.spk = out.guestName : delete l.spk); });
+        duo(out);
         // end time for each line = next line's start, last line gets +3s default
         // (range-block lines already carry their own explicit end — leave those as-is)
         out.lines.forEach(function (ln, idx) {
@@ -868,12 +923,31 @@
             out.source = out.videos[0].source || out.source;
         }
         out.speakers = [out.guestName].concat(rule.speakers || []).filter(function (x, n0, a) { return x && a.indexOf(x) === n0; });
+        if (vids.length < 2) {
+            var gA = (data.guests || []).map(function (g0) { return { name: val(g0 && g0.name), title: val(g0 && g0.title) }; }).filter(function (g0) { return g0.name; });
+            if (bad.length) return { why: "كُتب ما ليس موجودًا في السكربت: «" + bad[0] + "»" };
+            // نفس ترتيب السكربت، مش ترتيب كلود
+            var gI = function (g0) { var z = -1; (rule.guests || []).forEach(function (x, k) { z < 0 && aiLoose(x.name) === aiLoose(g0.name) && (z = k); }); return z < 0 ? 99 : z; };
+            gA = gA.map(function (g0, k) { return { g: g0, k: k, o: gI(g0) }; }).sort(function (a, b) { return a.o - b.o || a.k - b.k; }).map(function (x) { return x.g; });
+            out.guests = gA.length > 1 ? gA : (rule.guests || []).map(function (g0) { return { name: g0.name, title: g0.title }; });
+            // «مين بيحكي» من كلود نفسه إذا كتبه، مش من تخمين القارئ العادي
+            if (out.guests.length > 1) {
+                var aiSp = data.lines.some(function (d) { return String(d && d.speaker || "").trim(); });
+                aiSp && rule.spkGuess && (out.lines = L = L.map(function (l) { var d = data.lines.filter(function (z) { return (" " + aiLoose((z.text || []).join(" ")) + " ").indexOf(" " + aiLoose(l.text) + " ") >= 0; })[0], s = d && String(d.speaker || "").trim(); if (d) { if (s && inS(s)) l.spk = s; else l.spk = data.guest_name || rule.guestName; } return l; }));
+                var wasG = (rule.lines || []).map(function (l) { return aiLoose(l.spk || rule.guestName); }).join("|");
+                L.forEach(function (l) { l.spk || (l.spk = rule.guests && rule.guests.length > 1 && !aiSp ? rule.guestName : out.guestName); });
+                duo(out), out.spkGuess = !aiSp && !!rule.spkGuess, out.spkUnknown = !aiSp && !!rule.spkUnknown;
+                spkCh = L.map(function (l) { return aiLoose(l.spk || out.guestName); }).join("|") !== wasG ? 1 : 0;
+            }
+        }
         out.warn = [];
         var diff = [], F = [["title", "العنوان"], ["source", "المصدر"], ["location", "المكان"], ["guestName", "اسم الضيف"], ["guestTitle", "صفة الضيف"], ["link", "الرابط"]];
         F.forEach(function (f) { aiLoose(out[f[0]]) !== aiLoose(rule[f[0]]) && diff.push(f[1]); });
         rs(out.ranges) !== rs(rule.ranges) && diff.push("توقيت المقطع");
         var vk = function (l) { return (l || []).map(function (v) { return [v.url, aiLoose(v.source), aiLoose(v.guest && v.guest.name), aiLoose(v.guest && v.guest.title)].join("|"); }).join(); };
         (vidCh || vk(out.videos) !== vk(rule.videos)) && diff.push("الفيديوهات");
+        var gk = function (l) { return (l || []).map(function (g0) { return aiLoose(g0.name) + "|" + aiLoose(g0.title); }).sort().join(); };
+        vids.length < 2 && gk(out.guests) !== gk(rule.guests) && diff.push("الضيوف");
         out.hookNote !== rule.hookNote && diff.push("الهوك");
         if (same !== RL.length || same !== L.length) diff.push("أسطر الترجمة (" + RL.length + " ← " + L.length + ")");
         timeCh && diff.push("توقيت الترجمة"), spkCh && diff.push("مين بيحكي"), origCh && diff.push("النص الأصلي");
