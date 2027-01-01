@@ -221,8 +221,11 @@
         NOTE_ANY = new RegExp("(?:ل?لل?مونتير|المونتير|للمونتاج|موسيقى\\s+" + MUS_ADJ + ")"),
         // جوّا الترجمة منشيل بس الأكيد (الضيف ممكن يحكي عن الموسيقى)
         NOTE_SUB = new RegExp("^[\\s*#\\-–—•(\\[]*(?:(?:استخدم|استخدام|أضف|اضف|إضافة|اضافة|ضع|حط|مع|بدون|يرجى|رجاء)\\s+(?:\\S+\\s+)?)?(?:ال)?موسيقى(?:\\s+" + MUS_ADJ + ")?(?:\\s+" + MUS_ADJ + ")?[\\s.)\\]]*$|ل?لل?مونتير|المونتير");
+    // «نأخذ هذه الفقرة هوك مع مؤثرات وخط أبيض كبير» = تعليمات للمونتير جوّا السابتيتل، مش كلام
+    var NOTE_HOOK = /(?:هذه|هاي|هذا|هاد|هالـ?)\s*(?:ال)?(?:فقرة|مقطع|جملة|جزء|كلام)(?:\s+\S+){0,2}\s+(?:ك|لل|ال)?(?:هوك|hook)(?=\s|$)|^(?:ال)?(?:هوك|hook)\s+(?:مع|بخط|وخط)\s|(?:هوك|مؤثرات)\s.*خط\s+(?:\S+\s+)?(?:كبير|عريض)/i;
+    var SEC_HEAD = /^[\s*#\-–—•]*([^:：\d\/|]{2,30}?)\s*[:：][\s*]*$/;
     function takeNotes(lines) {
-        var res = { notes: [], soft: [], tcLost: [], tcDup: [] }, sec = "", block = false, prevTc = null, first = -1, j;
+        var res = { notes: [], soft: [], tcLost: [], tcDup: [] }, who = "", sec = "", block = false, prevTc = null, first = -1, j;
         var add = function (l, t, t0) { t = String(t).replace(/^[\s*#\-–—•]+/, "").trim(); t && l.indexOf(t) < 0 && l.push(t); };
         var isTc = function (s) { return /\d{1,2}\s*[:.]\s*\d{2}/.test(s); };
         var bare = function (s) { return s.replace(new RegExp(TC_RANGE_RE.source, "gi"), " ").replace(new RegExp(TC_TOKEN_RE.source, "g"), " "); };
@@ -241,6 +244,8 @@
             var d = normDigits(l), url = /https?:\/\//i.test(l), nw = l.split(/\s+/).length;
             if (block) { if (url || /^[\s\[(«]*(?:من\s*)?\d{1,2}\s*[:.]\s*\d{2}/.test(d)) block = false; else { add(res.notes, l); lines[x] = ""; continue; } }
             if (sec === "sabtitle") {
+                var sh0 = SEC_HEAD.exec(l); sh0 && (who = sh0[1].trim());
+                if (nw <= 14 && NOTE_HOOK.test(l) && !/^[\s\[(«]*(?:من\s*)?\d{1,2}\s*[:.]\s*\d{2}/.test(d)) { add(res.notes, l + (who ? " (فقرة " + who + ")" : "")); lines[x] = ""; continue; }
                 if (nw <= 9 && NOTE_SUB.test(l)) { add(res.notes, l); lines[x] = ""; continue; }
                 // توقيتين ورا بعض بلا كلام بينهم (مدى كبير وتحته أجزاؤه = عادي)
                 var nt = normTcLine(d), tm = new RegExp(TC_RANGE_RE.source, "gi").exec(nt) || new RegExp(TC_TOKEN_RE.source, "g").exec(nt);
@@ -732,7 +737,49 @@
         out.guestName && out.speakers.indexOf(out.guestName) < 0 && out.speakers.unshift(out.guestName);
         out.ranges = out.ranges.filter(function (r) { return r.from != null; });
         if (out.ranges.length) out.timeRange = { from: out.ranges[0].from, to: out.ranges[out.ranges.length - 1].to };
-        if (subBlock) parseCues(subBlock);
+        // «السيدة:» وكلامها، بعدين «الرجل:» وكلامه، والروابط بعددهم: كل متحدث إله فيديوه. وكلامه ممكن يكون بلا توقيت (بيتحدد من الصوت)
+        var secs = subBlock && speakerSecs(subBlock);
+        function speakerSecs(bl) {
+            if (out.links.length < 2 || bl.some(function (x) { return vidOf(x); })) return null;
+            var S = [], tcL = /^[\s\[(«]*(?:من\s*)?\d{1,2}\s*[:.]\s*\d{2}/;
+            for (var a = 0; a < bl.length; a++) {
+                var t = String(bl[a] || "").trim(), h = SEC_HEAD.exec(t);
+                if (h && h[1].trim().split(/\s+/).length <= 4 && arabicPart(h[1]) && !isLangLine(t)) S.push({ who: h[1].trim(), rows: [] });
+                else if (t && !S.length) return null;
+                else if (t) S[S.length - 1].rows.push(t);
+            }
+            if (S.length !== out.links.length || S.some(function (s, k) { return !s.rows.length || S.some(function (z, j) { return j < k && normName(z.who) === normName(s.who); }); })) return null;
+            var pv = null, split = false;
+            S.forEach(function (s) {
+                var tc = s.rows.map(function (r) { return tcL.test(normDigits(r)) ? new RegExp(TC_TOKEN_RE.source, "g").exec(normTcLine(normDigits(r))) : null; }).filter(Boolean).map(function (m0) { return tcSec(m0[1]); }).filter(function (x) { return x != null; });
+                s.timed = tc.length > 0;
+                // بلا توقيت، أو التوقيت رجع من الأول: مش نفس الفيديو
+                (!s.timed || pv != null && tc[0] < pv) && (split = true);
+                tc.length && (pv = tc[tc.length - 1]);
+            });
+            return split ? S : null;
+        }
+        if (secs) {
+            var allL = [];
+            secs.forEach(function (s, k) {
+                out.lines = [], curVid = k + 1;
+                if (s.timed) parseCues(s.rows);
+                else {
+                    var og = [];
+                    s.rows.forEach(function (r) {
+                        r = normDigits(r);
+                        if (isLangLine(r) || SKIP.test(r)) return;
+                        var ar = NON_AR_ARABIC_SCRIPT.test(r) ? "" : arabicPart(r);
+                        if (!ar) return void og.push(r);
+                        var o = { start: null, end: null, text: ar.replace(/\s+/g, " ").trim() };
+                        og.length && (o.orig = og.join(" "), og = []), out.lines.push(o);
+                    });
+                }
+                out.lines.forEach(function (l) { l.vid = k + 1, l.who = s.who; });
+                allL = allL.concat(out.lines);
+            });
+            out.lines = allL, out.vidGuess = true, out.secs = secs.map(function (s, k) { return { who: s.who, vid: k + 1, timed: s.timed }; });
+        } else if (subBlock) parseCues(subBlock);
         // اقتباس من كذا فيديو: كل رابط إله مصدره (بالترتيب تحت «المصدر») وضيفه (بالترتيب تحت «التوصيف»)
         if (out.links.length > 1 && out.lines.some(function (l) { return l.vid; })) {
             var srcLs = String(out.source || "").split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
@@ -750,6 +797,8 @@
         out.lines.forEach(function (ln, idx) {
             if (ln.end != null) return;
             var nxt = out.lines[idx + 1];
+            // آخر سطر بفيديو: نهايته مش بداية الفيديو اللي بعده
+            if (out.secs && nxt && nxt.vid !== ln.vid) nxt = null;
             if (nxt) { ln.end = nxt.start; return; }
             if (ln.start == null) { ln.end = null; return; }
             // no next line to borrow a boundary from (last/only entry) — estimate from word count
@@ -813,7 +862,19 @@
         out.guestName = keep(val(data.guest_name), rule.guestName), out.guestTitle = keep(val(data.guest_title), rule.guestTitle);
         // الضيف تغيّر: صفة الضيف الغلط ما بتلزق بالاسم الجديد
         if (aiLoose(out.guestName) !== aiLoose(rule.guestName) && !String(data.guest_title || "").trim()) out.guestTitle = "";
-        var hk = (data.hook || []).map(val).filter(Boolean).join(" ");
+        // المحرر كاتب «هالفقرة هوك» على كلام متحدث كامل: كلود بيحطه بخانة الهوك، بس هو كلام الفيديو ولازم يضل بالترجمة
+        var hkR = (data.hook || []).map(val).filter(function (x) { return x && !(rule.notes || []).some(function (n0) { return aiLoose(n0).indexOf(aiLoose(x)) >= 0; }); });
+        if (rule.secs) { var rt0 = " " + (rule.lines || []).map(function (l) { return aiLoose(l.text); }).join(" ") + " "; hkR = hkR.filter(function (x) { return rt0.indexOf(" " + aiLoose(x) + " ") < 0; }); }
+        else (function () {
+            var nv = (data.videos || []).length, used = {}, free = 0;
+            (data.lines || []).forEach(function (d) { used[Math.round(+d.video) || 1] = 1; });
+            for (var v0 = 1; v0 <= nv; v0++) used[v0] || (free = free ? -1 : v0);
+            // رابط كامل بلا ولا سطر، والكلام كله بخانة الهوك: هاد كلام هالرابط
+            if (nv < 2 || free < 1 || !hkR.length) return;
+            var add = hkR.map(function (x) { return { video: free, from: "", to: "", speaker: "", text: [x], original: [] }; }), pos = data.lines.findIndex(function (d) { return (Math.round(+d.video) || 1) > free; });
+            data = Object.assign({}, data, { lines: pos < 0 ? data.lines.concat(add) : data.lines.slice(0, pos).concat(add, data.lines.slice(pos)) }), hkR = [], out.vidGuess = true;
+        })();
+        var hk = hkR.join(" ");
         if (hk && !rule.hookNote && !rule.hook) out.hookNote = hk, out.hookFound = true;
 
         // الفيديوهات
@@ -848,6 +909,17 @@
             return o;
         }).filter(Boolean);
         if (bad.length) return { why: "كُتب ما ليس موجودًا في السكربت: «" + bad[0] + "»" };
+        // القارئ العادي وزّع كل متحدث على فيديوه، وكلود قرأ نفس الكلام (كله أو بعضه): التوزيع الكامل بيضل
+        if (rule.secs && vids.length === rule.secs.length && urls.join("|") === (rule.links || []).join("|")) {
+            var rt1 = " " + rule.lines.map(function (l) { return aiLoose(l.text); }).join(" ") + " ";
+            L = L.filter(function (l) { return !(rule.notes || []).some(function (n0) { return aiLoose(n0).indexOf(aiLoose(l.text)) >= 0; }); });
+            L.every(function (l) { return rt1.indexOf(" " + aiLoose(l.text) + " ") >= 0; }) ? L = rule.lines.map(function (l) { return Object.assign({}, l); }) : (delete out.secs);
+        } else delete out.secs;
+        // كل فيديو فيه متحدث واحد: كلهم أبيض (الأصفر للمحاور بنفس الفيديو)
+        if (vids.length > 1 && L.some(function (l) { return l.start == null; })) vids.forEach(function (v, k) {
+            var Z = L.filter(function (l) { return l.vid === k + 1; }), nm = Z.map(function (l) { return l.spk || ""; });
+            nm.every(function (x) { return x === nm[0]; }) && Z.forEach(function (l) { l.spk && (l.who = l.spk, delete l.spk); });
+        });
         if (!L.length && (rule.lines || []).length) return { why: "لم تُرجع ترجمة" };
         // سطر بلا توقيت بعد سطر إله بداية ونهاية: تكملة لنفس الجملة، ولو المتحدث غيره بيتقاسموا الوقت
         for (var u = 1; u < L.length; u++) {
@@ -1164,6 +1236,41 @@
             l.start = s0, l.end = e0, l.wt = wt, l.how = "mms", used++;
         });
         return { lines: L, used: used, total: tot };
+    }
+    // ===== أسطر بلا أي توقيت: أوقاتها من الصوت كله. W = كلمات التفريغ، mms = كلمات السكربت بأوقاتها، dur = طول الفيديو =====
+    // بترجع { lines, fit } — fit = كم من الأسطر انسمع فعلاً (0..1)، أو null إذا ما في إشي نقارن فيه
+    function hearLines(lines, W, mms, dur, db) {
+        W = (W || []).filter(function (w) { return w && isFinite(+w.s) && isFinite(+w.e); });
+        var n = lines.length, len = function (l) { return String(l.text || "").replace(/\s+/g, "").length || 1; }, a0 = W.length ? W[0].s : 0, z0 = W.length ? W[W.length - 1].e : dur > 0 ? dur : lines.reduce(function (t, l) { return t + String(l.text || "").split(/\s+/).length / 2.3; }, 0);
+        var ar = !W.length || isArabicSpeech(W), L, fit = null;
+        var spread = function (A, s, e) { var t = 0, c = 0; A.forEach(function (l) { t += len(l); }); A.forEach(function (l) { l.start = s + (e - s) * c / t, c += len(l), l.end = s + (e - s) * c / t; }); };
+        L = lines.map(function (l) { return Object.assign({}, l, { start: null, end: null }); });
+        if (ar) {
+            if (W.length) L = retime(L, W, { arabic: true }).map(function (l) { l.how !== "words" && (l.start = l.end = null, delete l.wt); return l; }), fit = L.filter(function (l) { return l.how === "words"; }).length / n;
+            if (mms && mms.length && (fit == null || fit >= .5)) { var mg = mergeMMS(L, mms); mg.used && (L = mg.lines.map(function (l, k) { return W.length && L[k].start == null ? L[k] : l; })); }
+        } else spread(L, a0, z0), L = retime(L, W, { arabic: false });
+        // سطر ما انسمع: بياخد حصته من الوقت بين جيرانه
+        for (var i = 0; i < n; i++) {
+            if (L[i].start != null) continue;
+            var j = i; while (j + 1 < n && L[j + 1].start == null) j++;
+            var G = L.slice(i, j + 1), pv = L[i - 1], nx = L[j + 1], need = G.reduce(function (t, l) { return t + String(l.text || "").split(/\s+/).length * .42; }, 0);
+            if (!pv && !nx) spread(G, a0, z0);
+            else if (!pv) spread(G, Math.max(0, Math.min(nx.start, Math.max(a0, nx.start - need))), nx.start);
+            else if (!nx) spread(G, pv.end, Math.max(pv.end + .3 * G.length, Math.min(pv.end + need, dur > 0 ? dur : 1e9)));
+            else if (nx.start - pv.end >= .35 * G.length) spread(G, pv.end, Math.min(nx.start, pv.end + Math.max(need, .35 * G.length)));
+            else { delete pv.wt; spread([pv].concat(G), pv.start, nx.start); }
+            i = j;
+        }
+        for (i = 0; i < n; i++) {
+            i && L[i].start < L[i - 1].end && (L[i].start >= L[i - 1].start + .2 ? L[i - 1].end = L[i].start : L[i].start = L[i - 1].end);
+            L[i].end > L[i].start + .1 || (L[i].end = L[i].start + .3);
+        }
+        // أول الكلام وآخره: القص بيكون عند السكوت، مش بنص الكلمة
+        if (W.length) {
+            var near = function (t, k) { var b = 0; W.forEach(function (w, x) { Math.abs(w[k] - t) < Math.abs(W[b][k] - t) && (b = x); }); return b; }, ed = edges(W, near(L[0].start, "s"), near(L[n - 1].end, "e"), db);
+            Math.abs(ed.from - L[0].start) <= .8 && (L[0].start = ed.from), Math.abs(ed.to - L[n - 1].end) <= 1.2 && ed.to > L[n - 1].start && (L[n - 1].end = ed.to);
+        }
+        return { lines: L, fit: fit };
     }
     // ===== Gemini: ربط الترجمة العربية بكلام الضيف بلغته (بالمعنى) =====
     function geminiPrompt(lines, W) {
@@ -1642,6 +1749,6 @@
         return o;
     }
 
-    g.SubQuote = { meanAsk: meanAsk, meanSpan: meanSpan, scriptSpan: scriptSpan, sentenceSpan: sentenceSpan, wordTimes: wordTimes, splitAsk: splitAsk, splitCheck: splitCheck, spotCues: spotCues, spanEdges: edges, tailEnd: tailEnd, snapCuts: snapCuts, fitCuts: fitCuts, parse: parse, review: review, settle: settle, fromAI: fromAI, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, alignHints: alignHints, secondEar: secondEar, reviewCues: reviewCues };
+    g.SubQuote = { hearLines: hearLines, meanAsk: meanAsk, meanSpan: meanSpan, scriptSpan: scriptSpan, sentenceSpan: sentenceSpan, wordTimes: wordTimes, splitAsk: splitAsk, splitCheck: splitCheck, spotCues: spotCues, spanEdges: edges, tailEnd: tailEnd, snapCuts: snapCuts, fitCuts: fitCuts, parse: parse, review: review, settle: settle, fromAI: fromAI, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, alignHints: alignHints, secondEar: secondEar, reviewCues: reviewCues };
     "undefined" != typeof module && module.exports && (module.exports = g.SubQuote);
 }("undefined" != typeof window ? window : this);

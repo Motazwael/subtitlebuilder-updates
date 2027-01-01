@@ -752,6 +752,7 @@ function sbd_importTpl(arg) {
     app.project.importFiles([prj.fsName], true, bin, false);
     var made = [];
     for (i = 0; i < app.project.sequences.numSequences; i++) if (!before[String(app.project.sequences[i].sequenceID)]) made.push(String(app.project.sequences[i].name));
+    if (!made.length) return _sbJson({ ok: false, error: 'لم يقبل بريمير ' + app.version + ' ملف القالب. حدّث الأداة، وإن تكرّر فأرسل هذه الرسالة.' });
     // فهرس ملفات فولدر القالب بالاسم
     var idx = {};
     (function walk(f, d) { if (d > 5) return; var a = f.getFiles(); for (var k = 0; k < a.length; k++) { if (a[k] instanceof Folder) walk(a[k], d + 1); else idx[String(decodeURI(a[k].name)).toLowerCase()] = a[k].fsName; } })(dir, 0);

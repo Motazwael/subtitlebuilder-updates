@@ -1,5 +1,5 @@
 {
-  "version": "1.8.154",
+  "version": "1.8.155",
   "notes": "تحسينات وإصلاحات عامة على أداء الأداة واستقرارها.",
   "files": [
     "js/cs.js",
@@ -49,9 +49,9 @@
     "js/verify.js": "0d0bfffc1f03dff44220c3ad6b433b042bbfff2364a93ea52ca846b29b47bd82",
     "js/shape.js": "ab365a4aec9c76b220d16a8f9a2230c4e9d752a51f995c81b23bea751b530950",
     "js/raw.js": "2e8b262f5a83c55cfb728875a779afd04246fa5a6e74a39bae69a0e4e0b28e44",
-    "js/quote.js": "880a102caa7c988e13ea3af33cc2489444913075349a3549574e53f8a82d53d4",
+    "js/quote.js": "92ddafaa7e14084094c3bc7b2ce0e722306c745f2d4578d9a6e7df57b63d247a",
     "js/story.js": "4d8003f5b953a5c03eeaf4a6b3a735459d83a1cefc576b3e84dfd0f5522a06de",
-    "js/main.js": "2e468de7d330a58226bd83a6ce31e455da6a6effae97afe1758f4d5fe61b3e94",
+    "js/main.js": "a2a32205edcb0edca8992d04b751e121197be42c15b90865e5d54726246eb740",
     "js/updater.js": "635596bc8c213f17dc2044f82180f853fbbb8d9724c69edb601a18ca29abcd1a",
     "jsx/host.jsx": "19c3048c595f402d0fe6db72d6beda0c986ff801b4562d900c0d571a24f1169a",
     "jsx/thumb_ps.jsx": "0597cccc8b6f423c384944a556bd06ff9a98bbcdc4d5d915eda9fc93c1a67a64",
@@ -66,11 +66,11 @@
     "js/track.js": "52087557cb876e820e8d8aaf2eff83e90982a84e3fb62a6685f70329a5f5676d",
     "jsx/track.jsx": "fea714cb7b535ec1f7033d57a2baaa9bdb7ee63591c532bf1116c7d34d38d9a6",
     "js/debate.js": "0c3cddbb36e8a4e90bff3b0e5b93a770532481f79f862c0a6eca350d5327725c",
-    "jsx/debate.jsx": "8ba0fa7d0b0235ebf45a0041d092bf24aec8b5b460f8d1b0d8febae933567f14",
+    "jsx/debate.jsx": "ea0518583e5986f58b3793a88c07eb863b9d4b5654c887203201d3a6e6fa12da",
     "css/kimo.css": "3ed4591fa62679022bf1726f541b07d6f61942970c0737d9e1686d984ff2673b",
     "js/license.js": "35ab0770974405613df310ae2ce81b487f8c295e4fee870863ef0ed2063883b1",
     "assets/logo.png": "a42cc0153b6d89f937bc67ca95a21e1ce22e345925d8c290917d75d36878d80f"
   },
-  "sig": "MEUCIQD4k27mtuBK2VdUmqUNiu2CAPwBvC9dyCMjfPbn7ysCEwIgAOVzqUhHiNlGQps3HRDWOt9ASz58c6jkJmK8qmMo3nM=",
-  "sigFor": "1.8.154"
+  "sig": "MEYCIQDo7wxSC1gbJGGYTYEMjf3KmM/bhkQ823Aav+i3+rfuCwIhAL0kUmwmmm25KlbfOtvk1kf0bJRibgf97VOn8OQ3fQKP",
+  "sigFor": "1.8.155"
 }

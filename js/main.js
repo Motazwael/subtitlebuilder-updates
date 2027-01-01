@@ -11511,6 +11511,14 @@
         var L = sbTplWalk(d, 0, []).filter(function(x) { return /\.prproj$/i.test(x.k) && "sb-template.prproj" !== x.k }).sort(function(x, y) { return (old ? -1 : 1) * (y.t - x.t) });
         return L.length ? L[0].p : null
     }
+    // بريمير 26 ما بيفتح مشروع محفوظ بـ27 (وبيرجع بلا خطأ وبلا سيكونس). الفرق بين الصيغتين أرقام نسخ ثلاث عناصر
+    // وحقل واحد زيادة، انقاس على RAW.prproj (26) وRAW_1.prproj (27). قالب النقاش موجود بصيغة 27 بس.
+    function sbTpl26(x0) {
+        [["Project", "62ad66dd-0dcd-42da-a660-6d8fbde94876", 46, 45], ["Media", "7a5c103e-f3ac-4391-b6b4-7cc3d2f9a7ff", 31, 30], ["VideoStream", "a36e4719-3ec6-4a0c-ab11-8b4aab377aa5", 24, 22]].forEach(function(v) {
+            x0 = x0.replace(new RegExp("(<" + v[0] + " [^>]*ClassID=\"" + v[1] + "\"[^>]* Version=\")" + v[2] + "\"", "g"), "$1" + v[3] + "\"")
+        });
+        return x0.replace(/[ \t]*<CCFileModTime>[^<]*<\/CCFileModTime>\r?\n?/g, "")
+    }
     // مسارات الملفات جوّا المشروع من الجهاز اللي انعمل عليه القالب، وبريمير بيفتح نافذة «Link Media» وبيعلّق البناء.
     // منكتب نسخة من المشروع بمسارات هالجهاز قبل الاستيراد.
     function sbTplLocal(prj, dir) {
@@ -11518,6 +11526,7 @@
             un = function(v) { return v.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&") },
             es = function(v) { return v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") };
         sbTplWalk(dir, 0, []).forEach(function(x) { idx[x.k] = x.p });
+        if (sbTplOldPr()) x0 = sbTpl26(x0);
         x0 = x0.replace(/<(FilePath|ActualMediaFilePath|RelativePath)>([^<]*)</g, function(all, tag, v) {
             var hit = idx[un(v).split(/[\\\/]/).pop().normalize("NFC").toLowerCase()];
             return hit ? "<" + tag + ">" + es("RelativePath" === tag ? r.relative(r.dirname(prj), hit).replace(/\\/g, "/") : hit) + "<" : all
@@ -11830,8 +11839,8 @@
         null == q.whiteKey && (q.whiteKey = Object.keys(cnt).sort(function(a2, b2) { return cnt[b2] - cnt[a2] })[0] || "");
         var mainK = q.whiteKey;
         i("q-lines").innerHTML = q.lines.map(function(ln, idx) {
-            var yel = spkKey(ln) !== mainK;
-            return '<div class="rc-row" style="display:flex;gap:8px;align-items:center;margin:4px 0"><button type="button" class="link" data-qs="' + idx + '" title="' + (yel ? "متحدث آخر (أصفر) — " + String(ln.spk || "").replace(/"/g, "") + " · اضغط لتحويله إلى الضيف" : "الضيف (أبيض) · اضغط لتحويله إلى متحدث آخر (أصفر)") + '" style="min-width:22px;font-size:15px">' + (yel ? "🟡" : "⚪") + '</button><span class="muted" dir="ltr" style="min-width:48px">' + fmt(ln.start) + "</span><input data-qi=\"" + idx + '" type="text" dir="auto" style="flex:1" value="' + String(ln.text || "").replace(/"/g, "&quot;") + '"><button type="button" class="q-del" data-qd="' + idx + '" title="احذف هذا السطر" aria-label="احذف هذا السطر">✕</button></div>'
+            var yel = spkKey(ln) !== mainK, pv0 = q.lines[idx - 1], hd = q.videos && q.videos.length > 1 && (!pv0 || (pv0.vid || 1) !== (ln.vid || 1)) ? '<div class="muted" style="margin:8px 0 2px;font-weight:600">الفيديو ' + (ln.vid || 1) + (ln.who ? " — " + String(ln.who).replace(/[<>&"]/g, "") : "") + (null == ln.start ? " · يُحدَّد التوقيت من الصوت" : "") + "</div>" : "";
+            return hd + '<div class="rc-row" style="display:flex;gap:8px;align-items:center;margin:4px 0"><button type="button" class="link" data-qs="' + idx + '" title="' + (yel ? "متحدث آخر (أصفر) — " + String(ln.spk || "").replace(/"/g, "") + " · اضغط لتحويله إلى الضيف" : "الضيف (أبيض) · اضغط لتحويله إلى متحدث آخر (أصفر)") + '" style="min-width:22px;font-size:15px">' + (yel ? "🟡" : "⚪") + '</button><span class="muted" dir="ltr" style="min-width:48px">' + fmt(ln.start) + "</span><input data-qi=\"" + idx + '" type="text" dir="auto" style="flex:1" value="' + String(ln.text || "").replace(/"/g, "&quot;") + '"><button type="button" class="q-del" data-qd="' + idx + '" title="احذف هذا السطر" aria-label="احذف هذا السطر">✕</button></div>'
         }).join(""), i("q-lines").querySelectorAll("button[data-qd]").forEach(function(bt) {
             // ✕ جنب كل سطر: بيشيله من الترجمة (والعدد بيتحدّث)
             bt.onclick = function() {
@@ -11947,6 +11956,9 @@
                 SubQuote.settle(q, pk), sbQuoteRender(q);
                 head.push("⏱ السكربت فيه ٢ تايم كود (" + rv.conf.link + " و " + rv.conf.subs + ")، ومشيت على " + ("subs" === pk ? "توقيت الترجمة." : "تايم كود اللينك."))
             }
+            var un0 = q.videos && q.videos.length > 1 ? q.lines.filter(function(l) { return null == l.start }).length : 0;
+            q.secs && head.push("وُزّع الكلام على الفيديوهات حسب ترتيب الروابط: " + q.secs.map(function(s) { return "الفيديو " + s.vid + " «" + s.who + "»" }).join("، ") + ". تأكد من الترتيب.");
+            un0 && head.push(un0 + " سطر بلا توقيت في السكربت، وسيُحدَّد توقيتها من الصوت عند البناء.");
             var nt = head.concat(rv.w.map(function(t) { return "⚠ " + t }), q.hookNote ? ["🪝 يوجد هوك يُنفَّذ يدويًا: «" + q.hookNote + "»"] : [], rv.n.map(function(t) { return (/موسيقى/.test(t) ? "🎵 " : "📝 ") + "المحرر كاتب: «" + t + "»" }));
             sbQuoteNotes(nt), nt.forEach(function(t) { f(t, "w") });
             nt.length > head.length && (SBNote.play("review"), SBNote.pop({ title: rv.w.length ? "⚠ السكربت يحتاج إلى مراجعة" : "📌 ملاحظات على السكربت", items: nt, max: 12 }));
@@ -13950,7 +13962,83 @@
         var q = c.quote, mv = q && q.videos && q.videos.length > 1 && q.lines && q.lines.length;
         if (!mv) return sbQuoteBuild0();
         q.lines.forEach(function(l) { var o = ((l.vid || 1) - 1) * QV_OFF; l._s0 = l.start, l._e0 = l.end, null != l.start && (l.start += o), null != l.end && (l.end += o) });
-        try { return await sbQuoteBuild0() } finally { q.lines.forEach(function(l) { "_s0" in l && (l.start = l._s0, l.end = l._e0, delete l._s0, delete l._e0) }) }
+        try { return await sbQuoteBuild0() } finally { q.lines.forEach(function(l) { "_s0" in l && (l.start = l._s0, l.end = l._e0, delete l._s0, delete l._e0), l._h && (delete l._h, delete l.wt) }) }
+    }
+    function sbVadWav(file) {
+        var b = e.readFileSync(file), off = 12, dataOff = -1, dataLen = 0;
+        while (off + 8 <= b.length) {
+            var id = b.toString("ascii", off, off + 4), sz = b.readUInt32LE(off + 4);
+            if ("data" === id) { dataOff = off + 8, dataLen = Math.min(sz, b.length - off - 8); break }
+            off += 8 + sz + (sz & 1)
+        }
+        if (dataOff < 0) return null;
+        var N = Math.floor(dataLen / 2), F = 160, nf = Math.floor(N / F), db = new Float64Array(nf);
+        for (var fi = 0; fi < nf; fi++) {
+            var acc = 0;
+            for (var k = 0; k < F; k++) { var v = b.readInt16LE(dataOff + 2 * (fi * F + k)); acc += v * v }
+            db[fi] = 20 * Math.log10(Math.sqrt(acc / F) + 1)
+        }
+        if (nf < 20) return null;
+        var srt = Array.prototype.slice.call(db).sort(function(x, y) { return x - y }), fl = srt[Math.floor(.1 * nf)], pk = srt[Math.floor(.95 * nf)];
+        if (pk - fl < 8) return null;
+        var th = fl + .35 * (pk - fl), sp = [];
+        for (fi = 0; fi < nf; fi++) sp.push(db[fi] > th);
+        var fix = function(val, minLen) {
+            for (var i0 = 0; i0 < nf;) {
+                var j0 = i0;
+                while (j0 < nf && sp[j0] === sp[i0]) j0++;
+                sp[i0] === val && j0 - i0 < minLen && i0 > 0 && j0 < nf && sp.fill(!val, i0, j0);
+                i0 = j0
+            }
+        };
+        fix(!1, 6), fix(!0, 6);
+        var segs0 = [];
+        for (fi = 0; fi < nf;) { var j1 = fi; while (j1 < nf && sp[j1] === sp[fi]) j1++; sp[fi] && segs0.push({ s: fi / 100, e: j1 / 100 }); fi = j1 }
+        return segs0.length ? segs0 : null
+    }
+    // كلمة بادئة (أو مخلّصة) جوّا سكتة ← بدايتها (نهايتها) على حافة الكلام الفعلية
+    function sbClampWords(ws, vad) {
+        return ws.map(function(w) {
+            var ov = vad.filter(function(v) { return v.e > w.s && v.s < w.e });
+            if (!ov.length) return w;
+            var s1 = ov[0].s > w.s ? ov[0].s : w.s, e1 = ov[ov.length - 1].e < w.e ? ov[ov.length - 1].e : w.e;
+            if (!(e1 > s1)) return w;
+            var o = {};
+            for (var k in w) o[k] = w[k];
+            return o.s = s1, o.e = e1, o
+        })
+    }
+    // كلام بلا توقيت بفيديو من كذا فيديو: منسمع الفيديو كله ومنلاقي كل سطر وين انحكى
+    async function sbQuoteHear(src, lines, bst, tag) {
+        src = src ? await sbQuoteSrc(src) : "";
+        var dur = src ? await sbMediaDur(src) : 0, eng = K(), W = [], mms = null, db = null, err = "", wav = r.join(n.tmpdir(), "sb_qhear_" + Date.now() + ".wav"), js = wav.replace(/\.wav$/, ".json");
+        if (src) try {
+            await Z(ffFind() || "ffmpeg", ["-v", "error", "-y", "-i", src, "-t", "1800", "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", wav]);
+            try { db = sbWavDb(wav) } catch (x) {}
+            if (eng) {
+                var mlx = "mlx" === (i("o-engine") ? i("o-engine").value : "") && "darwin" === process.platform, say = function(pc) { bst.textContent = "تحديد توقيت كلام " + tag + " من الصوت… " + pc };
+                say("");
+                try { await nt(eng, wav, null, js, "large-v3", say, mlx, null, 6e5, "auto") } catch (x) { if (!mlx) throw x; await nt(eng, wav, null, js, "large-v3", say, !1, null, 6e5, "auto") }
+                W = SubAlign.flatten(JSON.parse(e.readFileSync(js, "utf8")));
+                // كلمة مدتها صفر = ما انحكت (المحرك كرّرها لحاله)، وكلمة جوّاها سكتة بتبلّش بعد السكتة
+                W = W.filter(function(w) { return w.e - w.s > .02 });
+                try {
+                    var vd = sbVadWav(wav);
+                    vd && (W = sbClampWords(W, vd).map(function(w) {
+                        var ov = vd.filter(function(v) { return v.e > w.s && v.s < w.e });
+                        for (var k = ov.length - 1; k > 0; k--) if (ov[k].s - ov[k - 1].e >= .2 && w.e - ov[k].s >= .12) return Object.assign({}, w, { s: ov[k].s });
+                        return w
+                    }))
+                } catch (x) {}
+            }
+            if ((!W.length || SubQuote.isArabicSpeech(W)) && await mmsWanted()) try {
+                bst.textContent = "مطابقة كلمات " + tag + " مع الصوت (MMS)…";
+                mms = await runMMSAlign(wav, lines.map(function(l) { return l.text }).join(" "), function(t0) { bst.textContent = "MMS… " + t0 })
+            } catch (x) { console.log("[qhear mms]", x) }
+        } catch (x) { err = _sbFlat(x.message || x) } finally { try { e.unlinkSync(wav) } catch (x) {} try { e.unlinkSync(js) } catch (x) {} }
+        var H = SubQuote.hearLines(lines, W, mms, dur, db);
+        H.heard = W.length > 0 || !!(mms && mms.length), H.err = err, H.eng = !!eng;
+        return H
     }
     async function sbQuoteBuild0() {
         var bst = i("q-bstate"),
@@ -14007,6 +14095,31 @@
                 slS && (slV[slk] = -slS, slN++)
             }
             slN && (MV ? sbQuoteShift(q, 0, slV) : (qB = slV[1] || 0, qB && sbQuoteShift(q, qB)), f("تخطّيت إنترو AP (8 ثوانٍ) في فيديو الاقتباس، فالتوقيت المكتوب يطابق المادة كما تظهر على الموقع.", "ok"))
+        }
+        // فيديو أسطره بلا توقيت: من الصوت. وإذا كلامه طلع بالفيديو التاني (الروابط بعكس ترتيب المتحدثين) منبدّلهم
+        if (MV) for (var hv = 0; hv < MV.length; hv++) {
+            var hId = MV[hv].vid, hL = q.lines.filter(function(l) { return (l.vid || 1) === hId });
+            if (!hL.length || hL.some(function(l) { return null != l.start })) continue;
+            var hWho = hL[0].who ? "«" + hL[0].who + "»" : "الفيديو " + hId, H = await sbQuoteHear(vFiles[hId], hL, bst, hWho), oId = 3 - hId;
+            if (q.vidGuess && MV.length === 2 && null != H.fit && H.fit < .6 && vFiles[1] && vFiles[2]) {
+                var H2 = await sbQuoteHear(vFiles[oId], hL, bst, hWho);
+                if (null != H2.fit && H2.fit >= .5 && H2.fit > H.fit + .2) {
+                    H = H2;
+                    var sA = Object.assign({}, MV[0], { source: q.source || MV[0].source }), sB = MV[1];
+                    vFiles = { 1: vFiles[2], 2: vFiles[1] };
+                    MV = [Object.assign({}, MV[0], { url: sB.url, source: sB.source }), Object.assign({}, MV[1], { url: sA.url, source: sA.source })];
+                    q = Object.assign({}, q, { videos: MV, source: MV[0].source, link: MV[0].url });
+                    f("كلام " + hWho + " موجود في الرابط الآخر، فبُدّل ترتيب الفيديوهين مع مصدريهما.", "ok")
+                }
+            }
+            hL.forEach(function(l, k) {
+                var z = H.lines[k], o9 = (hId - 1) * QV_OFF;
+                l.start = z.start + o9, l.end = z.end + o9, l._h = 1;
+                z.wt ? l.wt = z.wt.map(function(w) { return w && { s: w.s + o9, e: w.e + o9 } }) : delete l.wt
+            });
+            if (!H.heard) f("⚠ تعذّر تحديد توقيت كلام " + hWho + " من الصوت" + (H.err ? " (" + H.err + ")" : H.eng ? "" : " (محرك التعرّف على الكلام غير منزّل)") + "، فوُزّعت أسطره بالتساوي على مدة الفيديو. راجع التوقيت.", "w"), sbNoteAdd("توقيت كلام " + hWho + " تقديري، راجعه");
+            else if (null != H.fit && H.fit < .5) f("⚠ كلام " + hWho + " المكتوب لا يشبه كلام الفيديو (طابق " + Math.round(100 * H.fit) + "% من الأسطر). تأكد من الرابط وراجع التوقيت.", "w"), sbNoteAdd("كلام " + hWho + " لا يطابق الفيديو جيدًا، راجعه");
+            else f("🎧 حُدّد توقيت " + hL.length + " سطر من كلام " + hWho + " من الصوت" + (null != H.fit ? " (طابق " + Math.round(100 * H.fit) + "% من الأسطر)" : "") + ".", "ok")
         }
         // كل مقطع بيعرف فيديوه: الملف والوقت الحقيقي فيه (بدون إزاحة «مساحة الوقت»)
         var qvOf = function(rg) { return rg && rg.vid ? rg.vid : 1 }, qvFile = function(rg) { var k9 = qvOf(rg); return k9 in vFiles ? vFiles[k9] : vfile }, qvOff = function(rg) { return (qvOf(rg) - 1) * QV_OFF },
@@ -14397,53 +14510,9 @@
         // نشاط الكلام من الصوت نفسه (علو الصوت كل 10 ملي ثانية): المحرك (Whisper) بيبلع السكتة جوّا الكلمة اللي
         // بعدها، فبتبيّن الكلمة إنها بلّشت لما بلّشت السكتة. من الصوت منعرف وين رجع الحكي فعلاً.
         var qVad = null, qEarDoubts = [];
-        function sbVadWav(file) {
-            var b = e.readFileSync(file), off = 12, dataOff = -1, dataLen = 0;
-            while (off + 8 <= b.length) {
-                var id = b.toString("ascii", off, off + 4), sz = b.readUInt32LE(off + 4);
-                if ("data" === id) { dataOff = off + 8, dataLen = Math.min(sz, b.length - off - 8); break }
-                off += 8 + sz + (sz & 1)
-            }
-            if (dataOff < 0) return null;
-            var N = Math.floor(dataLen / 2), F = 160, nf = Math.floor(N / F), db = new Float64Array(nf);
-            for (var fi = 0; fi < nf; fi++) {
-                var acc = 0;
-                for (var k = 0; k < F; k++) { var v = b.readInt16LE(dataOff + 2 * (fi * F + k)); acc += v * v }
-                db[fi] = 20 * Math.log10(Math.sqrt(acc / F) + 1)
-            }
-            if (nf < 20) return null;
-            var srt = Array.prototype.slice.call(db).sort(function(x, y) { return x - y }), fl = srt[Math.floor(.1 * nf)], pk = srt[Math.floor(.95 * nf)];
-            if (pk - fl < 8) return null;
-            var th = fl + .35 * (pk - fl), sp = [];
-            for (fi = 0; fi < nf; fi++) sp.push(db[fi] > th);
-            var fix = function(val, minLen) {
-                for (var i0 = 0; i0 < nf;) {
-                    var j0 = i0;
-                    while (j0 < nf && sp[j0] === sp[i0]) j0++;
-                    sp[i0] === val && j0 - i0 < minLen && i0 > 0 && j0 < nf && sp.fill(!val, i0, j0);
-                    i0 = j0
-                }
-            };
-            fix(!1, 6), fix(!0, 6);
-            var segs0 = [];
-            for (fi = 0; fi < nf;) { var j1 = fi; while (j1 < nf && sp[j1] === sp[fi]) j1++; sp[fi] && segs0.push({ s: fi / 100, e: j1 / 100 }); fi = j1 }
-            return segs0.length ? segs0 : null
-        }
-        // كلمة بادئة (أو مخلّصة) جوّا سكتة ← بدايتها (نهايتها) على حافة الكلام الفعلية
-        function sbClampWords(ws, vad) {
-            return ws.map(function(w) {
-                var ov = vad.filter(function(v) { return v.e > w.s && v.s < w.e });
-                if (!ov.length) return w;
-                var s1 = ov[0].s > w.s ? ov[0].s : w.s, e1 = ov[ov.length - 1].e < w.e ? ov[ov.length - 1].e : w.e;
-                if (!(e1 > s1)) return w;
-                var o = {};
-                for (var k in w) o[k] = w[k];
-                return o.s = s1, o.e = e1, o
-            })
-        }
         var pauses = null,
             ptPath = (i("q-ptranscript") && i("q-ptranscript").value || "").trim();
-        MV && f("الاقتباس من عدة فيديوهات: الترجمة موضوعة على توقيت السكربت (دون مطابقة مع الصوت).", "w");
+        MV && q.lines.some(function(l) { return !l._h }) && f("الاقتباس من عدة فيديوهات: الأسطر المكتوب توقيتها في السكربت وُضعت على توقيتها (دون مطابقة مع الصوت).", "w");
         noVid && f("وُضعت الترجمة على توقيت السكربت لعدم وجود فيديو.", "w");
         if (!noVid && !MV && ptPath && e.existsSync(ptPath)) {
             bst.textContent = "أقرأ ترانسكربت بريمير…";
@@ -16462,7 +16531,7 @@
 
 // بصمات الملفات اللي المُحدِّثات القديمة ما بتعرفها (قائمة ملفاتها ثابتة، فكان main.js يتحدّث وتبويب «شبكات» يضل قديم
 // والرقم مكتوب «آخر إصدار»). عند كل فتح: أي ملف بصمته غير هدول بينزل من جديد لحاله. السطر بينكتب تلقائياً وقت النشر (stamp.py).
-var SB_SUMS = {"js/quote.js": "880a102caa7c988e", "js/net.js": "83640776b2ea48ab", "jsx/net.jsx": "16eed57d0d012183", "js/sbtrack.py": "7ce1c633b1075a2a", "js/track.js": "52087557cb876e82", "jsx/track.jsx": "fea714cb7b535ec1", "js/debate.js": "0c3cddbb36e8a4e9", "jsx/debate.jsx": "8ba0fa7d0b0235eb", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "0597cccc8b6f423c", "js/xalign.py": "8891d274eff69460", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
+var SB_SUMS = {"js/quote.js": "92ddafaa7e140840", "js/net.js": "83640776b2ea48ab", "jsx/net.jsx": "16eed57d0d012183", "js/sbtrack.py": "7ce1c633b1075a2a", "js/track.js": "52087557cb876e82", "jsx/track.jsx": "fea714cb7b535ec1", "js/debate.js": "0c3cddbb36e8a4e9", "jsx/debate.jsx": "ea0518583e5986f5", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "0597cccc8b6f423c", "js/xalign.py": "8891d274eff69460", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
 window.SBHeal = async function(files) {
     var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
     "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
