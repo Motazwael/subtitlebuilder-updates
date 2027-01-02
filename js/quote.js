@@ -1239,6 +1239,25 @@
     }
     // ===== أسطر بلا أي توقيت: أوقاتها من الصوت كله. W = كلمات التفريغ، mms = كلمات السكربت بأوقاتها، dur = طول الفيديو =====
     // بترجع { lines, fit } — fit = كم من الأسطر انسمع فعلاً (0..1)، أو null إذا ما في إشي نقارن فيه
+    // فيديو واحد وترجمته بلا أي توقيت، بس تحت الرابط مكتوب «من - لـ»: الأسطر بتتوزع مبدئيًا على هالوقت حسب طولها،
+    // والمطابقة مع الصوت بتضبطها بعدين. بلا هيك كل الترجمة كانت تنرمى بصمت
+    function spreadLines(lines, ranges) {
+        var R = (ranges || []).filter(function (r) { return r && r.from != null; }).map(function (r) { return { from: r.from, to: r.to }; }), len = function (l) { return String(l.text || "").replace(/\s+/g, "").length || 1; };
+        if (!R.length || !lines.length) return false;
+        var z = R[R.length - 1], open = z.to == null, tot = 0, T = 0, c = 0;
+        if (open) z.to = z.from + Math.max(3, lines.map(function (l) { return l.text; }).join(" ").split(/\s+/).filter(Boolean).length / 2.6);
+        R = R.filter(function (r) { return r.to > r.from; });
+        if (!R.length) return false;
+        R.forEach(function (r) { T += r.to - r.from; });
+        lines.forEach(function (l) { tot += len(l); });
+        lines.forEach(function (l) {
+            var a = T * c / tot, b = T * (c += len(l)) / tot, k = 0;
+            while (k < R.length - 1 && a >= R[k].to - R[k].from - .3) { var d = R[k].to - R[k].from; a = Math.max(0, a - d), b -= d, k++; }
+            l.start = R[k].from + a, l.end = Math.min(R[k].to, Math.max(l.start + .3, R[k].from + b));
+        });
+        open && (lines[lines.length - 1].estEnd = true);
+        return true;
+    }
     function hearLines(lines, W, mms, dur, db) {
         W = (W || []).filter(function (w) { return w && isFinite(+w.s) && isFinite(+w.e); });
         var n = lines.length, len = function (l) { return String(l.text || "").replace(/\s+/g, "").length || 1; }, a0 = W.length ? W[0].s : 0, z0 = W.length ? W[W.length - 1].e : dur > 0 ? dur : lines.reduce(function (t, l) { return t + String(l.text || "").split(/\s+/).length / 2.3; }, 0);
@@ -1749,6 +1768,6 @@
         return o;
     }
 
-    g.SubQuote = { hearLines: hearLines, meanAsk: meanAsk, meanSpan: meanSpan, scriptSpan: scriptSpan, sentenceSpan: sentenceSpan, wordTimes: wordTimes, splitAsk: splitAsk, splitCheck: splitCheck, spotCues: spotCues, spanEdges: edges, tailEnd: tailEnd, snapCuts: snapCuts, fitCuts: fitCuts, parse: parse, review: review, settle: settle, fromAI: fromAI, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, alignHints: alignHints, secondEar: secondEar, reviewCues: reviewCues };
+    g.SubQuote = { spreadLines: spreadLines, hearLines: hearLines, meanAsk: meanAsk, meanSpan: meanSpan, scriptSpan: scriptSpan, sentenceSpan: sentenceSpan, wordTimes: wordTimes, splitAsk: splitAsk, splitCheck: splitCheck, spotCues: spotCues, spanEdges: edges, tailEnd: tailEnd, snapCuts: snapCuts, fitCuts: fitCuts, parse: parse, review: review, settle: settle, fromAI: fromAI, toSec: toSec, retime: retime, isArabicSpeech: isArabicSpeech, mergeMMS: mergeMMS, geminiPrompt: geminiPrompt, applyAnchors: applyAnchors, alignHints: alignHints, secondEar: secondEar, reviewCues: reviewCues };
     "undefined" != typeof module && module.exports && (module.exports = g.SubQuote);
 }("undefined" != typeof window ? window : this);

@@ -996,3 +996,5 @@ textarea.sb-sbox::-webkit-scrollbar-corner, textarea.sb-sbox::-webkit-resizer { 
 #sb-long .sb-dlfail-actions button { border-radius:999px; }
 .pill.sb-upd { display:block; width:100%; margin:4px 0 8px; }
 #view-raw .actions-eq > #raw-dltest { grid-column:1 / -1; }
+/* خام واقتباس: اللصق بالمربع بس (روابط المستندات خاصة). الخانة بتضل بالصفحة لأن الكود بيقراها */
+#view-raw .gdocrow, #view-quote .gdocrow { display:none !important; }

@@ -1,5 +1,5 @@
 {
-  "version": "1.8.155",
+  "version": "1.8.156",
   "notes": "تحسينات وإصلاحات عامة على أداء الأداة واستقرارها.",
   "files": [
     "js/cs.js",
@@ -49,13 +49,13 @@
     "js/verify.js": "0d0bfffc1f03dff44220c3ad6b433b042bbfff2364a93ea52ca846b29b47bd82",
     "js/shape.js": "ab365a4aec9c76b220d16a8f9a2230c4e9d752a51f995c81b23bea751b530950",
     "js/raw.js": "2e8b262f5a83c55cfb728875a779afd04246fa5a6e74a39bae69a0e4e0b28e44",
-    "js/quote.js": "92ddafaa7e14084094c3bc7b2ce0e722306c745f2d4578d9a6e7df57b63d247a",
+    "js/quote.js": "2d1522dd21a5578e6f9cd8576a8c3886d99971cb2649107f8ae2d86ef822edea",
     "js/story.js": "4d8003f5b953a5c03eeaf4a6b3a735459d83a1cefc576b3e84dfd0f5522a06de",
-    "js/main.js": "a2a32205edcb0edca8992d04b751e121197be42c15b90865e5d54726246eb740",
+    "js/main.js": "87815b01c7a1d8b20cd480d64187eb5542e646100f302f7e7f59d375d21d9082",
     "js/updater.js": "635596bc8c213f17dc2044f82180f853fbbb8d9724c69edb601a18ca29abcd1a",
     "jsx/host.jsx": "19c3048c595f402d0fe6db72d6beda0c986ff801b4562d900c0d571a24f1169a",
     "jsx/thumb_ps.jsx": "0597cccc8b6f423c384944a556bd06ff9a98bbcdc4d5d915eda9fc93c1a67a64",
-    "css/style.css": "3955c12c27ba86c63cd88cc13d82543e02c920f35e236a3124e7391190729fcd",
+    "css/style.css": "509472fa09789d7827817aba2298176edb9a6ea2698f18eaf4efdf6c501d551d",
     "js/net.js": "83640776b2ea48ab335c70b84954497726cfb272892486e9f384e49087406049",
     "jsx/net.jsx": "16eed57d0d0121838272d3da3b6b1ab63736bf101ba1e528d81965902465dede",
     "js/sbtrack.py": "7ce1c633b1075a2a566def943cd8c0676d3c5edbe7c538cf541a5509f129aa2e",
@@ -71,6 +71,6 @@
     "js/license.js": "35ab0770974405613df310ae2ce81b487f8c295e4fee870863ef0ed2063883b1",
     "assets/logo.png": "a42cc0153b6d89f937bc67ca95a21e1ce22e345925d8c290917d75d36878d80f"
   },
-  "sig": "MEYCIQDo7wxSC1gbJGGYTYEMjf3KmM/bhkQ823Aav+i3+rfuCwIhAL0kUmwmmm25KlbfOtvk1kf0bJRibgf97VOn8OQ3fQKP",
-  "sigFor": "1.8.155"
+  "sig": "MEYCIQDH2gX50L2VtimxIOUh91JYBFZRAvPSgd9heXs5zF+jMAIhAPMWZlscFhydgrCYbWrs6ONKifrjhTiokfAeQ/DkzHa1",
+  "sigFor": "1.8.156"
 }

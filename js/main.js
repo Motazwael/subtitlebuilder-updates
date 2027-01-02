@@ -1655,14 +1655,24 @@
         }
     }();
 
-    function nt(t, e, n, r, i, o, s, c, l, lg) {
+    // كرت الشاشة (NVIDIA) ذاكرته بتمتلي لما بريمير مستخدمها، فالمحرك بيوقع: منعيد مرة وحدة على المعالج (أبطأ بس بيكمّل)
+    function sbGpuFail(x) { return "darwin" !== process.platform && /cuda|cublas|cudnn|out of memory|outofmemory|gpu memory|nvrtc|device-side assert/i.test(String(x && x.message || x || "")) }
+    async function nt(t, e, n, r, i, o, s, c, l, lg) {
+        try { return await nt0(t, e, n, r, i, o, s, c, l, lg) } catch (x) {
+            if (s || !sbGpuFail(x)) throw x;
+            console.log("[whisper gpu]", x), f("⚠ تعذّر تشغيل محرك التعرّف على الكلام على كرت الشاشة (الأغلب أن ذاكرته ممتلئة)، فتتم إعادة المحاولة على المعالج. قد يستغرق ذلك بضع دقائق.", "w");
+            o && o("(على المعالج)");
+            return nt0(t, e, n, r, i, o, s, c, l ? Math.max(l, 12e5) : l, lg, !0)
+        }
+    }
+    function nt0(t, e, n, r, i, o, s, c, l, lg, cpu) {
         return new Promise(function(u, f) {
             // ffmpeg تبع الأداة لازم يكون بالـ PATH: Whisper بيقرا الصوت فيه — بدونه أول مطابقة وتنزيل النموذج بيفشلوا على جهاز جديد
             var d = Object.assign({}, process.env, {
                     PATH: sbToolPath(),
                     PYTHONIOENCODING: "utf-8",
                     LC_ALL: "en_US.UTF-8"
-                }),
+                }, cpu ? { CUDA_VISIBLE_DEVICES: "-1" } : {}),
                 // lg: لغة الكلام ("auto" = المحرك بيكتشفها لحاله — للاقتباس، الضيف بيحكي إنجليزي/فرنسي/…)
                 lgA = "auto" === lg ? [] : ["--language", lg || "ar"],
                 h = n ? [e, "--align", n].concat(lgA, ["--model", i, "-o", r]) : [e].concat(lgA, ["--model", i, "-o", r]);
@@ -10143,14 +10153,21 @@
     function sbLongAfterParse() { sbLongAsk("raw", !1) }
     function sbRawParse() {
         var text = i("raw-text").value;
-        if (!sbAiOn() || !text.trim() || !window.SubRaw) return ye(), sbLongAfterParse(), Promise.resolve();
+        if (!text.trim() || !window.SubRaw) return ye(), sbLongAfterParse(), Promise.resolve();
+        if (!sbAiOn()) {
+            ye(!0);
+            var fl0 = null;
+            try { fl0 = sbFlow("rawai", i("raw-parse"), "أحلّل السكربت", [{ k: "read", n: "قراءة السكربت" }, { k: "cards", n: "تجهيز البطاقات" }, { k: "dl", n: "تنزيل الفيديو" }], "اكتمل التحليل", "لم يكتمل تنزيل الفيديو") } catch (x) {}
+            fl0 && (fl0.go("read"), fl0.go("cards")), sbRawDlStep(fl0, "عدد الفيديوهات: " + ne.clips.length), sbLongAfterParse();
+            return Promise.resolve()
+        }
         if (sbAiRun && sbAiRun.text === text) return sbAiRun.pr;
         ye(!0);
         var clips = ne.clips, was = JSON.stringify(clips), st = i("raw-state"), me = { text: text }, fl = null, end = "", steps = [{ k: "read", n: "قراءة السكربت" }, { k: "ai", n: "كلود يراجع العناوين والروابط والتوقيت" }, { k: "ai2", n: "مراجعة ثانية أدق" }, { k: "cards", n: "تجهيز البطاقات" }];
         // فولدر درايف: أسماء الفيديوهات وقصّها من المحلّل العادي بس. كلود بيراجع النصوص، وبينبّه إذا قرا توقيتات غير
         var fold = clips.some(function(c) { return c.pick || /drive\.google\.com\/.*folders\//i.test(c.url || "") });
-        fold && steps.push({ k: "dl", n: "تنزيل الفيديو من مجلد الدرايف" });
-        try { fl = sbFlow("rawai", i("raw-parse"), "أحلّل السكربت", steps, "اكتمل التحليل") } catch (x) {}
+        steps.push({ k: "dl", n: fold ? "تنزيل الفيديو من مجلد الدرايف" : "تنزيل الفيديو" });
+        try { fl = sbFlow("rawai", i("raw-parse"), "أحلّل السكربت", steps, "اكتمل التحليل", "لم يكتمل تنزيل الفيديو") } catch (x) {}
         fl && (fl.go("read"), fl.go("ai", clips.length ? "المحلّل العادي لقى " + clips.length + " فيديو" : ""));
         st && (st.textContent = "");
         var live = function() { return ne.clips === clips && JSON.stringify(clips) === was && i("raw-text").value === text };
@@ -10187,16 +10204,11 @@
                     } else f("انتهى كلود، لكنك عدّلت البطاقات أو السكربت، فأُبقي عملك كما هو.", "w"), end = "أُبقي تعديلك كما هو"
                 } else end = "استُكمل بالمحلّل العادي · كلود: " + (first && !why ? "ناقص رابط أو توقيت" : why), f("تعذّر استخدام كلود (" + (first && !why ? "ناقص رابط أو توقيت" : why) + ") — اعتُمدت نتيجة المحلّل العادي.", "w")
             } catch (x) { end = "استُكمل بالمحلّل العادي", f("تعذّر استخدام كلود — اعتُمدت نتيجة المحلّل العادي.", "w") }
-            var mine = sbAiRun === me, dl0 = fold && mine && fl && i("raw-text").value === text;
+            var mine = sbAiRun === me, dl0 = mine && i("raw-text").value === text;
             mine && (sbAiRun = null, fl && !dl0 && fl.end("ok", end));
             st && i("raw-text").value === text && (st.textContent = ne.clips.length ? "وجدت " + ne.clips.length + " فيديو. راجع البطاقات وعدّلها." : "لم أجد فيديو. أضف بطاقة يدوياً.");
-            if (i("raw-text").value === text) {
-                if (dl0) {
-                    var c0 = ne.clips.filter(function(c) { return c.url && !c.file && !sbTimeErr(c) })[0];
-                    c0 && fl.go("dl", "", c0._st);
-                    // مش منستنّاه: زر البناء ما لازم يوقف عليه من هون
-                    Promise.resolve(sbAutoPrefetchRaw()).then(function(r) { r && r.ok < r.n ? fl.end("err", "نزل " + r.ok + " من " + r.n + ". التفاصيل في بطاقة الفيديو.") : fl.end("ok", end + (r ? " · الفيديو جاهز" : "")) }).catch(function() { fl.end("ok", end) })
-                } else sbAutoPrefetchRaw();
+            if (dl0) {
+                sbRawDlStep(fl, end);
                 sbLongAfterParse()
             }
         })();
@@ -10209,6 +10221,16 @@
     // التعذّر فوراً من هلق، قبل ما يضيّع وقت بمراجعة النصوص والرجوع يكتشف إن الفيديو ما نزل).
     // Se() نفسها بتتحقق من الكاش أول شي، فـ«ابنِ الخام» لما يستدعيها بعدين رح يلاقي الفيديو
     // جاهز مباشرة من غير تنزيل ثاني.
+    // التنزيل آخر مرحلة بكرت التحليل. مش منستنّاه: زر البناء ما لازم يوقف عليه من هون
+    function sbRawDlStep(fl, end) {
+        var L = ne.clips.filter(function(c) { return c.url && !c.file && !sbTimeErr(c) }), pr = sbAutoPrefetchRaw();
+        if (!fl) return;
+        if (!pr) return fl.end("ok", end);
+        // كذا فيديو: منعرض حالة أول واحد لسا ما خلص
+        var cur = function() { return L.filter(function(c) { return c._st && !/^\s*[✓⚠]/.test(c._st.textContent) })[0] || L[0] };
+        fl.go("dl", "", { get textContent() { var c = cur(), t = c._st && c._st.textContent || ""; return t && L.length > 1 ? "الفيديو " + (L.indexOf(c) + 1) + " من " + L.length + ": " + t : t }, get parentNode() { var c = cur(); return c._st && c._st.parentNode } });
+        pr.then(function(r) { r.ok < r.n ? fl.end("err", (r.n > 1 ? "نزل " + r.ok + " من " + r.n + ". " : "") + "التفاصيل في بطاقة الفيديو.") : fl.end("ok", end + " · الفيديو جاهز") }).catch(function() { fl.end("ok", end) })
+    }
     function sbAutoPrefetchRaw() {
         var items = ne.clips.filter(function(t) {
             return t.url && !t.file && !sbTimeErr(t)
@@ -10249,7 +10271,7 @@
             var ta = i("raw-text");
             ta && (ta.value = ""), sbRawTableHide();
             var u = i("raw-url");
-            u && (u.value = "");
+            u && (u.value = ""), SB_FLOWS.rawai && SB_FLOWS.rawai.kill(), sbAiRun = null;
             ne.clips = [], re(), ke();
             var st = i("raw-state");
             st && (st.textContent = "");
@@ -11176,19 +11198,12 @@
             at.parentNode.insertBefore(h0, at.nextSibling)
         })
     }
-    // بعد التحليل أو بعد البناء: إذا في نص طويل بتطلع النافذة (بعد ما تنسكّر أي نافذة تانية)
+    // بعد التحليل أو بعد البناء: إذا في نص طويل بتبيّن ملاحظة تحت خانته
     var sbLongT = 0, sbLongSeq = {};
     function sbLongAsk(tab, built) {
+        // النافذة ما بتطلع لحالها (طلب معتز)؛ بتضل الملاحظة الصغيرة تحت الخانة
         sbLongHint(tab);
-        clearInterval(sbLongT);
-        if (!sbLongOf(tab).length) return;
-        var t0 = Date.now(), go = function() {
-            if (c.busy || document.querySelector(".sb-dlfail-overlay, #sb-hook-rem")) { Date.now() - t0 > 18e5 && clearInterval(sbLongT); return }
-            clearInterval(sbLongT);
-            var v = i("raw" === tab ? "view-raw" : "view-quote");
-            v && v.offsetParent && sbLongOf(tab).length && sbLongPop(tab, built)
-        };
-        sbLongT = setInterval(go, 400)
+        clearInterval(sbLongT)
     }
     async function sbLongBuilt(tab) {
         try { var s = await m("sb_activeSeq"); sbLongSeq[tab] = s && s.ok ? s.id : "" } catch (x) { sbLongSeq[tab] = "" }
@@ -11311,6 +11326,21 @@
         set(!1)
     }
     sbBoxScroll(i("raw-text")), sbBoxScroll(i("q-text"));
+    // لصق سكربت كامل (المربع فاضي أو كله محدد) = نفس كبسة «حلّل السكربت». لصق كلمة أو سطر جوّا سكربت موجود ما بيعيد التحليل
+    function sbPasteParse(taId, btnId, bldId) {
+        var ta = i(taId), b = i(btnId);
+        if (!ta || !b || ta.sbPP) return;
+        ta.sbPP = 1, ta.addEventListener("paste", function() {
+            var v = ta.value, whole = !v.trim() || !(v.slice(0, ta.selectionStart) + v.slice(ta.selectionEnd)).trim();
+            whole && setTimeout(function() {
+                var t = ta.value.trim();
+                if (t.length < 40 || !/\n/.test(t)) return;
+                if (document.querySelector("#sbf-" + bldId + ".is-run")) return f("البناء قيد التنفيذ. اضغط «حلّل السكربت» بعد انتهائه.", "w");
+                b.click()
+            }, 30)
+        }, !0)
+    }
+    sbPasteParse("raw-text", "raw-parse", "raw"), sbPasteParse("q-text", "q-parse", "quote");
     // نعرض الجدول الملصوق متل ما هو بالمتصفح (نسخة نظيفة: نص وروابط بس، بلا ستايلات أو سكربتات)،
     // والنص اللي بيقرأه المحلل بيضل بالصندوق المخفي — «تعديل كنص» بيرجّعه.
     function sbTviewId(taId) { return "q-text" === taId ? "q-tview" : "text" === taId ? "vg-tview" : "st-text" === taId ? "st-tview" : "raw-tview" }
@@ -11871,13 +11901,19 @@
         try {
             var txt = i("q-text").value || "";
             if (!txt.trim()) return void f("الصق سكربت الاقتباس أولاً.", "w");
+            // نفس السكربت وكلود لسا بيراجعه (لصق وبعده كبسة): ما منسأله مرتين
+            if (sbAiQRun && sbAiQRun.txt === txt && c.quote === sbAiQRun.q) return;
             sbAiQRun = null, sbQuoteNotes();
             var q = SubQuote.parse(txt);
             q.hookNote && f("🪝 يحتوي السكربت على هوك — استُبعد مع نصوصه (لا يدخل في الترجمة ولا في الاسم)، وسيظهر تذكير به بعد البناء.", "w");
             // سطر ملاحظة متل «كلام المذيعة باللون الأصفر» (بلا توقيت) مش ترجمة
             q.lines = (q.lines || []).filter(function(l) { return !(null == l.start && /باللون\s*(?:ال)?[أا]صفر/.test(l.text || "") && String(l.text || "").length < 70) });
             sbQuoteShow(q);
-            sbAiQuote(q, txt) || sbQuoteParsed(q, txt)
+            if (!sbAiQuote(q, txt)) {
+                var fl = null;
+                try { fl = sbFlow("quoteai", i("q-parse"), "أحلّل السكربت", [{ k: "read", n: "قراءة السكربت" }, { k: "cards", n: "تعبئة البيانات" }, { k: "dl", n: "تنزيل الفيديو" }], "اكتمل التحليل", "لم يكتمل تنزيل الفيديو") } catch (x) {}
+                fl && (fl.go("read"), fl.go("cards")), sbQuoteParsed(q, txt, fl, "عدد أسطر الترجمة: " + q.lines.length)
+            }
         } catch (t) {
             f(t.message, "e")
         }
@@ -11942,21 +11978,22 @@
         c.quoteBase = null, i("q-vfile").value = "", f("سكربت جديد: أُفرغت خانة الفيديو من ملف السكربت السابق «" + vf + "».", "w")
     }
     // بعد ما تثبت القراءة: التنبيهات وتنزيل الفيديو
-    async function sbQuoteParsed(q, txt) {
+    async function sbQuoteParsed(q, txt, fl, end) {
+        var fin = function(k, t) { fl && fl.end(k, t) };
         try {
             // مراجعة السكربت: تايم كود غلط، هوك، موسيقى، ملاحظات المحرر، أو إشي ما انفهم
             var rv = SubQuote.review(q), head = [];
             if (rv.conf) {
-                SBNote.play("review");
+                SBNote.play("review"), fl && fl.note("بانتظار اختيار التوقيت");
                 var pk = await new Promise(function(ok) {
                     var A = ["🎬 توقيت الترجمة (" + rv.conf.subs + ")", function() { ok("subs") }], B = ["🔗 تايم كود اللينك (" + rv.conf.link + ")", function() { ok("link") }];
                     SBNote.pop({ title: "⚠ في ٢ تايم كود مختلفين بالسكربت", msg: "المكتوب تحت الرابط " + rv.conf.link + "، لكن توقيت الترجمة " + rv.conf.subs + ". " + ("link" === rv.conf.rec ? "الأغلب توقيت الترجمة محسوب من بداية المقطع." : "على الأغلب تايم كود الرابط غير صحيح.") + " أيّهما أعتمد؟", picks: "link" === rv.conf.rec ? [B, A] : [A, B] })
                 });
-                if (c.quote !== q || (i("q-text").value || "") !== txt) return;
+                if (c.quote !== q || (i("q-text").value || "") !== txt) return fin("ok", end);
                 SubQuote.settle(q, pk), sbQuoteRender(q);
                 head.push("⏱ السكربت فيه ٢ تايم كود (" + rv.conf.link + " و " + rv.conf.subs + ")، ومشيت على " + ("subs" === pk ? "توقيت الترجمة." : "تايم كود اللينك."))
             }
-            var un0 = q.videos && q.videos.length > 1 ? q.lines.filter(function(l) { return null == l.start }).length : 0;
+            var un0 = q.lines.filter(function(l) { return null == l.start }).length;
             q.secs && head.push("وُزّع الكلام على الفيديوهات حسب ترتيب الروابط: " + q.secs.map(function(s) { return "الفيديو " + s.vid + " «" + s.who + "»" }).join("، ") + ". تأكد من الترتيب.");
             un0 && head.push(un0 + " سطر بلا توقيت في السكربت، وسيُحدَّد توقيتها من الصوت عند البناء.");
             var nt = head.concat(rv.w.map(function(t) { return "⚠ " + t }), q.hookNote ? ["🪝 يوجد هوك يُنفَّذ يدويًا: «" + q.hookNote + "»"] : [], rv.n.map(function(t) { return (/موسيقى/.test(t) ? "🎵 " : "📝 ") + "المحرر كاتب: «" + t + "»" }));
@@ -11980,8 +12017,12 @@
                 f("🎬 الاقتباس من " + q.videos.length + " فيديوهات: " + q.videos.map(function(v) { return v.vid + ") " + (v.source || "بدون مصدر") + (v.guest ? " — " + v.guest.name : "") }).join(" | "), "ok");
                 q.videos.slice(1).forEach(function(v) { var pr = sbQuoteDownload(v.url, !0, !0); dlX0[v.vid] = pr, pr.catch(function() { dlX0[v.vid] = null }) })
             }
+            // التنزيل آخر مرحلة بكرت التحليل (بلا انتظار، والبناء بيقدر يبلّش)
+            var dAll = [c.quoteDl].concat(Object.keys(dlX0).map(function(k) { return dlX0[k] })).filter(Boolean);
+            if (fl && dAll.length) fl.go("dl", "", i("q-dlst")), Promise.all(dAll).then(function() { fin("ok", end + " · الفيديو جاهز") }, function() { fin("err", "ارفع الفيديو من جهازك، أو غيّر الرابط.") });
+            else fin("ok", end)
         } catch (t) {
-            f(t.message, "e")
+            fin("ok", end), f(t.message, "e")
         }
     }
     /*SBAI-Q-START*/
@@ -11990,8 +12031,8 @@
     function sbAiQuote(q, txt) {
         if (!sbAiOn() || sbAiVer < 3 || !SubQuote.fromAI) return !1;
         var F = ["q-title", "q-source", "q-location", "q-gname", "q-gtitle", "q-gname2", "q-gtitle2"], vals = function() { return F.map(function(id) { return (i(id) || {}).value }).join("\n|") },
-            was = JSON.stringify(q), wasF = vals(), me = { q: q }, fl = null, end = "";
-        try { fl = sbFlow("quoteai", i("q-parse"), "أحلّل السكربت", [{ k: "read", n: "قراءة السكربت" }, { k: "ai", n: "كلود يراجع الضيف والمصدر والترجمة والتوقيت" }, { k: "ai2", n: "مراجعة ثانية أدق" }, { k: "cards", n: "تعبئة البيانات" }], "اكتمل التحليل") } catch (x) {}
+            was = JSON.stringify(q), wasF = vals(), me = { q: q, txt: txt }, fl = null, end = "";
+        try { fl = sbFlow("quoteai", i("q-parse"), "أحلّل السكربت", [{ k: "read", n: "قراءة السكربت" }, { k: "ai", n: "كلود يراجع الضيف والمصدر والترجمة والتوقيت" }, { k: "ai2", n: "مراجعة ثانية أدق" }, { k: "cards", n: "تعبئة البيانات" }, { k: "dl", n: "تنزيل الفيديو" }], "اكتمل التحليل", "لم يكتمل تنزيل الفيديو") } catch (x) {}
         fl && (fl.go("read"), fl.go("ai", "المحلّل العادي لقى " + q.lines.length + " سطر ترجمة"));
         var same = function() { return sbAiQRun === me && c.quote === q && (i("q-text").value || "") === txt };
         sbAiQRun = me;
@@ -12021,10 +12062,11 @@
                     got.miss.length && f("⚠ لم يعتبر كلود ما يلي من الاقتباس: «" + got.miss.slice(0, 4).join("» · «") + "» — إذا أردته فراجع السكربت.", "w")
                 } else end = "استُكمل بالمحلّل العادي · كلود: " + why, f("تعذّر استخدام كلود (" + why + ") — اعتُمدت نتيجة المحلّل العادي.", "w")
             } catch (x) { end = "استُكمل بالمحلّل العادي", f("تعذّر استخدام كلود — اعتُمدت نتيجة المحلّل العادي.", "w") }
-            fl && fl.end("ok", end);
             // سكربت جديد أو «حذف النصوص» وكلود شغّال: ما منلمس إشي
-            if (sbAiQRun !== me) return;
-            sbAiQRun = null, (c.quote === q || c.quote === res) && (i("q-text").value || "") === txt && await sbQuoteParsed(c.quote, txt)
+            if (sbAiQRun !== me) return void(fl && fl.end("ok", end));
+            sbAiQRun = null;
+            if ((c.quote === q || c.quote === res) && (i("q-text").value || "") === txt) await sbQuoteParsed(c.quote, txt, fl, end);
+            else fl && fl.end("ok", end)
         })();
         return !0
     }
@@ -12205,9 +12247,12 @@
         pn && [].forEach.call(pn.querySelectorAll(".dlerr,.dlfallback"), function(z) { z.remove() })
     }
     // ===== كرت المراحل الحي: شو عم بصير هلقيت بالترتيب (خلص ✓ / شغّال / بالدور) مع نسبة ووقت =====
-    var SB_FLOWS = {};
+    var SB_FLOWS = {}, sbFlowTop = null;
     function sbFlow(id, btn, title, steps, doneT, failT) {
         SB_FLOWS[id] && SB_FLOWS[id].kill();
+        // بلّش البناء: كرت تحليل وقف عند التنزيل ما بيضل فوقه، لأن البناء بيعيد التنزيل
+        var aiF = SB_FLOWS[{ quote: "quoteai", raw: "rawai" }[id]];
+        aiF && aiF.bad && aiF.kill();
         var act = btn && btn.parentNode, old = i("sbf-" + id);
         old && old.remove();
         if (!act || !act.parentNode) return null;
@@ -12223,7 +12268,7 @@
             li.querySelector(".sbf-dot").textContent = k + 1, li.querySelector(".sbf-nm").textContent = s.n, ls.appendChild(li);
             return { el: li, dot: li.querySelector(".sbf-dot"), dt: li.querySelector(".sbf-dt"), pb: li.querySelector(".sbf-pb"), st: li.querySelector(".sbf-st") }
         });
-        act.parentNode.insertBefore(box, act.nextSibling);
+        act.parentNode.insertBefore(box, act.nextSibling), sbFlowTop = box;
         // اللوحة بتنزل لحالها على المراحل وبتلحق المرحلة الشغّالة. أول ما المستخدم يمرّر بإيده منوقف، وبيضل التمرير إله لآخر البناء
         var free = !1, EV = ["wheel", "touchmove", "mousedown", "keydown"], hand = function(ev) {
             if ("mousedown" === ev.type && ev.clientX < document.documentElement.clientWidth) return; // كبسة عادية، مش على شريط التمرير
@@ -12232,7 +12277,7 @@
         }, unhand = function() { EV.forEach(function(k) { window.removeEventListener(k, hand, !0) }) };
         EV.forEach(function(k) { window.addEventListener(k, hand, { capture: !0, passive: !0 }) });
         var show = function() {
-            if (free || !box.offsetParent) return; // مرّر بإيده، أو فاتح تاب تاني
+            if (free || sbFlowTop !== box || !box.offsetParent) return; // مرّر بإيده، أو فاتح تاب تاني
             var tb = document.elementFromPoint(document.documentElement.clientWidth / 2, 4), top = 12, vh = window.innerHeight;
             for (; tb && tb !== document.body; tb = tb.parentElement) if (/sticky|fixed/.test(getComputedStyle(tb).position)) { top = Math.max(0, tb.getBoundingClientRect().bottom) + 10; break }
             if (top > vh / 2) return; // نافذة مفتوحة فوق اللوحة
@@ -12286,7 +12331,7 @@
             },
             end: function(state, t) {
                 if (over) return;
-                over = !0, clearInterval(iv);
+                over = !0, clearInterval(iv), api.bad = "ok" !== state;
                 if (cur < 0) return api.kill();
                 tm.textContent = clock(Date.now() - T0), rows[cur].pb.hidden = !0, rows[cur].st.textContent = clock(Date.now() - stepT);
                 box.classList.remove("is-run"), box.classList.add("is-" + state);
@@ -12357,6 +12402,7 @@
             var t = { hold: silent ? null : {}, onSkip: function() { sbSkipBuild("quote", url) }, url: url, from: win ? win.from : null, to: win ? win.to : null, forceCut: !!win, pi: 1, _st: st, onPicked: function(fp, rv) {
                 trimBase = win && rv && rv.trimmed ? win.from : 0, useFile(fp).then(function(nm) {
                     f((rv ? "نجح التنزيل: " : "استُخدم الفيديو الذي رفعته: ") + nm, "ok"), res(nm);
+                    !extra && c.quoteTok === tok && SB_FLOWS.quoteai && SB_FLOWS.quoteai.bad && SB_FLOWS.quoteai.kill();
                     // كان البناء واقف على هالفيديو ← كمّله لحاله
                     !extra && c.quoteTok === tok && c.quoteBuildWaiting && (c.quoteBuildWaiting = !1, yt(sbQuoteBuild))
                 }, function(e2) { f(String(e2.message || e2), "e") })
@@ -13960,7 +14006,11 @@
     }
     async function sbQuoteBuild1() {
         var q = c.quote, mv = q && q.videos && q.videos.length > 1 && q.lines && q.lines.length;
-        if (!mv) return sbQuoteBuild0();
+        if (!mv) {
+            // ترجمة بلا أي توقيت: أوقاتها بتنحسب وقت البناء بس، وبعده بترجع فاضية حتى البناء التاني يحسبها من جديد
+            var un = q && q.lines && q.lines.length && q.lines.every(function(l) { return null == l.start }) ? q.lines.map(function(l) { return [l, l.estEnd] }) : null;
+            try { return await sbQuoteBuild0() } finally { un && un.forEach(function(x) { x[0].start = null, x[0].end = null, x[0].estEnd = x[1], delete x[0].wt }) }
+        }
         q.lines.forEach(function(l) { var o = ((l.vid || 1) - 1) * QV_OFF; l._s0 = l.start, l._e0 = l.end, null != l.start && (l.start += o), null != l.end && (l.end += o) });
         try { return await sbQuoteBuild0() } finally { q.lines.forEach(function(l) { "_s0" in l && (l.start = l._s0, l.end = l._e0, delete l._s0, delete l._e0), l._h && (delete l._h, delete l.wt) }) }
     }
@@ -14199,6 +14249,19 @@
         // the clip's usable range: an explicit "mm:ss - mm:ss" field if the script has one, otherwise fall
         // back to the span the سابتيتل lines themselves cover (min start → max end) — a hook-variant script
         // often has no top-level range field at all.
+        // فيديو واحد وترجمته بلا أي توقيت (كانت كلها تنرمى): من الوقت المكتوب تحت الرابط، وإذا مش مكتوب من سمع الفيديو كله
+        var qUn = !MV && q.lines.length > 0 && q.lines.every(function(l) { return null == l.start }), qUnR = function() {
+            var R = (q.ranges || []).filter(function(rr) { return rr && rr.from != null });
+            return R.length ? R : q.timeRange && q.timeRange.from != null ? [q.timeRange] : []
+        };
+        if (qUn) {
+            if (SubQuote.spreadLines(q.lines, qUnR())) f("⏱ الترجمة بلا توقيت في السكربت: وُزّعت على الوقت المكتوب للفيديو، وسيُضبط توقيتها من الصوت. راجعها بعد البناء.", "w");
+            else {
+                var uH = noVid ? null : await sbQuoteHear(vfile, q.lines, bst, "الضيف");
+                uH && uH.lines.length === q.lines.length && uH.lines.every(function(z) { return isFinite(z.start) && z.end > z.start }) ? q.lines.forEach(function(l, k) { l.start = uH.lines[k].start, l.end = uH.lines[k].end }) : SubQuote.spreadLines(q.lines, [{ from: 0, to: null }]);
+                f("⏱ السكربت بلا أي توقيت، لا للفيديو ولا للترجمة: " + (uH && uH.heard ? "حُدّد توقيت الترجمة من سماع الفيديو كاملًا." : "وُضع توقيت تقديري للترجمة.") + " راجع البداية والنهاية والترجمة.", "w")
+            }
+        }
         var tFrom = q.timeRange ? q.timeRange.from : null,
             tTo = q.timeRange ? q.timeRange.to : null;
         if (tFrom == null && tTo == null && q.lines.length) {
@@ -14254,7 +14317,8 @@
                 f("🎧 حدّدت المقطع من الصوت: " + s2(spn.from) + " «" + spn.first + "…» لحد " + s2(spn.to) + " «…" + spn.last + "» (المحرر كاتب " + s2(ranges[0].from) + " – " + s2(ranges[0].to) + ")", "ok");
                 "mean" === spn.how && f("🧠 النص الأصلي غير مكتوب في السكربت: حُدّدت أول جملة مترجمة وآخر جملة من معنى كلام الضيف.", "ok");
                 "sent" !== spn.how && "meanA" !== spn.how && "meanZ" !== spn.how || f("⚠ تعذّر التأكد من موضع " + ("sent" === spn.how ? "أول وآخر جملة مترجمة" : "meanA" === spn.how ? "آخر جملة مترجمة" : "أول جملة مترجمة") + "، فاعتُمدت أقرب جملة إلى تايم كود المحرر. راجع " + ("sent" === spn.how ? "البداية والنهاية" : "meanA" === spn.how ? "النهاية" : "البداية") + ".", "w");
-                ranges = [{ from: spn.from, to: spn.to }], tFrom = spn.from, tTo = spn.to
+                ranges = [{ from: spn.from, to: spn.to }], tFrom = spn.from, tTo = spn.to;
+                qUn && SubQuote.spreadLines(q.lines, ranges)
             } else f("تعذّر تحديد بداية المقابلة ونهايتها من الصوت (" + (spn.err || "النتيجة بعيدة عن وقت المحرر") + ") — أخدت أوقات المحرر.", "w")
         }
         // تايم كود بعد نهاية الفيديو = رقم غلط بالسكربت
@@ -14509,7 +14573,7 @@
         };
         // نشاط الكلام من الصوت نفسه (علو الصوت كل 10 ملي ثانية): المحرك (Whisper) بيبلع السكتة جوّا الكلمة اللي
         // بعدها، فبتبيّن الكلمة إنها بلّشت لما بلّشت السكتة. من الصوت منعرف وين رجع الحكي فعلاً.
-        var qVad = null, qEarDoubts = [];
+        var qVad = null, qEarDoubts = [], qEngErr = "";
         var pauses = null,
             ptPath = (i("q-ptranscript") && i("q-ptranscript").value || "").trim();
         MV && q.lines.some(function(l) { return !l._h }) && f("الاقتباس من عدة فيديوهات: الأسطر المكتوب توقيتها في السكربت وُضعت على توقيتها (دون مطابقة مع الصوت).", "w");
@@ -14724,7 +14788,7 @@
                     f("حلّلت سكتات الضيف بـ" + (usedMMS ? "MMS" : "المحرك المحلي") + " (" + pauses.length + " وقفة) — سيُقصّ الكابشن عندها بدل القسمة الحسابية.", "ok")
                 }
             } catch (errPause) {
-                f("تعذّر تحليل وقفات الضيف (ستُستخدم القسمة الحسابية): " + String(errPause.message || errPause), "w"), pauses = null
+                qEngErr = _sbFlat(errPause.message || errPause), f("تعذّر تحليل وقفات الضيف (ستُستخدم القسمة الحسابية): " + String(errPause.message || errPause), "w"), pauses = null
             } finally {
                 try {
                     e.unlinkSync(pauseWav)
@@ -14962,7 +15026,7 @@
             text: q.hook.text
         });
         var nHook = cues.length, qSpot = !1;
-        q.lines.forEach(function(ln0, ln0k) {
+        var qPushLn = function(ln0, ln0k) {
             if (ln0.start == null || !ln0.text) return;
             var rawEnd = ln0.end != null ? ln0.end : ln0.start + 3;
             if (!(rawEnd > ln0.start)) return;
@@ -14988,7 +15052,18 @@
             var cq0 = cues.length;
             pushLineCues(ln);
             for (; cq0 < cues.length; cq0++) cues[cq0].lk = ln0k
-        });
+        };
+        q.lines.forEach(qPushLn);
+        // ولا سطر وقع جوّا الفيديو (توقيت غلط، أو الفيديو أقصر من المكتوب): الترجمة ما بتضيع، بتتوزع على الفيديو مع تنبيه
+        if (cues.length === nHook && segs.length && q.lines.some(function(l) { return l.text })) {
+            var fbL = q.lines.filter(function(l) { return l.text }).map(function(l) { var o = Object.assign({}, l); delete o.wt; return o }), fbN = 0;
+            segs.map(function(z) { return z.vid || 1 }).filter(function(v, k, A) { return A.indexOf(v) === k }).forEach(function(v) {
+                var g = MV ? fbL.filter(function(l) { return (l.vid || 1) === v }) : fbL;
+                g.length && SubQuote.spreadLines(g, segs.filter(function(z) { return (z.vid || 1) === v })) && (fbN += g.length)
+            });
+            fbN && (q = Object.assign({}, q, { lines: fbL }), q.lines.forEach(qPushLn));
+            cues.length > nHook && (f("⚠ توقيت الترجمة المكتوب لا يقع داخل مقطع الفيديو، فوُزّعت أسطرها (" + fbN + ") على مدته. راجع توقيتها.", "w"), sbNoteAdd("توقيت الترجمة تقديري لأن المكتوب خارج مقطع الفيديو، فراجعه"))
+        }
         // 🎯 ضيف بلغة تانية: كل الترجمات بتتوزع على كلامه سوا بالمعنى، وكل وحدة بتطلع مع أول كلمة من كلامها.
         // إذا زبط، التعديلات اللي تحت (قصّات، سكتات، وقت قراءة) ما بتشتغل: كانت هي اللي تزيح الترجمة عن الكلام
         try {
@@ -15140,7 +15215,13 @@
             cues.forEach(function(cq) { String(cq.text || "").split(/\s+/).forEach(function(w) { var k = nW0(w); k && !scrW[k] && extra.indexOf(w) < 0 && extra.push(w) }) });
             extra.length && f("⚠ توجد في الكابشنات كلمات غير موجودة في السكربت: " + extra.slice(0, 10).join("، ") + " — بلّغني فيها.", "w")
         } catch (xG) {}
-        if (!cues.length) return await setIO(), bst.textContent = "تم وضع الفيديو. لا توجد أسطر ترجمة صالحة.", void f("لا توجد أسطر ترجمة ضمن حدود الفيديو المقصوص لبناء تراك الكابشن.", "w");
+        // بلا توقيت بالسكربت وما انطابق مع الصوت: التوقيت تقديري، ولازم يبيّن ليش
+        if (qUn && cues.length && !q.lines.some(function(l) { return "words" === l.how || "speech" === l.how || "mms" === l.how || "ai" === l.how })) {
+            var unW = noVid ? "لا يوجد فيديو" : !K() ? "محرك التعرّف على الكلام غير منزّل" : !qWords ? "محرك التعرّف على الكلام لم يعمل" : "كلام الفيديو لا يطابق السكربت";
+            sbNoteAdd("توقيت الترجمة تقديري (" + unW + ")، فعدّله يدويًا"), f("⚠ توقيت الترجمة تقديري ولم يُضبط على الصوت: " + unW + (qEngErr ? " — " + qEngErr.slice(-300) : "") + ".", "w");
+            if (qEngErr || K() && !noVid) try { telErr("اقتباس بلا توقيت لم يُضبط على الصوت: " + unW, qEngErr ? qEngErr.slice(-600) : "كلمات مسموعة: " + (qWords ? qWords.length : 0)) } catch (x) {}
+        } else qUn && cues.length && q.lines.some(function(l) { return "words" !== l.how && "mms" !== l.how && "ai" !== l.how }) && sbNoteAdd("الترجمة بلا توقيت في السكربت، فراجع توقيتها");
+        if (!cues.length) return await setIO(), bst.textContent = qDone("", ["لم تنزل الترجمة: توقيت أسطرها خارج مقطع الفيديو"]), void f("⚠ لم تنزل الترجمة: توقيت أسطرها في السكربت (" + q.lines.length + " سطر) خارج مقطع الفيديو الموضوع " + (MV ? "" : "(" + sbQuoteMmss(c.quoteVideo.tFrom + qB) + " – " + sbQuoteMmss(c.quoteVideo.tTo + qB) + ")") + ". راجع التوقيت في السكربت.", "e");
         // 🔎 المراجعة قبل التطبيق: كل كابشن فيه شك (توقيت غريب، ما انربط، المحركين اختلفوا) بيطلع بقائمة — إنت بتقرر تكمّل أو توقف
         if (!MV && "0" !== p("sb.qReview", "1")) try {
             var rvVad = (qVad || []).map(function(v) { return { s: mapT(v.s), e: mapT(v.e) } }).filter(function(v) { return null != v.s && null != v.e && v.e > v.s }),
@@ -15260,7 +15341,7 @@
             i("q-st2") && (i("q-st2").hidden = !0), i("q-st3") && (i("q-st3").hidden = !0);
             var dl = i("q-dlst");
             dl && dl.parentNode && (dl.closest(".actions") || dl.parentNode).remove();
-            c.quote = null, c.quoteVideo = null, sbQuoteVidReset();
+            c.quote = null, c.quoteVideo = null, sbQuoteVidReset(), SB_FLOWS.quoteai && SB_FLOWS.quoteai.kill(), sbAiQRun = null;
             var logEl = i("log");
             logEl && (logEl.innerHTML = "")
         }
@@ -16531,7 +16612,7 @@
 
 // بصمات الملفات اللي المُحدِّثات القديمة ما بتعرفها (قائمة ملفاتها ثابتة، فكان main.js يتحدّث وتبويب «شبكات» يضل قديم
 // والرقم مكتوب «آخر إصدار»). عند كل فتح: أي ملف بصمته غير هدول بينزل من جديد لحاله. السطر بينكتب تلقائياً وقت النشر (stamp.py).
-var SB_SUMS = {"js/quote.js": "92ddafaa7e140840", "js/net.js": "83640776b2ea48ab", "jsx/net.jsx": "16eed57d0d012183", "js/sbtrack.py": "7ce1c633b1075a2a", "js/track.js": "52087557cb876e82", "jsx/track.jsx": "fea714cb7b535ec1", "js/debate.js": "0c3cddbb36e8a4e9", "jsx/debate.jsx": "ea0518583e5986f5", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "0597cccc8b6f423c", "js/xalign.py": "8891d274eff69460", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
+var SB_SUMS = {"js/quote.js": "2d1522dd21a5578e", "js/net.js": "83640776b2ea48ab", "jsx/net.jsx": "16eed57d0d012183", "js/sbtrack.py": "7ce1c633b1075a2a", "js/track.js": "52087557cb876e82", "jsx/track.jsx": "fea714cb7b535ec1", "js/debate.js": "0c3cddbb36e8a4e9", "jsx/debate.jsx": "ea0518583e5986f5", "js/story.js": "4d8003f5b953a5c0", "jsx/thumb_ps.jsx": "0597cccc8b6f423c", "js/xalign.py": "8891d274eff69460", "js/qwen_ear.py": "2d5d7699f8904483", "css/font.css": "2feac36efb62149c"};/*SB_SUMS*/
 window.SBHeal = async function(files) {
     var fs = require("fs"), pa = require("path"), p = decodeURIComponent(window.location.pathname);
     "win32" === process.platform && /^\/[a-zA-Z]:/.test(p) && (p = p.slice(1));
